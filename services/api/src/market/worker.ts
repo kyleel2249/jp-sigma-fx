@@ -5,7 +5,7 @@ import {pool,requirePool} from '../db/pool.js';
 import {enforceDemoStops} from '../demo/position-manager.js';
 const app=Fastify({logger:true});
 const symbols=(process.env.MARKET_SYMBOLS??'').split(',').map(s=>s.trim()).filter(Boolean);
-const feed=new TwelveDataFeed(symbols,process.env.TWELVEDATA_API_KEY,async tick=>{
+const feed=new TwelveDataFeed(symbols,process.env.TWELVEDATA_API_KEY??'',async tick=>{
  const users=await requirePool().query("SELECT DISTINCT uid FROM positions WHERE mode='DEMO' AND status='OPEN' AND symbol=$1",[tick.symbol]);
  for(const row of users.rows){try{await enforceDemoStops(row.uid,tick.symbol)}catch(e){console.error('Tick-driven protective exit failed',row.uid,tick.symbol,e)}}
 });
