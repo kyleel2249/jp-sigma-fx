@@ -19,7 +19,7 @@ The financial engine must not be replaced by a thin demo mock. Preserve determin
 - Cloudflare D1: transactional SQLite ledger and control state. The `jp-sigma-fx-ledger` database has been created on the user's Workers Free account; its ID is configured in `services/worker/wrangler.jsonc`.
 - Cloudflare Cron Triggers: bounded agent cycles; no per-minute perpetual polling assumption until free-plan limits and workload are tested.
 - Cloudflare Worker secrets: server-side Twelve Data key and Firebase verification configuration.
-- Twelve Data free allowance: REST polling only, within documented request and symbol limits. Do not assume WebSocket access or continuous streaming.
+- Twelve Data Basic currently lists 8 API credits/minute and 800/day; its Basic usage is described as internal non-display. Treat it as an internal signal input only unless a separate license explicitly permits app display. Do not expose Basic-plan prices in the app, assume WebSocket access is perpetual, or claim continuous streaming. A five-minute polling design for two symbols would use about 576 symbol credits/day before retries/usage checks; it is not tick-level scalping data.
 - Expo/React Native Android app remains the client.
 
 ## Mandatory migration work before deployment
