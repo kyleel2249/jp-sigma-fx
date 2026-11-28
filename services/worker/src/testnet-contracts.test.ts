@@ -4,7 +4,7 @@ import {
   loadTestnetContractRules, parseBinanceContractRules, parseBitgetContractRules, validateOrderPrecision,
 } from "./testnet-contracts.js";
 
-const order = { quantity: "0.02", referencePrice: "65000.0", stopPrice: "64000.0", takeProfitPrice: "67000.0" };
+const resultCode = (result: ReturnType<typeof validateOrderPrecision>) => result.valid ? "VALID" : result.code;\n\nconst order = { quantity: "0.02", referencePrice: "65000.0", stopPrice: "64000.0", takeProfitPrice: "67000.0" };
 
 test("Binance contract metadata is parsed from live exchange filters", () => {
   const rules = parseBinanceContractRules({
@@ -42,8 +42,8 @@ test("rejects quantity and prices that do not conform to exchange increments", (
       { filterType: "LOT_SIZE", stepSize: "0.01", minQty: "0.01", maxQty: "10" },
     ],
   });
-  assert.equal(validateOrderPrecision(rules, { ...order, quantity: "0.021" }).code, "INVALID_QUANTITY_STEP");
-  assert.equal(validateOrderPrecision(rules, { ...order, stopPrice: "64000.01" }).code, "INVALID_PRICE_TICK");
+  assert.equal(resultCode(validateOrderPrecision(rules, { ...order, quantity: "0.021" })), "INVALID_QUANTITY_STEP");
+  assert.equal(resultCode(validateOrderPrecision(rules, { ...order, stopPrice: "64000.01" })), "INVALID_PRICE_TICK");
 });
 
 test("rejects minimum notional violations and non-trading contracts", () => {
@@ -52,8 +52,8 @@ test("rejects minimum notional violations and non-trading contracts", () => {
     sizeMultiplier: "0.001", minTradeNum: "0.001", maxMarketOrderQty: "100",
     priceEndStep: "1", pricePlace: "1", minTradeUSDT: "100", symbolStatus: "normal",
   });
-  assert.equal(validateOrderPrecision(rules, { ...order, quantity: "0.001" }).code, "MINIMUM_NOTIONAL");
-  assert.equal(validateOrderPrecision({ ...rules, trading: false }, order).code, "CONTRACT_NOT_TRADING");
+  assert.equal(resultCode(validateOrderPrecision(rules, { ...order, quantity: "0.001" })), "MINIMUM_NOTIONAL");
+  assert.equal(resultCode(validateOrderPrecision({ ...rules, trading: false }, order)), "CONTRACT_NOT_TRADING");
 });
 
 test("fails closed on malformed or unsupported exchange metadata", () => {
