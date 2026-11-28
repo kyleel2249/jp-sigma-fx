@@ -1,9 +1,9 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
-import { MarketFeedCoordinator } from "./market-feed.js";
+import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
 export { MarketFeedCoordinator };
 
-const ALLOWED_MARKET_SYMBOLS = new Set(["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
+const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
 interface Env {
@@ -219,7 +219,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
   if (url.pathname === "/v1/market/snapshot" && request.method === "GET") {
     const result = await env.DB.prepare(
       "SELECT provider,symbol,event_time,received_at FROM (SELECT provider,symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
-    ) .all<{ provider: string; symbol: string; event_time: string }>();
+    ).all<{ provider: string; symbol: string; event_time: string }>();
     const ticks = result.results.map((tick) => ({ ...tick, ageMs: Date.now() - Date.parse(tick.event_time) }));
     const expected = [...ALLOWED_VENUES].flatMap((venue) => [...ALLOWED_MARKET_SYMBOLS].map((symbol) => ({ venue, symbol })));
     const feeds = expected.map(({ venue, symbol }) => {
