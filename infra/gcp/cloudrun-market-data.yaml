@@ -11,6 +11,7 @@ spec:
         autoscaling.knative.dev/minScale: "1"
         autoscaling.knative.dev/maxScale: "1"
         run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/cloudsql-instances: PROJECT_ID:REGION:INSTANCE
     spec:
       serviceAccountName: jp-sigma-market-data@PROJECT_ID.iam.gserviceaccount.com
       containerConcurrency: 1
