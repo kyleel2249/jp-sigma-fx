@@ -73,7 +73,7 @@ export default function App(){
    catch(e){setCandles(null);setChartError(e instanceof Error?e.message:'Live candle feed unavailable');}
   },[api,user,chartVenue,chartSymbol,chartInterval]);
   useEffect(()=>{if(!user)return;void loadCandles();const timer=setInterval(()=>void loadCandles(),60_000);return()=>clearInterval(timer)},[user,loadCandles]);
-  useEffect(()=>{if(!user)return;const timer=setInterval(()=>void refresh().catch(()=>undefined),15_000);return()=>clearInterval(timer)},[user,refresh]);
+  useEffect(()=>{if(!user)return;const timer=setInterval(()=>{void api('/v1/market/snapshot').then(setMarket).catch(()=>undefined)},15_000);return()=>clearInterval(timer)},[user,api]);
  async function authenticate(){if(!auth)return;setBusy(true);setError('');try{if(register)await createUserWithEmailAndPassword(auth,email.trim(),password);else await signInWithEmailAndPassword(auth,email.trim(),password)}catch(e){setError(e instanceof Error?e.message:'Authentication failed')}finally{setBusy(false)}}
  async function action(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
  if(!authReady)return <SafeAreaView style={s.safe}><ActivityIndicator color={C.green}/></SafeAreaView>;
