@@ -56,9 +56,9 @@ export default function App(){
  },[user]);
  const refresh=useCallback(async()=>{
   if(!user)return;
-  const [c,p,m,a,d,l,cat,w]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status'),api('/v1/market/instruments?limit=500&status=TRADABLE'),api('/v1/market/watchlist')]);
+  const [c,p,m,a,d,l,binanceCatalog,bitgetCatalog,w]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status'),api('/v1/market/instruments?venue=BINANCE&limit=500&status=TRADABLE'),api('/v1/market/instruments?venue=BITGET&limit=500&status=TRADABLE'),api('/v1/market/watchlist')]);
   setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);setDataProviders(d.providers??[]);setLiveStatus(l);
-  setMarketInstruments(cat.instruments??[]);setWatchlist(w.watchlist??[]);
+  setMarketInstruments([...(binanceCatalog.instruments??[]),...(bitgetCatalog.instruments??[])]);setWatchlist(w.watchlist??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
  useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([])}},[user,refresh]);
