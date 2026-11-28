@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseBinanceContractRules, parseBitgetContractRules, validateOrderPrecision,
+  loadTestnetContractRules, parseBinanceContractRules, parseBitgetContractRules, validateOrderPrecision,
 } from "./testnet-contracts.js";
 
 const order = { quantity: "0.02", referencePrice: "65000.0", stopPrice: "64000.0", takeProfitPrice: "67000.0" };
@@ -62,4 +62,35 @@ test("fails closed on malformed or unsupported exchange metadata", () => {
     venue: "BINANCE", symbol: "BTCUSDT", quantityStep: "0", minimumQuantity: "0.001",
     maximumQuantity: "10", priceTick: "0.1", minimumNotional: null, trading: true,
   }, order).valid, false);
+});
+
+test("loads Binance testnet exchange filters from the fixed testnet host", async () => {
+  let requested = "";
+  const rules = await loadTestnetContractRules("BINANCE", "BTCUSDT", async (input) => {
+    requested = String(input);
+    return Response.json({ symbols: [{
+      symbol: "BTCUSDT", contractType: "PERPETUAL", quoteAsset: "USDT", status: "TRADING",
+      filters: [
+        { filterType: "PRICE_FILTER", tickSize: "0.1" },
+        { filterType: "LOT_SIZE", stepSize: "0.001", minQty: "0.001", maxQty: "100" },
+      ],
+    }] });
+  });
+  assert.equal(requested, "https://testnet.binancefuture.com/fapi/v1/exchangeInfo");
+  assert.equal(rules.symbol, "BTCUSDT");
+});
+
+test("loads Bitget USDT futures contract config and fails closed on API errors", async () => {
+  let requested = "";
+  const rules = await loadTestnetContractRules("BITGET", "SOPHUSDT", async (input) => {
+    requested = String(input);
+    return Response.json({ code: "00000", data: [{
+      symbol: "SOPHUSDT", quoteCoin: "USDT", symbolType: "perpetual",
+      sizeMultiplier: "1", minTradeNum: "1", maxMarketOrderQty: "10000",
+      priceEndStep: "1", pricePlace: "4", minTradeUSDT: "5", symbolStatus: "normal",
+    }] });
+  });
+  assert.ok(requested.startsWith("https://api.bitget.com/api/v2/mix/market/contracts?"));
+  assert.equal(rules.symbol, "SOPHUSDT");
+  await assert.rejects(() => loadTestnetContractRules("BITGET", "BTCUSDT", async () => new Response("bad", { status: 503 })), /CONTRACT_METADATA_UNAVAILABLE/);
 });
