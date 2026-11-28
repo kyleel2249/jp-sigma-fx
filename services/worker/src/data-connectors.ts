@@ -204,7 +204,7 @@ export async function fetchProviderData(
         for (const key of ["start", "end"] as const) {
           const value = params.get(key);
           if (value) {
-            if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))) throw new DataProviderError("INVALID_DATE", 400);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))) throw new DataProviderError("INVALID_DATE", 400);
             url.searchParams.set(key, value);
           }
         }
@@ -229,7 +229,7 @@ export async function fetchProviderData(
         for (const key of ["start", "end"] as const) {
           const value = params.get(key);
           if (value) {
-            if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))) throw new DataProviderError("INVALID_DATE", 400);
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))) throw new DataProviderError("INVALID_DATE", 400);
             url.searchParams.set(key, value);
           }
         }
@@ -260,7 +260,7 @@ export async function fetchProviderData(
         const value = params.get(key);
         if (value) {
           if (value.length > (key === "cursor" ? 500 : 160)) throw new DataProviderError("INVALID_FILTER", 400);
-          if (["from", "to"].includes(key) && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)))) {
+          if (["from", "to"].includes(key) && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)))) {
             throw new DataProviderError("INVALID_DATE", 400);
           }
           url.searchParams.set(key, value);

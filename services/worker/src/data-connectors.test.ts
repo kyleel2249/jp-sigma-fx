@@ -49,3 +49,24 @@ test("provider and symbol input validation rejects arbitrary host or malformed s
     (error: unknown) => error instanceof DataProviderError && error.code === "UNKNOWN_PROVIDER",
   );
 });
+
+test("date filters reject malformed dates before any provider network request", async () => {
+  await assert.rejects(
+    fetchProviderData(
+      { TOKENOMIST_API_KEY: "configured" },
+      "TOKENOMIST",
+      "upcoming_unlocks",
+      new URLSearchParams("start=2026-99-99"),
+    ),
+    (error: unknown) => error instanceof DataProviderError && error.code === "INVALID_DATE",
+  );
+  await assert.rejects(
+    fetchProviderData(
+      { COINMARKETCAL_API_KEY: "configured" },
+      "COINMARKETCAL",
+      "events",
+      new URLSearchParams("from=not-a-date"),
+    ),
+    (error: unknown) => error instanceof DataProviderError && error.code === "INVALID_DATE",
+  );
+});
