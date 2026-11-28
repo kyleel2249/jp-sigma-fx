@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
+import { syncInstrumentCatalog, type MarketVenue } from "./market-instruments.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
@@ -9,7 +10,6 @@ import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execu
 import { loadTestnetContractRules } from "./testnet-contracts.js";
 export { MarketFeedCoordinator };
 
-const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
 interface Env extends LlmEnv, DataEnv, LiveExchangeEnv {
@@ -418,9 +418,13 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
     const question = typeof body.question === "string" ? body.question.trim().slice(0, 1200) : undefined;
     if (!["MARKET_REVIEW", "STRATEGY_REVIEW", "RISK_REVIEW"].includes(String(task)) ||
-        !ALLOWED_VENUES.has(venue) || !ALLOWED_MARKET_SYMBOLS.has(symbol)) {
+        !ALLOWED_VENUES.has(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) {
       return json({ error: "invalid_analysis_request" }, 400);
     }
+    const listedInstrument = await env.DB.prepare(
+      "SELECT 1 AS listed FROM market_instruments WHERE venue=? AND symbol=? AND ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal'))",
+    ).bind(venue, symbol).first();
+    if (!listedInstrument) return json({ error: "unsupported_or_inactive_instrument" }, 400);
     const usage = await env.DB.prepare(
       "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
     ).bind(uid).first<{ used: number }>();
@@ -547,11 +551,15 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     try { body = await request.json() as Record<string, unknown>; }
     catch { return json({ error: "invalid_json" }, 400); }
     if (typeof body.clientOrderId !== "string" || body.clientOrderId.length < 8 || body.clientOrderId.length > 128 ||
-        typeof body.symbol !== "string" || !ALLOWED_MARKET_SYMBOLS.has(body.symbol.toUpperCase()) ||
+        typeof body.symbol !== "string" || !/^[A-Z0-9]{2,40}USDT$/.test(body.symbol.toUpperCase()) ||
         typeof body.venue !== "string" || !ALLOWED_VENUES.has(body.venue.toUpperCase()) ||
         (body.side !== "BUY" && body.side !== "SELL")) {
       return json({ error: "invalid_order_request" }, 400);
     }
+    const listedInstrument = await env.DB.prepare(
+      "SELECT 1 AS listed FROM market_instruments WHERE venue=? AND symbol=? AND ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal'))",
+    ).bind(body.venue.toUpperCase(), body.symbol.toUpperCase()).first();
+    if (!listedInstrument) return json({ error: "unsupported_or_inactive_instrument" }, 400);
     try {
       const quantityI = parseScaled(body.quantity, "quantity");
       const stopPriceI = parseScaled(body.stopPrice, "stopPrice");
@@ -597,23 +605,104 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     return json({ positions: result.results, monetaryScale: 10_000_000_000 });
   }
 
+  if (url.pathname === "/v1/market/instruments" && request.method === "GET") {
+    const syncRows = await env.DB.prepare("SELECT venue,synced_at,instrument_count,last_error FROM market_catalog_sync ORDER BY venue").all();
+    const syncByVenue = new Map(syncRows.results.map((row) => [String(row.venue), row]));
+    for (const venue of ["BINANCE", "BITGET"] as const) {
+      const last = syncByVenue.get(venue);
+      const age = last ? Date.now() - Date.parse(String(last.synced_at)) : Number.POSITIVE_INFINITY;
+      if (!last || !Number.isFinite(age) || age > 6 * 60 * 60 * 1000) {
+        try { await syncInstrumentCatalog(env.DB, venue); }
+        catch (error) {
+          await env.DB.prepare("INSERT INTO market_catalog_sync(venue,synced_at,instrument_count,last_error) VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,?) ON CONFLICT(venue) DO UPDATE SET last_error=excluded.last_error")
+            .bind(venue, error instanceof Error ? error.message.slice(0,120) : "CATALOG_SYNC_FAILED").run();
+        }
+      }
+    }
+    const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
+    if (venue && !ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
+    const search = (url.searchParams.get("search") ?? "").trim().toUpperCase().slice(0,32);
+    const status = (url.searchParams.get("status") ?? "TRADABLE").toUpperCase();
+    const limit = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get("limit") ?? "500",10) || 500));
+    const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") ?? "0",10) || 0);
+    const filters = [
+      ...(venue ? ["venue=?"] : []),
+      ...(search ? ["(symbol LIKE ? OR base_asset LIKE ?)"] : []),
+      ...(status === "TRADABLE" ? ["((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal'))"] : []),
+    ];
+    const params: (string|number)[] = [];
+    if (venue) params.push(venue);
+    if (search) params.push("%"+search+"%","%"+search+"%");
+    const where = filters.length ? " WHERE "+filters.join(" AND ") : "";
+    const result = await env.DB.prepare(
+      "SELECT i.venue,i.symbol,i.base_asset AS baseAsset,i.quote_asset AS quoteAsset,i.contract_type AS contractType,i.status,i.quantity_step AS quantityStep,i.minimum_quantity AS minimumQuantity,i.maximum_quantity AS maximumQuantity,i.price_tick AS priceTick,i.minimum_notional AS minimumNotional,i.maximum_leverage AS maximumLeverage,i.synced_at AS syncedAt,CASE WHEN w.enabled=1 THEN 1 ELSE 0 END AS selected FROM market_instruments i LEFT JOIN market_watchlist w ON w.uid=? AND w.venue=i.venue AND w.symbol=i.symbol"+where+" ORDER BY i.venue,i.symbol LIMIT ? OFFSET ?",
+    ).bind(uid,...params,limit,offset).all();
+    const counts = await env.DB.prepare(
+      "SELECT venue,COUNT(*) AS total,SUM(CASE WHEN (venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal') THEN 1 ELSE 0 END) AS tradable FROM market_instruments GROUP BY venue",
+    ).all();
+    const sync = await env.DB.prepare("SELECT venue,synced_at,instrument_count,last_error FROM market_catalog_sync ORDER BY venue").all();
+    return json({ instruments: result.results, counts: counts.results, sync: sync.results, limit, offset, statusFilter: status });
+  }
+
+  if (url.pathname === "/v1/market/watchlist" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT w.venue,w.symbol,w.enabled,i.base_asset AS baseAsset,i.status,i.quantity_step AS quantityStep,i.price_tick AS priceTick FROM market_watchlist w JOIN market_instruments i ON i.venue=w.venue AND i.symbol=w.symbol WHERE w.uid=? AND w.enabled=1 ORDER BY w.venue,w.symbol",
+    ).bind(uid).all();
+    return json({ watchlist: result.results, maxPerUser: 3 });
+  }
+
+  if (url.pathname === "/v1/market/watchlist" && request.method === "POST") {
+    let body: { venue?: unknown; symbol?: unknown; enabled?: unknown };
+    try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" },400); }
+    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
+    const enabled = body.enabled !== false;
+    if (!ALLOWED_VENUES.has(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error:"invalid_market_selection" },400);
+    if (enabled) {
+      const instrument = await env.DB.prepare(
+        "SELECT status FROM market_instruments WHERE venue=? AND symbol=?",
+      ).bind(venue,symbol).first<{status:string}>();
+      const tradable = instrument && (venue === "BINANCE" ? instrument.status === "TRADING" : instrument.status === "normal");
+      if (!tradable) return json({ error:"instrument_not_tradable" },422);
+      const own = await env.DB.prepare("SELECT COUNT(*) AS count FROM market_watchlist WHERE uid=? AND enabled=1").bind(uid).first<{count:number}>();
+      const existing = await env.DB.prepare("SELECT enabled FROM market_watchlist WHERE uid=? AND venue=? AND symbol=?").bind(uid,venue,symbol).first<{enabled:number}>();
+      if (!existing?.enabled && (own?.count ?? 0) >= 3) return json({ error:"WATCHLIST_LIMIT_REACHED",limit:3 },409);
+      const global = await env.DB.prepare("SELECT COUNT(DISTINCT symbol) AS count FROM market_watchlist WHERE venue=? AND enabled=1 AND symbol<>?").bind(venue,symbol).first<{count:number}>();
+      if (!existing?.enabled && (global?.count ?? 0) >= 8) return json({ error:"VENUE_SUBSCRIPTION_CAP_REACHED",limit:8 },409);
+      await env.DB.prepare(
+        "INSERT INTO market_watchlist(uid,venue,symbol,enabled) VALUES(?,?,?,1) ON CONFLICT(uid,venue,symbol) DO UPDATE SET enabled=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+      ).bind(uid,venue,symbol).run();
+    } else {
+      await env.DB.prepare("UPDATE market_watchlist SET enabled=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=? AND symbol=?")
+        .bind(uid,venue,symbol).run();
+    }
+    const id = env.MARKET_FEED.idFromName("primary");
+    const feedStatus = await env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure");
+    const watchlist = await env.DB.prepare("SELECT venue,symbol FROM market_watchlist WHERE uid=? AND enabled=1 ORDER BY venue,symbol").bind(uid).all();
+    return json({ updated:true, venue, symbol, enabled, watchlist:watchlist.results, feedSyncRequested:feedStatus.ok });
+  }
+
   if (url.pathname === "/v1/market/snapshot" && request.method === "GET") {
+    const selected = await env.DB.prepare(
+      "SELECT venue,symbol FROM market_watchlist WHERE uid=? AND enabled=1 ORDER BY venue,symbol",
+    ).bind(uid).all<{venue:string;symbol:string}>();
+    const expected = selected.results.length ? selected.results : [
+      ...SUPPORTED_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}]),
+    ];
     const result = await env.DB.prepare(
       "SELECT provider,symbol,event_time,received_at FROM (SELECT provider,symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
     ).all<{ provider: string; symbol: string; event_time: string }>();
     const ticks = result.results.map((tick) => ({ ...tick, ageMs: Date.now() - Date.parse(tick.event_time) }));
-    const expected = [...ALLOWED_VENUES].flatMap((venue) => [...ALLOWED_MARKET_SYMBOLS].map((symbol) => ({ venue, symbol })));
-    const feeds = expected.map(({ venue, symbol }) => {
+    const feeds = expected.map(({venue,symbol}) => {
       const tick = ticks.find((item) => item.provider === venue && item.symbol === symbol);
-      return { venue, symbol, status: tick && Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 15_000 ? "FRESH" : "STALE_OR_MISSING", ageMs: tick?.ageMs ?? null };
+      return { venue, symbol, status: tick && Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 45_000 ? "FRESH" : "STALE_OR_MISSING", ageMs: tick?.ageMs ?? null };
     });
     return json({
       provider: "BINANCE_BITGET_WEBSOCKETS",
-      connected: feeds.every((feed) => feed.status === "FRESH"),
-      feeds,
-      ticks,
+      connected: feeds.length > 0 && feeds.every((feed) => feed.status === "FRESH"),
+      feeds, ticks: ticks.filter((tick) => expected.some((item) => item.venue === tick.provider && item.symbol === tick.symbol)),
       pricesHidden: true,
-      note: "Market prices are not exposed by this endpoint; use a data source whose license permits display in the app.",
+      note: "Quotes are synced for selected perpetual pairs. Select up to three pairs; quote persistence is throttled to protect the free-tier database.",
     });
   }
 
@@ -637,8 +726,21 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const id = env.MARKET_FEED.idFromName("primary");
-    ctx.waitUntil(env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure"));
+    ctx.waitUntil((async () => {
+      for (const venue of ["BINANCE", "BITGET"] as const) {
+        const last = await env.DB.prepare("SELECT synced_at FROM market_catalog_sync WHERE venue=?").bind(venue).first<{synced_at:string}>();
+        const age = last ? Date.now() - Date.parse(last.synced_at) : Number.POSITIVE_INFINITY;
+        if (!last || !Number.isFinite(age) || age > 6 * 60 * 60 * 1000) {
+          try { await syncInstrumentCatalog(env.DB, venue); }
+          catch (error) {
+            await env.DB.prepare("INSERT INTO market_catalog_sync(venue,synced_at,instrument_count,last_error) VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),0,?) ON CONFLICT(venue) DO UPDATE SET last_error=excluded.last_error")
+              .bind(venue,error instanceof Error ? error.message.slice(0,120) : "CATALOG_SYNC_FAILED").run();
+          }
+        }
+      }
+      const id = env.MARKET_FEED.idFromName("primary");
+      await env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure");
+    })());
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
