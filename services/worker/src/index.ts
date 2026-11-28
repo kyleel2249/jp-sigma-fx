@@ -234,6 +234,9 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       "UPDATE live_exchange_connections SET connected=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=?",
     ).bind(uid, venue).run();
     await env.DB.prepare(
+      "UPDATE live_trading_authorizations SET authorized=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=?",
+    ).bind(uid, venue).run();
+    await env.DB.prepare(
       "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)",
     ).bind(uid, uid, "LIVE_EXCHANGE_DISCONNECTED", JSON.stringify({ venue })).run();
     return json({ disconnected: true, venue, note: "App connection disabled. Revoke or rotate exchange API keys separately at the exchange." });
