@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import {requirePool} from '../db/pool.js';
 import {ensureAccount} from '../controls/store.js';
 import {runAgentCycle} from './orchestrator.js';
