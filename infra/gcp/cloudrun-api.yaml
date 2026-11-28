@@ -21,6 +21,8 @@ spec:
               value: jp-sigma-fx
             - name: MARKET_DATA_PROVIDER
               value: twelvedata
+            - name: PGSSL
+              value: disable
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
