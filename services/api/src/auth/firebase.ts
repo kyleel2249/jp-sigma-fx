@@ -16,8 +16,8 @@ export async function authenticate(req:FastifyRequest,reply:FastifyReply){
  if(!header?.startsWith('Bearer ')){return reply.code(401).send({error:'unauthorized'})}
  try{
   const decoded=await authApp().auth().verifyIdToken(header.slice(7),true);
-  if(!decoded.uid||decoded.disabled===true)return reply.code(401).send({error:'unauthorized'});
-  req.principal={uid:decoded.uid,...(decoded.email?{email:decoded.email}:{}),claims:decoded as Record<string,unknown>};
+  if(!decoded.uid)return reply.code(401).send({error:'unauthorized'});
+  req.principal={uid:decoded.uid,...(decoded.email?{email:decoded.email}:{}),claims:decoded as unknown as Record<string,unknown>};
  }catch{return reply.code(401).send({error:'invalid_token'})}
 }
 export function requirePrincipal(req:FastifyRequest):Principal{
