@@ -6,46 +6,65 @@ JP SIGMA FX must run without enabling Google Cloud billing or attaching a paymen
 
 Keep Firebase Authentication on the Spark plan for email/password identity. The Android app continues to obtain Firebase ID tokens; privileged credentials must never be shipped in the APK.
 
-## Existing implementation facts
-
-The current backend is a Node.js 22 Fastify service. It uses `firebase-admin` with Application Default Credentials, the `pg` Pool API, PostgreSQL transactions/advisory locks, and a long-lived Twelve Data WebSocket worker. The Cloud Run YAML files describe paid/usage-billed infrastructure. These pieces are not directly deployable as Cloudflare Workers.
-
-The financial engine must not be replaced by a thin demo mock. Preserve deterministic risk checks, idempotent order submission, transactional ledger updates, audit events, global controls, emergency stop, and protective position management.
-
-## Target free-tier architecture (subject to account eligibility and current quotas)
+## Target free-tier architecture
 
 - Firebase Authentication Spark: identity only.
-- Cloudflare Workers: HTTP API and bounded scheduled agent execution.
-- Cloudflare D1: transactional SQLite ledger and control state. The `jp-sigma-fx-ledger` database has been created on the user's Workers Free account; its ID is configured in `services/worker/wrangler.jsonc`.
-- Cloudflare Cron Triggers: bounded agent cycles; no per-minute perpetual polling assumption until free-plan limits and workload are tested.
-- Cloudflare Worker secrets: server-side Twelve Data key and Firebase verification configuration.
-- Twelve Data Basic currently lists 8 API credits/minute and 800/day; its Basic usage is described as internal non-display. Treat it as an internal signal input only unless a separate license explicitly permits app display. Do not expose Basic-plan prices in the app, assume WebSocket access is perpetual, or claim continuous streaming. A five-minute polling design for two symbols would use about 576 symbol credits/day before retries/usage checks; it is not tick-level scalping data.
-- Expo/React Native Android app remains the client.
+- Cloudflare Workers: authenticated API and one-minute connection-recovery trigger.
+- Cloudflare D1: financial ledger, controls, and bounded market-tick history.
+- One SQLite-backed Cloudflare Durable Object: maintains public WebSocket connections to Binance USDⓈ-M Futures and Bitget USDT-M Futures.
+- Android app remains the client. Exchange market prices are not exposed by the API until display licensing is confirmed.
 
-## Mandatory migration work before deployment
+## Perpetual futures watchlist
 
-1. Create a separate Worker-compatible API entrypoint (Fetch/Hono or native module); do not attempt to run Fastify's Node HTTP listener inside Workers.
-2. Replace Firebase Admin SDK ADC verification with a Worker-compatible Firebase ID-token verifier. The initial Worker verifies RS256 signature, issuer, audience, expiry, issue time and subject using Google's cached signing keys. **Firebase token revocation and disabled-user status are not yet checked**; a server-side revocation/disabled-user policy is required before production release.
-3. Port every PostgreSQL query to D1 prepared statements. Replace PostgreSQL-specific types, partial indexes, advisory locks, JSONB, BIGSERIAL, UUID handling, and transaction patterns with tested SQLite equivalents.
-4. Preserve transactional invariants for order idempotency, balance/ledger/position writes, risk checks, and global controls. Use D1 batch/transaction semantics and concurrency tests; never emulate atomicity with separate unprotected writes.
-5. Implement scheduled market-data polling with provider quota accounting, stale-data rejection, and bounded symbols. Ensure protective exits are not falsely reported as continuously monitored between cron runs.
-6. Adapt mobile API configuration and response contracts only after Worker routes pass integration tests.
-7. Add CI checks for Worker typecheck, unit tests, migration tests, API integration tests, and a no-secrets scan.
-8. Deploy only after the user has connected Cloudflare and explicitly approved any external service account setup. Do not ask for Google Cloud billing.
+Only these contracts are permitted, on both venues:
+
+- `XAUTUSDT`
+- `BTCUSDT`
+- `SOPHUSDT`
+
+The exchange feeds are separate. Tick lookup, demo order simulation, and open-position uniqueness are scoped by both venue and symbol. Unsupported symbols and venues are rejected by the API.
+
+## Market feed implementation
+
+- Binance: combined USDⓈ-M Futures `@ticker` streams routed through `wss://fstream.binance.com/market/stream`.
+- Bitget: public V2 WebSocket `ticker` channel for `USDT-FUTURES`.
+- The Durable Object accepts only the three-symbol allowlist, validates positive decimal prices, validates bid/ask ordering and exchange event timestamps, and rejects data older than 15 seconds or more than 5 seconds in the future.
+- To protect D1 free-tier write quotas, persisted snapshots are throttled to at most one per venue/symbol every 6 seconds. This is not a full tick-by-tick archive.
+- A one-minute Cron Trigger asks the Durable Object to ensure both connections exist. WebSocket close/error events trigger bounded reconnect attempts.
+- The market snapshot API reports freshness independently for all six venue/symbol combinations. Prices remain hidden.
+- Demo order entry and close operations select the exact venue and symbol feed. Stale or missing data rejects the operation.
+- All execution remains DEMO-only. No exchange order endpoints, API trading keys, or live orders are implemented.
+
+## Free-tier resource guardrails
+
+Cloudflare's published Workers Free limits currently include 100,000 requests/day and 10 ms CPU per Cron invocation. Durable Objects on Workers Free have 100,000 requests/day and 13,000 GB-seconds/day; D1 free quotas also cap daily writes. The persistent WebSocket design is intentionally a single Durable Object with two outbound exchange connections.
+
+The feed's estimated usage is workload-dependent. Bitget's ticker channel can push on market changes as frequently as 200 ms; Binance ticker streams update about once per second. Durable Object WebSocket message billing is reduced by a 20:1 factor, but bursty markets can still approach the daily request allowance. The single always-connected Durable Object also consumes duration budget while active. D1 writes are throttled to a maximum theoretical 86,400 rows/day (six venue/symbol streams, one write per six seconds), before downtime or rejected messages.
+
+These are estimates, not a guarantee that the feed will remain online indefinitely within the Free allowance. If Cloudflare rejects requests after a free quota is reached, the feed must fail closed and trading must remain disabled. Do not upgrade plans or enable billing to compensate.
+
+## Mandatory remaining work before deployment
+
+1. Run Worker typecheck, unit tests, and migration validation in CI.
+2. Inspect the full PR diff and resolve any test or type failures.
+3. Apply D1 migration `0002_exchange_market_feeds` only after explicit user approval.
+4. Deploy the Worker and Durable Object only after explicit user approval; verify both exchange feeds and all six market snapshots before enabling demo trading.
+5. Add a production-grade reconnect/uptime monitor and integration tests against mocked exchange frames.
+6. Resolve Firebase token revocation and disabled-user enforcement before production release.
+7. Do not remove the legacy Fastify/PostgreSQL service until parity testing is complete.
 
 ## Safety and operational boundaries
 
 - Demo-only execution remains mandatory; no exchange order adapter or live execution.
-- No claims of 24/7 surveillance or uninterrupted execution on free tiers.
+- No claim of 24/7 surveillance, uninterrupted uptime, or guaranteed free-tier headroom.
 - No automatic creation of paid services.
-- Do not remove the existing GCP implementation until the replacement passes parity tests. Keep GCP manifests clearly marked legacy/non-free.
-- Never store provider keys in GitHub source, Expo public variables, app bundles, or chat messages.
+- Never store exchange credentials in source, app bundles, or chat. Public market-data streams do not require private trading keys.
+- No Cloudflare D1 migration or Worker deployment has been performed by this PR.
 
 ## Current status
 
-- Cloudflare Workers Free account confirmed; D1 database `jp-sigma-fx-ledger` created and its ID added to `services/worker/wrangler.jsonc`.
-- Initial D1 schema committed at `services/worker/migrations/0001_initial.sql`; it has **not** been applied remotely.
-- Worker now exposes health/readiness checks plus Firebase RS256 ID-token verification, per-user D1 account initialization, profile/controls reads, global and per-strategy switches, emergency-stop activation, and guarded emergency-stop clearing. Control transitions use D1 batch transactions.
-- A D1-compatible deterministic risk module has been ported to BigInt/integer-scaled arithmetic with conservative rounding and 12 unit-test cases. The risk module was independently TypeScript-compiled and 12 matching assertions passed locally. Worker CI has been added to typecheck the full Worker and run the committed tests; a GitHub Actions result has not yet been observed.
-- The Worker now includes an authenticated demo-order submission path with idempotency, stale-tick checks, integer-scaled risk validation, simulated spread/slippage/fees, optimistic account-state concurrency checks, and D1-batched order/position/ledger/audit writes. Read-only demo order/position and market snapshot routes are present. Idempotent demo position closing and settlement accounting are now implemented as well. Market-data ingestion, scheduled agents, Firebase revocation/disabled-user enforcement, and full end-to-end D1 integration tests remain outstanding; demo orders and closes cannot succeed until fresh ticks are ingested.
-- No Worker has been deployed and no application traffic has been migrated. A repository commit is not a deployment or operational-readiness claim.
+- Cloudflare Workers Free account confirmed; D1 database `jp-sigma-fx-ledger` created and its ID is configured.
+- Initial D1 schema `0001` is committed but has not been applied remotely.
+- This change adds the Binance and Bitget public market-feed coordinator, fixed three-contract allowlist, venue-specific tick selection, per-venue snapshot status, a one-minute connection recovery trigger, and D1 migration `0002` for venue-specific position uniqueness.
+- The Durable Object and D1 migration are not active until their respective deployment/migration steps are explicitly approved and completed.
+- Firebase revocation/disabled-user enforcement and full end-to-end D1 integration tests remain outstanding.
