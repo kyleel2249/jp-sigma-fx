@@ -1,9 +1,69 @@
 import Fastify from 'fastify';
 import helmet from '@fastify/helmet';
+import {authenticate,requirePrincipal} from './auth/firebase.js';
+import {requirePool,pool} from './db/pool.js';
+import {ensureAccount,getControls,setGlobal,setStrategy,triggerEmergency} from './controls/store.js';
+import {submitDemoOrder,DemoExecutionError} from './demo/simulator.js';
+import {runAgentCycle} from './agents/orchestrator.js';
+import {TwelveDataFeed} from './market/twelvedata.js';
 const app=Fastify({logger:true,trustProxy:true,bodyLimit:65536});
-const port=Number(process.env.PORT??8080),host=process.env.HOST??'0.0.0.0',version=process.env.APP_VERSION??'0.1.0';
+const port=Number(process.env.PORT??8080),host=process.env.HOST??'0.0.0.0',version=process.env.APP_VERSION??'0.2.0';
 await app.register(helmet,{contentSecurityPolicy:false});
-app.get('/health',async()=>({status:'ok' as const,service:'jp-sigma-api',version,timestamp:new Date().toISOString()}));
-app.get('/ready',async(_request,reply)=>reply.code(503).send({status:'not_ready',reason:'Authentication and durable persistence adapters are not configured'}));
-app.setNotFoundHandler(async(_request,reply)=>reply.code(404).send({error:'not_found'}));
+app.get('/health',async()=>({status:'ok',service:'jp-sigma-api',version,timestamp:new Date().toISOString()}));
+app.get('/ready',async(_req,reply)=>{
+ if(!pool)return reply.code(503).send({status:'not_ready',reason:'DATABASE_URL is not configured'});
+ try{await pool.query('SELECT 1');return {status:'ready',database:'connected',timestamp:new Date().toISOString()}}
+ catch{return reply.code(503).send({status:'not_ready',reason:'Database connection failed'})}
+});
+app.addHook('preHandler',async(req,reply)=>{
+ if(req.url==='/health'||req.url==='/ready')return;
+ await authenticate(req,reply);if(reply.sent)return;
+ const p=requirePrincipal(req);
+ try{await ensureAccount(p.uid,p.email)}catch(e){req.log.error(e);return reply.code(503).send({error:'account_initialization_failed'})}
+});
+app.get('/v1/me',async req=>{const p=requirePrincipal(req);return {uid:p.uid,email:p.email??null,mode:'DEMO'}});
+app.get('/v1/controls',async req=>getControls(requirePrincipal(req).uid));
+app.put('/v1/controls/global',async(req,reply)=>{
+ const b=req.body as {enabled?:unknown;reason?:unknown};
+ if(typeof b?.enabled!=='boolean')return reply.code(400).send({error:'enabled_must_be_boolean'});
+ try{return {control:await setGlobal(requirePrincipal(req).uid,b.enabled,String(b.reason??'user_request').slice(0,200))}}
+ catch(e){if(e instanceof Error&&e.message==='EMERGENCY_STOP_ACTIVE')return reply.code(423).send({error:e.message});throw e}
+});
+app.put('/v1/controls/strategies/:id',async(req,reply)=>{
+ const b=req.body as {enabled?:unknown},id=(req.params as {id:string}).id;
+ if(typeof b?.enabled!=='boolean')return reply.code(400).send({error:'enabled_must_be_boolean'});
+ try{return {strategy:await setStrategy(requirePrincipal(req).uid,id,b.enabled)}}
+ catch(e){if(e instanceof Error&&e.message==='UNKNOWN_STRATEGY')return reply.code(404).send({error:e.message});throw e}
+});
+app.post('/v1/controls/emergency-stop',async req=>{
+ const b=(req.body??{}) as {reason?:string};
+ return {control:await triggerEmergency(requirePrincipal(req).uid,String(b.reason??'emergency_stop').slice(0,200))};
+});
+app.post('/v1/controls/emergency-stop/clear',async(req,reply)=>{
+ const p=requirePrincipal(req);if(p.claims.platformAdmin!==true)return reply.code(403).send({error:'platform_admin_required'});
+ const db=requirePool(),c=await db.connect();
+ try{await c.query('BEGIN');
+ const r=await c.query("UPDATE global_controls SET emergency_stop=false,enabled=false,reason='emergency_stop_cleared_activation_still_required',version=version+1,updated_at=now() WHERE uid=$1 RETURNING *",[p.uid]);
+ await c.query('UPDATE strategy_controls SET enabled=false,updated_at=now() WHERE uid=$1',[p.uid]);
+ await c.query("INSERT INTO audit_events(uid,actor_uid,event_type,details) VALUES($1,$1,'EMERGENCY_STOP_CLEARED',$2::jsonb)",[p.uid,JSON.stringify({version:r.rows[0]?.version})]);
+ await c.query('COMMIT');return {control:r.rows[0],activationRequired:true}
+ }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
+});
+app.post('/v1/demo/orders',async(req,reply)=>{
+ const b=req.body as Record<string,unknown>;
+ if(typeof b?.clientOrderId!=='string'||b.clientOrderId.length<8||b.clientOrderId.length>128||typeof b.symbol!=='string'||!/^[A-Z0-9_./:-]{2,32}$/i.test(b.symbol)||!['BUY','SELL'].includes(String(b.side))||typeof b.quantity!=='number'||!Number.isFinite(b.quantity)||b.quantity<=0||typeof b.stopPrice!=='number'||!Number.isFinite(b.stopPrice)||b.stopPrice<=0)
+ return reply.code(400).send({error:'invalid_order_request'});
+ try{return await submitDemoOrder(requirePrincipal(req).uid,{clientOrderId:b.clientOrderId,symbol:b.symbol.toUpperCase(),side:b.side as 'BUY'|'SELL',quantity:b.quantity,stopPrice:b.stopPrice,venue:typeof b.venue==='string'?b.venue:'TwelveData-Sim'})}
+ catch(e){if(e instanceof DemoExecutionError)return reply.code(422).send({error:e.code,reason:e.message});throw e}
+});
+app.post('/v1/agents/cycle',async req=>runAgentCycle(requirePrincipal(req).uid));
+app.get('/v1/market/snapshot',async()=>{
+ const db=requirePool(),r=await db.query('SELECT DISTINCT ON(symbol) symbol,price,bid,ask,event_time,received_at FROM market_ticks ORDER BY symbol,event_time DESC');
+ return {provider:process.env.TWELVEDATA_API_KEY?'twelvedata':'not_configured',ticks:r.rows};
+});
+app.setNotFoundHandler(async(_req,reply)=>reply.code(404).send({error:'not_found'}));
+let feed:TwelveDataFeed|undefined;
+if(process.env.TWELVEDATA_API_KEY&&process.env.MARKET_SYMBOLS){feed=new TwelveDataFeed(process.env.MARKET_SYMBOLS.split(',').map(s=>s.trim()).filter(Boolean));try{feed.start()}catch(e){app.log.error(e)}}
+const shutdown=async()=>{feed?.stop();await app.close();if(pool)await pool.end();process.exit(0)};
+process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
 try{await app.listen({port,host})}catch(error){app.log.error(error);process.exit(1)}
