@@ -107,6 +107,28 @@ async function bitgetRequest(
   return data;
 }
 
+function assertBinanceProtection(
+  response: Record<string, unknown>,
+  expected: { clientAlgoId: string; symbol: string; side: string; orderType: string; triggerPrice: string },
+): void {
+  const algoId = response.algoId;
+  const validId = (typeof algoId === "number" && Number.isSafeInteger(algoId) && algoId > 0)
+    || (typeof algoId === "string" && /^[1-9][0-9]*$/.test(algoId));
+  if (
+    !validId
+    || response.algoStatus !== "NEW"
+    || response.clientAlgoId !== expected.clientAlgoId
+    || response.symbol !== expected.symbol
+    || response.side !== expected.side
+    || response.orderType !== expected.orderType
+    || response.triggerPrice !== expected.triggerPrice
+    || response.algoType !== "CONDITIONAL"
+    || response.positionSide !== "BOTH"
+  ) {
+    throw new TestnetAdapterError("PROTECTION_NOT_CONFIRMED", "Binance did not return a matching, newly accepted conditional protective order.", true);
+  }
+}
+
 async function submitBinance(env: LiveExchangeEnv, input: TestnetOrderInput, fetcher: Fetcher): Promise<TestnetOrderResult> {
   const mode = await binanceRequest(env, "/fapi/v1/positionSide/dual", "GET", {}, fetcher);
   if (mode.dualSidePosition !== false) throw new TestnetAdapterError("UNSUPPORTED_POSITION_MODE", "Binance must be explicitly configured in One-way Mode. The adapter will not change account settings.");
@@ -125,11 +147,23 @@ async function submitBinance(env: LiveExchangeEnv, input: TestnetOrderInput, fet
     workingType: "MARK_PRICE", clientAlgoId: (input.clientOrderId + "SL").slice(0,36),
   };
   try {
-    await binanceRequest(env, "/fapi/v1/algoOrder", "POST", common, fetcher);
-    await binanceRequest(env, "/fapi/v1/algoOrder", "POST", {
-      ...common, type: "TAKE_PROFIT_MARKET", triggerPrice: input.takeProfitPrice,
-      clientAlgoId: (input.clientOrderId + "TP").slice(0,36),
+    const stopClientAlgoId = (input.clientOrderId.slice(0, 33) + "SL").slice(0, 36);
+    const takeProfitClientAlgoId = (input.clientOrderId.slice(0, 33) + "TP").slice(0, 36);
+    const stop = await binanceRequest(env, "/fapi/v1/algoOrder", "POST", {
+      ...common, clientAlgoId: stopClientAlgoId,
     }, fetcher);
+    assertBinanceProtection(stop, {
+      clientAlgoId: stopClientAlgoId, symbol: input.symbol, side: exitSide,
+      orderType: "STOP_MARKET", triggerPrice: input.stopPrice,
+    });
+    const takeProfit = await binanceRequest(env, "/fapi/v1/algoOrder", "POST", {
+      ...common, type: "TAKE_PROFIT_MARKET", triggerPrice: input.takeProfitPrice,
+      clientAlgoId: takeProfitClientAlgoId,
+    }, fetcher);
+    assertBinanceProtection(takeProfit, {
+      clientAlgoId: takeProfitClientAlgoId, symbol: input.symbol, side: exitSide,
+      orderType: "TAKE_PROFIT_MARKET", triggerPrice: input.takeProfitPrice,
+    });
   } catch {
     throw new TestnetAdapterError("PROTECTION_NOT_CONFIRMED", "The entry was accepted but both protective exits were not confirmed. The position requires immediate reconciliation and emergency close.", true);
   }
