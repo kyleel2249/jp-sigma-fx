@@ -2,46 +2,76 @@
 
 Standalone Android-first, demo-first AI-assisted scalping platform.
 
-## Current status: foundation scaffold
-Includes an Expo/React Native mobile shell, shared TypeScript contracts, a minimal Fastify API health service, initial Firebase security defaults, Cloud Run container definition and GitHub Actions type-check workflow.
+## Current implementation status
 
-**Not a live trading system yet.** Market data, authentication, durable ledger, strategy execution, exchange adapters and demo simulation are not connected. Mobile control switches are local previews only. Live trading is intentionally unavailable.
+The repository now contains:
+- Expo / React Native Android app with Firebase email/password sign-in and persistent auth storage.
+- Authenticated Fastify API that verifies Firebase ID tokens and checks revocation.
+- PostgreSQL schema for users, account state, global/strategy controls, risk limits, market ticks, orders, positions, ledger entries and audit events.
+- Deterministic risk engine with unit tests.
+- Demo execution with idempotency keys, simulated spread/slippage/fees, stop-loss/take-profit, position close and persistent accounting.
+- Twelve Data read-only WebSocket market-data worker with tick persistence and reconnect handling.
+- Four deterministic starter agents: trend, momentum, volatility and scalping.
+- Scheduled Cloud Run agent job definition, global deactivation and latched emergency stop.
+- GitHub Actions type-check and unit-test workflow.
+
+**Important:** source implementation is not the same as a deployed operational service. Firebase Authentication, Cloud SQL, Secret Manager, Cloud Run, Twelve Data credentials and Cloud Scheduler still require project configuration and deployment. No APK has been built. Live exchange execution is not implemented or enabled.
 
 ## Stack
 - React Native + Expo + TypeScript (Android package: `com.jpsigmafx.app`)
 - Fastify API on Node.js 22
 - Firebase project identifier: `jp-sigma-fx`
-- Google Cloud Run deployment target (not deployed)
-- Firestore deny-all baseline rules
+- PostgreSQL / Cloud SQL for authoritative financial state
+- Cloud Run API, market-data service and scheduled agent job
+- Twelve Data read-only streaming prices
 
-## Getting started
-Requirements: Node.js 22, npm 10+, Android Studio/Android SDK for local Android builds.
+## Local development
+Requirements: Node.js 22, npm 10+, Android Studio/Android SDK.
 
 ```bash
 npm install
 cp .env.example apps/mobile/.env
+# Fill in Firebase public config and API URL in apps/mobile/.env
 npm run dev:mobile
 ```
 
-Run API locally:
+For Android emulator API access, use `http://10.0.2.2:8080` as the API URL. For a physical device, use a reachable HTTPS or LAN URL.
+
+API development:
 
 ```bash
+cp services/api/.env.example services/api/.env
 npm run dev:api
-# GET http://localhost:8080/health
-# GET http://localhost:8080/ready (503 until dependencies are configured)
 ```
 
-## Security
-Only public Firebase identifiers belong in Expo configuration. Never put exchange keys, service-account JSON, private keys or privileged tokens in the mobile app, Git history or `EXPO_PUBLIC_*` variables. Store server credentials in Google Secret Manager. Firestore rules intentionally deny all client reads/writes until reviewed owner-scoped policies are added.
+Run checks:
 
-## Implementation sequence
-1. Identity, App Check and server authorization.
-2. PostgreSQL schema and transactional financial ledger.
-3. Market-data adapters with freshness, sequence and cross-venue checks.
-4. Isolated realistic demo simulator.
-5. Deterministic risk engine and strategy governance.
-6. Idempotent execution, reconciliation and recovery.
-7. Exchange sandbox adapters and independent safety verification.
-8. Live mode only after all release gates pass.
+```bash
+npm run typecheck
+npm test
+```
 
-See [architecture](docs/ARCHITECTURE.md) for trust boundaries and execution safeguards.
+Apply database schema after PostgreSQL is provisioned:
+
+```bash
+npm run build
+npm run migrate
+```
+
+## Configuration
+- Enable Email/Password in Firebase Authentication and provide the public Firebase app config to the Android build.
+- Configure Cloud Run Application Default Credentials and PostgreSQL DATABASE_URL.
+- Store DATABASE_URL and TWELVEDATA_API_KEY in Google Secret Manager.
+- Configure MARKET_SYMBOLS only for symbols enabled by the Twelve Data subscription.
+- Deploy the API, single-instance market-data service and scheduled agent job using manifests under infra/gcp/.
+
+See [Firebase setup](docs/FIREBASE_SETUP.md), [backend operations](docs/BACKEND_OPERATIONS.md), [architecture](docs/ARCHITECTURE.md) and [release gates](docs/RELEASE_GATES.md).
+
+## Safety and limitations
+- Demo is the only execution mode.
+- Live market data is read-only; the API has no exchange order adapter.
+- Every Demo entry passes deterministic server-side risk checks and rejects stale prices.
+- Global deactivation blocks new entries and disables implemented strategies while protective position management continues.
+- Emergency stop latches and requires a platform-admin claim to clear; clearing never reactivates trading.
+- Four starter agents are implemented. SMC, FVG, order-flow, VWAP and reversal agents remain unavailable until their data and strategies are implemented.
+- Demo fills currently model spread, slippage and fees; full partial fills, funding, latency distributions and exchange-specific execution behavior remain future work.
