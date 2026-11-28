@@ -16,11 +16,9 @@ const IMPLEMENTED = new Set(["trend", "momentum", "volatility", "scalping"]);
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-function firebaseKeys(projectId: string) {
-  return createRemoteJWKSet(
-    new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
-  );
-}
+const FIREBASE_JWKS = createRemoteJWKSet(
+  new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
+);
 
 async function authenticate(request: Request, env: Env): Promise<Principal | Response> {
   const header = request.headers.get("authorization");
@@ -29,7 +27,7 @@ async function authenticate(request: Request, env: Env): Promise<Principal | Res
   if (!projectId) return json({ error: "server_auth_not_configured" }, 503);
 
   try {
-    const { payload } = await jwtVerify(header.slice(7), firebaseKeys(projectId), {
+    const { payload } = await jwtVerify(header.slice(7), FIREBASE_JWKS, {
       algorithms: ["RS256"],
       issuer: `https://securetoken.google.com/${projectId}`,
       audience: projectId,
@@ -102,15 +100,17 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400); }
     if (typeof body.enabled !== "boolean") return json({ error: "enabled_must_be_boolean" }, 400);
     const reason = typeof body.reason === "string" ? body.reason.slice(0, 200) : "user_request";
-    const result = await env.DB.prepare(
-      "UPDATE global_controls SET enabled=?,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND (emergency_stop=0 OR ?=0) RETURNING *",
-    ).bind(body.enabled ? 1 : 0, reason, uid, body.enabled ? 1 : 0).first();
-    if (!result) return json({ error: "EMERGENCY_STOP_ACTIVE" }, 423);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE strategy_controls SET enabled=CASE WHEN ?=1 AND strategy_id IN ('trend','momentum','volatility','scalping') THEN 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=?").bind(body.enabled ? 1 : 0, uid),
-      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
-        .bind(uid, uid, body.enabled ? "GLOBAL_ACTIVATED" : "GLOBAL_DEACTIVATED", JSON.stringify({ reason, version: result.version })),
+    const statements = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE global_controls SET enabled=?,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND (emergency_stop=0 OR ?=0) RETURNING *",
+      ).bind(body.enabled ? 1 : 0, reason, uid, body.enabled ? 1 : 0),
+      env.DB.prepare("UPDATE strategy_controls SET enabled=CASE WHEN ?=1 AND strategy_id IN ('trend','momentum','volatility','scalping') THEN 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=0 AND enabled=?)")
+        .bind(body.enabled ? 1 : 0, uid, uid, body.enabled ? 1 : 0),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=0 AND enabled=?)")
+        .bind(uid, uid, body.enabled ? "GLOBAL_ACTIVATED" : "GLOBAL_DEACTIVATED", JSON.stringify({ reason }), uid, body.enabled ? 1 : 0),
     ]);
+    const result = statements[0]?.results?.[0] as Record<string, unknown> | undefined;
+    if (!result) return json({ error: "EMERGENCY_STOP_ACTIVE" }, 423);
     return json({ control: result });
   }
 
@@ -138,15 +138,16 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     let body: { reason?: unknown } = {};
     try { body = await request.json() as typeof body; } catch { /* empty body is allowed */ }
     const reason = typeof body.reason === "string" ? body.reason.slice(0, 200) : "emergency_stop";
-    const result = await env.DB.prepare(
-      "UPDATE global_controls SET enabled=0,emergency_stop=1,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? RETURNING *",
-    ).bind(reason, uid).first();
-    if (!result) return json({ error: "account_not_initialized" }, 409);
-    await env.DB.batch([
+    const statements = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE global_controls SET enabled=0,emergency_stop=1,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? RETURNING *",
+      ).bind(reason, uid),
       env.DB.prepare("UPDATE strategy_controls SET enabled=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=?").bind(uid),
-      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
-        .bind(uid, uid, "EMERGENCY_STOP_ACTIVATED", JSON.stringify({ reason, version: result.version })),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=1 AND reason=?)")
+        .bind(uid, uid, "EMERGENCY_STOP_ACTIVATED", JSON.stringify({ reason }), uid, reason),
     ]);
+    const result = statements[0]?.results?.[0] as Record<string, unknown> | undefined;
+    if (!result) return json({ error: "account_not_initialized" }, 409);
     return json({ control: result });
   }
 
