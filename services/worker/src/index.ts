@@ -192,7 +192,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     return json({ orders: result.results, monetaryScale: 10_000_000_000 });
   }
 
-  const closeMatch = url.pathname.match(/^\\/v1\\/demo\\/positions\\/([0-9a-f-]{36})\\/close$/i);
+  const closeMatch = url.pathname.match(/^\/v1\/demo\/positions\/([0-9a-f-]{36})\/close$/i);
   if (closeMatch && request.method === "POST") {
     try {
       return json(await closeDemoPosition(env.DB, uid, closeMatch[1]!));
