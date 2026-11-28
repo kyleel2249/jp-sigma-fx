@@ -4,6 +4,7 @@ import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-fee
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
+import { validateTestnetAuthorization } from "./live-authorization.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
@@ -109,6 +110,10 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     const rows = await env.DB.prepare(
       "SELECT venue,environment,connected,last_verified_at,last_error_code,updated_at FROM live_exchange_connections WHERE uid=? ORDER BY venue",
     ).bind(uid).all<Record<string, unknown>>();
+    const authorizations = await env.DB.prepare(
+      "SELECT venue,environment,authorized,expires_at,revoked_at FROM live_trading_authorizations WHERE uid=?",
+    ).bind(uid).all<Record<string, unknown>>();
+    const authorizationByVenue = new Map(authorizations.results.map((row) => [String(row.venue), row]));
     const byVenue = new Map(rows.results.map((row) => [String(row.venue), row]));
     const ownerAllowed = isLiveOwner(env, uid);
     const environment = exchangeEnvironment(env);
@@ -126,6 +131,12 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
           byVenue.get(venue)?.environment === environment,
         lastVerifiedAt: byVenue.get(venue)?.last_verified_at ?? null,
         lastErrorCode: byVenue.get(venue)?.last_error_code ?? null,
+        testnetExecutionAuthorized: authorizationByVenue.get(venue)?.authorized === 1 &&
+          authorizationByVenue.get(venue)?.environment === "TESTNET" &&
+          authorizationByVenue.get(venue)?.revoked_at == null &&
+          typeof authorizationByVenue.get(venue)?.expires_at === "string" &&
+          Date.parse(String(authorizationByVenue.get(venue)?.expires_at)) > Date.now(),
+        testnetAuthorizationExpiresAt: authorizationByVenue.get(venue)?.expires_at ?? null,
       })),
       requirements: [
         "Testnet account verification",
@@ -164,6 +175,52 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       ).bind(uid, venue, "TESTNET", code).run();
       return json({ error: code, reason: error instanceof Error ? error.message : "Exchange connection failed." }, status);
     }
+  }
+
+  if (url.pathname === "/v1/live/authorize-testnet" && request.method === "POST") {
+    if (!isLiveOwner(env, uid)) return json({ error: "live_owner_not_authorized" }, 403);
+    let body: { venue?: unknown; confirmation?: unknown };
+    try { body = await request.json() as typeof body; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    const connection = await env.DB.prepare(
+      "SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?",
+    ).bind(uid, venue).first<{ connected: number; environment: string }>();
+    const gate = validateTestnetAuthorization({
+      ownerAllowed: isLiveOwner(env, uid),
+      environment: exchangeEnvironment(env),
+      exchangeConnected: connection?.connected === 1 && connection.environment === "TESTNET",
+      confirmation: body.confirmation,
+      authTimeSeconds: Number(principal.claims.auth_time ?? 0),
+      nowSeconds: Math.floor(Date.now() / 1000),
+    });
+    if (!gate.allowed) return json({ error: gate.code, reason: gate.reason }, gate.code === "PRODUCTION_LOCKED" ? 423 : 403);
+    const expiresAt = new Date(gate.expiresAt * 1000).toISOString();
+    await env.DB.prepare(
+      "INSERT INTO live_trading_authorizations(uid,venue,environment,authorized,authorized_at,expires_at,revoked_at) VALUES(?,?,'TESTNET',1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,NULL) ON CONFLICT(uid,venue) DO UPDATE SET environment='TESTNET',authorized=1,authorized_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),expires_at=excluded.expires_at,revoked_at=NULL",
+    ).bind(uid, venue, expiresAt).run();
+    await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)",
+    ).bind(uid, uid, "TESTNET_EXECUTION_AUTHORIZED", JSON.stringify({ venue, expiresAt })).run();
+    return json({ authorized: true, venue, environment: "TESTNET", expiresAt, liveOrdersEnabled: false,
+      note: "This short-lived authorization is for a future testnet execution adapter only. No order endpoint is enabled and no orders were sent." });
+  }
+
+  if (url.pathname === "/v1/live/revoke-testnet" && request.method === "POST") {
+    if (!isLiveOwner(env, uid)) return json({ error: "live_owner_not_authorized" }, 403);
+    let body: { venue?: unknown };
+    try { body = await request.json() as typeof body; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    await env.DB.prepare(
+      "UPDATE live_trading_authorizations SET authorized=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=? AND environment='TESTNET'",
+    ).bind(uid, venue).run();
+    await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)",
+    ).bind(uid, uid, "TESTNET_EXECUTION_AUTHORIZATION_REVOKED", JSON.stringify({ venue })).run();
+    return json({ revoked: true, venue, liveOrdersEnabled: false });
   }
 
   if (url.pathname === "/v1/live/disconnect" && request.method === "POST") {
