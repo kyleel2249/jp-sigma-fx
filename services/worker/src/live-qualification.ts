@@ -34,7 +34,7 @@ export interface LiveQualificationMetrics {
 export interface LiveQualificationResult {
   eligible: boolean;
   status: "ELIGIBLE_FOR_MANUAL_REVIEW" | "NOT_YET_QUALIFIED" | "INVALID_METRICS";
-  checks: { code: string; passed: boolean; observed: number | boolean; required: string }[];
+  checks: { code: string; passed: boolean; observed: number | string | boolean; required: string }[];
   warning: string;
 }
 
