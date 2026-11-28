@@ -3,12 +3,13 @@ import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from 
 import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
+import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
-interface Env extends LlmEnv, DataEnv {
+interface Env extends LlmEnv, DataEnv, LiveExchangeEnv {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
   MARKET_FEED: DurableObjectNamespace;
@@ -86,7 +87,7 @@ async function getControls(db: D1Database, uid: string) {
     account,
     risk,
     monetaryScale: 10_000_000_000,
-    note: "Monetary values are integer-scaled; divide by monetaryScale for display. All execution remains demo-only.",
+    note: "Monetary values are integer-scaled; divide by monetaryScale for display. Live account verification is read-only; live orders are not enabled in this release.",
   };
 }
 
@@ -102,6 +103,82 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
     return json(await getControls(env.DB, uid));
+  }
+
+  if (url.pathname === "/v1/live/status" && request.method === "GET") {
+    const rows = await env.DB.prepare(
+      "SELECT venue,environment,connected,last_verified_at,last_error_code,updated_at FROM live_exchange_connections WHERE uid=? ORDER BY venue",
+    ).bind(uid).all<Record<string, unknown>>();
+    const byVenue = new Map(rows.results.map((row) => [String(row.venue), row]));
+    const ownerAllowed = isLiveOwner(env, uid);
+    const environment = exchangeEnvironment(env);
+    return json({
+      activeMode: "DEMO",
+      demoAvailable: true,
+      liveAvailable: false,
+      liveOrderExecutionEnabled: false,
+      ownerAllowed,
+      environment,
+      exchanges: (["BINANCE", "BITGET"] as const).map((venue) => ({
+        venue,
+        credentialsConfigured: exchangeCredentialsConfigured(env, venue),
+        connected: ownerAllowed && byVenue.get(venue)?.connected === 1 &&
+          byVenue.get(venue)?.environment === environment,
+        lastVerifiedAt: byVenue.get(venue)?.last_verified_at ?? null,
+        lastErrorCode: byVenue.get(venue)?.last_error_code ?? null,
+      })),
+      requirements: [
+        "Testnet account verification",
+        "Exchange order adapter and protective-order reconciliation",
+        "Independent test coverage and production release approval",
+        "Separate explicit live-trading authorization",
+      ],
+      note: "Demo is fully available. Live account verification is read-only in this release; no real-money order endpoint is enabled.",
+    });
+  }
+
+  if (url.pathname === "/v1/live/connect" && request.method === "POST") {
+    if (!isLiveOwner(env, uid)) return json({ error: "live_owner_not_authorized" }, 403);
+    if (exchangeEnvironment(env) !== "TESTNET") {
+      return json({ error: "PRODUCTION_CONNECTION_LOCKED", reason: "Initial exchange verification is restricted to testnet." }, 423);
+    }
+    let body: { venue?: unknown };
+    try { body = await request.json() as typeof body; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    try {
+      const account = await verifyExchangeAccount(env, venue as ExchangeVenue);
+      await env.DB.prepare(
+        "INSERT INTO live_exchange_connections(uid,venue,environment,connected,account_label,last_verified_at,last_error_code,updated_at) VALUES(?,?,?,1,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'),NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(uid,venue) DO UPDATE SET environment=excluded.environment,connected=1,account_label=excluded.account_label,last_verified_at=excluded.last_verified_at,last_error_code=NULL,updated_at=excluded.updated_at",
+      ).bind(uid, venue, "TESTNET", "USDT futures account").run();
+      await env.DB.prepare(
+        "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)",
+      ).bind(uid, uid, "LIVE_EXCHANGE_TESTNET_CONNECTED", JSON.stringify({ venue, environment: "TESTNET" })).run();
+      return json({ connected: true, account, liveOrdersEnabled: false, note: "Read-only testnet account verification succeeded. This does not authorize order placement." });
+    } catch (error) {
+      const code = error instanceof LiveExchangeError ? error.code : "EXCHANGE_CONNECTION_FAILED";
+      const status = error instanceof LiveExchangeError ? error.status : 502;
+      await env.DB.prepare(
+        "INSERT INTO live_exchange_connections(uid,venue,environment,connected,last_error_code,updated_at) VALUES(?,?,?,0,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(uid,venue) DO UPDATE SET connected=0,last_error_code=excluded.last_error_code,updated_at=excluded.updated_at",
+      ).bind(uid, venue, "TESTNET", code).run();
+      return json({ error: code, reason: error instanceof Error ? error.message : "Exchange connection failed." }, status);
+    }
+  }
+
+  if (url.pathname === "/v1/live/disconnect" && request.method === "POST") {
+    let body: { venue?: unknown };
+    try { body = await request.json() as typeof body; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    await env.DB.prepare(
+      "UPDATE live_exchange_connections SET connected=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=?",
+    ).bind(uid, venue).run();
+    await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)",
+    ).bind(uid, uid, "LIVE_EXCHANGE_DISCONNECTED", JSON.stringify({ venue })).run();
+    return json({ disconnected: true, venue, note: "App connection disabled. Revoke or rotate exchange API keys separately at the exchange." });
   }
 
   if (url.pathname === "/v1/data/status" && request.method === "GET") {
