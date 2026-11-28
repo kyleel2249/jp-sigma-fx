@@ -5,7 +5,12 @@ import {
   makeClientOrderId, testnetBaseUrl, validateTestnetExecutionGate,
 } from "./testnet-execution.js";
 
-const denialCode = (input: Parameters<typeof validateTestnetExecutionGate>[0]) => {\n  const result = validateTestnetExecutionGate(input);\n  return result.allowed ? "ALLOWED" : result.code;\n};\n\nconst good = {
+const denialCode = (input: Parameters<typeof validateTestnetExecutionGate>[0]) => {
+  const result = validateTestnetExecutionGate(input);
+  return result.allowed ? "ALLOWED" : result.code;
+};
+
+const good = {
   ownerAllowed: true, environment: "TESTNET" as const, venue: "BINANCE" as const,
   credentialsConfigured: true, exchangeConnected: true,
   authorization: { authorized: true, environment: "TESTNET", expiresAt: "2026-11-28T13:00:00.000Z", revokedAt: null },
