@@ -104,6 +104,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
   }
 
   if (url.pathname === "/v1/ai/status" && request.method === "GET") {
+    if (configuredProviders(env).length === 0) return json({ error: "LLM_NOT_CONFIGURED" }, 503);
     const usage = await env.DB.prepare(
       "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
     ).bind(uid).first<{ used: number }>();
