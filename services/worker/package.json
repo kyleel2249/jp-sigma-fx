@@ -12,7 +12,7 @@
     "test": "tsx --test src/risk.test.ts src/demo.test.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20261128.0",
+    "@cloudflare/workers-types": "^5.20261127.1",
     "typescript": "^5.8.3",
     "wrangler": "^4.20.0",
     "tsx": "^4.19.2"
