@@ -105,7 +105,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/ai/status" && request.method === "GET") {
     const usage = await env.DB.prepare(
-      "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
+      "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
     ).bind(uid).first<{ used: number }>();
     const limit = Math.max(1, Math.min(50, Number.parseInt(env.LLM_DAILY_REQUEST_LIMIT ?? "5", 10) || 5));
     const providers = configuredProviders(env);
@@ -139,6 +139,11 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     ).bind(uid).first<{ used: number }>();
     const limit = Math.max(1, Math.min(50, Number.parseInt(env.LLM_DAILY_REQUEST_LIMIT ?? "5", 10) || 5));
     if ((usage?.used ?? 0) >= limit) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
+    const attempt = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')) < ? RETURNING id",
+    ).bind(uid, uid, "LLM_ANALYSIS_ATTEMPT", JSON.stringify({ task, venue, symbol }), uid, limit)
+      .first<{ id: number }>();
+    if (!attempt) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
 
     const [tick, account, risk, controls] = await Promise.all([
       env.DB.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1")
