@@ -153,8 +153,6 @@ export default function App(){
  {Object.entries(controls?.risk??{}).map(([key,value])=><View style={s.row} key={key}><Text style={s.label}>{key.replace(/_/g,' ').toUpperCase()}</Text><Text style={s.status}>{String(value)}</Text></View>)}
  <Text style={s.muted}>Risk settings shown here are server-reported values. This screen does not change risk limits or authorize live trading.</Text></View>
  </>}
- {activeTab==='safety'&&<View style={s.lock}><Text style={{color:C.red,fontWeight:'900',marginBottom:5}}>REAL-MONEY EXECUTION NOT RELEASED</Text><Text style={s.muted}>The app now supports Demo mode and testnet exchange account verification. Real orders remain blocked until the order adapters, protective orders, reconciliation, risk tests and separate live authorization are complete.</Text></View>
- </View>}
  {activeTab==='home'&&<><Button title={busy?'REFRESHING…':'REFRESH DASHBOARD'} onPress={()=>void action(async()=>{})} disabled={busy}/><Pressable onPress={()=>void signOut(auth)}><Text style={s.link}>Sign out · {user.email??user.uid}</Text></Pressable><Text style={s.footer}>JP SIGMA FX • v0.3.0 • DEMO-FIRST</Text></>}
  </ScrollView><View style={s.tabBar}>{([{id:'home',icon:'⌂',label:'Home'},{id:'markets',icon:'◈',label:'Markets'},{id:'trade',icon:'⇄',label:'Trade'},{id:'ai',icon:'✧',label:'AI'},{id:'safety',icon:'盾',label:'Safety'}] as const).map(tab=><Pressable key={tab.id} accessibilityRole="button" accessibilityState={{selected:activeTab===tab.id}} onPress={()=>setActiveTab(tab.id)} style={[s.tabItem,activeTab===tab.id&&s.tabItemActive]}><Text style={[s.tabIcon,activeTab===tab.id&&s.tabTextActive]}>{tab.icon}</Text><Text style={[s.tabLabel,activeTab===tab.id&&s.tabTextActive]}>{tab.label}</Text></Pressable>)}</View></SafeAreaView>;
 }
