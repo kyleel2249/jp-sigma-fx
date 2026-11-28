@@ -28,14 +28,15 @@ export async function closeDemoPosition(uid:string,positionId:string,reason='use
 }
 export async function enforceDemoStops(uid:string){
  const db=requirePool();
- const r=await db.query("SELECT id,symbol,side,stop_price FROM positions WHERE uid=$1 AND mode='DEMO' AND status='OPEN'",[uid]);
+ const r=await db.query("SELECT id,symbol,side,stop_price,take_profit FROM positions WHERE uid=$1 AND mode='DEMO' AND status='OPEN'",[uid]);
  const results=[];
  for(const p of r.rows){
   const tick=await db.query('SELECT price,event_time FROM market_ticks WHERE symbol=$1 ORDER BY event_time DESC LIMIT 1',[p.symbol]);
   if(!tick.rowCount||Date.now()-new Date(tick.rows[0].event_time).getTime()>15000)continue;
   const price=Number(tick.rows[0].price),stop=Number(p.stop_price);
-  const hit=p.side==='BUY'?price<=stop:price>=stop;
-  if(hit){try{results.push(await closeDemoPosition(uid,p.id,'stop_loss'))}catch(e){results.push({positionId:p.id,error:e instanceof Error?e.message:'close_failed'})}}
+  const hitStop=p.side==='BUY'?price<=stop:price>=stop;
+  const target=p.take_profit===null?false:(p.side==='BUY'?price>=Number(p.take_profit):price<=Number(p.take_profit));
+  if(hitStop||target){try{results.push(await closeDemoPosition(uid,p.id,hitStop?'stop_loss':'take_profit'))}catch(e){results.push({positionId:p.id,error:e instanceof Error?e.message:'close_failed'})}}
  }
  return results;
 }
