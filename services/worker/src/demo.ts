@@ -158,7 +158,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     db.prepare(
       "UPDATE account_state SET demo_balance_i=demo_balance_i-?,demo_equity_i=demo_equity_i-?,daily_realized_pnl_i=daily_realized_pnl_i-?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND mode='DEMO' AND demo_balance_i=? AND demo_equity_i=? AND daily_realized_pnl_i=? AND peak_equity_i=? AND daily_pnl_date=date('now') AND EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND enabled=1 AND emergency_stop=0) AND EXISTS(SELECT 1 FROM risk_limits WHERE uid=? AND max_daily_loss_bps=? AND max_drawdown_bps=? AND max_open_positions=? AND max_risk_per_trade_bps=? AND max_notional_exposure_bps=?) AND (SELECT COUNT(*) FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN')=? AND NOT EXISTS(SELECT 1 FROM positions WHERE uid=? AND mode='DEMO' AND symbol=? AND status='OPEN') AND NOT EXISTS(SELECT 1 FROM orders WHERE uid=? AND client_order_id=? AND mode='DEMO')",
     ).bind(
-      fee, fee, fee, uid, account.demo_balance_i, account.demo_equity_i, account.daily_realized_pnl_i,
+      fee, fee, fee, uid, account.demo_balance_i, account.demo_equity_i, account.daily_realized_pnl_i, account.peak_equity_i,
       uid, uid, limits.max_daily_loss_bps, limits.max_drawdown_bps, limits.max_open_positions,
       limits.max_risk_per_trade_bps, limits.max_notional_exposure_bps, uid, openCount,
       uid, input.symbol, uid, input.clientOrderId,
