@@ -113,7 +113,8 @@ export function parseBinanceContractRules(symbolInfo: Record<string, unknown>): 
   }
   const filters = Array.isArray(symbolInfo.filters) ? symbolInfo.filters as Record<string, unknown>[] : [];
   const price = filters.find((filter) => filter.filterType === "PRICE_FILTER");
-  const lot = filters.find((filter) => filter.filterType === "LOT_SIZE");
+  const lot = filters.find((filter) => filter.filterType === "MARKET_LOT_SIZE") ??
+    filters.find((filter) => filter.filterType === "LOT_SIZE");
   const notional = filters.find((filter) => filter.filterType === "MIN_NOTIONAL" || filter.filterType === "NOTIONAL");
   if (!price || !lot) throw new Error("CONTRACT_FILTERS_MISSING");
   return {
