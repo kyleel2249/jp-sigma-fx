@@ -10,6 +10,8 @@ export async function submitDemoOrder(uid:string,input:DemoOrderInput){
   await client.query('BEGIN');
   const prior=await client.query('SELECT * FROM orders WHERE uid=$1 AND client_order_id=$2 AND mode=\'DEMO\' FOR UPDATE',[uid,input.clientOrderId]);
   if(prior.rowCount){await client.query('COMMIT');return {order:prior.rows[0],idempotent:true}}
+  const openForSymbol=await client.query(\"SELECT id FROM positions WHERE uid=$1 AND mode='DEMO' AND symbol=$2 AND status='OPEN' LIMIT 1\",[uid,input.symbol]);
+  if(openForSymbol.rowCount)throw new DemoExecutionError('POSITION_ALREADY_OPEN','An open Demo position already exists for this symbol');
   const controls=await client.query(`SELECT g.enabled,g.emergency_stop,a.demo_balance,a.demo_equity,a.daily_realized_pnl,a.peak_equity,
     r.max_daily_loss_pct,r.max_drawdown_pct,r.max_open_positions,r.max_risk_per_trade_pct,
     (SELECT count(*)::int FROM positions p WHERE p.uid=$1 AND p.mode='DEMO' AND p.status='OPEN') AS open_positions
