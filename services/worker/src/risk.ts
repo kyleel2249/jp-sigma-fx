@@ -43,7 +43,7 @@ export function evaluateRisk(input: RiskInput): RiskResult {
   }
   if (input.equityI <= 0 || input.peakEquityI <= 0 || input.quantityI <= 0 ||
       input.entryPriceI <= 0 || input.stopPriceI <= 0 || input.currentExposureI < 0 ||
-      input.openPositions < 0 || input.maxOpenPositions <= 0) {
+      input.openPositions < 0 || input.maxOpenPositions <= 0 ||\n      input.maxDailyLossBps <= 0 || input.maxDailyLossBps > 2_000 ||\n      input.maxDrawdownBps <= 0 || input.maxDrawdownBps > 3_000 ||\n      input.maxRiskPerTradeBps <= 0 || input.maxRiskPerTradeBps > 200 ||\n      input.maxNotionalExposureBps <= 0 || input.maxNotionalExposureBps > 100_000) {
     return { approved: false, code: "INVALID_INPUT", reason: "Required risk values must be positive" };
   }
   if (input.emergencyStop) return { approved: false, code: "EMERGENCY_STOP", reason: "Emergency stop is active" };
