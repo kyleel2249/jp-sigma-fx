@@ -1,9 +1,15 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
+import { MarketFeedCoordinator } from "./market-feed.js";
+export { MarketFeedCoordinator };
+
+const ALLOWED_MARKET_SYMBOLS = new Set(["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
+const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
 interface Env {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
+  MARKET_FEED: DurableObjectNamespace;
 }
 
 interface Principal {
@@ -160,7 +166,8 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as Record<string, unknown>; }
     catch { return json({ error: "invalid_json" }, 400); }
     if (typeof body.clientOrderId !== "string" || body.clientOrderId.length < 8 || body.clientOrderId.length > 128 ||
-        typeof body.symbol !== "string" || !/^[A-Z0-9_./:-]{2,32}$/i.test(body.symbol) ||
+        typeof body.symbol !== "string" || !ALLOWED_MARKET_SYMBOLS.has(body.symbol.toUpperCase()) ||
+        typeof body.venue !== "string" || !ALLOWED_VENUES.has(body.venue.toUpperCase()) ||
         (body.side !== "BUY" && body.side !== "SELL")) {
       return json({ error: "invalid_order_request" }, 400);
     }
@@ -169,7 +176,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       const stopPriceI = parseScaled(body.stopPrice, "stopPrice");
       const takeProfitI = body.takeProfit === undefined || body.takeProfit === null
         ? null : parseScaled(body.takeProfit, "takeProfit");
-      const venue = typeof body.venue === "string" ? body.venue.slice(0, 64) : "TwelveData-Sim";
+      const venue = body.venue.toUpperCase();
       return json(await submitDemoOrder(env.DB, uid, {
         clientOrderId: body.clientOrderId,
         symbol: body.symbol.toUpperCase(),
@@ -211,12 +218,18 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/market/snapshot" && request.method === "GET") {
     const result = await env.DB.prepare(
-      "SELECT symbol,event_time,received_at FROM (SELECT symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY symbol",
-    ).all<{ symbol: string; event_time: string }>();
+      "SELECT provider,symbol,event_time,received_at FROM (SELECT provider,symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
+    ) .all<{ provider: string; symbol: string; event_time: string }>();
     const ticks = result.results.map((tick) => ({ ...tick, ageMs: Date.now() - Date.parse(tick.event_time) }));
+    const expected = [...ALLOWED_VENUES].flatMap((venue) => [...ALLOWED_MARKET_SYMBOLS].map((symbol) => ({ venue, symbol })));
+    const feeds = expected.map(({ venue, symbol }) => {
+      const tick = ticks.find((item) => item.provider === venue && item.symbol === symbol);
+      return { venue, symbol, status: tick && Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 15_000 ? "FRESH" : "STALE_OR_MISSING", ageMs: tick?.ageMs ?? null };
+    });
     return json({
-      provider: "D1_TICK_STORE",
-      connected: ticks.some((tick) => Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 15_000),
+      provider: "BINANCE_BITGET_WEBSOCKETS",
+      connected: feeds.every((feed) => feed.status === "FRESH"),
+      feeds,
       ticks,
       pricesHidden: true,
       note: "Market prices are not exposed by this endpoint; use a data source whose license permits display in the app.",
@@ -242,6 +255,10 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 }
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const id = env.MARKET_FEED.idFromName("primary");
+    ctx.waitUntil(env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure"));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
