@@ -4,7 +4,9 @@ import {
   loadTestnetContractRules, parseBinanceContractRules, parseBitgetContractRules, validateOrderPrecision,
 } from "./testnet-contracts.js";
 
-const resultCode = (result: ReturnType<typeof validateOrderPrecision>) => result.valid ? "VALID" : result.code;\n\nconst order = { quantity: "0.02", referencePrice: "65000.0", stopPrice: "64000.0", takeProfitPrice: "67000.0" };
+const resultCode = (result: ReturnType<typeof validateOrderPrecision>) => result.valid ? "VALID" : result.code;
+
+const order = { quantity: "0.02", referencePrice: "65000.0", stopPrice: "64000.0", takeProfitPrice: "67000.0" };
 
 test("Binance contract metadata is parsed from live exchange filters", () => {
   const rules = parseBinanceContractRules({
