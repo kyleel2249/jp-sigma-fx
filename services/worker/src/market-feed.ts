@@ -29,7 +29,7 @@ export class MarketFeedCoordinator {
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname !== "/ensure") return Response.json({ error: "not_found" }, { status: 404 });
     const selected = await this.env.DB.prepare(
-      "SELECT DISTINCT venue,symbol FROM market_watchlist WHERE enabled=1 ORDER BY venue,symbol",
+      "SELECT DISTINCT w.venue,w.symbol FROM market_watchlist w JOIN market_instruments i ON i.venue=w.venue AND i.symbol=w.symbol WHERE w.enabled=1 AND ((w.venue='BINANCE' AND i.status='TRADING') OR (w.venue='BITGET' AND i.status='normal')) ORDER BY w.venue,w.symbol",
     ).all<{ venue: string; symbol: string }>();
     const next: Record<"BINANCE" | "BITGET", string[]> = { BINANCE: [], BITGET: [] };
     for (const row of selected.results) {
