@@ -24,6 +24,8 @@ spec:
           env:
             - name: PORT
               value: "8081"
+            - name: PGSSL
+              value: disable
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
