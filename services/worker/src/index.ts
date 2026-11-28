@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 import { MarketFeedCoordinator, DEFAULT_PERPETUAL_SYMBOLS } from "./market-feed.js";
-import { syncInstrumentCatalog, type MarketVenue } from "./market-instruments.js";
+import { syncInstrumentCatalog } from "./market-instruments.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
@@ -626,9 +626,9 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const limit = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get("limit") ?? "500",10) || 500));
     const offset = Math.max(0, Number.parseInt(url.searchParams.get("offset") ?? "0",10) || 0);
     const filters = [
-      ...(venue ? ["venue=?"] : []),
-      ...(search ? ["(symbol LIKE ? OR base_asset LIKE ?)"] : []),
-      ...(status === "TRADABLE" ? ["((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal'))"] : []),
+      ...(venue ? ["i.venue=?"] : []),
+      ...(search ? ["(i.symbol LIKE ? OR i.base_asset LIKE ?)"] : []),
+      ...(status === "TRADABLE" ? ["((i.venue='BINANCE' AND i.status='TRADING') OR (i.venue='BITGET' AND i.status='normal'))"] : []),
     ];
     const params: (string|number)[] = [];
     if (venue) params.push(venue);
