@@ -20,7 +20,7 @@ export type SizingResult =
   | { approved: false; code: string; reason: string };
 
 function decimalToScaled(value: string): bigint {
-  if (!/^(0|[1-9][0-9]*)(?:\\.([0-9]{1,10}))?$/.test(value)) throw new Error("INVALID_DECIMAL");
+  if (!/^(0|[1-9][0-9]*)(?:\.([0-9]{1,10}))?$/.test(value)) throw new Error("INVALID_DECIMAL");
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole!) * MONEY_SCALE + BigInt(fraction.padEnd(10, "0"));
 }
