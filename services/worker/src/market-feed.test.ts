@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isSupportedPerpetualSymbol, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
+import { DEFAULT_PERPETUAL_SYMBOLS, isSupportedPerpetualSymbol } from "./market-feed.js";
 
-test("only the three approved USDT perpetual contracts are supported", () => {
-  assert.deepEqual([...SUPPORTED_PERPETUAL_SYMBOLS], ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
-  for (const symbol of SUPPORTED_PERPETUAL_SYMBOLS) assert.equal(isSupportedPerpetualSymbol(symbol), true);
-  assert.equal(isSupportedPerpetualSymbol("ETHUSDT"), false);
-  assert.equal(isSupportedPerpetualSymbol("SOLUSDT"), false);
-  assert.equal(isSupportedPerpetualSymbol("XAUTUSDT.SPOT"), false);
-  assert.equal(isSupportedPerpetualSymbol("sophusdt"), false);
+test("default watchlist retains the three original perpetual markets", () => {
+  assert.deepEqual([...DEFAULT_PERPETUAL_SYMBOLS], ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
+});
+
+test("dynamic market selector accepts USDT perpetual symbol shapes only", () => {
+  for (const symbol of ["BTCUSDT","ETHUSDT","1000PEPEUSDT","XAUTUSDT"]) assert.equal(isSupportedPerpetualSymbol(symbol), true);
+  for (const symbol of ["BTCUSDC","BTCUSD_PERP","BTCUSDT_240628","sophusdt","BTCUSDT.SPOT",""]) assert.equal(isSupportedPerpetualSymbol(symbol), false);
 });

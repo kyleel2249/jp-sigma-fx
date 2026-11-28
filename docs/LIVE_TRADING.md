@@ -77,3 +77,16 @@ A pass only creates `ELIGIBLE_FOR_MANUAL_REVIEW`; it does not switch account mod
 If a separate live-execution release is approved, start with no more than 0.10% equity risk per trade, 0.50% daily loss, 2% account drawdown, one open position, and 1.0x gross notional exposure. Breaching a hard limit must block new entries and invoke the defined protective/emergency handling. These are hard ceilings, not targets, and may be tightened further. No leverage increase or automatic scale-up is permitted.
 
 These checks reduce risk; they cannot guarantee capital preservation or future profits. Testnet results can differ from live fills, liquidity, funding, outages, and slippage. A live pilot requires independent monitoring and a user-controlled kill switch.
+
+
+## Full perpetual-market discovery and sync
+
+The market catalogue is sourced independently from each exchange's public contract metadata:
+- Binance USDⓈ-M: active USDT-quoted, USDT-margined `PERPETUAL` contracts from `/fapi/v1/exchangeInfo`.
+- Bitget: USDT-margined `perpetual` contracts from `/api/v2/mix/market/contracts?productType=USDT-FUTURES`.
+
+The catalogue is stored in D1 and refreshed at least every six hours. Each venue has its own instrument status and exact contract quantity/price increments. Inactive or delisted symbols are excluded from the tradable selector.
+
+Users can search both catalogues and maintain up to three selected venue/symbol pairs. The shared market-feed Durable Object subscribes only to selected symbols (maximum eight distinct symbols per venue across accounts); when no custom watchlist exists it retains the original BTCUSDT, SOPHUSDT and XAUTUSDT defaults. Quote persistence is throttled to 30 seconds per venue/symbol to protect the Cloudflare Workers Free D1 write allowance.
+
+The market selector and demo order validation accept any currently active catalogue instrument. Testnet order readiness remains separately restricted to the three initially verified symbols until each additional contract is validated against the testnet venue metadata and execution safeguards. Production execution remains disabled.
