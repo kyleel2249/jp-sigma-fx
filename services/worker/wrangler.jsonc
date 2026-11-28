@@ -33,6 +33,11 @@
     }
   ],
   "vars": {
-    "FIREBASE_PROJECT_ID": "jp-sigma-fx"
+    "FIREBASE_PROJECT_ID": "jp-sigma-fx",
+    "LLM_ENABLED": "false",
+    "LLM_PRIMARY_PROVIDER": "OPENAI",
+    "LLM_FALLBACK_PROVIDERS": "GEMINI,CLAUDE,GROK,OPENAI",
+    "LLM_DAILY_REQUEST_LIMIT": "5",
+    "LLM_TIMEOUT_MS": "15000"
   }
 }
