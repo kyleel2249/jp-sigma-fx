@@ -37,6 +37,7 @@ export async function triggerEmergency(uid:string,reason:string){
  try{await c.query('BEGIN');
  const r=await c.query('UPDATE global_controls SET enabled=false,emergency_stop=true,reason=$2,version=version+1,updated_at=now() WHERE uid=$1 RETURNING *',[uid,reason]);
  if(!r.rowCount)throw new Error('ACCOUNT_NOT_INITIALIZED');
+ await c.query('UPDATE strategy_controls SET enabled=false,updated_at=now() WHERE uid=$1',[uid]);
  await c.query('INSERT INTO audit_events(uid,actor_uid,event_type,details) VALUES($1,$1,\'EMERGENCY_STOP_ACTIVATED\',$2::jsonb)',[uid,JSON.stringify({reason,version:r.rows[0].version})]);
  await c.query('COMMIT');return r.rows[0]
  }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
