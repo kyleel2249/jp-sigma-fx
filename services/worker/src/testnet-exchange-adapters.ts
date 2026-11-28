@@ -141,11 +141,11 @@ async function submitBitget(env: LiveExchangeEnv, input: TestnetOrderInput, fetc
   const accounts = await bitgetRequest(env, "/api/v2/mix/account/accounts", "GET", null, "productType=USDT-FUTURES", fetcher);
   const list = Array.isArray(accounts.data) ? accounts.data as Record<string,unknown>[] : [];
   const account = list.find((item) => item.marginCoin === "USDT");
-  if (!account || account.posMode !== "one_way_mode") {
+  if (!account || account.posMode !== "one_way_mode" || !["isolated","crossed"].includes(String(account.marginMode))) {
     throw new TestnetAdapterError("UNSUPPORTED_POSITION_MODE", "Bitget must report One-way Mode for the USDT futures account. The adapter will not change account settings.");
   }
   const body = {
-    symbol: input.symbol, productType: "USDT-FUTURES", marginMode: input.marginMode ?? "isolated",
+    symbol: input.symbol, productType: "USDT-FUTURES", marginMode: String(account.marginMode),
     marginCoin: "USDT", size: input.quantity, side: input.side.toLowerCase(), orderType: "market",
     clientOid: input.clientOrderId, presetStopLossPrice: input.stopPrice,
     presetStopSurplusPrice: input.takeProfitPrice,
