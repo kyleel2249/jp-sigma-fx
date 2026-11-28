@@ -260,7 +260,9 @@ export async function emergencyCloseTestnetPosition(
     const mode = await binanceRequest(env, "/fapi/v1/positionSide/dual", "GET", {}, fetcher);
     if (mode.dualSidePosition !== false) throw new TestnetAdapterError("UNSUPPORTED_POSITION_MODE", "Emergency close requires Binance One-way Mode.");
     const snapshot = await binanceRequest(env, "/fapi/v2/positionRisk", "GET", { symbol }, fetcher);
-    const amount = Number(records(snapshot.items).find((item) => item.symbol === symbol)?.positionAmt ?? 0);
+    const positionRow = records(snapshot.items).find((item) => item.symbol === symbol);
+    if (!positionRow || positionRow.positionAmt === undefined) throw new TestnetAdapterError("POSITION_STATE_UNKNOWN", "Binance did not return a verifiable position row.", true);
+    const amount = Number(positionRow.positionAmt);
     if (!Number.isFinite(amount)) throw new TestnetAdapterError("POSITION_STATE_UNKNOWN", "Binance position quantity is unreadable.", true);
     if (amount !== 0) {
       await binanceRequest(env, "/fapi/v1/order", "POST", {
@@ -270,17 +272,27 @@ export async function emergencyCloseTestnetPosition(
       }, fetcher);
     }
     const after = await binanceRequest(env, "/fapi/v2/positionRisk", "GET", { symbol }, fetcher);
-    const remaining = Number(records(after.items).find((item) => item.symbol === symbol)?.positionAmt ?? 0);
-    if (!Number.isFinite(remaining) || remaining !== 0) throw new TestnetAdapterError("EMERGENCY_CLOSE_UNCONFIRMED", "Binance has not confirmed that the position is flat.", true);
+    const afterRow = records(after.items).find((item) => item.symbol === symbol);
+    const remaining = Number(afterRow?.positionAmt);
+    if (!afterRow || afterRow.positionAmt === undefined || !Number.isFinite(remaining) || remaining !== 0) {
+      throw new TestnetAdapterError("EMERGENCY_CLOSE_UNCONFIRMED", "Binance has not confirmed that the position is flat.", true);
+    }
     await binanceRequest(env, "/fapi/v1/algoOpenOrders", "DELETE", { symbol }, fetcher);
     return { venue, symbol, flat: true };
   }
   const query = "productType=USDT-FUTURES&symbol=" + encodeURIComponent(symbol) + "&marginCoin=USDT";
   const before = await bitgetRequest(env, "/api/v2/mix/position/single-position", "GET", null, query, fetcher);
-  if (Number(jsonRecord(before.data).total ?? 0) > 0) {
+  const beforePosition = jsonRecord(before.data);
+  if (beforePosition.total === undefined || !Number.isFinite(Number(beforePosition.total)) || Number(beforePosition.total) < 0) {
+    throw new TestnetAdapterError("POSITION_STATE_UNKNOWN", "Bitget did not return a verifiable position quantity.", true);
+  }
+  if (Number(beforePosition.total) > 0) {
     await bitgetRequest(env, "/api/v2/mix/order/close-positions", "POST", { productType: "USDT-FUTURES", symbol }, "", fetcher);
   }
   const after = await bitgetRequest(env, "/api/v2/mix/position/single-position", "GET", null, query, fetcher);
-  if (Number(jsonRecord(after.data).total ?? 0) !== 0) throw new TestnetAdapterError("EMERGENCY_CLOSE_UNCONFIRMED", "Bitget has not confirmed that the position is flat.", true);
+  const afterPosition = jsonRecord(after.data);
+  if (afterPosition.total === undefined || !Number.isFinite(Number(afterPosition.total)) || Number(afterPosition.total) !== 0) {
+    throw new TestnetAdapterError("EMERGENCY_CLOSE_UNCONFIRMED", "Bitget has not confirmed that the position is flat.", true);
+  }
   return { venue, symbol, flat: true };
 }
