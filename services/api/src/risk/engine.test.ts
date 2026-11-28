@@ -12,3 +12,5 @@ test('blocks trade risk above cap',()=>denied({...base,quantity:20},'TRADE_RISK_
 test('blocks daily loss cap',()=>denied({...base,dailyRealizedPnl:-300},'DAILY_LOSS_LIMIT'));
 test('blocks excessive drawdown',()=>denied({...base,equity:9100,peakEquity:10000},'DRAWDOWN_LIMIT'));
 test('rejects zero stop distance',()=>denied({...base,stopPrice:100},'INVALID_STOP'));
+test('blocks at the maximum open-position count',()=>denied({...base,openPositions:3},'POSITION_LIMIT'));
+test('rejects non-finite prices',()=>denied({...base,entryPrice:Number.NaN},'INVALID_INPUT'));
