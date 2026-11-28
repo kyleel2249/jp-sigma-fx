@@ -3,13 +3,18 @@
     "name": "JP SIGMA FX",
     "slug": "jp-sigma-fx",
     "scheme": "jpsigmafx",
-    "version": "0.1.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
     "android": {
       "package": "com.jpsigmafx.app",
-      "versionCode": 1,
-      "googleServicesFile": "./google-services.json"
+      "versionCode": 2,
+      "googleServicesFile": "./google-services.json",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#080D18"
+      }
     },
     "plugins": [],
     "extra": {
