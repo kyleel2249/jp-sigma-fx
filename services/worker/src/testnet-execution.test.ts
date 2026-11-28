@@ -5,7 +5,7 @@ import {
   makeClientOrderId, testnetBaseUrl, validateTestnetExecutionGate,
 } from "./testnet-execution.js";
 
-const good = {
+const denialCode = (input: Parameters<typeof validateTestnetExecutionGate>[0]) => {\n  const result = validateTestnetExecutionGate(input);\n  return result.allowed ? "ALLOWED" : result.code;\n};\n\nconst good = {
   ownerAllowed: true, environment: "TESTNET" as const, venue: "BINANCE" as const,
   credentialsConfigured: true, exchangeConnected: true,
   authorization: { authorized: true, environment: "TESTNET", expiresAt: "2026-11-28T13:00:00.000Z", revokedAt: null },
@@ -14,12 +14,12 @@ const good = {
 
 test("testnet gate accepts only complete, unexpired authorization and active controls", () => {
   assert.equal(validateTestnetExecutionGate(good).allowed, true);
-  assert.equal(validateTestnetExecutionGate({ ...good, environment: "PRODUCTION" }).code, "PRODUCTION_LOCKED");
-  assert.equal(validateTestnetExecutionGate({ ...good, emergencyStop: true }).code, "EMERGENCY_STOP");
-  assert.equal(validateTestnetExecutionGate({ ...good, tradingEnabled: false }).code, "TRADING_DISABLED");
-  assert.equal(validateTestnetExecutionGate({ ...good, accountMode: "LIVE" }).code, "ACCOUNT_MODE_LOCKED");
-  assert.equal(validateTestnetExecutionGate({ ...good, authorization: { ...good.authorization, revokedAt: "now" } }).code, "TESTNET_AUTHORIZATION_REQUIRED");
-  assert.equal(validateTestnetExecutionGate({ ...good, authorization: { ...good.authorization, expiresAt: "2026-11-28T11:59:59.000Z" } }).code, "TESTNET_AUTHORIZATION_EXPIRED");
+  assert.equal(denialCode({ ...good, environment: "PRODUCTION" }), "PRODUCTION_LOCKED");
+  assert.equal(denialCode({ ...good, emergencyStop: true }), "EMERGENCY_STOP");
+  assert.equal(denialCode({ ...good, tradingEnabled: false }), "TRADING_DISABLED");
+  assert.equal(denialCode({ ...good, accountMode: "LIVE" }), "ACCOUNT_MODE_LOCKED");
+  assert.equal(denialCode({ ...good, authorization: { ...good.authorization, revokedAt: "now" } }), "TESTNET_AUTHORIZATION_REQUIRED");
+  assert.equal(denialCode({ ...good, authorization: { ...good.authorization, expiresAt: "2026-11-28T11:59:59.000Z" } }), "TESTNET_AUTHORIZATION_EXPIRED");
 });
 
 test("only configured perpetual symbols pass the execution allowlist", () => {
