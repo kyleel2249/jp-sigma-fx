@@ -9,7 +9,8 @@ app.get('/ready',async(_req,reply)=>{
  if(!pool)return reply.code(503).send({status:'not_ready',reason:'DATABASE_URL is not configured'});
  if(!symbols.length)return reply.code(503).send({status:'not_ready',reason:'MARKET_SYMBOLS is empty'});
  try{await pool.query('SELECT 1 FROM schema_migrations LIMIT 1')}catch{return reply.code(503).send({status:'not_ready',reason:'Database migrations are unavailable'})}
- if(!feed.getStatus().connected)return reply.code(503).send({status:'not_ready',feed:feed.getStatus()});
+ const status=feed.getStatus();
+ if(!status.connected||!status.lastTicks.some(t=>t.ageMs>=0&&t.ageMs<=15000))return reply.code(503).send({status:'not_ready',feed:status});
  return {status:'ready',feed:feed.getStatus()};
 });
 if(!process.env.TWELVEDATA_API_KEY)throw new Error('TWELVEDATA_API_KEY is required');
