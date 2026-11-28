@@ -56,7 +56,7 @@ jobs:
       - name: Generate native Android project
         working-directory: apps/mobile
         run: npx expo prebuild --platform android --non-interactive
-      - name: Build signed release APK
+      - name: Build installable release APK
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon assembleRelease
       - name: Upload installable APK
