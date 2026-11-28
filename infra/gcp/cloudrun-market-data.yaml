@@ -1,0 +1,41 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: jp-sigma-market-data
+  annotations:
+    run.googleapis.com/ingress: internal
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "false"
+    spec:
+      serviceAccountName: jp-sigma-market-data@PROJECT_ID.iam.gserviceaccount.com
+      containerConcurrency: 1
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/jp-sigma/api:latest
+          command: ["node"]
+          args: ["dist/market/worker.js"]
+          ports:
+            - containerPort: 8081
+          env:
+            - name: PORT
+              value: "8081"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: jp-sigma-database-url
+                  key: latest
+            - name: TWELVEDATA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: jp-sigma-twelvedata-key
+                  key: latest
+            - name: MARKET_SYMBOLS
+              value: "EUR/USD,BTC/USD"
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
