@@ -78,7 +78,7 @@ export class DataProviderError extends Error {
 
 const safeSymbol = (value: string | null, fallback: string): string => {
   const candidate = value ?? fallback;
-  if (!/^[A-Za-z0-9._:/-]{1,32}$/.test(candidate)) throw new DataProviderError("INVALID_SYMBOL", 400);
+  if (!/^[A-Za-z0-9._-]{1,24}(?:\/[A-Za-z0-9._-]{1,24})?$/.test(candidate)) throw new DataProviderError("INVALID_SYMBOL", 400);
   return candidate;
 };
 
