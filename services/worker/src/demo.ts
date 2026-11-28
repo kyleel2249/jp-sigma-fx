@@ -59,8 +59,8 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     db.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE symbol=? ORDER BY event_time DESC,id DESC LIMIT 1").bind(input.symbol).first<{
       price_i: number; bid_i: number | null; ask_i: number | null; event_time: string;
     }>(),
-    db.prepare("SELECT entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{
-      entry_price_i: number; quantity_i: number;
+    db.prepare("SELECT symbol,entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{
+      symbol: string; entry_price_i: number; quantity_i: number;
     }>(),
   ]);
 
@@ -100,9 +100,12 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     throw new DemoOrderError("INVALID_TAKE_PROFIT", "Take profit is on the wrong side of the market", 400);
   }
 
+  if (openPositions.results.some((position) => position.symbol === input.symbol)) {
+    throw new DemoOrderError("POSITION_ALREADY_OPEN", "An open demo position already exists for this symbol", 409);
+  }
   const openCount = openPositions.results.length;
   const exposureI = openPositions.results.reduce(
-    (sum, position) => sum + BigInt(position.entry_price_i) * BigInt(position.quantity_i) / MONEY_SCALE,
+    (sum, position) => sum + ceilDiv(BigInt(position.entry_price_i) * BigInt(position.quantity_i), MONEY_SCALE),
     0n,
   );
   const exposure = safeInteger(exposureI, "current exposure");
@@ -129,8 +132,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
   });
   if (!risk.approved) throw new DemoOrderError(risk.code, risk.reason);
 
-  const notionalI = fill * BigInt(input.quantityI) / MONEY_SCALE;
-  const feeI = ceilDiv(notionalI * 4n, 10_000n);
+  const feeI = ceilDiv(fill * BigInt(input.quantityI) * 4n, MONEY_SCALE * 10_000n);
   const fee = safeInteger(feeI, "fee");
   const fillI = safeInteger(fill, "fill price");
   const slippageI = safeInteger(slippage, "slippage");
