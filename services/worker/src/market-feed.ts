@@ -1,6 +1,8 @@
 import { parseScaled } from "./demo.js";
 
-const SYMBOLS = new Set(["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
+export const SUPPORTED_PERPETUAL_SYMBOLS = ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] as const;
+const SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
+export const isSupportedPerpetualSymbol = (symbol: string): boolean => SYMBOLS.has(symbol);
 const PERSIST_INTERVAL_MS = 6_000;
 const MAX_EVENT_AGE_MS = 15_000;
 
