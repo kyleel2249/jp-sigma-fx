@@ -132,12 +132,24 @@ export async function fetchProviderData(
       return requestJson(url);
     }
     case "ALPHAVANTAGE": {
-      if (resource !== "fx_daily") throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
-      const from = safeSymbol(params.get("from"), "EUR");
-      const to = safeSymbol(params.get("to"), "USD");
       const url = new URL("https://www.alphavantage.co/query");
-      url.search = new URLSearchParams({ function: "FX_DAILY", from_symbol: from, to_symbol: to, outputsize: "compact", apikey: env.ALPHAVANTAGE_API_KEY! }).toString();
-      return requestJson(url);
+      if (resource === "fx_daily") {
+        const from = safeSymbol(params.get("from"), "EUR");
+        const to = safeSymbol(params.get("to"), "USD");
+        url.search = new URLSearchParams({ function: "FX_DAILY", from_symbol: from, to_symbol: to, outputsize: "compact", apikey: env.ALPHAVANTAGE_API_KEY! }).toString();
+        return requestJson(url);
+      }
+      if (resource === "news") {
+        const tickers = params.get("tickers");
+        url.search = new URLSearchParams({
+          function: "NEWS_SENTIMENT",
+          ...(tickers ? { tickers: tickers.split(",").map((ticker) => safeSymbol(ticker, "BTC")).join(",") } : {}),
+          limit: "50",
+          apikey: env.ALPHAVANTAGE_API_KEY!,
+        }).toString();
+        return requestJson(url);
+      }
+      throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
     }
     case "FINNHUB": {
       if (resource === "quote") {
