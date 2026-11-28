@@ -211,13 +211,15 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/market/snapshot" && request.method === "GET") {
     const result = await env.DB.prepare(
-      "SELECT symbol,price_i,bid_i,ask_i,event_time,received_at FROM (SELECT symbol,price_i,bid_i,ask_i,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY symbol",
+      "SELECT symbol,event_time,received_at FROM (SELECT symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY symbol",
     ).all<{ symbol: string; event_time: string }>();
     const ticks = result.results.map((tick) => ({ ...tick, ageMs: Date.now() - Date.parse(tick.event_time) }));
     return json({
       provider: "D1_TICK_STORE",
       connected: ticks.some((tick) => Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 15_000),
       ticks,
+      pricesHidden: true,
+      note: "Market prices are not exposed by this endpoint; use a data source whose license permits display in the app.",
     });
   }
 
