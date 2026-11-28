@@ -1,12 +1,13 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
+import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
-interface Env {
+interface Env extends LlmEnv {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
   MARKET_FEED: DurableObjectNamespace;
@@ -100,6 +101,99 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
     return json(await getControls(env.DB, uid));
+  }
+
+  if (url.pathname === "/v1/ai/status" && request.method === "GET") {
+    const usage = await env.DB.prepare(
+      "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
+    ).bind(uid).first<{ used: number }>();
+    const limit = Math.max(1, Math.min(50, Number.parseInt(env.LLM_DAILY_REQUEST_LIMIT ?? "5", 10) || 5));
+    const providers = configuredProviders(env);
+    return json({
+      enabled: env.LLM_ENABLED === "true" && providers.length > 0,
+      configured: providers.map(({ provider, model }) => ({ provider, model })),
+      primaryProvider: env.LLM_PRIMARY_PROVIDER ?? "OPENAI",
+      fallbackProviders: env.LLM_FALLBACK_PROVIDERS ?? "GEMINI,CLAUDE,GROK,OPENAI",
+      dailyLimit: limit,
+      used: usage?.used ?? 0,
+      remaining: Math.max(0, limit - (usage?.used ?? 0)),
+      note: "Analysis-only. No order execution tools are available to LLM providers.",
+    });
+  }
+
+  if (url.pathname === "/v1/ai/analyze" && request.method === "POST") {
+    if (env.LLM_ENABLED !== "true") return json({ error: "LLM_DISABLED" }, 503);
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    const task = body.task;
+    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
+    const question = typeof body.question === "string" ? body.question.trim().slice(0, 1200) : undefined;
+    if (!["MARKET_REVIEW", "STRATEGY_REVIEW", "RISK_REVIEW"].includes(String(task)) ||
+        !ALLOWED_VENUES.has(venue) || !ALLOWED_MARKET_SYMBOLS.has(symbol)) {
+      return json({ error: "invalid_analysis_request" }, 400);
+    }
+    const usage = await env.DB.prepare(
+      "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
+    ).bind(uid).first<{ used: number }>();
+    const limit = Math.max(1, Math.min(50, Number.parseInt(env.LLM_DAILY_REQUEST_LIMIT ?? "5", 10) || 5));
+    if ((usage?.used ?? 0) >= limit) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
+    const [tick, account, risk, controls] = await Promise.all([
+      env.DB.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1")
+        .bind(venue, symbol).first<{ price_i: number; bid_i: number | null; ask_i: number | null; event_time: string }>(),
+      env.DB.prepare("SELECT mode FROM account_state WHERE uid=?").bind(uid).first<{ mode: string }>(),
+      env.DB.prepare("SELECT max_daily_loss_bps,max_drawdown_bps,max_open_positions,max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first<Record<string, unknown>>(),
+      env.DB.prepare("SELECT enabled,emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{ enabled: number; emergency_stop: number }>(),
+    ]);
+    if (!tick) return json({ error: "NO_MARKET_DATA" }, 422);
+    const eventMs = Date.parse(tick.event_time);
+    const ageMs = Date.now() - eventMs;
+    if (!Number.isFinite(eventMs) || ageMs < 0 || ageMs > 15_000) return json({ error: "STALE_MARKET_DATA" }, 422);
+    const attempt = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')) < ? RETURNING id",
+    ).bind(uid, uid, "LLM_ANALYSIS_ATTEMPT", JSON.stringify({ task, venue, symbol }), uid, limit)
+      .first<{ id: number }>();
+    if (!attempt) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
+
+    const formatPrice = (value: number | null) => {
+      if (value === null) return null;
+      const scaled = BigInt(value);
+      const whole = scaled / 10_000_000_000n;
+      const fraction = (scaled % 10_000_000_000n).toString().padStart(10, "0").replace(/0+$/, "");
+      return fraction ? whole.toString() + "." + fraction : whole.toString();
+    };
+    const input: LlmInput = {
+      task: task as LlmTask,
+      symbol,
+      venue: venue as "BINANCE" | "BITGET",
+      market: { price: formatPrice(tick.price_i)!, bid: formatPrice(tick.bid_i), ask: formatPrice(tick.ask_i), eventTime: tick.event_time, ageMs },
+      account: {
+        mode: account?.mode ?? "DEMO",
+        tradingEnabled: controls?.enabled === 1,
+        emergencyStop: controls?.emergency_stop === 1,
+        riskLimits: risk ?? {},
+      },
+      ...(question ? { question } : {}),
+    };
+    try {
+      const result = await analyzeWithLlm(env, input);
+      await env.DB.prepare(
+        "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)",
+      ).bind(uid, uid, "LLM_ANALYSIS", JSON.stringify({
+        task, venue, symbol, provider: result.provider, model: result.model,
+        fallbackUsed: result.fallbackUsed, inputTokens: result.usage?.inputTokens ?? null,
+        outputTokens: result.usage?.outputTokens ?? null,
+      })).run();
+      return json({
+        ...result,
+        disclaimer: "Analysis only; not financial advice. The deterministic risk engine and emergency stop remain authoritative.",
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "LLM_PROVIDER_FAILED";
+      if (code === "LLM_NOT_CONFIGURED") return json({ error: code }, 503);
+      return json({ error: "LLM_PROVIDER_FAILED", reason: code === "LLM_DISABLED" ? code : "No configured provider completed the request." }, 502);
+    }
   }
 
   if (url.pathname === "/v1/controls/global" && request.method === "PUT") {

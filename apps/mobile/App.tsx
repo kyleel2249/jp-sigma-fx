@@ -21,6 +21,9 @@ export default function App(){
  const[busy,setBusy]=useState(false),[error,setError]=useState('');
  const[controls,setControls]=useState<Controls|null>(null),[positions,setPositions]=useState<Position[]>([]);
  const[market,setMarket]=useState<{provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:unknown[]}|null>(null);
+ const[aiStatus,setAiStatus]=useState<{enabled:boolean;configured:Array<{provider:string;model:string}>;remaining:number;dailyLimit:number}|null>(null);
+ const[aiQuestion,setAiQuestion]=useState('Review the current short-term market structure and identify what would invalidate the bias.');
+ const[aiResult,setAiResult]=useState<{provider:string;model:string;answer:string;fallbackUsed:boolean;disclaimer:string}|null>(null);
  const api=useCallback(async(path:string,method='GET',body?:unknown)=>{
   if(!user)throw new Error('Sign in required');
   if(!API)throw new Error('EXPO_PUBLIC_API_BASE_URL is not configured');
@@ -32,8 +35,8 @@ export default function App(){
  },[user]);
  const refresh=useCallback(async()=>{
   if(!user)return;
-  const [c,p,m]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot')]);
-  setControls(c);setPositions(p.positions??[]);setMarket(m);
+  const [c,p,m,a]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status')]);
+  setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
  useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([])}},[user,refresh]);
@@ -55,6 +58,15 @@ export default function App(){
  <Text style={s.section}>STRATEGY AGENTS</Text><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:'#197A5B'}}/></View>)}</View>
  <Text style={s.section}>OPEN DEMO POSITIONS</Text><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {p.quantity} · Entry {p.entry_price} · Stop {p.stop_price}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
  <Text style={s.section}>MARKET DATA & SERVICES</Text><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
+ <Text style={s.section}>LLM ANALYSIS ASSISTANT</Text><View style={s.panel}>
+ <View style={s.row}><Text style={s.label}>LLM service</Text><Text style={[s.status,!aiStatus?.enabled&&{color:C.amber}]}>{aiStatus?.enabled?'ENABLED':'DISABLED'}</Text></View>
+ <View style={s.row}><Text style={s.label}>Configured providers</Text><Text style={s.status}>{aiStatus?.configured?.map(p=>p.provider).join(', ')||'NONE'}</Text></View>
+ <View style={s.row}><Text style={s.label}>Daily requests remaining</Text><Text style={s.status}>{aiStatus?aiStatus.remaining+'/'+aiStatus.dailyLimit:'—'}</Text></View>
+ <Text style={s.muted}>Analysis-only. Models cannot place orders or override risk controls. Provider calls may incur charges.</Text>
+ <TextInput value={aiQuestion} onChangeText={setAiQuestion} placeholder="Ask for a market review…" placeholderTextColor={C.muted} multiline style={[s.input,{minHeight:74,marginTop:12,textAlignVertical:'top'}]}/>
+ <Button title={busy?'PLEASE WAIT':aiStatus?.enabled?'ANALYZE BTCUSDT · BINANCE':'LLM NOT ENABLED'} onPress={()=>void action(async()=>{const result=await api('/v1/ai/analyze','POST',{task:'MARKET_REVIEW',venue:'BINANCE',symbol:'BTCUSDT',question:aiQuestion});setAiResult(result)})} disabled={busy||!aiStatus?.enabled||!aiStatus?.configured?.length||!market?.feeds?.some(f=>f.venue==='BINANCE'&&f.symbol==='BTCUSDT'&&f.status==='FRESH')}/>
+ {aiResult?<View style={{borderTopWidth:1,borderTopColor:C.border,paddingTop:12,marginTop:8}}><Text style={s.label}>{aiResult.provider} · {aiResult.model}{aiResult.fallbackUsed?' · FALLBACK':''}</Text><Text style={[s.muted,{color:C.text,marginTop:10,lineHeight:20}]}>{aiResult.answer}</Text><Text style={s.muted}>{aiResult.disclaimer}</Text></View>:null}
+ </View>
  <View style={s.lock}><Text style={{color:C.red,fontWeight:'900',marginBottom:5}}>LIVE TRADING LOCKED</Text><Text style={s.muted}>Live exchange execution remains disabled until venue adapters, credentials, order reconciliation and independent release tests are complete.</Text></View>
  <Button title={busy?'REFRESHING…':'REFRESH DASHBOARD'} onPress={()=>void action(async()=>{})} disabled={busy}/><Pressable onPress={()=>void signOut(auth)}><Text style={s.link}>Sign out · {user.email??user.uid}</Text></Pressable>
  <Text style={s.footer}>JP SIGMA FX • v0.2.0 • DEMO-FIRST</Text></ScrollView></SafeAreaView>;
