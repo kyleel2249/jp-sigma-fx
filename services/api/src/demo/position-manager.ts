@@ -26,9 +26,9 @@ export async function closeDemoPosition(uid:string,positionId:string,reason='use
  await c.query('COMMIT');return {closed:true,positionId:p.id,exitPrice:fill,grossPnl:pnl,fee,netPnl:net,reason};
  }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
 }
-export async function enforceDemoStops(uid:string){
+export async function enforceDemoStops(uid:string,symbol?:string){
  const db=requirePool();
- const r=await db.query("SELECT id,symbol,side,stop_price,take_profit FROM positions WHERE uid=$1 AND mode='DEMO' AND status='OPEN'",[uid]);
+ const r=await db.query("SELECT id,symbol,side,stop_price,take_profit FROM positions WHERE uid=$1 AND mode='DEMO' AND status='OPEN' AND ($2::text IS NULL OR symbol=$2)",[uid,symbol??null]);
  const results=[];
  for(const p of r.rows){
   const tick=await db.query('SELECT price,event_time FROM market_ticks WHERE symbol=$1 ORDER BY event_time DESC LIMIT 1',[p.symbol]);
