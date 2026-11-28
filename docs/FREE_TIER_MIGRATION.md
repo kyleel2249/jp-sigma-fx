@@ -29,7 +29,7 @@ The exchange feeds are separate. Tick lookup, demo order simulation, and open-po
 - Binance: combined USDⓈ-M Futures `@ticker` streams routed through `wss://fstream.binance.com/market/stream`.
 - Bitget: public V2 WebSocket `ticker` channel for `USDT-FUTURES`.
 - The Durable Object accepts only the three-symbol allowlist, validates positive decimal prices, validates bid/ask ordering and exchange event timestamps, and rejects data older than 15 seconds or more than 5 seconds in the future.
-- To protect D1 free-tier write quotas, persisted snapshots are throttled to at most one per venue/symbol every 8 seconds. This is not a full tick-by-tick archive.
+- To protect D1 free-tier write quotas, persisted snapshots are throttled to at most one per venue/symbol every 8 seconds. D1 stores only the latest row for each venue/symbol (six rows total), not a full tick-by-tick archive.
 - A one-minute Cron Trigger asks the Durable Object to ensure both connections exist. WebSocket close/error events trigger bounded reconnect attempts.
 - The market snapshot API reports freshness independently for all six venue/symbol combinations. Prices remain hidden.
 - Demo order entry and close operations select the exact venue and symbol feed. Stale or missing data rejects the operation.
