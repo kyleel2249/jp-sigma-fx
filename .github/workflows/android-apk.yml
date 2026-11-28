@@ -16,26 +16,28 @@ jobs:
     timeout-minutes: 35
     env:
       EXPO_PUBLIC_API_BASE_URL: https://jp-sigma-fx-api.incdisplay.workers.dev
-      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
       EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: jp-sigma-fx.firebaseapp.com
       EXPO_PUBLIC_FIREBASE_PROJECT_ID: jp-sigma-fx
-      EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_APP_ID }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
-      - name: Verify Firebase public app configuration
+      - name: Validate and load Firebase Android configuration
         shell: bash
         run: |
-          missing=()
-          for key in EXPO_PUBLIC_FIREBASE_API_KEY EXPO_PUBLIC_FIREBASE_APP_ID; do
-            if [ -z "${!key}" ]; then missing+=("$key"); fi
-          done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            printf '::error::Missing GitHub Actions repository variables: %s\n' "${missing[*]}"
-            echo "Add these public Firebase Web App configuration values under Settings > Secrets and variables > Actions > Variables."
-            exit 1
-          fi
-          echo "Firebase app configuration is present. Values are not printed."
+          node <<'NODE'
+          const fs = require('node:fs');
+          const config = JSON.parse(fs.readFileSync('apps/mobile/google-services.json', 'utf8'));
+          const projectId = config.project_info?.project_id;
+          const client = config.client?.find(item =>
+            item.client_info?.android_client_info?.package_name === 'com.jpsigmafx.app'
+          );
+          const apiKey = client?.api_key?.find(item => item.current_key)?.current_key;
+          if (projectId !== 'jp-sigma-fx' || !client || !apiKey) {
+            throw new Error('Firebase config is missing the expected project, Android package, or API key.');
+          }
+          fs.appendFileSync(process.env.GITHUB_ENV, `EXPO_PUBLIC_FIREBASE_API_KEY=${apiKey}\\n`);
+          NODE
+          echo "Firebase project and Android package validated; API key loaded without printing it."
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
