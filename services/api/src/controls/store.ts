@@ -18,7 +18,7 @@ export async function getControls(uid:string){
  db.query('SELECT enabled,emergency_stop,reason,version,updated_at FROM global_controls WHERE uid=$1',[uid]),
  db.query('SELECT strategy_id,enabled,(strategy_id=ANY($2::text[])) AS implemented FROM strategy_controls WHERE uid=$1 ORDER BY strategy_id',[uid,IMPLEMENTED]),
  db.query('SELECT mode,demo_balance,demo_equity,daily_realized_pnl,peak_equity FROM account_state WHERE uid=$1',[uid]),
- db.query('SELECT max_daily_loss_pct,max_drawdown_pct,max_open_positions,max_risk_per_trade_pct FROM risk_limits WHERE uid=$1',[uid])
+ db.query('SELECT max_daily_loss_pct,max_drawdown_pct,max_open_positions,max_risk_per_trade_pct,max_notional_exposure_pct FROM risk_limits WHERE uid=$1',[uid])
  ]);
  return {global:g.rows[0],strategies:s.rows,account:a.rows[0],risk:r.rows[0]};
 }
