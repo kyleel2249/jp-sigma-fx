@@ -10,7 +10,7 @@ The authenticated Worker exposes a read-only provider gateway. Provider credenti
 - `GET /v1/data/FRED/series?series_id=DGS10` — latest 30 observations for a FRED series.
 - `GET /v1/data/ALPACA/crypto_quote?symbol=BTC/USD` — latest Alpaca crypto quote.
 - `GET /v1/data/FMP/quote?symbol=AAPL` — FMP quote.
-- `GET /v1/data/ALPHAVANTAGE/fx_daily?from=EUR&to=USD` — daily FX candles.
+- `GET /v1/data/ALPHAVANTAGE/fx_daily?from=EUR&to=USD` — daily FX candles.\n- `GET /v1/data/ALPHAVANTAGE/news?tickers=BTC` — news sentiment feed.\n- `GET /v1/data/TOKENOMIST/tokens` — token list (optional `token_id=bitcoin,ethereum`).\n- `GET /v1/data/TOKENOMIST/upcoming_unlocks` — upcoming unlocks (bounded page size).\n- `GET /v1/data/TOKENOMIST/unlock_events?token_id=arbitrum` — unlock schedule for one token.\n- `GET /v1/data/QUIVER/congress_trading` — latest disclosed congressional trades.\n- `GET /v1/data/QUIVER/congress_trading_by_ticker?symbol=AAPL` — congressional trades for a ticker.\n- `GET /v1/data/COINMARKETCAL/events?coins=bitcoin,ethereum&limit=20` — curated crypto event feed.
 - `GET /v1/data/FINNHUB/quote?symbol=AAPL` — Finnhub quote.
 - `GET /v1/data/FINNHUB/news?category=crypto` — Finnhub market news.
 - `GET /v1/data/COINMARKETCAP/quote?symbol=BTC` — CoinMarketCap quote.
@@ -43,7 +43,7 @@ The registry includes all requested services and the logical NEWS, EVENT FEED an
 
 Tokenomist, Quiver and CoinMarketCal are registered and expose their configuration state, but their fetch adapters are deliberately withheld until the exact current API plan, endpoint, authentication header and permitted usage are verified. The gateway returns `PROVIDER_ENDPOINT_REQUIRES_VERIFIED_CONTRACT` rather than guessing an endpoint or silently returning fabricated data.
 
-## Liquid.trade
+## Provider licensing\n\nTokenomist states that its API data is for personal/non-commercial, non-redistribution use on non-Enterprise plans; redistribution requires an Enterprise commercial license. Do not display or redistribute Tokenomist results in a public/commercial app unless the account license explicitly permits it. Quiver plan terms also vary: personal plans are for personal use, while commercial use requires a commercial plan. The backend does not infer or grant those rights.\n\n## Liquid.trade
 
 Liquid.trade is registered as a safe manual setup. Its published Co-Invest OAuth documentation says the granted token includes both `read` and `trade` scopes. Because this application must enforce read-only access, the backend does not request or store that token and does not connect to the Co-Invest MCP endpoint. Revisit only if Liquid offers an enforceable read-only credential/scope or a documented public read-only market-data API.
 
