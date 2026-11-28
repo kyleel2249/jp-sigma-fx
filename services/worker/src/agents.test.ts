@@ -5,6 +5,6 @@ const rising=Array.from({length:30},(_,i)=>Math.round((100+i*.2)*1e10));
 test("agents wait for sufficient recent price history",()=>assert.equal(evaluateAgent("trend","BTCUSDT","BINANCE",rising.slice(0,20)),null));
 test("invalid market prices are rejected",()=>assert.equal(evaluateAgent("momentum","BTCUSDT","BINANCE",[...rising.slice(0,29),0]),null));
 test("momentum agent identifies a sustained move",()=>assert.equal(evaluateAgent("momentum","BTCUSDT","BINANCE",rising)?.side,"BUY"));
-test("sizing stays within risk and exposure budgets",()=>{const q=sizeAgentOrder(100_000_000_000_000,50,20000,0,100_000_000_000,99_000_000_000);assert.ok(q>0);assert.ok(100_000_000_000n*BigInt(q)/10_000_000_000n<=100_000_000_000_000n*20000n/10000n);assert.ok(10_000_000_000n*BigInt(q)/10_000_000_000n<=100_000_000_000_000n*50n/10000n)});
+test("sizing stays within risk and exposure budgets",()=>{const q=sizeAgentOrder(100_000_000_000_000,50,20000,0,100_000_000_000,99_000_000_000);assert.ok(q>0);assert.ok(100_000_000_000n*BigInt(q)/10_000_000_000n<=100_000_000_000_000n*20000n/10000n);assert.ok(1_000_000_000n*BigInt(q)/10_000_000_000n<=100_000_000_000_000n*50n/10000n)});
 test("sizing fails closed when exposure is exhausted",()=>assert.equal(sizeAgentOrder(100_000_000_000_000,50,20000,200_000_000_000_000,100_000_000_000,99_000_000_000),0));
 test("sizing rejects invalid or equal stop prices",()=>assert.equal(sizeAgentOrder(1000,50,20000,0,100,100),0));
