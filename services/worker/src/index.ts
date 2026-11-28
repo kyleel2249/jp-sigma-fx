@@ -139,12 +139,6 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     ).bind(uid).first<{ used: number }>();
     const limit = Math.max(1, Math.min(50, Number.parseInt(env.LLM_DAILY_REQUEST_LIMIT ?? "5", 10) || 5));
     if ((usage?.used ?? 0) >= limit) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
-    const attempt = await env.DB.prepare(
-      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')) < ? RETURNING id",
-    ).bind(uid, uid, "LLM_ANALYSIS_ATTEMPT", JSON.stringify({ task, venue, symbol }), uid, limit)
-      .first<{ id: number }>();
-    if (!attempt) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
-
     const [tick, account, risk, controls] = await Promise.all([
       env.DB.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1")
         .bind(venue, symbol).first<{ price_i: number; bid_i: number | null; ask_i: number | null; event_time: string }>(),
@@ -156,6 +150,12 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     const eventMs = Date.parse(tick.event_time);
     const ageMs = Date.now() - eventMs;
     if (!Number.isFinite(eventMs) || ageMs < 0 || ageMs > 15_000) return json({ error: "STALE_MARKET_DATA" }, 422);
+    const attempt = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')) < ? RETURNING id",
+    ).bind(uid, uid, "LLM_ANALYSIS_ATTEMPT", JSON.stringify({ task, venue, symbol }), uid, limit)
+      .first<{ id: number }>();
+    if (!attempt) return json({ error: "LLM_DAILY_LIMIT_REACHED", limit }, 429);
+
     const formatPrice = (value: number | null) => {
       if (value === null) return null;
       const scaled = BigInt(value);
