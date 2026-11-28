@@ -6,7 +6,9 @@ const symbols=(process.env.MARKET_SYMBOLS??'').split(',').map(s=>s.trim()).filte
 const feed=new TwelveDataFeed(symbols);
 app.get('/health',async()=>({status:'ok',service:'jp-sigma-market-data',feed:feed.getStatus()}));
 app.get('/ready',async(_req,reply)=>{
+ if(!pool)return reply.code(503).send({status:'not_ready',reason:'DATABASE_URL is not configured'});
  if(!symbols.length)return reply.code(503).send({status:'not_ready',reason:'MARKET_SYMBOLS is empty'});
+ try{await pool.query('SELECT 1 FROM schema_migrations LIMIT 1')}catch{return reply.code(503).send({status:'not_ready',reason:'Database migrations are unavailable'})}
  if(!feed.getStatus().connected)return reply.code(503).send({status:'not_ready',feed:feed.getStatus()});
  return {status:'ready',feed:feed.getStatus()};
 });
