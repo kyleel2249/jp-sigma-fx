@@ -55,3 +55,23 @@ The next stage adds:
 - Unit-tested HMAC helpers and exchange client-order ID sanitization.
 
 **Important:** this stage is still foundation/preflight only. The readiness endpoint never places orders. The actual testnet order adapter, exchange metadata/precision checks, protective stop and take-profit confirmation, position/order reconciliation, and emergency-close behavior must be implemented and tested before any testnet order endpoint is enabled. Production endpoints remain forbidden.
+
+
+## Capital-protection and profitability graduation policy
+
+Real-money execution is **not automatically enabled** by a profitable backtest, a single winning streak, or a testnet connection. Before any restricted live pilot can even be considered, the bot must pass every server-calculated qualification check using exchange-reconciled testnet records:
+
+1. At least 30 calendar days of testnet execution and at least 100 closed trades.
+2. Positive realized net profit after trading fees, funding, and measured slippage.
+3. Profit factor of at least 1.25 (gross profits divided by absolute gross losses).
+4. Maximum peak-to-trough equity drawdown no greater than 5%; worst daily loss no greater than 1%.
+5. 100% of entries have exchange-confirmed protective stop coverage; zero unprotected open positions.
+6. Zero unresolved/UNKNOWN execution intents, exact exchange-to-ledger reconciliation, and zero unresolved safety incidents in the previous seven days.
+
+A pass only creates `ELIGIBLE_FOR_MANUAL_REVIEW`; it does not switch account mode or send a real-money order. The owner must separately review the evidence and explicitly approve a restricted live pilot. This prevents a temporary performance spike or stale/missing telemetry from activating real funds.
+
+### Proposed restricted live pilot ceilings
+
+If a separate live-execution release is approved, start with no more than 0.10% equity risk per trade, 0.50% daily loss, 2% account drawdown, one open position, and 1.0x gross notional exposure. Breaching a hard limit must block new entries and invoke the defined protective/emergency handling. These are hard ceilings, not targets, and may be tightened further. No leverage increase or automatic scale-up is permitted.
+
+These checks reduce risk; they cannot guarantee capital preservation or future profits. Testnet results can differ from live fills, liquidity, funding, outages, and slippage. A live pilot requires independent monitoring and a user-controlled kill switch.
