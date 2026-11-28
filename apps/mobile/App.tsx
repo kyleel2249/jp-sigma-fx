@@ -43,6 +43,7 @@ export default function App(){
  const[market,setMarket]=useState<{provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:MarketTick[]}|null>(null);
  const[marketInstruments,setMarketInstruments]=useState<MarketInstrument[]>([]),[watchlist,setWatchlist]=useState<MarketInstrument[]>([]);
  const[marketVenue,setMarketVenue]=useState<"BINANCE"|"BITGET">("BINANCE"),[marketSearch,setMarketSearch]=useState(""),[marketSelected,setMarketSelected]=useState<MarketInstrument|null>(null);
+ const[chartVenue,setChartVenue]=useState<"BINANCE"|"BITGET">("BINANCE"),[chartSymbol,setChartSymbol]=useState("BTCUSDT"),[chartInterval,setChartInterval]=useState("1m"),[candles,setCandles]=useState<CandleResponse|null>(null),[chartError,setChartError]=useState("");
  const[aiStatus,setAiStatus]=useState<{enabled:boolean;configured:Array<{provider:string;model:string}>;remaining:number;dailyLimit:number}|null>(null);
  const[dataProviders,setDataProviders]=useState<ProviderStatus[]>([]);
  const[intelSymbol,setIntelSymbol]=useState('BTCUSDT');
