@@ -122,16 +122,15 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     if (!asset) return json({ error: "unsupported_intelligence_asset", supported: Object.keys(assetMap) }, 400);
 
     const quota = await env.DB.prepare(
-      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='INTELLIGENCE_OVERVIEW_REQUEST' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 10 RETURNING id",
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE event_type='INTELLIGENCE_OVERVIEW_REQUEST' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 1 AND (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='INTELLIGENCE_OVERVIEW_REQUEST' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 10 RETURNING id",
     ).bind(uid, uid, "INTELLIGENCE_OVERVIEW_REQUEST", JSON.stringify({ symbol }), uid).first<{ id: number }>();
-    if (!quota) return json({ error: "INTELLIGENCE_HOURLY_LIMIT_REACHED", limit: 10 }, 429);
+    if (!quota) return json({ error: "INTELLIGENCE_HOURLY_LIMIT_REACHED", limit: 1, scope: "shared_provider_budget" }, 429);
 
     const configured = new Set<string>(getDataProviderStatus(env).filter((provider) => provider.configured).map((provider) => provider.provider));
     const sources = [
       { provider: "COINGECKO", category: "Market valuation", resource: "price", params: new URLSearchParams({ id: asset.coinId }) },
       { provider: "COINMARKETCAP", category: "Market valuation cross-check", resource: "quote", params: new URLSearchParams({ symbol: asset.ticker }) },
       { provider: "FINNHUB", category: "Crypto news", resource: "news", params: new URLSearchParams({ category: "crypto" }) },
-      { provider: "ALPHAVANTAGE", category: "News sentiment", resource: "news", params: new URLSearchParams({ tickers: asset.ticker }) },
       { provider: "COINMARKETCAL", category: "Upcoming events", resource: "events", params: new URLSearchParams({ coins: asset.eventCoin, sortBy: "date_asc", limit: "20" }) },
       { provider: "TOKENOMIST", category: "Token unlock calendar", resource: "upcoming_unlocks", params: new URLSearchParams({ page: "0", pageSize: "20" }) },
       { provider: "FRED", category: "Macroeconomic conditions", resource: "series", params: new URLSearchParams({ series_id: "DGS10" }) },
