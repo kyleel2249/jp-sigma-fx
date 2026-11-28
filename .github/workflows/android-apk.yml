@@ -1,0 +1,68 @@
+name: Android APK build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jp-sigma-fx-android-apk
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EXPO_PUBLIC_API_BASE_URL: https://jp-sigma-fx-api.incdisplay.workers.dev
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: jp-sigma-fx.firebaseapp.com
+      EXPO_PUBLIC_FIREBASE_PROJECT_ID: jp-sigma-fx
+      EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_APP_ID }}
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+      - name: Verify Firebase public app configuration
+        shell: bash
+        run: |
+          missing=()
+          for key in EXPO_PUBLIC_FIREBASE_API_KEY EXPO_PUBLIC_FIREBASE_APP_ID; do
+            if [ -z "${!key}" ]; then missing+=("$key"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf '::error::Missing GitHub Actions repository variables: %s\n' "${missing[*]}"
+            echo "Add these public Firebase Web App configuration values under Settings > Secrets and variables > Actions > Variables."
+            exit 1
+          fi
+          echo "Firebase app configuration is present. Values are not printed."
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - name: Install workspace dependencies
+        run: npm install --no-audit --no-fund
+      - name: Type-check Android interface
+        run: npm --workspace @jpsigma/mobile run typecheck
+      - name: Generate native Android project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --non-interactive
+      - name: Build installable release APK
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleRelease
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jp-sigma-fx-android-apk
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
