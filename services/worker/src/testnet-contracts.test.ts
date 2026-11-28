@@ -49,7 +49,7 @@ test("rejects minimum notional violations and non-trading contracts", () => {
   const rules = parseBitgetContractRules({
     symbol: "BTCUSDT", quoteCoin: "USDT", symbolType: "perpetual",
     sizeMultiplier: "0.001", minTradeNum: "0.001", maxMarketOrderQty: "100",
-    priceEndStep: "1", pricePlace: "1", minTradeUSDT: "10", symbolStatus: "normal",
+    priceEndStep: "1", pricePlace: "1", minTradeUSDT: "100", symbolStatus: "normal",
   });
   assert.equal(validateOrderPrecision(rules, { ...order, quantity: "0.001" }).code, "MINIMUM_NOTIONAL");
   assert.equal(validateOrderPrecision({ ...rules, trading: false }, order).code, "CONTRACT_NOT_TRADING");
