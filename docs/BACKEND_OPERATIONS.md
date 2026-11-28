@@ -11,7 +11,7 @@ npm run migrate
 The schema contains Firebase UID ownership, Demo account state, risk limits, global/strategy controls, market ticks, orders, positions, double-entry-style ledger events and audit events. The ledger is authoritative; never accept balance or PnL values supplied by the app.
 
 ## API
-Deploy `infra/gcp/cloudrun-api.yaml` after replacing project, region, image and service-account placeholders. The API verifies Firebase ID tokens on all routes except health/readiness. `/ready` stays 503 until PostgreSQL is reachable and migrations have been applied.
+Deploy `infra/gcp/cloudrun-api.yaml` after replacing project, region, image, Cloud SQL instance and service-account placeholders. Attach the API service to the Cloud SQL instance and grant its runtime identity access to the database secret. The Android client cannot mint Cloud Run IAM identity tokens, so make the API service invokable at the Cloud Run IAM layer; every application route other than health/readiness still requires a valid Firebase ID token and is authorized against that token's UID. `/ready` stays 503 until PostgreSQL is reachable and migrations have been applied.
 
 ## Live market data
 The Twelve Data adapter uses its read-only WebSocket quote stream and persists ticks to PostgreSQL. Create Secret Manager secret `jp-sigma-twelvedata-key` and set the enabled symbols in `MARKET_SYMBOLS`. Deploy `infra/gcp/cloudrun-market-data.yaml` as a dedicated single-instance service to avoid duplicate provider connections from API autoscaling. Verify provider subscription entitlements and symbol formats before choosing the symbol list.
