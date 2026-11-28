@@ -39,7 +39,7 @@ export async function runDemoAgentCycle(db:D1Database,uid:string){
  const instruments=w.results.length?w.results:["BTCUSDT","SOPHUSDT","XAUTUSDT"].flatMap(symbol=>[{venue:"BINANCE",symbol},{venue:"BITGET",symbol}]);
  const signals:any[]=[];
  for(const item of instruments){if(item.venue!=="BINANCE"&&item.venue!=="BITGET")continue;
-  const ticks=await db.prepare("SELECT price_i FROM market_ticks WHERE provider=? AND symbol=? AND event_time>=datetime('now','-60 seconds') ORDER BY event_time DESC,id DESC LIMIT 60").bind(item.venue,item.symbol).all<{price_i:number}>();
+  const ticks=await db.prepare("SELECT price_i FROM market_ticks WHERE provider=? AND symbol=? AND julianday(event_time)>=julianday('now','-60 seconds') ORDER BY event_time DESC,id DESC LIMIT 60").bind(item.venue,item.symbol).all<{price_i:number}>();
   const prices=ticks.results.reverse().map(x=>Number(x.price_i));
   for(const id of active){const s=evaluateAgent(id,item.symbol,item.venue,prices);if(s)signals.push(s)}
  }
