@@ -160,10 +160,10 @@ async function submitBitget(env: LiveExchangeEnv, input: TestnetOrderInput, fetc
 export async function submitTestnetMarketOrder(
   env: LiveExchangeEnv, input: TestnetOrderInput, fetcher: Fetcher = fetch,
 ): Promise<TestnetOrderResult> {
+  if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production order execution is disabled.");
   if (!ALLOWED.has(input.symbol)) throw new TestnetAdapterError("UNSUPPORTED_SYMBOL", "This contract has not been individually approved for testnet execution.");
   if (!/^[A-Za-z0-9_-]{8,36}$/.test(input.clientOrderId)) throw new TestnetAdapterError("INVALID_CLIENT_ORDER_ID", "The client order ID is invalid.");
   if (!validProtection(input)) throw new TestnetAdapterError("INVALID_ORDER_PROTECTION", "Quantity, reference price, stop-loss and take-profit must be valid, and both exits must be on the correct side of the reference price.");
-  if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production order execution is disabled.");
   return input.venue === "BINANCE"
     ? submitBinance(env, input, fetcher)
     : submitBitget(env, input, fetcher);
