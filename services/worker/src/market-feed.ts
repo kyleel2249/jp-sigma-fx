@@ -130,10 +130,12 @@ export class MarketFeedCoordinator {
         } catch { /* Ignore malformed public feed messages. */ }
       });
       ws.addEventListener("close", () => {
-        if (this.bitgetHeartbeat) clearInterval(this.bitgetHeartbeat);
-        this.bitgetHeartbeat = undefined;
-        if (this.sockets.get("BITGET") === ws) this.sockets.delete("BITGET");
-        this.scheduleReconnect("BITGET");
+        if (this.sockets.get("BITGET") === ws) {
+          if (this.bitgetHeartbeat) clearInterval(this.bitgetHeartbeat);
+          this.bitgetHeartbeat = undefined;
+          this.sockets.delete("BITGET");
+          this.scheduleReconnect("BITGET");
+        }
       });
       ws.addEventListener("error", () => {
         try { ws.close(); } catch { /* The close handler schedules recovery. */ }
