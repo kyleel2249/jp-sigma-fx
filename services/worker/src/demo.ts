@@ -149,7 +149,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
       uid, input.symbol, uid, input.clientOrderId,
     ),
     db.prepare(
-      "INSERT INTO orders(id,uid,client_order_id,mode,venue,symbol,side,quantity_i,status,requested_price_i,fill_price_i,fee_i,slippage_i) SELECT ?,?,?, 'DEMO',?,?,?,?,'FILLED',?,?,?,?,? WHERE changes()>0 RETURNING *",
+      "INSERT INTO orders(id,uid,client_order_id,mode,venue,symbol,side,quantity_i,status,requested_price_i,fill_price_i,fee_i,slippage_i) SELECT ?,?,?, 'DEMO',?,?,?,?,'FILLED',?,?,?,? WHERE changes()>0 RETURNING *",
     ).bind(orderId, uid, input.clientOrderId, input.venue, input.symbol, input.side, input.quantityI, tick.price_i, fillI, fee, slippageI),
     db.prepare(
       "INSERT INTO positions(id,uid,mode,venue,symbol,side,quantity_i,entry_price_i,stop_price_i,take_profit_i) SELECT ?,?, 'DEMO',?,?,?,?,?,?,? WHERE changes()>0",
