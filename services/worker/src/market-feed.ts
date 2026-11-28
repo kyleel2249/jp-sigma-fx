@@ -1,9 +1,8 @@
 import { parseScaled } from "./demo.js";
 
-export const SUPPORTED_PERPETUAL_SYMBOLS = ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] as const;
-const SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
-export const isSupportedPerpetualSymbol = (symbol: string): boolean => SYMBOLS.has(symbol);
-const PERSIST_INTERVAL_MS = 8_000;
+export const DEFAULT_PERPETUAL_SYMBOLS = ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] as const;
+export const isSupportedPerpetualSymbol = (symbol: string): boolean => /^[A-Z0-9]{2,40}USDT$/.test(symbol);
+const PERSIST_INTERVAL_MS = 30_000;
 const MAX_EVENT_AGE_MS = 15_000;
 
 interface FeedEnv { DB: D1Database }
@@ -21,25 +20,46 @@ export class MarketFeedCoordinator {
   private lastPersisted = new Map<string, number>();
   private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private bitgetHeartbeat: ReturnType<typeof setInterval> | undefined;
+  private activeSymbols: Record<"BINANCE" | "BITGET", string[]> = {
+    BINANCE: [...DEFAULT_PERPETUAL_SYMBOLS], BITGET: [...DEFAULT_PERPETUAL_SYMBOLS],
+  };
 
   constructor(private state: DurableObjectState, private env: FeedEnv) {}
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname !== "/ensure") return Response.json({ error: "not_found" }, { status: 404 });
+    const selected = await this.env.DB.prepare(
+      "SELECT DISTINCT venue,symbol FROM market_watchlist WHERE enabled=1 ORDER BY venue,symbol",
+    ).all<{ venue: string; symbol: string }>();
+    const next: Record<"BINANCE" | "BITGET", string[]> = { BINANCE: [], BITGET: [] };
+    for (const row of selected.results) {
+      if ((row.venue === "BINANCE" || row.venue === "BITGET") && isSupportedPerpetualSymbol(row.symbol) &&
+          next[row.venue].length < 8) next[row.venue].push(row.symbol);
+    }
+    if (next.BINANCE.length === 0) next.BINANCE = [...DEFAULT_PERPETUAL_SYMBOLS];
+    if (next.BITGET.length === 0) next.BITGET = [...DEFAULT_PERPETUAL_SYMBOLS];
+    for (const venue of ["BINANCE", "BITGET"] as const) {
+      const before = this.activeSymbols[venue].join(",");
+      const after = next[venue].join(",");
+      if (before !== after) {
+        this.activeSymbols[venue] = next[venue];
+        const oldSocket = this.sockets.get(venue);
+        if (oldSocket) { this.sockets.delete(venue); try { oldSocket.close(1000, "watchlist_changed"); } catch {} }
+      }
+    }
     this.connectBinance();
     this.connectBitget();
     return Response.json({
-      status: "ensure_requested",
-      venues: ["BINANCE", "BITGET"],
-      symbols: [...SYMBOLS],
-      execution: "demo-only",
+      status: "ensure_requested", venues: ["BINANCE", "BITGET"],
+      subscriptions: { BINANCE: this.activeSymbols.BINANCE, BITGET: this.activeSymbols.BITGET },
+      persistenceIntervalMs: PERSIST_INTERVAL_MS, execution: "demo-only",
     });
   }
 
   private connectBinance() {
     if (this.isOpen("BINANCE")) return;
     try {
-      const streams = [...SYMBOLS].map((symbol) => `${symbol.toLowerCase()}@ticker`).join("/");
+      const streams = this.activeSymbols.BINANCE.map((symbol) => `${symbol.toLowerCase()}@ticker`).join("/");
       const ws = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
       this.sockets.set("BINANCE", ws);
       ws.addEventListener("message", (event) => {
@@ -77,7 +97,7 @@ export class MarketFeedCoordinator {
       ws.addEventListener("open", () => {
         ws.send(JSON.stringify({
           op: "subscribe",
-          args: [...SYMBOLS].map((symbol) => ({
+          args: this.activeSymbols.BITGET.map((symbol) => ({
             instType: "USDT-FUTURES",
             channel: "ticker",
             instId: symbol,
@@ -139,7 +159,7 @@ export class MarketFeedCoordinator {
   }
 
   private accept(quote: Quote) {
-    if (!SYMBOLS.has(quote.symbol)) return;
+    if (!this.activeSymbols[quote.venue].includes(quote.symbol)) return;
     const now = Date.now();
     if (!Number.isFinite(quote.eventMs) || quote.eventMs <= 0 ||
         now - quote.eventMs < -5_000 || now - quote.eventMs > MAX_EVENT_AGE_MS) return;
