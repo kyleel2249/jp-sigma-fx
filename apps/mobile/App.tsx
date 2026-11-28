@@ -14,6 +14,7 @@ const API=(process.env.EXPO_PUBLIC_API_BASE_URL??'https://jp-sigma-fx-api.incdis
 type Controls={global?:{enabled:boolean;emergency_stop:boolean;reason?:string};strategies:Array<{strategy_id:string;enabled:boolean;implemented:boolean}>;account?:{mode:string;demo_balance:string;demo_equity:string;daily_realized_pnl:string};risk?:Record<string,string|number>};
 type LiveStatus={activeMode:string;demoAvailable:boolean;liveAvailable:boolean;liveOrderExecutionEnabled:boolean;ownerAllowed:boolean;environment:string;exchanges:Array<{venue:string;credentialsConfigured:boolean;connected:boolean;lastVerifiedAt:string|null;lastErrorCode:string|null;testnetExecutionAuthorized:boolean;testnetAuthorizationExpiresAt:string|null}>;note:string};
 type Position={id:string;symbol:string;side:string;quantity:string;entry_price:string;stop_price:string};
+type MarketInstrument={venue:"BINANCE"|"BITGET";symbol:string;baseAsset:string;quoteAsset:string;contractType:string;status:string;quantityStep:string|null;priceTick:string|null;maximumLeverage:string|null;selected?:number};
 type ProviderStatus={provider:string;label:string;status:string;configured:boolean;capabilities:string[];note?:string};
 type IntelligenceSource={provider:string;category:string;status:string;reason?:string;data?:unknown};
 type IntelligenceOverview={symbol:string;generatedAt:string;marketTicks:Array<{venue:string;symbol:string;price_i:number;bid_i:number|null;ask_i:number|null;event_time:string}>;sources:IntelligenceSource[];note:string};
@@ -36,6 +37,8 @@ export default function App(){
  const[controls,setControls]=useState<Controls|null>(null),[positions,setPositions]=useState<Position[]>([]);
  const[liveStatus,setLiveStatus]=useState<LiveStatus|null>(null);
  const[market,setMarket]=useState<{provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:unknown[]}|null>(null);
+ const[marketInstruments,setMarketInstruments]=useState<MarketInstrument[]>([]),[watchlist,setWatchlist]=useState<MarketInstrument[]>([]);
+ const[marketVenue,setMarketVenue]=useState<"BINANCE"|"BITGET">("BINANCE"),[marketSearch,setMarketSearch]=useState(""),[marketSelected,setMarketSelected]=useState<MarketInstrument|null>(null);
  const[aiStatus,setAiStatus]=useState<{enabled:boolean;configured:Array<{provider:string;model:string}>;remaining:number;dailyLimit:number}|null>(null);
  const[dataProviders,setDataProviders]=useState<ProviderStatus[]>([]);
  const[intelSymbol,setIntelSymbol]=useState('BTCUSDT');
@@ -53,8 +56,9 @@ export default function App(){
  },[user]);
  const refresh=useCallback(async()=>{
   if(!user)return;
-  const [c,p,m,a,d,l]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status')]);
+  const [c,p,m,a,d,l,cat,w]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status'),api('/v1/market/instruments?limit=500&status=TRADABLE'),api('/v1/market/watchlist')]);
   setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);setDataProviders(d.providers??[]);setLiveStatus(l);
+  setMarketInstruments(cat.instruments??[]);setWatchlist(w.watchlist??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
  useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([])}},[user,refresh]);
@@ -90,6 +94,21 @@ export default function App(){
  <Text style={s.section}>STRATEGY AGENTS</Text><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:'#197A5B'}}/></View>)}</View>
  <Text style={s.section}>OPEN DEMO POSITIONS</Text><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {p.quantity} · Entry {p.entry_price} · Stop {p.stop_price}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
  <Text style={s.section}>MARKET DATA & SERVICES</Text><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
+ <Text style={s.section}>ALL PERPETUAL FUTURES MARKETS</Text><View style={s.panel}>
+  <Text style={s.muted}>Synced active USDT-margined perpetual contracts from both exchanges. Search and select any pair, then add it to your market-data watchlist.</Text>
+  <View style={{flexDirection:'row',gap:8,marginVertical:10}}>{(["BINANCE","BITGET"] as const).map(v=><Pressable key={v} onPress={()=>{setMarketVenue(v);setMarketSelected(null)}} style={{flex:1,padding:11,borderRadius:8,borderWidth:1,borderColor:marketVenue===v?C.green:C.border,backgroundColor:marketVenue===v?'#12382F':'transparent'}}><Text style={{color:marketVenue===v?C.green:C.muted,textAlign:'center',fontSize:11,fontWeight:'900'}}>{v}</Text></Pressable>)}</View>
+  <TextInput value={marketSearch} onChangeText={setMarketSearch} placeholder="Search symbol or asset (e.g. ETH, SOL, XRP)" placeholderTextColor={C.muted} autoCapitalize="characters" style={s.input}/>
+  <Text style={s.muted}>{marketInstruments.filter(i=>i.venue===marketVenue).length} contracts loaded · {marketInstruments.filter(i=>i.venue===marketVenue&&i.status===(marketVenue==='BINANCE'?'TRADING':'normal')).length} currently tradable</Text>
+  {visibleMarkets.map(item=><Pressable key={item.venue+'-'+item.symbol} onPress={()=>setMarketSelected(item)} style={{paddingVertical:10,borderTopWidth:1,borderTopColor:C.border,flexDirection:'row',justifyContent:'space-between',alignItems:'center',backgroundColor:marketSelected?.venue===item.venue&&marketSelected?.symbol===item.symbol?'#14283A':'transparent'}}>
+   <View style={{flex:1}}><Text style={s.label}>{item.symbol}{watchlist.some(w=>w.venue===item.venue&&w.symbol===item.symbol)?' · WATCHING':''}</Text><Text style={s.muted}>{item.baseAsset}/USDT · step {item.quantityStep??'—'} · tick {item.priceTick??'—'}</Text></View><Text style={[s.status,item.status!==(marketVenue==='BINANCE'?'TRADING':'normal')&&{color:C.amber}]}>{item.status.toUpperCase()}</Text>
+  </Pressable>)}
+  {visibleMarkets.length===0?<Text style={s.muted}>No matching contracts. Try another search.</Text>:null}
+  {marketSelected?<View style={{borderTopWidth:1,borderTopColor:C.border,paddingTop:10,marginTop:8}}><Text style={s.label}>SELECTED: {marketSelected.venue} · {marketSelected.symbol}</Text><Button title={busy?'SYNCING…':'ADD SELECTED PAIR TO WATCHLIST'} onPress={()=>void action(()=>api('/v1/market/watchlist','POST',{venue:marketSelected.venue,symbol:marketSelected.symbol,enabled:true}))} disabled={busy||watchlist.some(w=>w.venue===marketSelected.venue&&w.symbol===marketSelected.symbol)||watchlist.length>=3||marketSelected.status!==(marketSelected.venue==='BINANCE'?'TRADING':'normal')}/></View>:null}
+  <Text style={[s.label,{marginTop:14}]}>ACTIVE WATCHLIST · {watchlist.length}/3</Text>
+  {watchlist.map(item=><View key={item.venue+'-'+item.symbol} style={s.row}><View style={{flex:1}}><Text style={s.label}>{item.venue} · {item.symbol}</Text><Text style={s.muted}>Selected market feed</Text></View><Button title="REMOVE" danger disabled={busy} onPress={()=>void action(()=>api('/v1/market/watchlist','POST',{venue:item.venue,symbol:item.symbol,enabled:false}))}/></View>)}
+  {watchlist.length===0?<Text style={s.muted}>No custom pairs selected. The original BTC, SOPH and XAUT feeds remain as defaults.</Text>:null}
+  <Text style={s.muted}>Catalogue syncs automatically every six hours. Selected quote feeds update about every 30 seconds to protect the free-tier database. Selection does not place orders.</Text>
+  </View>
  <Text style={s.section}>MARKET INTELLIGENCE PROVIDERS</Text><View style={s.panel}>{dataProviders.map(p=><View key={p.provider} style={s.control}><View style={s.copy}><Text style={s.label}>{p.label}</Text><Text style={s.muted}>{p.capabilities.join(' · ')}</Text>{p.note?<Text style={s.muted}>{p.note}</Text>:null}</View><Text style={[s.status,(p.status==='NOT_CONFIGURED'||p.status==='SAFE_MANUAL_SETUP'||p.status==='ADAPTER_PENDING')&&{color:C.amber}]}>{p.status.replace(/_/g,' ')}</Text></View>)}</View>
  <Text style={s.section}>LIVE MARKET INTELLIGENCE</Text><View style={s.panel}>
  <Text style={s.muted}>On-demand snapshots from configured data providers. Select an instrument and request a fresh multi-source overview.</Text>
