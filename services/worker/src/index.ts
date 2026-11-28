@@ -11,6 +11,7 @@ import { validateOrderPrecision } from "./testnet-contracts.js";
 import { makeClientOrderId } from "./testnet-execution.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 import { loadTestnetContractRules } from "./testnet-contracts.js";
+import { runDemoAgentCycle } from "./agents.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
@@ -115,6 +116,11 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
     return json(await getControls(env.DB, uid));
+  }
+
+  if (url.pathname === "/v1/agents/cycle" && request.method === "POST") {
+    const result = await runDemoAgentCycle(env.DB, uid);
+    return json(result, result.status === "blocked" ? 423 : 200);
   }
 
   if (url.pathname === "/v1/live/execution/readiness" && request.method === "GET") {
