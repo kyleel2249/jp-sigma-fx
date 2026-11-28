@@ -1,1 +1,1 @@
-{"extends":"../../tsconfig.base.json","compilerOptions":{"jsx":"react-jsx","moduleResolution":"bundler","noEmit":true,"types":["react","react-native"]},"include":["**/*.ts","**/*.tsx"]}
+{"extends":"../../tsconfig.base.json","compilerOptions":{"jsx":"react-jsx","moduleResolution":"bundler","noEmit":true,"types":["node","react","react-native"]},"include":["**/*.ts","**/*.tsx"]}
