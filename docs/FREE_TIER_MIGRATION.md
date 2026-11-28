@@ -29,7 +29,7 @@ The exchange feeds are separate. Tick lookup, demo order simulation, and open-po
 - Binance: combined USDⓈ-M Futures `@ticker` streams routed through `wss://fstream.binance.com/market/stream`.
 - Bitget: public V2 WebSocket `ticker` channel for `USDT-FUTURES`.
 - The Durable Object accepts only the three-symbol allowlist, validates positive decimal prices, validates bid/ask ordering and exchange event timestamps, and rejects data older than 15 seconds or more than 5 seconds in the future.
-- To protect D1 free-tier write quotas, persisted snapshots are throttled to at most one per venue/symbol every 6 seconds. This is not a full tick-by-tick archive.
+- To protect D1 free-tier write quotas, persisted snapshots are throttled to at most one per venue/symbol every 8 seconds. This is not a full tick-by-tick archive.
 - A one-minute Cron Trigger asks the Durable Object to ensure both connections exist. WebSocket close/error events trigger bounded reconnect attempts.
 - The market snapshot API reports freshness independently for all six venue/symbol combinations. Prices remain hidden.
 - Demo order entry and close operations select the exact venue and symbol feed. Stale or missing data rejects the operation.
@@ -39,7 +39,7 @@ The exchange feeds are separate. Tick lookup, demo order simulation, and open-po
 
 Cloudflare's published Workers Free limits currently include 100,000 requests/day and 10 ms CPU per Cron invocation. Durable Objects on Workers Free have 100,000 requests/day and 13,000 GB-seconds/day; D1 free quotas also cap daily writes. The persistent WebSocket design is intentionally a single Durable Object with two outbound exchange connections.
 
-The feed's estimated usage is workload-dependent. Bitget's ticker channel can push on market changes as frequently as 200 ms; Binance ticker streams update about once per second. Durable Object WebSocket message billing is reduced by a 20:1 factor, but bursty markets can still approach the daily request allowance. The single always-connected Durable Object also consumes duration budget while active. D1 writes are throttled to a maximum theoretical 86,400 rows/day (six venue/symbol streams, one write per six seconds), before downtime or rejected messages.
+The feed's estimated usage is workload-dependent. Bitget's ticker channel can push on market changes as frequently as 200 ms; Binance ticker streams update about once per second. Durable Object WebSocket message billing is reduced by a 20:1 factor, but bursty markets can still approach the daily request allowance. The single always-connected Durable Object also consumes duration budget while active. D1 writes are throttled to a maximum theoretical 64,800 row writes/day (six venue/symbol streams, one write per eight seconds), before downtime or rejected messages. A unique venue/symbol key keeps the stored market snapshot table bounded to six latest rows.
 
 These are estimates, not a guarantee that the feed will remain online indefinitely within the Free allowance. If Cloudflare rejects requests after a free quota is reached, the feed must fail closed and trading must remain disabled. Do not upgrade plans or enable billing to compensate.
 
