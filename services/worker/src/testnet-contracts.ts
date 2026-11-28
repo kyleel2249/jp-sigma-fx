@@ -23,7 +23,7 @@ export type PrecisionResult =
 interface DecimalValue { coefficient: bigint; scale: number }
 
 function decimal(value: string): DecimalValue {
-  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)(?:\\.([0-9]+))?$/.test(value)) {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)(?:\.([0-9]+))?$/.test(value)) {
     throw new Error("INVALID_DECIMAL");
   }
   const [whole, fraction = ""] = value.split(".");
@@ -96,7 +96,7 @@ export function validateOrderPrecision(rules: ContractRules, input: OrderPrecisi
 }
 
 function requiredString(value: unknown): string {
-  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)(?:\\.[0-9]+)?$/.test(value)) {
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value)) {
     throw new Error("INVALID_CONTRACT_METADATA");
   }
   decimal(value);
