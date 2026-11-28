@@ -817,8 +817,8 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       if (expected.length === 0) expected = [...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}])];
     }
     const result = await env.DB.prepare(
-      "SELECT provider,symbol,event_time,received_at FROM (SELECT provider,symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
-    ).all<{ provider: string; symbol: string; event_time: string }>();
+      "SELECT provider,symbol,price_i,bid_i,ask_i,event_time,received_at FROM (SELECT provider,symbol,price_i,bid_i,ask_i,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
+    ).all<{ provider: string; symbol: string; price_i: number; bid_i: number | null; ask_i: number | null; event_time: string; received_at: string }>();
     const ticks = result.results.map((tick) => ({ ...tick, ageMs: Date.now() - Date.parse(tick.event_time) }));
     const feeds = expected.map(({venue,symbol}) => {
       const tick = ticks.find((item) => item.provider === venue && item.symbol === symbol);
@@ -828,9 +828,56 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       provider: "BINANCE_BITGET_WEBSOCKETS",
       connected: feeds.length > 0 && feeds.every((feed) => feed.status === "FRESH"),
       feeds, ticks: ticks.filter((tick) => expected.some((item) => item.venue === tick.provider && item.symbol === tick.symbol)),
-      pricesHidden: true,
-      note: "Quotes are synced for selected perpetual pairs. Select up to three pairs; quote persistence is throttled to protect the free-tier database.",
+      pricesHidden: false,
+      monetaryScale: 10_000_000_000,
+      note: "Live quotes are sourced from Binance and Bitget public perpetual-futures WebSocket feeds. Each quote includes exchange event time and server receipt time; stale feeds must be visibly marked.",
     });
+  }
+
+  if (url.pathname === "/v1/market/candles" && request.method === "GET") {
+    const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
+    const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
+    const interval = url.searchParams.get("interval") ?? "1m";
+    const allowedIntervals = new Set(["1m","5m","15m","1h","4h"]);
+    const limit = Math.min(100, Math.max(20, Number(url.searchParams.get("limit") ?? 60) || 60));
+    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !allowedIntervals.has(interval)) {
+      return json({ error: "invalid_candle_request" }, 400);
+    }
+    const instrument = await env.DB.prepare(
+      "SELECT status FROM market_instruments WHERE venue=? AND symbol=?",
+    ).bind(venue, symbol).first<{status:string}>();
+    const tradable = instrument && (venue === "BINANCE" ? instrument.status === "TRADING" : instrument.status === "normal");
+    if (!tradable) return json({ error: "instrument_not_tradable" }, 422);
+    try {
+      const endpoint = venue === "BINANCE"
+        ? "https://fapi.binance.com/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval="+interval+"&limit="+limit
+        : "https://api.bitget.com/api/v2/mix/market/candles?symbol="+encodeURIComponent(symbol)+"&granularity="+interval+"&productType=USDT-FUTURES&limit="+limit;
+      const response = await fetch(endpoint, { headers: { accept: "application/json" } });
+      if (!response.ok) return json({ error: "market_candles_upstream_unavailable", venue, upstreamStatus: response.status }, 502);
+      const payload = await response.json() as { code?: string; data?: unknown; msg?: string } | unknown[];
+      let rows: unknown[];
+      if (venue === "BINANCE") {
+        if (!Array.isArray(payload)) throw new Error("invalid_binance_candle_payload");
+        rows = payload;
+      } else {
+        const bitget = payload as { code?: string; data?: unknown; msg?: string };
+        if (bitget.code !== "00000" || !Array.isArray(bitget.data)) throw new Error("invalid_bitget_candle_payload");
+        rows = bitget.data;
+      }
+      const candles = rows.map((row) => {
+        if (!Array.isArray(row) || row.length < 5) return null;
+        const [time, open, high, low, close, volume] = row;
+        const values = [open, high, low, close].map(Number);
+        const timestamp = Number(time);
+        if (!Number.isFinite(timestamp) || values.some((value) => !Number.isFinite(value) || value <= 0)) return null;
+        return { time: timestamp, open: String(open), high: String(high), low: String(low), close: String(close), volume: String(volume ?? "0") };
+      }).filter((candle): candle is NonNullable<typeof candle> => candle !== null)
+        .sort((a,b) => a.time-b.time);
+      if (candles.length < 2) return json({ error: "insufficient_market_candles", venue, symbol }, 502);
+      return json({ venue, symbol, interval, candles, source: venue === "BINANCE" ? "BINANCE_USDT_PERPETUAL_REST" : "BITGET_USDT_FUTURES_REST", fetchedAt: new Date().toISOString(), stale: false });
+    } catch (error) {
+      return json({ error: "market_candles_unavailable", venue, symbol, reason: error instanceof Error ? error.message : "upstream_error" }, 502);
+    }
   }
 
   if (url.pathname === "/v1/controls/emergency-stop/clear" && request.method === "POST") {
