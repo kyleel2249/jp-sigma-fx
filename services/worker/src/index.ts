@@ -2,12 +2,13 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
+import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
-interface Env extends LlmEnv {
+interface Env extends LlmEnv, DataEnv {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
   MARKET_FEED: DurableObjectNamespace;
@@ -101,6 +102,24 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
     return json(await getControls(env.DB, uid));
+  }
+
+  if (url.pathname === "/v1/data/status" && request.method === "GET") {
+    return json({
+      providers: getDataProviderStatus(env),
+      policy: "Read-only market intelligence. Provider credentials are server-side secrets. No provider is permitted to place, modify, or cancel orders.",
+    });
+  }
+
+  const dataMatch = url.pathname.match(/^\\/v1\\/data\\/([A-Za-z0-9_-]+)\\/([A-Za-z0-9_-]+)$/);
+  if (dataMatch && request.method === "GET") {
+    try {
+      const data = await fetchProviderData(env, dataMatch[1]!, dataMatch[2]!, url.searchParams);
+      return json({ provider: dataMatch[1]!.toUpperCase(), resource: dataMatch[2], data });
+    } catch (error) {
+      if (error instanceof DataProviderError) return json({ error: error.code }, error.status);
+      return json({ error: "DATA_PROVIDER_FAILED" }, 502);
+    }
   }
 
   if (url.pathname === "/v1/ai/status" && request.method === "GET") {
