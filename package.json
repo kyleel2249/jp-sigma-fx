@@ -1,1 +1,23 @@
-{"name":"jp-sigma-fx","version":"0.1.0","private":true,"workspaces":["apps/*","services/*","packages/*"],"scripts":{"dev:mobile":"npm --workspace @jpsigma/mobile run start","android":"npm --workspace @jpsigma/mobile run android","dev:api":"npm --workspace @jpsigma/api run dev","build":"npm run typecheck","typecheck":"npm run typecheck --workspaces --if-present"},"engines":{"node":">=20.18.0","npm":">=10.8.0"}}
+{
+  "name": "jp-sigma-fx",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:mobile": "npm --workspace @jpsigma/mobile run start",
+    "android": "npm --workspace @jpsigma/mobile run android",
+    "dev:api": "npm --workspace @jpsigma/api run dev",
+    "build": "npm run typecheck",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm --workspace @jpsigma/api run test",
+    "migrate": "npm --workspace @jpsigma/api run migrate"
+  },
+  "engines": {
+    "node": ">=20.18.0",
+    "npm": ">=10.8.0"
+  }
+}
