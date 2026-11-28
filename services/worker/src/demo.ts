@@ -56,11 +56,11 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     db.prepare("SELECT max_daily_loss_bps,max_drawdown_bps,max_open_positions,max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first<{
       max_daily_loss_bps: number; max_drawdown_bps: number; max_open_positions: number; max_risk_per_trade_bps: number; max_notional_exposure_bps: number;
     }>(),
-    db.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE symbol=? ORDER BY event_time DESC,id DESC LIMIT 1").bind(input.symbol).first<{
+    db.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1").bind(input.venue, input.symbol).first<{
       price_i: number; bid_i: number | null; ask_i: number | null; event_time: string;
     }>(),
-    db.prepare("SELECT symbol,entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{
-      symbol: string; entry_price_i: number; quantity_i: number;
+    db.prepare("SELECT venue,symbol,entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{
+      venue: string; symbol: string; entry_price_i: number; quantity_i: number;
     }>(),
   ]);
 
@@ -100,7 +100,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     throw new DemoOrderError("INVALID_TAKE_PROFIT", "Take profit is on the wrong side of the market", 400);
   }
 
-  if (openPositions.results.some((position) => position.symbol === input.symbol)) {
+  if (openPositions.results.some((position) => position.symbol === input.symbol && position.venue === input.venue)) {
     throw new DemoOrderError("POSITION_ALREADY_OPEN", "An open demo position already exists for this symbol", 409);
   }
   const openCount = openPositions.results.length;
@@ -156,12 +156,12 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
 
   const statements = await db.batch([
     db.prepare(
-      "UPDATE account_state SET demo_balance_i=demo_balance_i-?,demo_equity_i=demo_equity_i-?,daily_realized_pnl_i=daily_realized_pnl_i-?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND mode='DEMO' AND demo_balance_i=? AND demo_equity_i=? AND daily_realized_pnl_i=? AND peak_equity_i=? AND daily_pnl_date=date('now') AND EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND enabled=1 AND emergency_stop=0) AND EXISTS(SELECT 1 FROM risk_limits WHERE uid=? AND max_daily_loss_bps=? AND max_drawdown_bps=? AND max_open_positions=? AND max_risk_per_trade_bps=? AND max_notional_exposure_bps=?) AND (SELECT COUNT(*) FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN')=? AND NOT EXISTS(SELECT 1 FROM positions WHERE uid=? AND mode='DEMO' AND symbol=? AND status='OPEN') AND NOT EXISTS(SELECT 1 FROM orders WHERE uid=? AND client_order_id=? AND mode='DEMO')",
+      "UPDATE account_state SET demo_balance_i=demo_balance_i-?,demo_equity_i=demo_equity_i-?,daily_realized_pnl_i=daily_realized_pnl_i-?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND mode='DEMO' AND demo_balance_i=? AND demo_equity_i=? AND daily_realized_pnl_i=? AND peak_equity_i=? AND daily_pnl_date=date('now') AND EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND enabled=1 AND emergency_stop=0) AND EXISTS(SELECT 1 FROM risk_limits WHERE uid=? AND max_daily_loss_bps=? AND max_drawdown_bps=? AND max_open_positions=? AND max_risk_per_trade_bps=? AND max_notional_exposure_bps=?) AND (SELECT COUNT(*) FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN')=? AND NOT EXISTS(SELECT 1 FROM positions WHERE uid=? AND mode='DEMO' AND venue=? AND symbol=? AND status='OPEN') AND NOT EXISTS(SELECT 1 FROM orders WHERE uid=? AND client_order_id=? AND mode='DEMO')",
     ).bind(
       fee, fee, fee, uid, account.demo_balance_i, account.demo_equity_i, account.daily_realized_pnl_i, account.peak_equity_i,
       uid, uid, limits.max_daily_loss_bps, limits.max_drawdown_bps, limits.max_open_positions,
       limits.max_risk_per_trade_bps, limits.max_notional_exposure_bps, uid, openCount,
-      uid, input.symbol, uid, input.clientOrderId,
+      uid, input.venue, input.symbol, uid, input.clientOrderId,
     ),
     db.prepare(
       "INSERT INTO orders(id,uid,client_order_id,mode,venue,symbol,side,quantity_i,status,requested_price_i,fill_price_i,fee_i,slippage_i) SELECT ?,?,?, 'DEMO',?,?,?,?,'FILLED',?,?,?,? WHERE changes()>0 RETURNING *",
@@ -213,8 +213,8 @@ export async function closeDemoPosition(db: D1Database, uid: string, positionId:
         demo_balance_i: number; demo_equity_i: number; daily_realized_pnl_i: number;
         daily_pnl_date: string; peak_equity_i: number; mode: string;
       }>(),
-    db.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE symbol=? ORDER BY event_time DESC,id DESC LIMIT 1")
-      .bind((await db.prepare("SELECT symbol FROM positions WHERE id=? AND uid=?").bind(positionId,uid).first<{symbol:string}>())?.symbol ?? "")
+    db.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE provider=(SELECT venue FROM positions WHERE id=? AND uid=?) AND symbol=(SELECT symbol FROM positions WHERE id=? AND uid=?) ORDER BY event_time DESC,id DESC LIMIT 1")
+      .bind(positionId, uid, positionId, uid)
       .first<{price_i:number;bid_i:number|null;ask_i:number|null;event_time:string}>(),
   ]);
 
