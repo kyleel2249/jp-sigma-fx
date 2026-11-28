@@ -9,7 +9,7 @@
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 migrations apply jp-sigma-fx-ledger --local",
     "db:remote": "wrangler d1 migrations apply jp-sigma-fx-ledger --remote",
-    "test": "tsx --test src/risk.test.ts src/demo.test.ts src/market-feed.test.ts src/market-instruments.test.ts src/llm.test.ts src/data-connectors.test.ts src/auth.test.ts src/live-exchange.test.ts src/live-authorization.test.ts src/testnet-execution.test.ts src/testnet-contracts.test.ts src/testnet-exchange-adapters.test.ts src/live-qualification.test.ts"
+    "test": "tsx --test src/risk.test.ts src/demo.test.ts src/market-feed.test.ts src/market-instruments.test.ts src/llm.test.ts src/data-connectors.test.ts src/auth.test.ts src/live-exchange.test.ts src/live-authorization.test.ts src/testnet-execution.test.ts src/testnet-contracts.test.ts src/testnet-exchange-adapters.test.ts src/live-qualification.test.ts src/advanced-risk.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261127.1",
