@@ -81,12 +81,13 @@ export default function App(){
  <Button title={busy?'LOADING SOURCES…':'LOAD INTELLIGENCE OVERVIEW'} onPress={()=>void action(async()=>{const result=await api('/v1/intelligence/overview?symbol='+intelSymbol);setIntelligence(result)})} disabled={busy}/>
  {intelligence?<View style={{marginTop:10}}>
  <Text style={s.label}>{intelligence.symbol} · UPDATED {new Date(intelligence.generatedAt).toLocaleTimeString()}</Text>
- {intelligence.marketTicks.map(t=><Text key={t.venue+'-'+t.symbol} style={s.muted}>{t.venue} market feed · {t.event_time} · scaled price {t.price_i}</Text>)}
+ {intelligence.marketTicks.map(t=><Text key={t.venue+'-'+t.symbol} style={s.muted}>{t.venue} market feed · {t.event_time} · price {(t.price_i/10000000000).toFixed(6)}</Text>)}
  {intelligence.sources.map(source=><View key={source.provider+'-'+source.category} style={{paddingVertical:11,borderTopWidth:1,borderTopColor:C.border}}>
  <View style={s.row}><Text style={s.label}>{source.category}</Text><Text style={[s.status,source.status!=='AVAILABLE'&&{color:C.amber}]}>{source.status.replace(/_/g,' ')}</Text></View>
  {source.status==='AVAILABLE'?summarizeSource(source.provider,source.category,source.data).map((line,j)=><Text key={j} style={[s.muted,{color:C.text,lineHeight:18,marginTop:6}]}>{line}</Text>):<Text style={s.muted}>{source.reason??'Add the provider API key in Cloudflare Worker secrets to enable this feed.'}</Text>}
  </View>)}
  <Text style={s.muted}>{intelligence.note}</Text>
+ <Button title={aiStatus?.enabled?'ASK AI TO EXPLAIN THESE FINDINGS':'LLM ANALYSIS NOT ENABLED'} onPress={()=>void action(async()=>{const context=intelligence.sources.filter(source=>source.status==='AVAILABLE').map(source=>source.category+': '+summarizeSource(source.provider,source.category,source.data).join('; ')).join('\\n').slice(0,850);const result=await api('/v1/ai/analyze','POST',{task:'MARKET_REVIEW',venue:'BINANCE',symbol:intelSymbol,question:('Explain these supplemental intelligence findings in plain language, separate facts from interpretation, and state limitations. '+context).slice(0,1200)});setAiResult(result)})} disabled={busy||!aiStatus?.enabled||!intelligence.marketTicks.some(t=>t.venue==='BINANCE')}/>
  </View>:null}
  </View>
  <Text style={s.section}>LLM ANALYSIS ASSISTANT</Text><View style={s.panel}>
