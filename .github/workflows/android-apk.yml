@@ -86,28 +86,47 @@ jobs:
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
-      - name: Publish APK to android/app on main
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Verify APK contains the full app
         shell: bash
         run: |
           set -euo pipefail
           APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-          mkdir -p /tmp/apk-out
-          cp "$APK" /tmp/apk-out/jp-sigma-fx.apk
-          SHA256=$(sha256sum /tmp/apk-out/jp-sigma-fx.apk | cut -d' ' -f1)
-          SIZE=$(stat -c%s /tmp/apk-out/jp-sigma-fx.apk)
-          printf '{\n  "commit": "%s",\n  "builtAt": "%s",\n  "sizeBytes": %s,\n  "sha256": "%s"\n}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SIZE" "$SHA256" > /tmp/apk-out/build-info.json
+          SIZE=$(stat -c%s "$APK")
+          [ "$SIZE" -gt 30000000 ] || { echo "APK suspiciously small: $SIZE bytes" >&2; exit 1; }
+          unzip -l "$APK" > /tmp/apk-files.txt
+          for f in classes.dex assets/index.android.bundle lib/arm64-v8a/ lib/armeabi-v7a/ lib/x86_64/; do
+            grep -q "$f" /tmp/apk-files.txt || { echo "Missing in APK: $f" >&2; exit 1; }
+          done
+          unzip -p "$APK" assets/index.android.bundle > /tmp/bundle.bin
+          # One marker per feature area: auth, reset, verification, trading, emergency stop, markets, AI, agents, safety, networking.
+          for m in "RESET PASSWORD" "VERIFY YOUR EMAIL" "EMERGENCY STOP ACTIVE" "DEMO AGENT ORCHESTRATION" "ALL PERPETUAL FUTURES MARKETS" "LLM ANALYSIS ASSISTANT" "MARKET INTELLIGENCE PROVIDERS" "CAPITAL PROTECTION & SAFETY" "LIVE THREE-PAIR WATCHLIST" "Request timed out"; do
+            grep -aq "$m" /tmp/bundle.bin || { echo "Feature missing from bundle: $m" >&2; exit 1; }
+          done
+          echo "APK verified: $SIZE bytes, all ABIs and feature markers present."
+      - name: Publish APK (single-commit branch + rolling release)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$APK")
+          BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          # 1) Rolling GitHub Release: assets never enter git history.
+          cp "$APK" /tmp/jp-sigma-fx.apk
+          gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest /tmp/jp-sigma-fx.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Latest Android APK" --prerelease \
+            --notes "Built from ${GITHUB_SHA::7} at $BUILT. SHA-256: $SHA256"
+          # 2) android/app on the apk-latest branch: always exactly ONE commit (force-pushed), so history cannot grow.
+          rm -rf /tmp/pub && mkdir -p /tmp/pub/android/app && cd /tmp/pub
+          cp /tmp/jp-sigma-fx.apk android/app/jp-sigma-fx.apk
+          printf '{\n  "commit": "%s",\n  "builtAt": "%s",\n  "sizeBytes": %s,\n  "sha256": "%s"\n}\n' "$GITHUB_SHA" "$BUILT" "$SIZE" "$SHA256" > android/app/build-info.json
+          git init -q -b apk-latest
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main
-          git checkout -B main origin/main
-          mkdir -p android/app
-          cp /tmp/apk-out/jp-sigma-fx.apk /tmp/apk-out/build-info.json android/app/
-          git add android/app/jp-sigma-fx.apk android/app/build-info.json
-          if git diff --cached --quiet; then echo "APK unchanged; nothing to commit."; exit 0; fi
-          git commit -m "chore(android): publish APK from ${GITHUB_SHA::7} [skip ci]"
-          for i in 1 2 3; do
-            git push origin HEAD:main && exit 0
-            git fetch origin main && git rebase origin/main
-          done
-          echo "Could not push APK to main" >&2; exit 1
+          git add -A
+          git commit -q -m "Android APK from ${GITHUB_SHA::7}"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" apk-latest
