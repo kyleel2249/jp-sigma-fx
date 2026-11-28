@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --import tsx --test src/**/*.test.ts",
-    "migrate": "tsx src/db/migrate.ts"
+    "migrate": "node dist/db/migrate.js"
   },
   "dependencies": {
     "@fastify/helmet": "^13.0.1",
