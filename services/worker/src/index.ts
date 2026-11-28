@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-import { DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
+import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 
 interface Env {
   DB: D1Database;
@@ -190,6 +190,16 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       "SELECT * FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 100",
     ).bind(uid).all();
     return json({ orders: result.results, monetaryScale: 10_000_000_000 });
+  }
+
+  const closeMatch = url.pathname.match(/^\\/v1\\/demo\\/positions\\/([0-9a-f-]{36})\\/close$/i);
+  if (closeMatch && request.method === "POST") {
+    try {
+      return json(await closeDemoPosition(env.DB, uid, closeMatch[1]!));
+    } catch (error) {
+      if (error instanceof DemoOrderError) return json({ error: error.code, reason: error.message }, error.status);
+      throw error;
+    }
   }
 
   if (url.pathname === "/v1/demo/positions" && request.method === "GET") {
