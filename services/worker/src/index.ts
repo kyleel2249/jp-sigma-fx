@@ -686,9 +686,14 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const selected = await env.DB.prepare(
       "SELECT venue,symbol FROM market_watchlist WHERE uid=? AND enabled=1 ORDER BY venue,symbol",
     ).bind(uid).all<{venue:string;symbol:string}>();
-    const expected = selected.results.length ? selected.results : [
-      ...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}]),
-    ];
+    let expected: Array<{venue:string;symbol:string}> = selected.results;
+    if (expected.length === 0) {
+      const defaults = await env.DB.prepare(
+        "SELECT venue,symbol FROM market_instruments WHERE ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal')) AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY venue,CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
+      ).all<{venue:string;symbol:string}>();
+      expected = defaults.results;
+      if (expected.length === 0) expected = [...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}])];
+    }
     const result = await env.DB.prepare(
       "SELECT provider,symbol,event_time,received_at FROM (SELECT provider,symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
     ).all<{ provider: string; symbol: string; event_time: string }>();
