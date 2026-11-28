@@ -31,14 +31,14 @@ export const DATA_PROVIDERS: ProviderConfig[] = [
   { name: "FRED", label: "Federal Reserve Economic Data", secretNames: ["FRED_API_KEY"], capabilities: ["macro_economic_series"], mode: "api" },
   { name: "ALPACA", label: "Alpaca Market Data", secretNames: ["ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY"], capabilities: ["crypto_quotes", "fx_candles"], mode: "api" },
   { name: "FMP", label: "Financial Modeling Prep", secretNames: ["FMP_API_KEY"], capabilities: ["quotes", "company_news", "financial_data"], mode: "api" },
-  { name: "TOKENOMIST", label: "Tokenomist", secretNames: ["TOKENOMIST_API_KEY"], capabilities: ["token_unlocks", "vesting", "emissions"], mode: "pending", note: "Registered; API endpoint contract and account entitlement need verification before requests are enabled." },
+  { name: "TOKENOMIST", label: "Tokenomist", secretNames: ["TOKENOMIST_API_KEY"], capabilities: ["token_unlocks", "vesting", "emissions"], mode: "api", note: "API access is plan-gated; Tokenomist data is non-redistributable except under its Enterprise commercial license." },
   { name: "ALPHAVANTAGE", label: "Alpha Vantage", secretNames: ["ALPHAVANTAGE_API_KEY"], capabilities: ["fx_candles", "crypto_data", "news_sentiment", "macro_data"], mode: "api" },
   { name: "FINNHUB", label: "Finnhub", secretNames: ["FINNHUB_API_KEY"], capabilities: ["quotes", "forex", "crypto", "market_news"], mode: "api" },
-  { name: "QUIVER", label: "Quiver Quantitative", secretNames: ["QUIVER_API_KEY"], capabilities: ["alternative_data", "government_trading", "insider_activity"], mode: "pending", note: "Registered; API endpoint contract and account entitlement need verification before requests are enabled." },
+  { name: "QUIVER", label: "Quiver Quantitative", secretNames: ["QUIVER_API_KEY"], capabilities: ["alternative_data", "government_trading", "insider_activity"], mode: "api", note: "Plan and use restrictions apply; commercial use requires a commercial plan." },
   { name: "INFURA", label: "Infura", secretNames: ["INFURA_API_KEY"], capabilities: ["ethereum_json_rpc", "onchain_network_data"], mode: "api" },
   { name: "COINMARKETCAP", label: "CoinMarketCap", secretNames: ["COINMARKETCAP_API_KEY"], capabilities: ["crypto_quotes", "market_metrics", "ohlcv"], mode: "api" },
   { name: "COINGECKO", label: "CoinGecko", secretNames: [], capabilities: ["crypto_quotes", "market_metrics", "dex_data"], mode: "public", note: "Uses public API access when no Demo API key is configured; a key may be added for higher limits." },
-  { name: "COINMARKETCAL", label: "CoinMarketCal", secretNames: ["COINMARKETCAL_API_KEY"], capabilities: ["crypto_events", "event_calendar"], mode: "pending", note: "Registered; API endpoint contract and account entitlement need verification before requests are enabled." },
+  { name: "COINMARKETCAL", label: "CoinMarketCal", secretNames: ["COINMARKETCAL_API_KEY"], capabilities: ["crypto_events", "event_calendar"], mode: "api" },
   {
     name: "LIQUID_TRADE", label: "Liquid.trade", secretNames: [],
     capabilities: ["market_research", "funding_rates", "open_interest", "liquidation_maps", "news"],
@@ -168,6 +168,94 @@ export async function fetchProviderData(
       if (env.COINGECKO_API_KEY) url.searchParams.set("x_cg_demo_api_key", env.COINGECKO_API_KEY);
       return requestJson(url);
     }
+    case "TOKENOMIST": {
+      const headers = { "x-api-key": env.TOKENOMIST_API_KEY! };
+      if (resource === "tokens") {
+        const url = new URL("https://api.tokenomist.ai/v5/token/list");
+        const tokenIds = params.get("token_id");
+        if (tokenIds) {
+          const ids = tokenIds.split(",").map((id) => {
+            if (!/^[a-z0-9-]{1,64}$/.test(id)) throw new DataProviderError("INVALID_TOKEN_ID", 400);
+            return id;
+          });
+          url.searchParams.set("tokenId", ids.join(","));
+        }
+        return requestJson(url, { headers });
+      }
+      if (resource === "upcoming_unlocks") {
+        const url = new URL("https://api.tokenomist.ai/v5/unlock/events/upcoming");
+        for (const key of ["start", "end"] as const) {
+          const value = params.get(key);
+          if (value) {
+            if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))) throw new DataProviderError("INVALID_DATE", 400);
+            url.searchParams.set(key, value);
+          }
+        }
+        for (const key of ["minMarketCap", "minReleasedPercentage", "minTotalUnlockAmount", "minValueToMarketCap"] as const) {
+          const value = params.get(key);
+          if (value) {
+            const number = Number(value);
+            if (!Number.isFinite(number) || number < 0) throw new DataProviderError("INVALID_FILTER", 400);
+            url.searchParams.set(key, String(number));
+          }
+        }
+        const page = Math.max(0, Math.min(10_000, Number(params.get("page") ?? "0") || 0));
+        const pageSize = Math.max(1, Math.min(100, Number(params.get("pageSize") ?? "20") || 20));
+        url.searchParams.set("page", String(page));
+        url.searchParams.set("pageSize", String(pageSize));
+        return requestJson(url, { headers });
+      }
+      if (resource === "unlock_events") {
+        const tokenId = params.get("token_id") ?? "";
+        if (!/^[a-z0-9-]{1,64}$/.test(tokenId)) throw new DataProviderError("INVALID_TOKEN_ID", 400);
+        const url = new URL(`https://api.tokenomist.ai/v5/unlock/events/${tokenId}`);
+        for (const key of ["start", "end"] as const) {
+          const value = params.get(key);
+          if (value) {
+            if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value) || !Number.isFinite(Date.parse(value))) throw new DataProviderError("INVALID_DATE", 400);
+            url.searchParams.set(key, value);
+          }
+        }
+        const page = Math.max(0, Math.min(10_000, Number(params.get("page") ?? "0") || 0));
+        const pageSize = Math.max(1, Math.min(100, Number(params.get("pageSize") ?? "20") || 20));
+        url.searchParams.set("page", String(page));
+        url.searchParams.set("pageSize", String(pageSize));
+        return requestJson(url, { headers });
+      }
+      throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
+    }
+    case "QUIVER": {
+      const url = new URL("https://api.quiverquant.com");
+      if (resource === "congress_trading") {
+        url.pathname = "/beta/live/congresstrading";
+      } else if (resource === "congress_trading_by_ticker") {
+        const ticker = safeSymbol(params.get("symbol"), "AAPL");
+        url.pathname = `/beta/historical/congresstrading/${ticker}`;
+      } else {
+        throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
+      }
+      return requestJson(url, { headers: { authorization: `Bearer ${env.QUIVER_API_KEY!}` } });
+    }
+    case "COINMARKETCAL": {
+      if (resource !== "events") throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
+      const url = new URL("https://api.coinmarketcal.com/v2/events");
+      for (const key of ["coins", "categories", "keyword", "from", "to", "cursor"] as const) {
+        const value = params.get(key);
+        if (value) {
+          if (value.length > (key === "cursor" ? 500 : 160)) throw new DataProviderError("INVALID_FILTER", 400);
+          if (["from", "to"].includes(key) && (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)))) {
+            throw new DataProviderError("INVALID_DATE", 400);
+          }
+          url.searchParams.set(key, value);
+        }
+      }
+      const sortBy = params.get("sortBy") ?? "date_asc";
+      if (!["date_asc", "date_desc", "created_desc", "created_desc_and_updated_desc"].includes(sortBy)) throw new DataProviderError("INVALID_SORT", 400);
+      const limit = Math.max(1, Math.min(100, Number(params.get("limit") ?? "20") || 20));
+      url.searchParams.set("sortBy", sortBy);
+      url.searchParams.set("limit", String(limit));
+      return requestJson(url, { headers: { "x-api-key": env.COINMARKETCAL_API_KEY! } });
+    }
     case "INFURA": {
       if (resource !== "eth_block_number") throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
       const url = new URL(`https://mainnet.infura.io/v3/${env.INFURA_API_KEY}`);
@@ -177,10 +265,6 @@ export async function fetchProviderData(
         body: JSON.stringify({ jsonrpc: "2.0", method: "eth_blockNumber", params: [], id: 1 }),
       });
     }
-    case "TOKENOMIST":
-    case "QUIVER":
-    case "COINMARKETCAL":
-      throw new DataProviderError("PROVIDER_ENDPOINT_REQUIRES_VERIFIED_CONTRACT", 501);
     default:
       throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
   }
