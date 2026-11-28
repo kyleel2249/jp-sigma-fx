@@ -157,3 +157,34 @@ export function parseBitgetContractRules(contract: Record<string, unknown>): Con
     trading: contract.symbolStatus === "normal",
   };
 }
+
+export async function loadTestnetContractRules(
+  venue: "BINANCE" | "BITGET",
+  symbol: string,
+  fetcher: typeof fetch = fetch,
+): Promise<ContractRules> {
+  if (!/^(XAUTUSDT|BTCUSDT|SOPHUSDT)$/.test(symbol)) throw new Error("UNSUPPORTED_CONTRACT");
+  const url = venue === "BINANCE"
+    ? "https://testnet.binancefuture.com/fapi/v1/exchangeInfo"
+    : "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=" + encodeURIComponent(symbol);
+  let response: Response;
+  try {
+    response = await fetcher(url, { method: "GET", signal: AbortSignal.timeout(6_000) });
+  } catch {
+    throw new Error("CONTRACT_METADATA_UNAVAILABLE");
+  }
+  if (!response.ok) throw new Error("CONTRACT_METADATA_UNAVAILABLE");
+  let payload: Record<string, unknown>;
+  try { payload = await response.json() as Record<string, unknown>; }
+  catch { throw new Error("INVALID_CONTRACT_METADATA"); }
+  if (venue === "BINANCE") {
+    const symbols = Array.isArray(payload.symbols) ? payload.symbols as Record<string, unknown>[] : [];
+    const info = symbols.find((item) => item.symbol === symbol);
+    if (!info) throw new Error("CONTRACT_NOT_LISTED");
+    return parseBinanceContractRules(info);
+  }
+  if (payload.code !== "00000" || !Array.isArray(payload.data)) throw new Error("CONTRACT_METADATA_UNAVAILABLE");
+  const info = (payload.data as Record<string, unknown>[]).find((item) => item.symbol === symbol);
+  if (!info) throw new Error("CONTRACT_NOT_LISTED");
+  return parseBitgetContractRules(info);
+}
