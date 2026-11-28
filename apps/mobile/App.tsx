@@ -6,8 +6,8 @@ import {createUserWithEmailAndPassword,getAuth,getReactNativePersistence,initial
 import {StatusBar as ExpoStatusBar} from 'expo-status-bar';
 const C={bg:'#080D18',panel:'#111A2B',border:'#243149',text:'#F3F6FC',muted:'#91A0B8',green:'#38D996',amber:'#F4B860',red:'#FF667A'};
 const cfg={apiKey:process.env.EXPO_PUBLIC_FIREBASE_API_KEY,authDomain:process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,projectId:process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,appId:process.env.EXPO_PUBLIC_FIREBASE_APP_ID};
-const firebaseConfigured=Boolean(cfg.apiKey&&cfg.authDomain&&cfg.projectId&&cfg.appId);
-const firebaseOptions={apiKey:cfg.apiKey??'',authDomain:cfg.authDomain??'',projectId:cfg.projectId??'',appId:cfg.appId??''};
+const firebaseConfigured=Boolean(cfg.apiKey&&cfg.authDomain&&cfg.projectId);
+const firebaseOptions={apiKey:cfg.apiKey??'',authDomain:cfg.authDomain??'',projectId:cfg.projectId??'',...(cfg.appId?{appId:cfg.appId}:{})};
 const app=firebaseConfigured?(getApps().length?getApp():initializeApp(firebaseOptions)):null;
 const auth=app?(()=>{try{return initializeAuth(app,{persistence:getReactNativePersistence(AsyncStorage)})}catch{return getAuth(app)}})():null;
 const API=(process.env.EXPO_PUBLIC_API_BASE_URL??'https://jp-sigma-fx-api.incdisplay.workers.dev').replace(/\/+$/,'');
