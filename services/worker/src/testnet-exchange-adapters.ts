@@ -32,7 +32,7 @@ type Fetcher = typeof fetch;
 const ALLOWED = new Set(["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
 
 function positive(value: string): boolean {
-  return typeof value === "string" && /^(0|[1-9][0-9]*)(?:\\.[0-9]+)?$/.test(value) && Number(value) > 0;
+  return typeof value === "string" && /^(0|[1-9][0-9]*)(?:\.[0-9]+)?$/.test(value) && Number(value) > 0;
 }
 function validProtection(input: TestnetOrderInput): boolean {
   if (![input.quantity,input.referencePrice,input.stopPrice,input.takeProfitPrice].every(positive)) return false;
