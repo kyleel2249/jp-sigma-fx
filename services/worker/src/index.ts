@@ -122,15 +122,18 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     let body: { enabled?: unknown };
     try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400); }
     if (typeof body.enabled !== "boolean") return json({ error: "enabled_must_be_boolean" }, 400);
-    const result = await env.DB.prepare(
-      "UPDATE strategy_controls SET enabled=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND strategy_id=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=1)) RETURNING *",
-    ).bind(body.enabled ? 1 : 0, uid, strategyId, body.enabled ? 1 : 0, uid).first();
+    const statements = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE strategy_controls SET enabled=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND strategy_id=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=1)) RETURNING *",
+      ).bind(body.enabled ? 1 : 0, uid, strategyId, body.enabled ? 1 : 0, uid),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE changes()>0")
+        .bind(uid, uid, body.enabled ? "STRATEGY_ACTIVATED" : "STRATEGY_DEACTIVATED", JSON.stringify({ strategyId })),
+    ]);
+    const result = statements[0]?.results?.[0] as Record<string, unknown> | undefined;
     if (!result) {
       const controls = await env.DB.prepare("SELECT emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{ emergency_stop: number }>();
       return controls?.emergency_stop ? json({ error: "EMERGENCY_STOP_ACTIVE" }, 423) : json({ error: "strategy_update_failed" }, 409);
     }
-    await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
-      .bind(uid, uid, body.enabled ? "STRATEGY_ACTIVATED" : "STRATEGY_DEACTIVATED", JSON.stringify({ strategyId })).run();
     return json({ strategy: result });
   }
 
@@ -153,15 +156,16 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/controls/emergency-stop/clear" && request.method === "POST") {
     if (principal.claims.platformAdmin !== true) return json({ error: "platform_admin_required" }, 403);
-    const result = await env.DB.prepare(
-      "UPDATE global_controls SET emergency_stop=0,enabled=0,reason='emergency_stop_cleared_activation_still_required',version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? RETURNING *",
-    ).bind(uid).first();
-    if (!result) return json({ error: "account_not_initialized" }, 409);
-    await env.DB.batch([
+    const statements = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE global_controls SET emergency_stop=0,enabled=0,reason='emergency_stop_cleared_activation_still_required',version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? RETURNING *",
+      ).bind(uid),
       env.DB.prepare("UPDATE strategy_controls SET enabled=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=?").bind(uid),
-      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
-        .bind(uid, uid, "EMERGENCY_STOP_CLEARED", JSON.stringify({ version: result.version })),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE changes()>0")
+        .bind(uid, uid, "EMERGENCY_STOP_CLEARED", JSON.stringify({ clearedBy: uid })),
     ]);
+    const result = statements[0]?.results?.[0] as Record<string, unknown> | undefined;
+    if (!result) return json({ error: "account_not_initialized" }, 409);
     return json({ control: result, activationRequired: true });
   }
 
