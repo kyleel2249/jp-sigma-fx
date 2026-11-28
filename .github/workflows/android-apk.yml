@@ -42,10 +42,15 @@ jobs:
             item.client_info?.android_client_info?.package_name === 'com.jpsigmafx.app'
           );
           const apiKey = client?.api_key?.find(item => item.current_key)?.current_key;
-          if (projectId !== 'jp-sigma-fx' || !client || !apiKey) {
-            throw new Error('Firebase config is missing the expected project, Android package, or API key.');
+          const appId = client?.client_info?.mobilesdk_app_id;
+          if (projectId !== 'jp-sigma-fx' || !client || !apiKey || !appId) {
+            throw new Error('Firebase config is missing the expected project, Android package, API key, or Android App ID.');
           }
-          fs.appendFileSync(process.env.GITHUB_ENV, 'EXPO_PUBLIC_FIREBASE_API_KEY=' + apiKey + String.fromCharCode(10));
+          const env = [
+            'EXPO_PUBLIC_FIREBASE_API_KEY=' + apiKey,
+            'EXPO_PUBLIC_FIREBASE_APP_ID=' + appId
+          ].join(String.fromCharCode(10)) + String.fromCharCode(10);
+          fs.appendFileSync(process.env.GITHUB_ENV, env);
           NODE
           echo "Firebase project and Android package validated; API key loaded without printing it."
       - name: Set up Node.js
