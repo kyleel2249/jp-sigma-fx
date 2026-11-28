@@ -43,7 +43,11 @@ function jsonRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 async function readJson(response: Response): Promise<Record<string, unknown>> {
-  try { return jsonRecord(await response.json()); } catch { throw new TestnetAdapterError("INVALID_EXCHANGE_RESPONSE", "The exchange returned an unreadable response.", true); }
+  try {
+    const value: unknown = await response.json();
+    if (Array.isArray(value)) return { items: value };
+    return jsonRecord(value);
+  } catch { throw new TestnetAdapterError("INVALID_EXCHANGE_RESPONSE", "The exchange returned an unreadable response.", true); }
 }
 function requiredString(value: unknown, code = "EXCHANGE_REJECTED"): string {
   if (typeof value !== "string" || !value) throw new TestnetAdapterError(code, "The exchange response did not contain the required order identifier.", true);
@@ -51,7 +55,7 @@ function requiredString(value: unknown, code = "EXCHANGE_REJECTED"): string {
 }
 
 async function binanceRequest(
-  env: LiveExchangeEnv, path: string, method: "GET" | "POST", params: Record<string,string>, fetcher: Fetcher,
+  env: LiveExchangeEnv, path: string, method: "GET" | "POST" | "DELETE", params: Record<string,string>, fetcher: Fetcher,
 ): Promise<Record<string, unknown>> {
   const key = env.BINANCE_FUTURES_API_KEY;
   const secret = env.BINANCE_FUTURES_API_SECRET;
@@ -201,4 +205,94 @@ export async function submitTestnetMarketOrder(
   return input.venue === "BINANCE"
     ? submitBinance(env, input, fetcher)
     : submitBitget(env, input, fetcher);
+}
+
+
+function records(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.map(jsonRecord) : [];
+}
+function samePrice(actual: unknown, expected: string): boolean {
+  return typeof actual === "string" || typeof actual === "number" ? Number(actual) === Number(expected) : false;
+}
+
+/** Read back exchange-side state; an acknowledgement alone is never sufficient. */
+export async function verifyTestnetProtection(
+  env: LiveExchangeEnv, input: TestnetOrderInput, fetcher: Fetcher = fetch,
+): Promise<{ positionOpen: true; stopLossConfirmed: true; takeProfitConfirmed: true }> {
+  if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production reconciliation is disabled.");
+  if (input.venue === "BINANCE") {
+    const [positions, algorithms] = await Promise.all([
+      binanceRequest(env, "/fapi/v2/positionRisk", "GET", { symbol: input.symbol }, fetcher),
+      binanceRequest(env, "/fapi/v1/openAlgoOrders", "GET", { symbol: input.symbol }, fetcher),
+    ]);
+    const position = records(positions.items).find((item) => item.symbol === input.symbol && Number(item.positionAmt) !== 0);
+    if (!position) throw new TestnetAdapterError("POSITION_NOT_FOUND", "Binance has no open position matching the submitted testnet order.", true);
+    const exitSide = input.side === "BUY" ? "SELL" : "BUY";
+    const orders = records(algorithms.items);
+    const stopId = input.clientOrderId.slice(0, 33) + "SL";
+    const takeProfitId = input.clientOrderId.slice(0, 33) + "TP";
+    const matches = (id: string, type: string, price: string) => orders.some((item) =>
+      item.clientAlgoId === id && item.symbol === input.symbol && item.side === exitSide &&
+      item.positionSide === "BOTH" && item.algoStatus === "NEW" &&
+      item.algoType === "CONDITIONAL" && item.orderType === type && samePrice(item.triggerPrice, price));
+    if (!matches(stopId, "STOP_MARKET", input.stopPrice) || !matches(takeProfitId, "TAKE_PROFIT_MARKET", input.takeProfitPrice)) {
+      throw new TestnetAdapterError("PROTECTION_NOT_CONFIRMED", "Binance position exists but persisted stop-loss and take-profit orders could not both be verified.", true);
+    }
+    return { positionOpen: true, stopLossConfirmed: true, takeProfitConfirmed: true };
+  }
+  const result = await bitgetRequest(env, "/api/v2/mix/position/single-position", "GET", null,
+    "productType=USDT-FUTURES&symbol=" + encodeURIComponent(input.symbol) + "&marginCoin=USDT", fetcher);
+  const position = jsonRecord(result.data);
+  if (Number(position.total ?? position.available ?? 0) <= 0) throw new TestnetAdapterError("POSITION_NOT_FOUND", "Bitget has no open position matching the submitted testnet order.", true);
+  if (!samePrice(position.stopLoss, input.stopPrice) || !samePrice(position.takeProfit, input.takeProfitPrice) ||
+      !position.stopLossId || !position.takeProfitId) {
+    throw new TestnetAdapterError("PROTECTION_NOT_CONFIRMED", "Bitget position exists but persisted stop-loss and take-profit values and IDs could not both be verified.", true);
+  }
+  return { positionOpen: true, stopLossConfirmed: true, takeProfitConfirmed: true };
+}
+
+/** Testnet-only close. Success is returned only after a separate flat-position read. */
+export async function emergencyCloseTestnetPosition(
+  env: LiveExchangeEnv, venue: ExchangeVenue, symbol: TestnetOrderInput["symbol"], fetcher: Fetcher = fetch,
+): Promise<{ venue: ExchangeVenue; symbol: string; flat: true }> {
+  if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production emergency close is disabled.");
+  if (venue === "BINANCE") {
+    const mode = await binanceRequest(env, "/fapi/v1/positionSide/dual", "GET", {}, fetcher);
+    if (mode.dualSidePosition !== false) throw new TestnetAdapterError("UNSUPPORTED_POSITION_MODE", "Emergency close requires Binance One-way Mode.");
+    const snapshot = await binanceRequest(env, "/fapi/v2/positionRisk", "GET", { symbol }, fetcher);
+    const positionRow = records(snapshot.items).find((item) => item.symbol === symbol);
+    if (!positionRow || positionRow.positionAmt === undefined) throw new TestnetAdapterError("POSITION_STATE_UNKNOWN", "Binance did not return a verifiable position row.", true);
+    const amount = Number(positionRow.positionAmt);
+    if (!Number.isFinite(amount)) throw new TestnetAdapterError("POSITION_STATE_UNKNOWN", "Binance position quantity is unreadable.", true);
+    if (amount !== 0) {
+      await binanceRequest(env, "/fapi/v1/order", "POST", {
+        symbol, side: amount > 0 ? "SELL" : "BUY", type: "MARKET", quantity: String(Math.abs(amount)),
+        reduceOnly: "true", newOrderRespType: "RESULT",
+        newClientOrderId: ("JPS-EMERGENCY-" + Date.now()).slice(0, 36),
+      }, fetcher);
+    }
+    const after = await binanceRequest(env, "/fapi/v2/positionRisk", "GET", { symbol }, fetcher);
+    const afterRow = records(after.items).find((item) => item.symbol === symbol);
+    const remaining = Number(afterRow?.positionAmt);
+    if (!afterRow || afterRow.positionAmt === undefined || !Number.isFinite(remaining) || remaining !== 0) {
+      throw new TestnetAdapterError("EMERGENCY_CLOSE_UNCONFIRMED", "Binance has not confirmed that the position is flat.", true);
+    }
+    await binanceRequest(env, "/fapi/v1/algoOpenOrders", "DELETE", { symbol }, fetcher);
+    return { venue, symbol, flat: true };
+  }
+  const query = "productType=USDT-FUTURES&symbol=" + encodeURIComponent(symbol) + "&marginCoin=USDT";
+  const before = await bitgetRequest(env, "/api/v2/mix/position/single-position", "GET", null, query, fetcher);
+  const beforePosition = jsonRecord(before.data);
+  if (beforePosition.total === undefined || !Number.isFinite(Number(beforePosition.total)) || Number(beforePosition.total) < 0) {
+    throw new TestnetAdapterError("POSITION_STATE_UNKNOWN", "Bitget did not return a verifiable position quantity.", true);
+  }
+  if (Number(beforePosition.total) > 0) {
+    await bitgetRequest(env, "/api/v2/mix/order/close-positions", "POST", { productType: "USDT-FUTURES", symbol }, "", fetcher);
+  }
+  const after = await bitgetRequest(env, "/api/v2/mix/position/single-position", "GET", null, query, fetcher);
+  const afterPosition = jsonRecord(after.data);
+  if (afterPosition.total === undefined || !Number.isFinite(Number(afterPosition.total)) || Number(afterPosition.total) !== 0) {
+    throw new TestnetAdapterError("EMERGENCY_CLOSE_UNCONFIRMED", "Bitget has not confirmed that the position is flat.", true);
+  }
+  return { venue, symbol, flat: true };
 }

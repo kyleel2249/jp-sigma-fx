@@ -137,3 +137,75 @@ test("Binance adapter rejects mismatched protective order details", async () => 
     return new Response("unexpected request", { status: 404 });
   }), (error: unknown) => error instanceof TestnetAdapterError && error.code === "PROTECTION_NOT_CONFIRMED" && error.uncertain);
 });
+
+
+test("Binance protection reconciliation requires an open position and both persisted algo exits", async () => {
+  const { verifyTestnetProtection } = await import("./testnet-exchange-adapters.js");
+  const result = await verifyTestnetProtection(binanceEnv, order, async (input) => {
+    const url = String(input);
+    if (url.includes("/positionRisk?")) return Response.json([{ symbol:"BTCUSDT", positionAmt:"0.001" }]);
+    if (url.includes("/openAlgoOrders?")) return Response.json([
+      { clientAlgoId:"JPSownerBTC000001SL", symbol:"BTCUSDT", side:"SELL", positionSide:"BOTH", algoStatus:"NEW", algoType:"CONDITIONAL", orderType:"STOP_MARKET", triggerPrice:"64000" },
+      { clientAlgoId:"JPSownerBTC000001TP", symbol:"BTCUSDT", side:"SELL", positionSide:"BOTH", algoStatus:"NEW", algoType:"CONDITIONAL", orderType:"TAKE_PROFIT_MARKET", triggerPrice:"67000" },
+    ]);
+    return new Response("unexpected request",{status:404});
+  });
+  assert.deepEqual(result,{positionOpen:true,stopLossConfirmed:true,takeProfitConfirmed:true});
+});
+
+test("Binance protection reconciliation fails closed when either persisted exit is absent", async () => {
+  const { verifyTestnetProtection } = await import("./testnet-exchange-adapters.js");
+  await assert.rejects(() => verifyTestnetProtection(binanceEnv,order,async (input) => {
+    const url=String(input);
+    if(url.includes("/positionRisk?")) return Response.json([{symbol:"BTCUSDT",positionAmt:"0.001"}]);
+    if(url.includes("/openAlgoOrders?")) return Response.json([]);
+    return new Response("unexpected request",{status:404});
+  }),(error:unknown)=>error instanceof TestnetAdapterError && error.code==="PROTECTION_NOT_CONFIRMED" && error.uncertain);
+});
+
+test("Bitget protection reconciliation reads back stop, take profit and their exchange IDs", async () => {
+  const { verifyTestnetProtection } = await import("./testnet-exchange-adapters.js");
+  const result=await verifyTestnetProtection(bitgetEnv,{...order,venue:"BITGET"},async ()=>Response.json({
+    code:"00000",data:{total:"0.001",stopLoss:"64000",takeProfit:"67000",stopLossId:"sl-1",takeProfitId:"tp-1"}
+  }));
+  assert.deepEqual(result,{positionOpen:true,stopLossConfirmed:true,takeProfitConfirmed:true});
+});
+
+test("Binance emergency close confirms flat state before cancelling leftover algo orders", async () => {
+  const { emergencyCloseTestnetPosition } = await import("./testnet-exchange-adapters.js");
+  let positionReads=0,closeOrders=0,cancelled=false;
+  const result=await emergencyCloseTestnetPosition(binanceEnv,"BINANCE","BTCUSDT",async(input,init)=>{
+    const url=String(input);
+    if(url.includes("/positionSide/dual")) return Response.json({dualSidePosition:false});
+    if(url.includes("/positionRisk?")) {
+      positionReads++;
+      return Response.json([{symbol:"BTCUSDT",positionAmt:positionReads===1?"0.001":"0"}]);
+    }
+    if(url.includes("/fapi/v1/order?")) { closeOrders++; return Response.json({status:"FILLED"}); }
+    if(url.includes("/algoOpenOrders?") && init?.method==="DELETE") {cancelled=true;return Response.json({code:200});}
+    return new Response("unexpected request",{status:404});
+  });
+  assert.deepEqual(result,{venue:"BINANCE",symbol:"BTCUSDT",flat:true});
+  assert.equal(closeOrders,1);assert.equal(positionReads,2);assert.equal(cancelled,true);
+});
+
+test("emergency close never claims success when the exchange still reports an open position", async () => {
+  const { emergencyCloseTestnetPosition } = await import("./testnet-exchange-adapters.js");
+  let reads=0;
+  await assert.rejects(()=>emergencyCloseTestnetPosition(binanceEnv,"BINANCE","BTCUSDT",async(input)=>{
+    const url=String(input);
+    if(url.includes("/positionSide/dual")) return Response.json({dualSidePosition:false});
+    if(url.includes("/positionRisk?")) {reads++;return Response.json([{symbol:"BTCUSDT",positionAmt:"0.001"}]);}
+    if(url.includes("/fapi/v1/order?")) return Response.json({status:"FILLED"});
+    return new Response("unexpected request",{status:404});
+  }),(error:unknown)=>error instanceof TestnetAdapterError && error.code==="EMERGENCY_CLOSE_UNCONFIRMED" && error.uncertain);
+  assert.equal(reads,2);
+});
+
+test("production emergency close is locked before any exchange request", async () => {
+  const { emergencyCloseTestnetPosition } = await import("./testnet-exchange-adapters.js");
+  let calls=0;
+  await assert.rejects(()=>emergencyCloseTestnetPosition({...binanceEnv,LIVE_EXCHANGE_ENVIRONMENT:"PRODUCTION"},"BINANCE","BTCUSDT",async()=>{calls++;return Response.json({});}),
+    (error:unknown)=>error instanceof TestnetAdapterError && error.code==="PRODUCTION_LOCKED");
+  assert.equal(calls,0);
+});
