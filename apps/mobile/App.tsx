@@ -10,7 +10,7 @@ const firebaseConfigured=Boolean(cfg.apiKey&&cfg.authDomain&&cfg.projectId&&cfg.
 const firebaseOptions={apiKey:cfg.apiKey??'',authDomain:cfg.authDomain??'',projectId:cfg.projectId??'',appId:cfg.appId??''};
 const app=firebaseConfigured?(getApps().length?getApp():initializeApp(firebaseOptions)):null;
 const auth=app?(()=>{try{return initializeAuth(app,{persistence:getReactNativePersistence(AsyncStorage)})}catch{return getAuth(app)}})():null;
-const API=process.env.EXPO_PUBLIC_API_BASE_URL??'';
+const API=(process.env.EXPO_PUBLIC_API_BASE_URL??'https://jp-sigma-fx-api.incdisplay.workers.dev').replace(/\\/+$/,'');
 type Controls={global?:{enabled:boolean;emergency_stop:boolean;reason?:string};strategies:Array<{strategy_id:string;enabled:boolean;implemented:boolean}>;account?:{mode:string;demo_balance:string;demo_equity:string;daily_realized_pnl:string};risk?:Record<string,string|number>};
 type Position={id:string;symbol:string;side:string;quantity:string;entry_price:string;stop_price:string};
 type ProviderStatus={provider:string;label:string;status:string;configured:boolean;capabilities:string[];note?:string};
