@@ -3,7 +3,7 @@ import { parseScaled } from "./demo.js";
 export const SUPPORTED_PERPETUAL_SYMBOLS = ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] as const;
 const SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 export const isSupportedPerpetualSymbol = (symbol: string): boolean => SYMBOLS.has(symbol);
-const PERSIST_INTERVAL_MS = 6_000;
+const PERSIST_INTERVAL_MS = 8_000;
 const MAX_EVENT_AGE_MS = 15_000;
 
 interface FeedEnv { DB: D1Database }
@@ -160,9 +160,9 @@ export class MarketFeedCoordinator {
     const eventTime = new Date(quote.eventMs).toISOString();
     this.state.waitUntil(
       this.env.DB.prepare(
-        "INSERT INTO market_ticks(provider,symbol,price_i,bid_i,ask_i,event_time) VALUES(?,?,?,?,?,?)",
+        "INSERT INTO market_ticks(provider,symbol,price_i,bid_i,ask_i,event_time) VALUES(?,?,?,?,?,?) ON CONFLICT(provider,symbol) DO UPDATE SET price_i=excluded.price_i,bid_i=excluded.bid_i,ask_i=excluded.ask_i,event_time=excluded.event_time,received_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
       ).bind(quote.venue, quote.symbol, priceI, bidI, askI, eventTime).run()
-        .catch(() => { this.lastPersisted.delete(key); }),
+        .catch(() => undefined),
     );
   }
 }
