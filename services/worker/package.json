@@ -1,0 +1,17 @@
+{
+  "name": "@jpsigma/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 migrations apply jp-sigma-fx-ledger --local",
+    "db:remote": "wrangler d1 migrations apply jp-sigma-fx-ledger --remote"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "wrangler": "^4.20.0"
+  }
+}
