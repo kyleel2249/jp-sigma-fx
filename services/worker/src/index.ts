@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
-import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
+import { MarketFeedCoordinator, DEFAULT_PERPETUAL_SYMBOLS } from "./market-feed.js";
 import { syncInstrumentCatalog, type MarketVenue } from "./market-instruments.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
@@ -667,8 +667,8 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       const own = await env.DB.prepare("SELECT COUNT(*) AS count FROM market_watchlist WHERE uid=? AND enabled=1").bind(uid).first<{count:number}>();
       const existing = await env.DB.prepare("SELECT enabled FROM market_watchlist WHERE uid=? AND venue=? AND symbol=?").bind(uid,venue,symbol).first<{enabled:number}>();
       if (!existing?.enabled && (own?.count ?? 0) >= 3) return json({ error:"WATCHLIST_LIMIT_REACHED",limit:3 },409);
-      const global = await env.DB.prepare("SELECT COUNT(DISTINCT symbol) AS count FROM market_watchlist WHERE venue=? AND enabled=1 AND symbol<>?").bind(venue,symbol).first<{count:number}>();
-      if (!existing?.enabled && (global?.count ?? 0) >= 8) return json({ error:"VENUE_SUBSCRIPTION_CAP_REACHED",limit:8 },409);
+      const global = await env.DB.prepare("SELECT COUNT(DISTINCT symbol) AS count,MAX(CASE WHEN symbol=? THEN 1 ELSE 0 END) AS already_selected FROM market_watchlist WHERE venue=? AND enabled=1").bind(symbol,venue).first<{count:number;already_selected:number}>();
+      if (!existing?.enabled && global?.already_selected !== 1 && (global?.count ?? 0) >= 8) return json({ error:"VENUE_SUBSCRIPTION_CAP_REACHED",limit:8 },409);
       await env.DB.prepare(
         "INSERT INTO market_watchlist(uid,venue,symbol,enabled) VALUES(?,?,?,1) ON CONFLICT(uid,venue,symbol) DO UPDATE SET enabled=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
       ).bind(uid,venue,symbol).run();
@@ -687,7 +687,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       "SELECT venue,symbol FROM market_watchlist WHERE uid=? AND enabled=1 ORDER BY venue,symbol",
     ).bind(uid).all<{venue:string;symbol:string}>();
     const expected = selected.results.length ? selected.results : [
-      ...SUPPORTED_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}]),
+      ...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}]),
     ];
     const result = await env.DB.prepare(
       "SELECT provider,symbol,event_time,received_at FROM (SELECT provider,symbol,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
