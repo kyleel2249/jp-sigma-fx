@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import {applicationDefault,initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 const uid=process.env.ADMIN_UID;
