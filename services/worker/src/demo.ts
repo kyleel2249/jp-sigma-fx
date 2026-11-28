@@ -195,3 +195,90 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     monetaryScale: Number(MONEY_SCALE),
   };
 }
+
+export async function closeDemoPosition(db: D1Database, uid: string, positionId: string) {
+  const clientOrderId = `close-${positionId}`;
+  const prior = await db.prepare("SELECT * FROM orders WHERE uid=? AND client_order_id=? AND mode='DEMO'")
+    .bind(uid, clientOrderId).first();
+  if (prior) return { order: prior, idempotent: true, monetaryScale: Number(MONEY_SCALE) };
+
+  const [position, account, tick] = await Promise.all([
+    db.prepare("SELECT * FROM positions WHERE id=? AND uid=? AND mode='DEMO' AND status='OPEN'")
+      .bind(positionId, uid).first<{
+        id: string; venue: string; symbol: string; side: "BUY" | "SELL";
+        quantity_i: number; entry_price_i: number;
+      }>(),
+    db.prepare("SELECT demo_balance_i,demo_equity_i,daily_realized_pnl_i,daily_pnl_date,peak_equity_i,mode FROM account_state WHERE uid=?")
+      .bind(uid).first<{
+        demo_balance_i: number; demo_equity_i: number; daily_realized_pnl_i: number;
+        daily_pnl_date: string; peak_equity_i: number; mode: string;
+      }>(),
+    db.prepare("SELECT price_i,bid_i,ask_i,event_time FROM market_ticks WHERE symbol=? ORDER BY event_time DESC,id DESC LIMIT 1")
+      .bind((await db.prepare("SELECT symbol FROM positions WHERE id=? AND uid=?").bind(positionId,uid).first<{symbol:string}>())?.symbol ?? "")
+      .first<{price_i:number;bid_i:number|null;ask_i:number|null;event_time:string}>(),
+  ]);
+
+  if (!position) throw new DemoOrderError("POSITION_NOT_OPEN", "No open demo position was found", 404);
+  if (!account || account.mode !== "DEMO") throw new DemoOrderError("ACCOUNT_NOT_INITIALIZED", "Demo account is unavailable", 409);
+  if (!tick) throw new DemoOrderError("NO_MARKET_DATA", "No market price is available for this position", 422);
+  const eventMs = Date.parse(tick.event_time);
+  const dataAgeMs = Date.now() - eventMs;
+  if (!Number.isFinite(eventMs) || dataAgeMs < 0 || dataAgeMs > 15_000) {
+    throw new DemoOrderError("STALE_MARKET_DATA", "Latest market data is stale; position was not closed", 422);
+  }
+  const price = BigInt(tick.price_i);
+  const spreadBook = tick.ask_i !== null && tick.bid_i !== null ? BigInt(tick.ask_i - tick.bid_i) : 0n;
+  const spread = spreadBook > ceilDiv(price, 10_000n) ? spreadBook : ceilDiv(price, 10_000n);
+  const slippage = ceilDiv(price * 15n, 100_000n);
+  const closingSide = position.side === "BUY" ? "SELL" : "BUY";
+  const direction = closingSide === "BUY" ? 1n : -1n;
+  const fill = price + direction * (spread / 2n + slippage);
+  if (fill <= 0n) throw new DemoOrderError("INVALID_FILL_PRICE", "Simulated close price is invalid", 422);
+
+  const entry = BigInt(position.entry_price_i);
+  const quantity = BigInt(position.quantity_i);
+  const grossProduct = (position.side === "BUY" ? fill - entry : entry - fill) * quantity;
+  const grossPnl = grossProduct < 0n ? -ceilDiv(-grossProduct, MONEY_SCALE) : ceilDiv(grossProduct, MONEY_SCALE);
+  const fee = ceilDiv(fill * quantity * 4n, MONEY_SCALE * 10_000n);
+  const netPnl = grossPnl - fee;
+  const fillI = safeInteger(fill, "close fill price");
+  const grossPnlI = safeInteger(grossPnl, "realized PnL");
+  const feeI = safeInteger(fee, "close fee");
+  const netPnlI = safeInteger(netPnl, "net realized PnL");
+  const orderId = crypto.randomUUID();
+
+  const statements = await db.batch([
+    db.prepare(
+      "UPDATE positions SET status='CLOSED',closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND uid=? AND mode='DEMO' AND status='OPEN' AND EXISTS(SELECT 1 FROM account_state WHERE uid=? AND mode='DEMO' AND demo_balance_i=? AND demo_equity_i=? AND daily_realized_pnl_i=? AND peak_equity_i=? AND daily_pnl_date=date('now')) RETURNING *",
+    ).bind(positionId, uid, uid, account.demo_balance_i, account.demo_equity_i, account.daily_realized_pnl_i, account.peak_equity_i),
+    db.prepare(
+      "INSERT INTO orders(id,uid,client_order_id,mode,venue,symbol,side,quantity_i,status,requested_price_i,fill_price_i,fee_i,slippage_i,realized_pnl_i) SELECT ?,?,?, 'DEMO',?,?,?,?,'FILLED',?,?,?,?,? WHERE changes()>0 RETURNING *",
+    ).bind(orderId, uid, clientOrderId, position.venue, position.symbol, closingSide, position.quantity_i, tick.price_i, fillI, feeI, safeInteger(slippage,"slippage"), netPnlI),
+    db.prepare(
+      "UPDATE account_state SET demo_balance_i=MAX(0,demo_balance_i+?),demo_equity_i=demo_equity_i+?,daily_realized_pnl_i=daily_realized_pnl_i+?,peak_equity_i=MAX(peak_equity_i,demo_equity_i+?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND mode='DEMO' AND demo_balance_i=? AND demo_equity_i=? AND daily_realized_pnl_i=? AND peak_equity_i=? AND daily_pnl_date=date('now') AND changes()>0",
+    ).bind(netPnlI, netPnlI, netPnlI, netPnlI, uid, account.demo_balance_i, account.demo_equity_i, account.daily_realized_pnl_i, account.peak_equity_i),
+    db.prepare(
+      "INSERT INTO ledger_entries(uid,mode,order_id,entry_type,amount_i,metadata_json) SELECT ?, 'DEMO',?,'POSITION_CLOSED',?,? WHERE changes()>0",
+    ).bind(uid, orderId, grossPnlI, JSON.stringify({ positionId, closePriceI: fillI })),
+    db.prepare(
+      "INSERT INTO ledger_entries(uid,mode,order_id,entry_type,amount_i,metadata_json) SELECT ?, 'DEMO',?,'TRADE_FEE',?,? WHERE changes()>0",
+    ).bind(uid, orderId, -feeI, JSON.stringify({ positionId, feeType: "close" })),
+    db.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,'DEMO_POSITION_CLOSED',? WHERE changes()>0",
+    ).bind(uid, uid, JSON.stringify({ positionId, orderId, grossPnlI, feeI, netPnlI })),
+  ]);
+
+  const order = statements[1]?.results?.[0] as Record<string, unknown> | undefined;
+  if (!order) {
+    const duplicate = await db.prepare("SELECT * FROM orders WHERE uid=? AND client_order_id=? AND mode='DEMO'")
+      .bind(uid, clientOrderId).first();
+    if (duplicate) return { order: duplicate, idempotent: true, monetaryScale: Number(MONEY_SCALE) };
+    throw new DemoOrderError("POSITION_CLOSE_CONFLICT", "Position or account changed while closing; refresh and retry", 409);
+  }
+  return {
+    order,
+    idempotent: false,
+    settlement: { grossPnlI, feeI, netPnlI, closePriceI: fillI },
+    monetaryScale: Number(MONEY_SCALE),
+  };
+}
