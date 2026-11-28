@@ -55,16 +55,14 @@ jobs:
         run: npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote --config wrangler.jsonc
 
       - name: Deploy Worker and Durable Object
-        run: npx wrangler deploy --config wrangler.jsonc
-
-      - name: Verify deployed Worker health
         shell: bash
         run: |
-          for attempt in 1 2 3 4 5; do
-            if curl --fail --silent --show-error https://jp-sigma-fx-api.<YOUR_SUBDOMAIN>.workers.dev/health; then
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::Health check failed. Check the deployment logs and Worker URL."
-          exit 1
+          set -o pipefail
+          npx wrangler deploy --config wrangler.jsonc 2>&1 | tee /tmp/wrangler-deploy.log
+          WORKER_URL="$(grep -Eo 'https://jp-sigma-fx\.[a-z0-9-]+\.workers\.dev' /tmp/wrangler-deploy.log | head -n 1)"
+          if [ -z "$WORKER_URL" ]; then
+            echo "::error::Could not determine the deployed workers.dev URL from Wrangler output."
+            exit 1
+          fi
+          echo "Checking $WORKER_URL/health"
+          curl --fail --silent --show-error "$WORKER_URL/health"
