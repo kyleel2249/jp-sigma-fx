@@ -13,7 +13,7 @@ test("sizes position from risk budget and rounds down to contract step",()=>{
 });
 test("portfolio exposure caps quantity",()=>{
  const r=calculatePositionSize({equityI:100*u,entryPriceI:100*u,stopPriceI:99*u,
-  requestedRiskBps:100,hardMaxRiskBps:100,maxNotionalBps:10_000,currentExposureI:9_500*u,
+  requestedRiskBps:100,hardMaxRiskBps:100,maxNotionalBps:10_000,currentExposureI:50*u,
   quantityStep:"0.01",minimumQuantity:"0.01",maximumQuantity:"100"});
  assert.equal(r.approved,true);
  if(r.approved) assert.equal(r.quantity,"0.5");
