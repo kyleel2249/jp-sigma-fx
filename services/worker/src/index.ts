@@ -113,9 +113,15 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/);
   if (dataMatch && request.method === "GET") {
+    const provider = dataMatch[1]!.toUpperCase();
+    const resource = dataMatch[2]!;
+    const quota = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='DATA_PROVIDER_REQUEST' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 30 RETURNING id",
+    ).bind(uid, uid, "DATA_PROVIDER_REQUEST", JSON.stringify({ provider, resource }), uid).first<{ id: number }>();
+    if (!quota) return json({ error: "DATA_PROVIDER_HOURLY_LIMIT_REACHED", limit: 30 }, 429);
     try {
-      const data = await fetchProviderData(env, dataMatch[1]!, dataMatch[2]!, url.searchParams);
-      return json({ provider: dataMatch[1]!.toUpperCase(), resource: dataMatch[2], data });
+      const data = await fetchProviderData(env, provider, resource, url.searchParams);
+      return json({ provider, resource, data });
     } catch (error) {
       if (error instanceof DataProviderError) return json({ error: error.code }, error.status);
       return json({ error: "DATA_PROVIDER_FAILED" }, 502);
