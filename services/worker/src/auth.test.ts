@@ -6,7 +6,6 @@ test("protected API routes reject requests without a Firebase bearer token", asy
   const response = await worker.fetch(
     new Request("https://api.example.test/v1/me"),
     {} as never,
-    {} as never,
   );
   assert.equal(response.status, 401);
   assert.deepEqual(await response.json(), { error: "unauthorized" });
@@ -15,7 +14,6 @@ test("protected API routes reject requests without a Firebase bearer token", asy
 test("health endpoint remains publicly available for deployment probes", async () => {
   const response = await worker.fetch(
     new Request("https://api.example.test/health"),
-    {} as never,
     {} as never,
   );
   assert.equal(response.status, 200);
