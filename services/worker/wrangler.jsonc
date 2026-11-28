@@ -14,5 +14,8 @@
       "database_id": "d7dd1a0e-5344-4ed9-afde-6652e9336305",
       "migrations_dir": "migrations"
     }
-  ]
+  ],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "jp-sigma-fx"
+  }
 }
