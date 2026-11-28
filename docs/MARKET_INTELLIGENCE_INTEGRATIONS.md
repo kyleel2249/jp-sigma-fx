@@ -61,3 +61,15 @@ Liquid.trade is registered as a safe manual setup. Its published Co-Invest OAuth
 ## Free-tier and licensing notes
 
 A provider being registered does not mean its API is free, enabled, or licensed for redistribution. Check each provider's current rate limits, plan, commercial-use terms and display/redistribution rights before enabling it in the app. Keep polling bounded and cache where the provider's terms allow. Do not use these feeds as execution prices until the source, freshness, symbol mapping and licensing are independently validated.
+
+## Mobile intelligence overview
+
+The Android dashboard provides an on-demand multi-source overview for BTCUSDT, SOPHUSDT and XAUTUSDT:
+
+- `GET /v1/intelligence/overview?symbol=BTCUSDT` (also `SOPHUSDT` and `XAUTUSDT`) returns the latest stored exchange ticks and available CoinGecko/CoinMarketCap valuation, Finnhub/Alpha Vantage news, CoinMarketCal events, Tokenomist unlocks, FRED 10-year Treasury observations and EUR/USD daily candles.
+- Missing provider credentials and upstream failures are reported per source; one failed provider does not prevent the other sources from loading.
+- Each overview request is limited to 10 per user per rolling hour. It is on-demand, not a background polling service.
+- The dashboard summarizes common fields in readable text. When an LLM provider is enabled and a fresh Binance quote is available, the user can request a plain-language explanation of the collected findings. LLM analysis remains advisory and cannot change risk controls or execute orders.
+- External source data is not used as an execution price. Exchange market-feed freshness remains a separate control.
+
+The aggregate endpoint can make several external API calls per request. Provider-specific rate limits and plan terms still apply. Only enable sources that have been configured and are permitted for the intended use.
