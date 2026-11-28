@@ -40,7 +40,16 @@ test("Binance adapter requires one-way mode and attaches both conditional exits 
     requests.push({ url, method: init?.method ?? "GET" });
     if (url.includes("/positionSide/dual")) return Response.json({ dualSidePosition: false });
     if (url.includes("/fapi/v1/order?")) return Response.json({ orderId: 12345, status: "FILLED" });
-    if (url.includes("/fapi/v1/algoOrder?")) return Response.json({ algoId: 99, algoStatus: "NEW" });
+    if (url.includes("/fapi/v1/algoOrder?")) {
+      const params = new URL(url).searchParams;
+      const isStop = params.get("type") === "STOP_MARKET";
+      return Response.json({
+        algoId: isStop ? 99 : 100, algoStatus: "NEW",
+        clientAlgoId: params.get("clientAlgoId"), symbol: "BTCUSDT", side: "SELL",
+        orderType: params.get("type"), triggerPrice: params.get("triggerPrice"),
+        algoType: "CONDITIONAL", positionSide: "BOTH",
+      });
+    }
     return new Response("unexpected request", { status: 404 });
   });
   assert.equal(result.exchangeOrderId, "12345");
@@ -88,4 +97,43 @@ test("network failure is surfaced as uncertain and must not be blindly retried",
   await assert.rejects(() => submitTestnetMarketOrder(binanceEnv, order, async () => {
     throw new Error("socket timeout");
   }), (error: unknown) => error instanceof TestnetAdapterError && error.uncertain);
+});
+
+test("Binance adapter rejects a successful HTTP response without a confirmed protective algo order", async () => {
+  let algoCalls = 0;
+  await assert.rejects(() => submitTestnetMarketOrder(binanceEnv, order, async (input) => {
+    const url = String(input);
+    if (url.includes("/positionSide/dual")) return Response.json({ dualSidePosition: false });
+    if (url.includes("/fapi/v1/order?")) return Response.json({ orderId: 12345, status: "FILLED" });
+    if (url.includes("/fapi/v1/algoOrder?")) {
+      algoCalls++;
+      const params = new URL(url).searchParams;
+      return Response.json({
+        algoId: 99, algoStatus: "CANCELED",
+        clientAlgoId: params.get("clientAlgoId"), symbol: "BTCUSDT", side: "SELL",
+        orderType: params.get("type"), triggerPrice: params.get("triggerPrice"),
+        algoType: "CONDITIONAL", positionSide: "BOTH",
+      });
+    }
+    return new Response("unexpected request", { status: 404 });
+  }), (error: unknown) => error instanceof TestnetAdapterError && error.code === "PROTECTION_NOT_CONFIRMED" && error.uncertain);
+  assert.equal(algoCalls, 1);
+});
+
+test("Binance adapter rejects mismatched protective order details", async () => {
+  await assert.rejects(() => submitTestnetMarketOrder(binanceEnv, order, async (input) => {
+    const url = String(input);
+    if (url.includes("/positionSide/dual")) return Response.json({ dualSidePosition: false });
+    if (url.includes("/fapi/v1/order?")) return Response.json({ orderId: 12345, status: "FILLED" });
+    if (url.includes("/fapi/v1/algoOrder?")) {
+      const params = new URL(url).searchParams;
+      return Response.json({
+        algoId: 99, algoStatus: "NEW",
+        clientAlgoId: params.get("clientAlgoId"), symbol: "ETHUSDT", side: "SELL",
+        orderType: params.get("type"), triggerPrice: params.get("triggerPrice"),
+        algoType: "CONDITIONAL", positionSide: "BOTH",
+      });
+    }
+    return new Response("unexpected request", { status: 404 });
+  }), (error: unknown) => error instanceof TestnetAdapterError && error.code === "PROTECTION_NOT_CONFIRMED" && error.uncertain);
 });
