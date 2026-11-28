@@ -4,6 +4,9 @@ metadata:
   name: jp-sigma-api
 spec:
   template:
+    metadata:
+      annotations:
+        run.googleapis.com/cloudsql-instances: PROJECT_ID:REGION:INSTANCE
     spec:
       serviceAccountName: jp-sigma-api@PROJECT_ID.iam.gserviceaccount.com
       containerConcurrency: 80
