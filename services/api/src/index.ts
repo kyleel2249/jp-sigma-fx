@@ -51,9 +51,9 @@ app.post('/v1/controls/emergency-stop/clear',async(req,reply)=>{
 });
 app.post('/v1/demo/orders',async(req,reply)=>{
  const b=req.body as Record<string,unknown>;
- if(typeof b?.clientOrderId!=='string'||b.clientOrderId.length<8||b.clientOrderId.length>128||typeof b.symbol!=='string'||!/^[A-Z0-9_./:-]{2,32}$/i.test(b.symbol)||!['BUY','SELL'].includes(String(b.side))||typeof b.quantity!=='number'||!Number.isFinite(b.quantity)||b.quantity<=0||typeof b.stopPrice!=='number'||!Number.isFinite(b.stopPrice)||b.stopPrice<=0)
+ if(typeof b?.clientOrderId!=='string'||b.clientOrderId.length<8||b.clientOrderId.length>128||typeof b.symbol!=='string'||!/^[A-Z0-9_./:-]{2,32}$/i.test(b.symbol)||!['BUY','SELL'].includes(String(b.side))||typeof b.quantity!=='number'||!Number.isFinite(b.quantity)||b.quantity<=0||typeof b.stopPrice!=='number'||!Number.isFinite(b.stopPrice)||b.stopPrice<=0||(b.takeProfit!==undefined&&(typeof b.takeProfit!=='number'||!Number.isFinite(b.takeProfit)||b.takeProfit<=0)))
  return reply.code(400).send({error:'invalid_order_request'});
- try{return await submitDemoOrder(requirePrincipal(req).uid,{clientOrderId:b.clientOrderId,symbol:b.symbol.toUpperCase(),side:b.side as 'BUY'|'SELL',quantity:b.quantity,stopPrice:b.stopPrice,venue:typeof b.venue==='string'?b.venue:'TwelveData-Sim'})}
+ try{return await submitDemoOrder(requirePrincipal(req).uid,{clientOrderId:b.clientOrderId,symbol:b.symbol.toUpperCase(),side:b.side as 'BUY'|'SELL',quantity:b.quantity,stopPrice:b.stopPrice,...(typeof b.takeProfit==='number'?{takeProfit:b.takeProfit}:{}),venue:typeof b.venue==='string'?b.venue:'TwelveData-Sim'})}
  catch(e){if(e instanceof DemoExecutionError)return reply.code(422).send({error:e.code,reason:e.message});throw e}
 });
 app.get('/v1/demo/positions',async req=>{
