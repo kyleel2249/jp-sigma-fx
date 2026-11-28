@@ -11,7 +11,7 @@
     "dev:mobile": "npm --workspace @jpsigma/mobile run start",
     "android": "npm --workspace @jpsigma/mobile run android",
     "dev:api": "npm --workspace @jpsigma/api run dev",
-    "build": "npm run typecheck",
+    "build": "npm run build --workspace @jpsigma/api && npm run typecheck",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm --workspace @jpsigma/api run test",
     "migrate": "npm --workspace @jpsigma/api run migrate"
