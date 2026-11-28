@@ -19,7 +19,7 @@ app.addHook('preHandler',async(req,reply)=>{
  if(req.url==='/health'||req.url==='/ready')return;
  await authenticate(req,reply);if(reply.sent)return;
  const p=requirePrincipal(req);
- try{await ensureAccount(p.uid,p.email)}catch(e){req.log.error(e);return reply.code(503).send({error:'account_initialization_failed'})}
+ try{await ensureAccount(p.uid,p.email)}catch(e){req.log.error(e);reply.code(503).send({error:'account_initialization_failed'});return}
 });
 app.get('/v1/me',async req=>{const p=requirePrincipal(req);return {uid:p.uid,email:p.email??null,mode:'DEMO'}});
 app.get('/v1/controls',async req=>getControls(requirePrincipal(req).uid));
