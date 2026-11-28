@@ -52,9 +52,11 @@ The next stage adds:
 - A fail-closed execution gate requiring the owner allowlist, TESTNET environment, configured credentials, verified connection, unexpired and unrevoked per-exchange authorization, global activation, no emergency stop, and the app remaining in DEMO account mode.
 - A preflight endpoint: `GET /v1/live/execution/readiness?venue=BINANCE&symbol=BTCUSDT` (or `BITGET`; supported symbols are XAUTUSDT, BTCUSDT, SOPHUSDT).
 - A durable D1 intent schema with explicit states. An uncertain network result is intended to become `UNKNOWN` and must be reconciled before any retry; blind resubmission is prohibited.
-- Unit-tested HMAC helpers and exchange client-order ID sanitization.
+- Read-only retrieval of Binance testnet `exchangeInfo` and Bitget USDT-futures contract configuration for the allowlisted symbols.
+- Exact decimal validation of market-order quantity increments, minimum/maximum quantity, price ticks, and minimum notional. Binance market orders use the `MARKET_LOT_SIZE` filter when present; no floating-point rounding or guessed precision is used.
+- Unit-tested HMAC helpers, exchange client-order ID sanitization, and contract-metadata parsing/precision validation.
 
-**Important:** this stage is still foundation/preflight only. The readiness endpoint never places orders. The actual testnet order adapter, exchange metadata/precision checks, protective stop and take-profit confirmation, position/order reconciliation, and emergency-close behavior must be implemented and tested before any testnet order endpoint is enabled. Production endpoints remain forbidden.
+**Important:** this stage is still foundation/preflight only. The readiness endpoint never places orders. Position-mode verification, the testnet order adapter, protective stop and take-profit confirmation, position/order reconciliation, and emergency-close behavior must still be implemented and tested before any testnet order endpoint is enabled. Production endpoints remain forbidden.
 
 
 ## Capital-protection and profitability graduation policy
