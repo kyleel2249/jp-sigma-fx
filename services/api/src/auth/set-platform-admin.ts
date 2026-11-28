@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import {applicationDefault,initializeApp} from 'firebase-admin/app';
+import {applicationDefault,deleteApp,initializeApp} from 'firebase-admin/app';
 import {getAuth} from 'firebase-admin/auth';
 const uid=process.env.ADMIN_UID;
 if(!uid||process.env.CONFIRM_PLATFORM_ADMIN!=='YES')throw new Error('Set ADMIN_UID and CONFIRM_PLATFORM_ADMIN=YES from a trusted admin environment');
@@ -10,4 +10,4 @@ const auth=getAuth(app);
 const user=await auth.getUser(uid);
 await auth.setCustomUserClaims(uid,{...user.customClaims,platformAdmin:true});
 console.log(`Granted platformAdmin claim to verified UID ${uid}`);
-await app.delete();
+await deleteApp(app);
