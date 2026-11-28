@@ -135,7 +135,7 @@ async function callProvider(provider: LlmProvider, model: string, apiKey: string
   try { data = JSON.parse(raw); } catch { throw new Error("PROVIDER_INVALID_RESPONSE"); }
   const answer = extractText(data);
   if (!answer) throw new Error("PROVIDER_EMPTY_RESPONSE");
-  const usage = data?.usage ?? {};
+  const usage = data?.usage ?? data?.usageMetadata ?? {};
   return {
     answer: answer.slice(0, 12_000),
     usage: {
