@@ -126,7 +126,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     ).bind(uid, uid, "INTELLIGENCE_OVERVIEW_REQUEST", JSON.stringify({ symbol }), uid).first<{ id: number }>();
     if (!quota) return json({ error: "INTELLIGENCE_HOURLY_LIMIT_REACHED", limit: 10 }, 429);
 
-    const configured = new Set(getDataProviderStatus(env).filter((provider) => provider.configured).map((provider) => provider.provider));
+    const configured = new Set<string>(getDataProviderStatus(env).filter((provider) => provider.configured).map((provider) => provider.provider));
     const sources = [
       { provider: "COINGECKO", category: "Market valuation", resource: "price", params: new URLSearchParams({ id: asset.coinId }) },
       { provider: "COINMARKETCAP", category: "Market valuation cross-check", resource: "quote", params: new URLSearchParams({ symbol: asset.ticker }) },
