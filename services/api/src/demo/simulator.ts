@@ -19,6 +19,7 @@ export async function submitDemoOrder(uid:string,input:DemoOrderInput){
   const tick=await client.query('SELECT price,bid,ask,event_time FROM market_ticks WHERE symbol=$1 ORDER BY event_time DESC LIMIT 1',[input.symbol]);
   if(!tick.rowCount)throw new DemoExecutionError('NO_MARKET_DATA','No market price is available for this symbol');
   const t=tick.rows[0],price=Number(t.ask??t.price),eventMs=new Date(t.event_time).getTime(),now=Date.now();
+  if((input.side==='BUY'&&input.stopPrice>=price)||(input.side==='SELL'&&input.stopPrice<=price))throw new DemoExecutionError('INVALID_STOP_SIDE','Stop loss must be below entry for BUY and above entry for SELL');
   const risk=evaluateRisk({equity:Number(c.demo_equity),dailyRealizedPnl:Number(c.daily_realized_pnl),peakEquity:Number(c.peak_equity),openPositions:Number(c.open_positions),maxDailyLossPct:Number(c.max_daily_loss_pct),maxDrawdownPct:Number(c.max_drawdown_pct),maxOpenPositions:Number(c.max_open_positions),maxRiskPerTradePct:Number(c.max_risk_per_trade_pct),quantity:input.quantity,entryPrice:price,stopPrice:input.stopPrice,dataAgeMs:now-eventMs,maxDataAgeMs:15000,globalEnabled:c.enabled,emergencyStop:c.emergency_stop,liveUnlocked:false,mode:'DEMO'});
   if(!risk.approved)throw new DemoExecutionError(risk.code,risk.reason);
   const spread=Math.max(Number(t.ask??price)-Number(t.bid??price),price*0.0001);
