@@ -1,5 +1,170 @@
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+
 interface Env {
   DB: D1Database;
+  FIREBASE_PROJECT_ID: string;
+}
+
+interface Principal {
+  uid: string;
+  email?: string;
+  claims: JWTPayload;
+}
+
+const STRATEGIES = ["trend", "momentum", "volatility", "smc", "fvg", "order-flow", "vwap", "reversal", "scalping"] as const;
+const IMPLEMENTED = new Set(["trend", "momentum", "volatility", "scalping"]);
+const json = (body: unknown, status = 200) =>
+  Response.json(body, { status, headers: { "cache-control": "no-store" } });
+
+function firebaseKeys(projectId: string) {
+  return createRemoteJWKSet(
+    new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
+  );
+}
+
+async function authenticate(request: Request, env: Env): Promise<Principal | Response> {
+  const header = request.headers.get("authorization");
+  if (!header?.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (!projectId) return json({ error: "server_auth_not_configured" }, 503);
+
+  try {
+    const { payload } = await jwtVerify(header.slice(7), firebaseKeys(projectId), {
+      algorithms: ["RS256"],
+      issuer: `https://securetoken.google.com/${projectId}`,
+      audience: projectId,
+      clockTolerance: 5,
+    });
+    const uid = typeof payload.sub === "string" ? payload.sub : "";
+    if (!uid || uid.length > 128 || typeof payload.iat !== "number" ||
+        typeof payload.auth_time !== "number" || payload.auth_time > Date.now() / 1000 + 60) {
+      return json({ error: "invalid_token" }, 401);
+    }
+    return {
+      uid,
+      ...(typeof payload.email === "string" ? { email: payload.email } : {}),
+      claims: payload,
+    };
+  } catch {
+    return json({ error: "invalid_token" }, 401);
+  }
+}
+
+async function ensureAccount(db: D1Database, principal: Principal) {
+  const statements = [
+    db.prepare("INSERT INTO app_users(uid,email) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET email=COALESCE(excluded.email,app_users.email)")
+      .bind(principal.uid, principal.email ?? null),
+    db.prepare("INSERT OR IGNORE INTO account_state(uid) VALUES(?)").bind(principal.uid),
+    db.prepare("UPDATE account_state SET daily_realized_pnl_i=0,daily_pnl_date=date('now') WHERE uid=? AND daily_pnl_date<date('now')").bind(principal.uid),
+    db.prepare("INSERT OR IGNORE INTO global_controls(uid) VALUES(?)").bind(principal.uid),
+    db.prepare("INSERT OR IGNORE INTO risk_limits(uid) VALUES(?)").bind(principal.uid),
+    ...STRATEGIES.map((id) => db.prepare("INSERT OR IGNORE INTO strategy_controls(uid,strategy_id) VALUES(?,?)").bind(principal.uid, id)),
+  ];
+  await db.batch(statements);
+}
+
+async function getControls(db: D1Database, uid: string) {
+  const [global, strategies, account, risk] = await Promise.all([
+    db.prepare("SELECT enabled,emergency_stop,reason,version,updated_at FROM global_controls WHERE uid=?").bind(uid).first(),
+    db.prepare("SELECT strategy_id,enabled FROM strategy_controls WHERE uid=? ORDER BY strategy_id").bind(uid).all(),
+    db.prepare("SELECT mode,demo_balance_i,demo_equity_i,daily_realized_pnl_i,peak_equity_i FROM account_state WHERE uid=?").bind(uid).first(),
+    db.prepare("SELECT max_daily_loss_bps,max_drawdown_bps,max_open_positions,max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first(),
+  ]);
+  return {
+    global,
+    strategies: strategies.results.map((row) => ({
+      ...row,
+      implemented: IMPLEMENTED.has(String(row.strategy_id)),
+    })),
+    account,
+    risk,
+    monetaryScale: 10_000_000_000,
+    note: "Monetary values are integer-scaled; divide by monetaryScale for display. All execution remains demo-only.",
+  };
+}
+
+async function handleAuthenticated(request: Request, env: Env, principal: Principal): Promise<Response> {
+  const url = new URL(request.url);
+  const uid = principal.uid;
+
+  await ensureAccount(env.DB, principal);
+
+  if (url.pathname === "/v1/me" && request.method === "GET") {
+    return json({ uid, email: principal.email ?? null, mode: "DEMO" });
+  }
+
+  if (url.pathname === "/v1/controls" && request.method === "GET") {
+    return json(await getControls(env.DB, uid));
+  }
+
+  if (url.pathname === "/v1/controls/global" && request.method === "PUT") {
+    let body: { enabled?: unknown; reason?: unknown };
+    try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400); }
+    if (typeof body.enabled !== "boolean") return json({ error: "enabled_must_be_boolean" }, 400);
+    const reason = typeof body.reason === "string" ? body.reason.slice(0, 200) : "user_request";
+    const result = await env.DB.prepare(
+      "UPDATE global_controls SET enabled=?,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND (emergency_stop=0 OR ?=0) RETURNING *",
+    ).bind(body.enabled ? 1 : 0, reason, uid, body.enabled ? 1 : 0).first();
+    if (!result) return json({ error: "EMERGENCY_STOP_ACTIVE" }, 423);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE strategy_controls SET enabled=CASE WHEN ?=1 AND strategy_id IN ('trend','momentum','volatility','scalping') THEN 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=?").bind(body.enabled ? 1 : 0, uid),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
+        .bind(uid, uid, body.enabled ? "GLOBAL_ACTIVATED" : "GLOBAL_DEACTIVATED", JSON.stringify({ reason, version: result.version })),
+    ]);
+    return json({ control: result });
+  }
+
+  const strategyMatch = url.pathname.match(/^\/v1\/controls\/strategies\/([a-z0-9-]+)$/);
+  if (strategyMatch && request.method === "PUT") {
+    const strategyId = strategyMatch[1]!;
+    if (!STRATEGIES.includes(strategyId as typeof STRATEGIES[number])) return json({ error: "UNKNOWN_STRATEGY" }, 404);
+    if (!IMPLEMENTED.has(strategyId)) return json({ error: "STRATEGY_NOT_IMPLEMENTED" }, 501);
+    let body: { enabled?: unknown };
+    try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400); }
+    if (typeof body.enabled !== "boolean") return json({ error: "enabled_must_be_boolean" }, 400);
+    const result = await env.DB.prepare(
+      "UPDATE strategy_controls SET enabled=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND strategy_id=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=1)) RETURNING *",
+    ).bind(body.enabled ? 1 : 0, uid, strategyId, body.enabled ? 1 : 0, uid).first();
+    if (!result) {
+      const controls = await env.DB.prepare("SELECT emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{ emergency_stop: number }>();
+      return controls?.emergency_stop ? json({ error: "EMERGENCY_STOP_ACTIVE" }, 423) : json({ error: "strategy_update_failed" }, 409);
+    }
+    await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
+      .bind(uid, uid, body.enabled ? "STRATEGY_ACTIVATED" : "STRATEGY_DEACTIVATED", JSON.stringify({ strategyId })).run();
+    return json({ strategy: result });
+  }
+
+  if (url.pathname === "/v1/controls/emergency-stop" && request.method === "POST") {
+    let body: { reason?: unknown } = {};
+    try { body = await request.json() as typeof body; } catch { /* empty body is allowed */ }
+    const reason = typeof body.reason === "string" ? body.reason.slice(0, 200) : "emergency_stop";
+    const result = await env.DB.prepare(
+      "UPDATE global_controls SET enabled=0,emergency_stop=1,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? RETURNING *",
+    ).bind(reason, uid).first();
+    if (!result) return json({ error: "account_not_initialized" }, 409);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE strategy_controls SET enabled=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=?").bind(uid),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
+        .bind(uid, uid, "EMERGENCY_STOP_ACTIVATED", JSON.stringify({ reason, version: result.version })),
+    ]);
+    return json({ control: result });
+  }
+
+  if (url.pathname === "/v1/controls/emergency-stop/clear" && request.method === "POST") {
+    if (principal.claims.platformAdmin !== true) return json({ error: "platform_admin_required" }, 403);
+    const result = await env.DB.prepare(
+      "UPDATE global_controls SET emergency_stop=0,enabled=0,reason='emergency_stop_cleared_activation_still_required',version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? RETURNING *",
+    ).bind(uid).first();
+    if (!result) return json({ error: "account_not_initialized" }, 409);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE strategy_controls SET enabled=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=?").bind(uid),
+      env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
+        .bind(uid, uid, "EMERGENCY_STOP_CLEARED", JSON.stringify({ version: result.version })),
+    ]);
+    return json({ control: result, activationRequired: true });
+  }
+
+  return json({ error: "not_found" }, 404);
 }
 
 export default {
@@ -7,25 +172,25 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return Response.json({
-        service: "jp-sigma-fx-api",
-        status: "ok",
-        execution: "demo-only",
-      });
+      return json({ service: "jp-sigma-fx-api", status: "ok", execution: "demo-only" });
     }
 
     if (url.pathname === "/ready" && request.method === "GET") {
       try {
-        await env.DB.prepare("SELECT 1").first();
-        return Response.json({ status: "ready", database: "connected" });
+        await env.DB.prepare("SELECT version FROM schema_migrations LIMIT 1").first();
+        return json({ status: "ready", database: "connected", migrations: "present" });
       } catch {
-        return Response.json(
-          { status: "not_ready", database: "unavailable" },
-          { status: 503 },
-        );
+        return json({ status: "not_ready", database: "unavailable_or_migrations_missing" }, 503);
       }
     }
 
-    return Response.json({ error: "not_found" }, { status: 404 });
+    if (!url.pathname.startsWith("/v1/")) return json({ error: "not_found" }, 404);
+    const principal = await authenticate(request, env);
+    if (principal instanceof Response) return principal;
+    try {
+      return await handleAuthenticated(request, env, principal);
+    } catch {
+      return json({ error: "internal_error" }, 500);
+    }
   },
 } satisfies ExportedHandler<Env>;
