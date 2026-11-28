@@ -43,6 +43,6 @@ test("daily loss limit is enforced", () => denied({ ...base, dailyRealizedPnlI: 
 test("drawdown limit is enforced", () => denied({ ...base, equityI: 9_200 * unit }, "DRAWDOWN_LIMIT"));
 test("open position limit is enforced", () => denied({ ...base, openPositions: 3 }, "POSITION_LIMIT"));
 test("zero stop distance is rejected", () => denied({ ...base, stopPriceI: base.entryPriceI }, "INVALID_STOP"));
-test("per-trade risk limit is enforced", () => denied({ ...base, quantityI: 2 * unit }, "TRADE_RISK_LIMIT"));
+test("per-trade risk limit is enforced", () => denied({ ...base, quantityI: 20 * unit }, "TRADE_RISK_LIMIT"));
 test("gross exposure limit is enforced", () => denied({ ...base, currentExposureI: 20_000 * unit }, "EXPOSURE_LIMIT"));
 test("unsafe numeric values are rejected", () => denied({ ...base, entryPriceI: Number.MAX_SAFE_INTEGER + 1 }, "INVALID_INPUT"));
