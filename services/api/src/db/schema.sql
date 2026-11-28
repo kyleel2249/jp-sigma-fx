@@ -10,9 +10,11 @@ CREATE TABLE IF NOT EXISTS account_state (
   demo_balance NUMERIC(24,8) NOT NULL DEFAULT 10000 CHECK (demo_balance >= 0),
   demo_equity NUMERIC(24,8) NOT NULL DEFAULT 10000,
   daily_realized_pnl NUMERIC(24,8) NOT NULL DEFAULT 0,
+  daily_pnl_date DATE NOT NULL DEFAULT CURRENT_DATE,
   peak_equity NUMERIC(24,8) NOT NULL DEFAULT 10000,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE account_state ADD COLUMN IF NOT EXISTS daily_pnl_date DATE NOT NULL DEFAULT CURRENT_DATE;
 CREATE TABLE IF NOT EXISTS global_controls (
   uid TEXT PRIMARY KEY REFERENCES app_users(uid),
   enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -83,6 +85,7 @@ CREATE TABLE IF NOT EXISTS positions (
   closed_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS positions_open_uid_idx ON positions(uid,mode,status);
+CREATE UNIQUE INDEX IF NOT EXISTS positions_one_open_per_symbol_idx ON positions(uid,mode,symbol) WHERE status='OPEN';
 CREATE TABLE IF NOT EXISTS ledger_entries (
   id BIGSERIAL PRIMARY KEY,
   uid TEXT NOT NULL REFERENCES app_users(uid),
