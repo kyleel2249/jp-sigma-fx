@@ -12,6 +12,7 @@ const app=firebaseConfigured?(getApps().length?getApp():initializeApp(firebaseOp
 const auth=app?(()=>{try{return initializeAuth(app,{persistence:getReactNativePersistence(AsyncStorage)})}catch{return getAuth(app)}})():null;
 const API=(process.env.EXPO_PUBLIC_API_BASE_URL??'https://jp-sigma-fx-api.incdisplay.workers.dev').replace(/\/+$/,'');
 type Controls={global?:{enabled:boolean;emergency_stop:boolean;reason?:string};strategies:Array<{strategy_id:string;enabled:boolean;implemented:boolean}>;account?:{mode:string;demo_balance:string;demo_equity:string;daily_realized_pnl:string};risk?:Record<string,string|number>};
+type LiveStatus={activeMode:string;demoAvailable:boolean;liveAvailable:boolean;liveOrderExecutionEnabled:boolean;ownerAllowed:boolean;environment:string;exchanges:Array<{venue:string;credentialsConfigured:boolean;connected:boolean;lastVerifiedAt:string|null;lastErrorCode:string|null}>;note:string};
 type Position={id:string;symbol:string;side:string;quantity:string;entry_price:string;stop_price:string};
 type ProviderStatus={provider:string;label:string;status:string;configured:boolean;capabilities:string[];note?:string};
 type IntelligenceSource={provider:string;category:string;status:string;reason?:string;data?:unknown};
@@ -33,6 +34,7 @@ export default function App(){
  const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[register,setRegister]=useState(false);
  const[busy,setBusy]=useState(false),[error,setError]=useState('');
  const[controls,setControls]=useState<Controls|null>(null),[positions,setPositions]=useState<Position[]>([]);
+ const[liveStatus,setLiveStatus]=useState<LiveStatus|null>(null);
  const[market,setMarket]=useState<{provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:unknown[]}|null>(null);
  const[aiStatus,setAiStatus]=useState<{enabled:boolean;configured:Array<{provider:string;model:string}>;remaining:number;dailyLimit:number}|null>(null);
  const[dataProviders,setDataProviders]=useState<ProviderStatus[]>([]);
@@ -51,8 +53,8 @@ export default function App(){
  },[user]);
  const refresh=useCallback(async()=>{
   if(!user)return;
-  const [c,p,m,a,d]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status')]);
-  setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);setDataProviders(d.providers??[]);
+  const [c,p,m,a,d,l]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status')]);
+  setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);setDataProviders(d.providers??[]);setLiveStatus(l);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
  useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([])}},[user,refresh]);
@@ -67,6 +69,19 @@ export default function App(){
  <View style={s.notice}><Text style={{color:C.amber,fontWeight:'900',fontSize:11}}>DEMO ENVIRONMENT</Text><Text style={s.muted}>Authenticated backend controls are active. Demo orders use simulated fills and do not reach an exchange.</Text></View>
  {error?<Text style={s.error}>{error}</Text>:null}
  <Text style={s.section}>DEMO ACCOUNT</Text><View style={s.grid}><Metric label="Account equity" value={controls?.account?.demo_equity?Number(controls.account.demo_equity).toFixed(2):'—'}/><Metric label="Today's net P&L" value={controls?.account?.daily_realized_pnl?Number(controls.account.daily_realized_pnl).toFixed(2):'0.00'}/><Metric label="Open positions" value={String(positions.length)}/><Metric label="Active strategies" value={String(enabledStrategies)}/></View>
+ <Text style={s.section}>ACCOUNT MODE · DEMO & LIVE</Text><View style={s.panel}>
+ <View style={s.row}><Text style={s.label}>DEMO</Text><Text style={s.status}>ACTIVE · SIMULATED ORDERS</Text></View>
+ <View style={s.row}><Text style={s.label}>LIVE</Text><Text style={[s.status,{color:C.amber}]}>TESTNET SETUP · REAL ORDERS LOCKED</Text></View>
+ <Text style={s.muted}>Demo remains available at all times. Live setup verifies an exchange account on testnet first. This release does not send real-money orders.</Text>
+ <View style={{marginTop:8}}>
+ {(liveStatus?.exchanges??[]).map(exchange=><View key={exchange.venue} style={{paddingVertical:10,borderTopWidth:1,borderTopColor:C.border}}>
+  <View style={s.row}><Text style={s.label}>{exchange.venue} FUTURES</Text><Text style={[s.status,!exchange.connected&&{color:C.amber}]}>{exchange.connected?'TESTNET VERIFIED':exchange.credentialsConfigured?'NOT CONNECTED':'CREDENTIALS MISSING'}</Text></View>
+  <Button title={busy?'PLEASE WAIT':exchange.connected?'DISCONNECT':'CONNECT TESTNET'} onPress={()=>void action(()=>api(exchange.connected?'/v1/live/disconnect':'/v1/live/connect','POST',{venue:exchange.venue}))} disabled={busy||!liveStatus?.ownerAllowed||(!exchange.credentialsConfigured&&!exchange.connected)} danger={exchange.connected}/>
+  {exchange.lastErrorCode?<Text style={s.muted}>Last connection issue: {exchange.lastErrorCode}</Text>:null}
+ </View>)}
+ </View>
+ <Text style={s.muted}>{liveStatus?.note??'Live exchange connection is not yet configured.'}</Text>
+ </View>
  <Text style={s.section}>PERSISTENT OPERATIONS CONTROL</Text><View style={s.panel}>
  <View style={s.control}><View style={s.copy}><Text style={s.label}>Activate all implemented agents</Text><Text style={s.muted}>Server-persisted global control</Text></View><Switch value={Boolean(global?.enabled)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/global','PUT',{enabled:v,reason:'mobile_global_switch'}))} trackColor={{true:'#197A5B'}}/></View>
  <View style={s.control}><View style={s.copy}><Text style={s.label}>Emergency stop</Text><Text style={s.muted}>Disables new entries and all strategy agents</Text></View><Switch value={Boolean(global?.emergency_stop)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>{if(v)Alert.alert('Activate emergency stop?','This will immediately block new entries.',[{text:'Cancel',style:'cancel'},{text:'Activate',style:'destructive',onPress:()=>void action(()=>api('/v1/controls/emergency-stop','POST',{reason:'mobile_emergency_stop'}))}])}} trackColor={{true:'#8E3040'}}/></View>
@@ -99,7 +114,7 @@ export default function App(){
  <Button title={busy?'PLEASE WAIT':aiStatus?.enabled?'ANALYZE BTCUSDT · BINANCE':'LLM NOT ENABLED'} onPress={()=>void action(async()=>{const result=await api('/v1/ai/analyze','POST',{task:'MARKET_REVIEW',venue:'BINANCE',symbol:'BTCUSDT',question:aiQuestion});setAiResult(result)})} disabled={busy||!aiStatus?.enabled||!aiStatus?.configured?.length||!market?.feeds?.some(f=>f.venue==='BINANCE'&&f.symbol==='BTCUSDT'&&f.status==='FRESH')}/>
  {aiResult?<View style={{borderTopWidth:1,borderTopColor:C.border,paddingTop:12,marginTop:8}}><Text style={s.label}>{aiResult.provider} · {aiResult.model}{aiResult.fallbackUsed?' · FALLBACK':''}</Text><Text style={[s.muted,{color:C.text,marginTop:10,lineHeight:20}]}>{aiResult.answer}</Text><Text style={s.muted}>{aiResult.disclaimer}</Text></View>:null}
  </View>
- <View style={s.lock}><Text style={{color:C.red,fontWeight:'900',marginBottom:5}}>LIVE TRADING LOCKED</Text><Text style={s.muted}>Live exchange execution remains disabled until venue adapters, credentials, order reconciliation and independent release tests are complete.</Text></View>
+ <View style={s.lock}><Text style={{color:C.red,fontWeight:'900',marginBottom:5}}>REAL-MONEY EXECUTION NOT RELEASED</Text><Text style={s.muted}>The app now supports Demo mode and testnet exchange account verification. Real orders remain blocked until the order adapters, protective orders, reconciliation, risk tests and separate live authorization are complete.</Text></View>
  <Button title={busy?'REFRESHING…':'REFRESH DASHBOARD'} onPress={()=>void action(async()=>{})} disabled={busy}/><Pressable onPress={()=>void signOut(auth)}><Text style={s.link}>Sign out · {user.email??user.uid}</Text></Pressable>
  <Text style={s.footer}>JP SIGMA FX • v0.2.0 • DEMO-FIRST</Text></ScrollView></SafeAreaView>;
 }
