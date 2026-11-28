@@ -59,7 +59,7 @@ jobs:
         run: |
           set -o pipefail
           npx wrangler deploy --config wrangler.jsonc 2>&1 | tee /tmp/wrangler-deploy.log
-          WORKER_URL="$(grep -Eo 'https://jp-sigma-fx\.[a-z0-9-]+\.workers\.dev' /tmp/wrangler-deploy.log | head -n 1)"
+          WORKER_URL="$(grep -Eo 'https://jp-sigma-fx-api\.[a-z0-9-]+\.workers\.dev' /tmp/wrangler-deploy.log | head -n 1)"
           if [ -z "$WORKER_URL" ]; then
             echo "::error::Could not determine the deployed workers.dev URL from Wrangler output."
             exit 1
