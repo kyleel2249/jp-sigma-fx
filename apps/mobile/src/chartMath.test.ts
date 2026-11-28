@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bitgetChannel,bitgetGranularity,bitgetSubscribeMessage,binanceStreamUrl,changePercent,formatPrice,gridPrices,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,priceScale,priceToY,toCandle,type Candle} from './chartMath';
+import {bitgetChannel,bitgetGranularity,bitgetSubscribeMessage,binanceStreamUrl,changePercent,formatPrice,gridPrices,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,priceScale,priceToY,sma,toCandle,type Candle} from './chartMath';
 
 const c=(time:number,o:number,h:number,l:number,cl:number,v=1):Candle=>({time,open:o,high:h,low:l,close:cl,volume:v});
 
@@ -69,4 +69,11 @@ test('symbol validation',()=>{
   assert.ok(isValidSymbol('BTCUSDT'));
   assert.ok(!isValidSymbol('btcusdt'));
   assert.ok(!isValidSymbol('BTC-USD'));
+});
+
+test('sma returns null until the window is full and then the rolling mean',()=>{
+  const list=[1,2,3,4,5].map((x,i)=>c(i,x,x,x,x));
+  assert.deepEqual(sma(list,3),[null,null,2,3,4]);
+  assert.deepEqual(sma(list,0),[null,null,null,null,null]);
+  assert.deepEqual(sma([],3),[]);
 });

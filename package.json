@@ -13,7 +13,7 @@
     "dev:api": "npm --workspace @jpsigma/api run dev",
     "build": "npm run build --workspace @jpsigma/api && npm run typecheck",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm --workspace @jpsigma/api run test",
+    "test": "npm run test --workspaces --if-present",
     "migrate": "npm --workspace @jpsigma/api run migrate"
   },
   "engines": {

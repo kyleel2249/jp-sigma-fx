@@ -2,12 +2,13 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {Animated,Easing,StyleSheet,Text,View,type LayoutChangeEvent} from 'react-native';
 import {C} from './theme';
 import {PressableScale} from './ui';
-import {INTERVALS,MAX_CANDLES,changePercent,formatClock,formatPrice,formatVolume,gridPrices,priceScale,priceToY,type IntervalId,type Venue} from './chartMath';
+import {INTERVALS,MAX_CANDLES,changePercent,formatClock,formatPrice,formatVolume,gridPrices,priceScale,priceToY,sma,type IntervalId,type Venue} from './chartMath';
 import {useLiveCandles,type FeedState} from './useLiveCandles';
 
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
 type Props={api:Api;venue:Venue;symbol:string;interval:IntervalId;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void};
 
+const MA_PERIOD=20;
 const STATE_META:Record<FeedState,{label:string;color:string}>={
   live:{label:'LIVE · STREAMING',color:C.green},
   polling:{label:'DELAYED · REFRESH EVERY 15s',color:C.amber},
@@ -20,6 +21,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
   const[width,setWidth]=useState(0);
   const[cursor,setCursor]=useState<number|null>(null);
   const[flashUp,setFlashUp]=useState(true);
+  const[showMa,setShowMa]=useState(true);
   const pulse=useRef(new Animated.Value(0.35)).current;
   const flash=useRef(new Animated.Value(0)).current;
   const prevClose=useRef<number|null>(null);
@@ -29,6 +31,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
   const n=candles.length,last=n?candles[n-1]!:null;
   const slot=plotW/MAX_CANDLES,offset=(MAX_CANDLES-n)*slot;
   const scale=useMemo(()=>priceScale(candles),[candles]);
+  const ma=useMemo(()=>sma(candles,MA_PERIOD),[candles]);
   const maxVol=useMemo(()=>candles.reduce((m,c)=>Math.max(m,c.volume),0),[candles]);
   const shown=cursor!==null&&candles[cursor]?candles[cursor]!:last;
   const change=changePercent(candles);
@@ -92,6 +95,13 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
               <View style={{position:'absolute',left:cx-bw/2,top:Math.min(yO,yC),width:bw,height:Math.max(1.5,Math.abs(yO-yC)),backgroundColor:col,borderRadius:1}}/>
             </React.Fragment>;
           })}
+          {!compact&&showMa?ma.map((v,i)=>{
+            const prev=i>0?ma[i-1]:null;
+            if(v==null||prev==null)return null;
+            const x1=offset+(i-1)*slot+slot/2,x2=offset+i*slot+slot/2,y1=priceToY(prev,scale,H),y2=priceToY(v,scale,H);
+            const len=Math.hypot(x2-x1,y2-y1);
+            return <View key={'m'+candles[i]!.time} style={{position:'absolute',left:(x1+x2)/2-len/2,top:(y1+y2)/2-0.75,width:len,height:1.5,backgroundColor:C.amber,transform:[{rotate:Math.atan2(y2-y1,x2-x1)+'rad'}]}}/>;
+          }):null}
           {last?<>
             <View style={{position:'absolute',left:0,top:yLast,width:plotW,height:1,backgroundColor:lastColor,opacity:0.55}}/>
             {!compact?<View style={[st.tag,{left:plotW+2,top:yLast-9,backgroundColor:lastColor}]}><Text style={st.tagText}>{formatPrice(last.close)}</Text></View>:null}
@@ -111,7 +121,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
         </View>:<View style={st.empty}><Text style={st.emptyText}>{state==='error'?(error||'Live candle feed unavailable'):'Loading live candles…'}</Text></View>}
       </View>
       {!compact?<>
-        <View style={st.chips}>{INTERVALS.map(i=><PressableScale key={i} accessibilityRole="button" accessibilityState={{selected:interval===i}} onPress={()=>onIntervalChange?.(i)} style={[st.chip,interval===i&&st.chipActive]}><Text style={[st.chipText,interval===i&&{color:C.green}]}>{i.toUpperCase()}</Text></PressableScale>)}</View>
+        <View style={st.chips}>{INTERVALS.map(i=><PressableScale key={i} accessibilityRole="button" accessibilityState={{selected:interval===i}} onPress={()=>onIntervalChange?.(i)} style={[st.chip,interval===i&&st.chipActive]}><Text style={[st.chipText,interval===i&&{color:C.green}]}>{i.toUpperCase()}</Text></PressableScale>)}<PressableScale accessibilityRole="button" accessibilityLabel={'Moving average '+MA_PERIOD+(showMa?' on':' off')} accessibilityState={{selected:showMa}} onPress={()=>setShowMa(v=>!v)} style={[st.chip,showMa&&st.chipMa]}><Text style={[st.chipText,showMa&&{color:C.amber}]}>MA{MA_PERIOD}</Text></PressableScale></View>
         <View style={st.foot}>
           <Text style={st.footText}>{updatedAt?'Updated '+new Date(updatedAt).toLocaleTimeString():'Waiting for data'} · public exchange data, read-only</Text>
           {state==='error'||error?<PressableScale onPress={refresh} style={st.retry}><Text style={st.retryText}>RETRY</Text></PressableScale>:null}
@@ -143,6 +153,7 @@ const st=StyleSheet.create({
   chips:{flexDirection:'row',gap:6,marginTop:10},
   chip:{flex:1,paddingVertical:8,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center'},
   chipActive:{borderColor:C.green,backgroundColor:'#12382F'},
+  chipMa:{borderColor:C.amber,backgroundColor:'#3A2E14'},
   chipText:{color:C.muted,fontSize:10,fontWeight:'900'},
   foot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:8},
   footText:{color:'#65738B',fontSize:8,flexShrink:1},

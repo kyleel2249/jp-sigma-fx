@@ -92,3 +92,14 @@ export function parseBitgetMessage(raw:unknown,symbol:string,interval:IntervalId
   }
   return out;
 }
+
+/** Simple moving average of closes. Entries before `period` candles exist are null. */
+export function sma(candles:Candle[],period:number):Array<number|null>{
+  const out:Array<number|null>=[];let sum=0;
+  for(let i=0;i<candles.length;i++){
+    sum+=candles[i]!.close;
+    if(i>=period)sum-=candles[i-period]!.close;
+    out.push(period>0&&i>=period-1?sum/period:null);
+  }
+  return out;
+}
