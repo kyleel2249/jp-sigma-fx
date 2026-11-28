@@ -7,6 +7,23 @@
   "observability": {
     "enabled": true
   },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "MARKET_FEED",
+        "class_name": "MarketFeedCoordinator"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-market-feed",
+      "new_sqlite_classes": ["MarketFeedCoordinator"]
+    }
+  ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "d1_databases": [
     {
       "binding": "DB",
