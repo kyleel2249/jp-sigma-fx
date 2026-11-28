@@ -16,8 +16,8 @@ jobs:
         with:
           node-version: 22
       - name: Install workspace dependencies
-        run: npm install
+        run: npm install --prefix services/worker --workspaces=false
       - name: Typecheck Worker
-        run: npm run typecheck --workspace @jpsigma/worker
+        run: npm --prefix services/worker run typecheck
       - name: Test deterministic risk engine
-        run: npm run test --workspace @jpsigma/worker
+        run: npm --prefix services/worker run test
