@@ -114,7 +114,7 @@ export default function App(){
  <Text style={s.label}>CYCLE: {agentCycle.status.toUpperCase()}</Text>
  {agentCycle.reason?<Text style={s.muted}>{agentCycle.reason}</Text>:null}
  {(agentCycle.signals??[]).map((signal,i)=><Text key={signal.venue+signal.symbol+signal.strategy+i} style={s.muted}>{signal.venue} · {signal.symbol} · {signal.strategy.toUpperCase()} · {signal.side} · {(signal.confidence*100).toFixed(0)}%</Text>)}
- {(agentCycle.orders??[]).map((order,i)=><Text key={order.venue+order.symbol+i} style={s.muted}>{order.status.toUpperCase()} · {order.venue??'—'} · {order.symbol??'—'}{order.reason?' · '+order.reason:''}</Text>)}
+ {(agentCycle.orders??[]).map((order,i)=><Text key={(order.venue??'')+(order.symbol??'')+i} style={s.muted}>{order.status.toUpperCase()} · {order.venue??'—'} · {order.symbol??'—'}{order.reason?' · '+order.reason:''}</Text>)}
  {agentCycle.note?<Text style={s.muted}>{agentCycle.note}</Text>:null}
  </View>:null}
  </View>
