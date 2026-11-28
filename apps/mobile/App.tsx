@@ -61,7 +61,7 @@ export default function App(){
   setMarketInstruments([...(binanceCatalog.instruments??[]),...(bitgetCatalog.instruments??[])]);setWatchlist(w.watchlist??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
- useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([])}},[user,refresh]);
+ useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([]);setMarketInstruments([]);setWatchlist([]);setMarketSelected(null)}},[user,refresh]);
  async function authenticate(){if(!auth)return;setBusy(true);setError('');try{if(register)await createUserWithEmailAndPassword(auth,email.trim(),password);else await signInWithEmailAndPassword(auth,email.trim(),password)}catch(e){setError(e instanceof Error?e.message:'Authentication failed')}finally{setBusy(false)}}
  async function action(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
  if(!authReady)return <SafeAreaView style={s.safe}><ActivityIndicator color={C.green}/></SafeAreaView>;
