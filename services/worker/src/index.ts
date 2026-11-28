@@ -6,6 +6,9 @@ import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type L
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
 import { validateTestnetAuthorization } from "./live-authorization.js";
+import { calculatePositionSize, adaptiveRiskBps, rewardRiskRatio } from "./advanced-risk.js";
+import { validateOrderPrecision } from "./testnet-contracts.js";
+import { makeClientOrderId } from "./testnet-execution.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 import { loadTestnetContractRules } from "./testnet-contracts.js";
 export { MarketFeedCoordinator };
@@ -29,6 +32,12 @@ const IMPLEMENTED = new Set(["trend", "momentum", "volatility", "scalping"]);
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
+const MONEY_SCALE_LOCAL = 10_000_000_000n;
+function formatScaledPrice(value:number):string {
+  const scaled=BigInt(value),whole=scaled/MONEY_SCALE_LOCAL;
+  const fraction=(scaled%MONEY_SCALE_LOCAL).toString().padStart(10,"0").replace(/0+$/,"");
+  return fraction?whole.toString()+"."+fraction:whole.toString();
+}
 const FIREBASE_JWKS = createRemoteJWKSet(
   new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"),
 );
@@ -178,6 +187,107 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
               ? "Fresh exchange market data is required. No orders were sent."
               : !gate.allowed ? gate.reason : "Preflight did not pass.",
     });
+  }
+
+
+  if (url.pathname === "/v1/live/execution/prepare" && request.method === "POST") {
+    if (!isLiveOwner(env, uid)) return json({ error: "live_owner_not_authorized" }, 403);
+    if (exchangeEnvironment(env) !== "TESTNET") return json({ error: "PRODUCTION_LOCKED" }, 423);
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    const venueValue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
+    const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
+    const side = body.side === "BUY" || body.side === "SELL" ? body.side : null;
+    const clientOrderId = typeof body.clientOrderId === "string" ? body.clientOrderId : "";
+    if ((venueValue !== "BINANCE" && venueValue !== "BITGET") ||
+        !isExecutionSymbol(symbol) || !side ||
+        !/^[A-Za-z0-9_-]{8,36}$/.test(clientOrderId)) {
+      return json({ error: "invalid_testnet_intent" }, 400);
+    }
+    const venue = venueValue as ExchangeVenue;
+    const [connection, authorization, controls, accountState, limits, tick, activeIntent] = await Promise.all([
+      env.DB.prepare("SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?").bind(uid,venue).first<{connected:number;environment:string}>(),
+      env.DB.prepare("SELECT authorized,environment,expires_at,revoked_at FROM live_trading_authorizations WHERE uid=? AND venue=?").bind(uid,venue).first<{authorized:number;environment:string;expires_at:string|null;revoked_at:string|null}>(),
+      env.DB.prepare("SELECT enabled,emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{enabled:number;emergency_stop:number}>(),
+      env.DB.prepare("SELECT mode FROM account_state WHERE uid=?").bind(uid).first<{mode:string}>(),
+      env.DB.prepare("SELECT max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first<{max_risk_per_trade_bps:number;max_notional_exposure_bps:number}>(),
+      env.DB.prepare("SELECT price_i,event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1").bind(venue,symbol).first<{price_i:number;event_time:string}>(),
+      env.DB.prepare("SELECT id,state,client_order_id,quantity,stop_price,take_profit FROM testnet_execution_intents WHERE uid=? AND state IN ('CREATED','SUBMITTING','SUBMITTED','PROTECTED','UNKNOWN') AND (state<>'CREATED' OR preflight_expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) LIMIT 1").bind(uid).first<{id:string;state:string;client_order_id:string;quantity:string;stop_price:string;take_profit:string|null}>(),
+    ]);
+    const gate = validateTestnetExecutionGate({
+      ownerAllowed:isLiveOwner(env,uid), environment:exchangeEnvironment(env), venue,
+      credentialsConfigured:exchangeCredentialsConfigured(env,venue),
+      exchangeConnected:connection?.connected===1 && connection.environment==="TESTNET",
+      authorization:authorization?{authorized:authorization.authorized===1,environment:authorization.environment,expiresAt:authorization.expires_at,revokedAt:authorization.revoked_at}:null,
+      tradingEnabled:controls?.enabled===1, emergencyStop:controls?.emergency_stop===1,
+      accountMode:accountState?.mode??"UNKNOWN", nowMs:Date.now(),
+    });
+    if (!gate.allowed) return json({error:gate.code,reason:gate.reason},403);
+    if (!limits || !tick) return json({error:!tick?"NO_MARKET_DATA":"RISK_LIMITS_UNAVAILABLE"},422);
+    const tickMs=Date.parse(tick.event_time);
+    if (!Number.isFinite(tickMs) || Date.now()<tickMs || Date.now()-tickMs>45_000) return json({error:"STALE_MARKET_DATA"},422);
+    if (activeIntent) return json({error:"ACTIVE_OR_UNRESOLVED_TESTNET_INTENT",intentId:activeIntent.id,state:activeIntent.state,
+      reason:"Only one testnet position/intent may be active. Reconcile or close the existing position before preparing another."},409);
+    const existing=await env.DB.prepare("SELECT * FROM testnet_execution_intents WHERE uid=? AND venue=? AND client_order_id=?")
+      .bind(uid,venue,clientOrderId).first<Record<string,unknown>>();
+    if (existing) return json({intent:existing,idempotent:true,ordersEnabled:false});
+    let stopPriceI:number,takeProfitI:number;
+    try {
+      stopPriceI=parseScaled(body.stopPrice,"stopPrice");
+      takeProfitI=parseScaled(body.takeProfitPrice,"takeProfitPrice");
+    } catch(error) {
+      return json({error:"INVALID_PROTECTION_PRICE",reason:error instanceof Error?error.message:"Invalid protection price"},400);
+    }
+    const referencePriceI=tick.price_i;
+    const rr=rewardRiskRatio(referencePriceI,stopPriceI,takeProfitI,side);
+    if (rr===null || rr<1.25) return json({error:"REWARD_RISK_TOO_LOW",minimumRewardRisk:1.25},422);
+    let rules;
+    try { rules=await loadTestnetContractRules(venue,symbol); }
+    catch { return json({error:"CONTRACT_METADATA_UNAVAILABLE"},503); }
+    const stopPrice=formatScaledPrice(stopPriceI), takeProfitPrice=formatScaledPrice(takeProfitI);
+    const referencePrice=formatScaledPrice(referencePriceI);
+    const riskBps=adaptiveRiskBps({configuredRiskBps:limits.max_risk_per_trade_bps,hardMaxRiskBps:10,drawdownBps:0,consecutiveLosses:0});
+    if (riskBps<=0) return json({error:"RISK_BUDGET_ZERO"},422);
+    let exchangeAccount:Record<string,unknown>;
+    let equityI:number;
+    try {
+      exchangeAccount=await verifyExchangeAccount(env,venue);
+      equityI=parseScaled(exchangeAccount.walletBalance,"testnetWalletBalance");
+    } catch(error) {
+      return json({error:error instanceof LiveExchangeError?error.code:"TESTNET_EQUITY_UNAVAILABLE"},502);
+    }
+    const sizing=calculatePositionSize({
+      equityI,entryPriceI:referencePriceI,stopPriceI,requestedRiskBps:riskBps,hardMaxRiskBps:10,
+      maxNotionalBps:Math.min(limits.max_notional_exposure_bps,10_000),currentExposureI:0,
+      quantityStep:rules.quantityStep,minimumQuantity:rules.minimumQuantity,maximumQuantity:rules.maximumQuantity,
+    });
+    if (!sizing.approved) return json({error:sizing.code,reason:sizing.reason},422);
+    const precision=validateOrderPrecision(rules,{quantity:sizing.quantity,referencePrice,stopPrice,takeProfitPrice});
+    if (!precision.valid) return json({error:precision.code,field:precision.field,reason:precision.reason},422);
+    const exchangeClientOrderId=makeClientOrderId(uid,venue,clientOrderId);
+    const intentId=crypto.randomUUID();
+    const expiresAt=new Date(Date.now()+5*60_000).toISOString();
+    const riskSnapshot={riskBps,hardMaxRiskBps:10,equityI,riskBudgetI:sizing.riskBudgetI,
+      estimatedRiskI:sizing.estimatedRiskI,notionalI:sizing.notionalI,rewardRiskRatio:rr,
+      quantityStep:rules.quantityStep,minimumQuantity:rules.minimumQuantity,maximumQuantity:rules.maximumQuantity,
+      maxNotionalBps:Math.min(limits.max_notional_exposure_bps,10_000),equitySource:"EXCHANGE_TESTNET_WALLET_BALANCE"};
+    await env.DB.prepare(
+      "INSERT INTO testnet_execution_intents(id,uid,venue,environment,client_order_id,exchange_client_order_id,symbol,side,quantity,stop_price,take_profit,state,reference_price,risk_json,preflight_expires_at) VALUES(?,?,?,'TESTNET',?,?,?,?,?, ?,?,'CREATED',?,?,?)",
+    ).bind(intentId,uid,venue,clientOrderId,exchangeClientOrderId,symbol,side,sizing.quantity,stopPrice,takeProfitPrice,
+      referencePrice,JSON.stringify(riskSnapshot),expiresAt).run();
+    await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
+      .bind(uid,uid,"TESTNET_INTENT_PREPARED",JSON.stringify({intentId,venue,symbol,side,clientOrderId,quantity:sizing.quantity,riskBps,expiresAt})).run();
+    const intent=await env.DB.prepare("SELECT * FROM testnet_execution_intents WHERE id=? AND uid=?").bind(intentId,uid).first();
+    return json({intent,risk:riskSnapshot,preflightExpiresAt:expiresAt,ordersEnabled:false,
+      note:"Prepared and durably recorded only. No exchange order was submitted. Portfolio exposure reconciliation and final submission authorization are required in the next stage."},201);
+  }
+
+  if (url.pathname === "/v1/live/execution/intents" && request.method === "GET") {
+    if (!isLiveOwner(env,uid)) return json({error:"live_owner_not_authorized"},403);
+    const rows=await env.DB.prepare("SELECT id,venue,symbol,side,quantity,stop_price,take_profit,state,exchange_order_id,error_code,created_at,updated_at,preflight_expires_at FROM testnet_execution_intents WHERE uid=? ORDER BY created_at DESC LIMIT 50")
+      .bind(uid).all();
+    return json({intents:rows.results,ordersEnabled:false});
   }
 
   if (url.pathname === "/v1/live/status" && request.method === "GET") {
