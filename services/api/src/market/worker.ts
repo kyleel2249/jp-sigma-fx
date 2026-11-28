@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import Fastify from 'fastify';
 import {TwelveDataFeed} from './twelvedata.js';
 import {pool} from '../db/pool.js';
