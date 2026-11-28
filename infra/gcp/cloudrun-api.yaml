@@ -5,6 +5,7 @@ metadata:
 spec:
   template:
     spec:
+      serviceAccountName: jp-sigma-api@PROJECT_ID.iam.gserviceaccount.com
       containerConcurrency: 80
       containers:
         - image: REGION-docker.pkg.dev/PROJECT_ID/jp-sigma/api:latest
@@ -13,9 +14,16 @@ spec:
           env:
             - name: NODE_ENV
               value: production
+            - name: FIREBASE_PROJECT_ID
+              value: jp-sigma-fx
+            - name: MARKET_DATA_PROVIDER
+              value: twelvedata
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: jp-sigma-database-url
+                  key: latest
           resources:
             limits:
               cpu: "1"
               memory: 512Mi
-      # Bind a dedicated least-privilege runtime service account and Secret
-      # Manager access before deployment. Never use broad default credentials.
