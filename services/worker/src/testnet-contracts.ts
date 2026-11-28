@@ -73,9 +73,6 @@ export function validateOrderPrecision(rules: ContractRules, input: OrderPrecisi
     if (!multiple(input.quantity, rules.quantityStep)) {
       return fail("INVALID_QUANTITY_STEP", "quantity", "Quantity is not an exact multiple of the exchange quantity step.");
     }
-    if (!multiple(input.referencePrice, rules.priceTick)) {
-      return fail("INVALID_PRICE_TICK", "referencePrice", "Reference price does not match the exchange price tick.");
-    }
     if (!multiple(input.stopPrice, rules.priceTick)) {
       return fail("INVALID_PRICE_TICK", "stopPrice", "Stop-loss price does not match the exchange price tick.");
     }
