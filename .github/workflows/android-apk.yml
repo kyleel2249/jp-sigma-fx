@@ -2,13 +2,19 @@ name: Android APK build
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    # The bot commit below only touches android/**, so it never re-triggers this workflow.
+    paths-ignore:
+      - 'android/**'
+      - '**/*.md'
   pull_request:
     paths:
       - 'apps/mobile/**'
       - '.github/workflows/android-apk.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: jp-sigma-fx-android-apk
@@ -57,8 +63,10 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - name: Install workspace dependencies
         run: npm install --no-audit --no-fund
-      - name: Type-check Android interface
-        run: npm --workspace @jpsigma/mobile run typecheck
+      - name: Type-check and test
+        run: |
+          npm run typecheck
+          npm test
       - name: Render branded Android app icon
         run: |
           sudo apt-get update
@@ -78,3 +86,28 @@ jobs:
           path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Publish APK to android/app on main
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          mkdir -p /tmp/apk-out
+          cp "$APK" /tmp/apk-out/jp-sigma-fx.apk
+          SHA256=$(sha256sum /tmp/apk-out/jp-sigma-fx.apk | cut -d' ' -f1)
+          SIZE=$(stat -c%s /tmp/apk-out/jp-sigma-fx.apk)
+          printf '{\n  "commit": "%s",\n  "builtAt": "%s",\n  "sizeBytes": %s,\n  "sha256": "%s"\n}\n' "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$SIZE" "$SHA256" > /tmp/apk-out/build-info.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B main origin/main
+          mkdir -p android/app
+          cp /tmp/apk-out/jp-sigma-fx.apk /tmp/apk-out/build-info.json android/app/
+          git add android/app/jp-sigma-fx.apk android/app/build-info.json
+          if git diff --cached --quiet; then echo "APK unchanged; nothing to commit."; exit 0; fi
+          git commit -m "chore(android): publish APK from ${GITHUB_SHA::7} [skip ci]"
+          for i in 1 2 3; do
+            git push origin HEAD:main && exit 0
+            git fetch origin main && git rebase origin/main
+          done
+          echo "Could not push APK to main" >&2; exit 1
