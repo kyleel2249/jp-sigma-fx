@@ -11,7 +11,8 @@ test("Binance contract metadata is parsed from live exchange filters", () => {
     symbol: "BTCUSDT", contractType: "PERPETUAL", quoteAsset: "USDT", status: "TRADING",
     filters: [
       { filterType: "PRICE_FILTER", tickSize: "0.10" },
-      { filterType: "LOT_SIZE", stepSize: "0.001", minQty: "0.001", maxQty: "1000" },
+      { filterType: "LOT_SIZE", stepSize: "0.01", minQty: "0.01", maxQty: "1000" },
+      { filterType: "MARKET_LOT_SIZE", stepSize: "0.001", minQty: "0.001", maxQty: "1000" },
       { filterType: "MIN_NOTIONAL", notional: "5" },
     ],
   });
