@@ -140,7 +140,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       nowMs: Date.now(),
     });
     const tickMs = tick ? Date.parse(tick.event_time) : NaN;
-    const marketDataFresh = Number.isFinite(tickMs) && Date.now() >= tickMs && Date.now() - tickMs <= 15_000;
+    const marketDataFresh = Number.isFinite(tickMs) && Date.now() >= tickMs && Date.now() - tickMs <= 45_000;
     let contractMetadata: Awaited<ReturnType<typeof loadTestnetContractRules>> | null = null;
     let contractMetadataError: string | null = null;
     try {
@@ -440,7 +440,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     if (!tick) return json({ error: "NO_MARKET_DATA" }, 422);
     const eventMs = Date.parse(tick.event_time);
     const ageMs = Date.now() - eventMs;
-    if (!Number.isFinite(eventMs) || ageMs < 0 || ageMs > 15_000) return json({ error: "STALE_MARKET_DATA" }, 422);
+    if (!Number.isFinite(eventMs) || ageMs < 0 || ageMs > 45_000) return json({ error: "STALE_MARKET_DATA" }, 422);
     const attempt = await env.DB.prepare(
       "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')) < ? RETURNING id",
     ).bind(uid, uid, "LLM_ANALYSIS_ATTEMPT", JSON.stringify({ task, venue, symbol }), uid, limit)
