@@ -1,0 +1,1 @@
+{"firestore":{"rules":"infra/firebase/firestore.rules","indexes":"infra/firebase/firestore.indexes.json"},"hosting":{"public":"web/public","ignore":["firebase.json","**/.*","**/node_modules/**"]}}
