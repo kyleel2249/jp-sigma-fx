@@ -5,6 +5,7 @@ import {requirePool,pool} from './db/pool.js';
 import {ensureAccount,getControls,setGlobal,setStrategy,triggerEmergency} from './controls/store.js';
 import {submitDemoOrder,DemoExecutionError} from './demo/simulator.js';
 import {runAgentCycle} from './agents/orchestrator.js';
+import {closeDemoPosition} from './demo/position-manager.js';
 import {TwelveDataFeed} from './market/twelvedata.js';
 const app=Fastify({logger:true,trustProxy:true,bodyLimit:65536});
 const port=Number(process.env.PORT??8080),host=process.env.HOST??'0.0.0.0',version=process.env.APP_VERSION??'0.2.0';
@@ -55,6 +56,20 @@ app.post('/v1/demo/orders',async(req,reply)=>{
  return reply.code(400).send({error:'invalid_order_request'});
  try{return await submitDemoOrder(requirePrincipal(req).uid,{clientOrderId:b.clientOrderId,symbol:b.symbol.toUpperCase(),side:b.side as 'BUY'|'SELL',quantity:b.quantity,stopPrice:b.stopPrice,venue:typeof b.venue==='string'?b.venue:'TwelveData-Sim'})}
  catch(e){if(e instanceof DemoExecutionError)return reply.code(422).send({error:e.code,reason:e.message});throw e}
+});
+app.get('/v1/demo/positions',async req=>{
+ const db=requirePool(),r=await db.query("SELECT * FROM positions WHERE uid=$1 AND mode='DEMO' AND status='OPEN' ORDER BY opened_at DESC",[requirePrincipal(req).uid]);
+ return {positions:r.rows};
+});
+app.get('/v1/demo/orders',async req=>{
+ const db=requirePool(),r=await db.query("SELECT * FROM orders WHERE uid=$1 AND mode='DEMO' ORDER BY created_at DESC LIMIT 100",[requirePrincipal(req).uid]);
+ return {orders:r.rows};
+});
+app.post('/v1/demo/positions/:id/close',async(req,reply)=>{
+ const id=(req.params as {id:string}).id;
+ if(!/^[0-9a-f-]{36}$/i.test(id))return reply.code(400).send({error:'invalid_position_id'});
+ try{return await closeDemoPosition(requirePrincipal(req).uid,id,'manual_close')}
+ catch(e){const msg=e instanceof Error?e.message:'close_failed';if(msg==='NO_MARKET_DATA'||msg==='STALE_MARKET_DATA')return reply.code(422).send({error:msg});throw e}
 });
 app.post('/v1/agents/cycle',async req=>runAgentCycle(requirePrincipal(req).uid));
 app.get('/v1/market/snapshot',async()=>{
