@@ -15,7 +15,8 @@ export async function submitDemoOrder(uid:string,input:DemoOrderInput){
   const openForSymbol=await client.query("SELECT id FROM positions WHERE uid=$1 AND mode='DEMO' AND symbol=$2 AND status='OPEN' LIMIT 1",[uid,input.symbol]);
   if(openForSymbol.rowCount)throw new DemoExecutionError('POSITION_ALREADY_OPEN','An open Demo position already exists for this symbol');
   const controls=await client.query(`SELECT g.enabled,g.emergency_stop,a.demo_balance,a.demo_equity,a.daily_realized_pnl,a.peak_equity,
-    r.max_daily_loss_pct,r.max_drawdown_pct,r.max_open_positions,r.max_risk_per_trade_pct,
+    r.max_daily_loss_pct,r.max_drawdown_pct,r.max_open_positions,r.max_risk_per_trade_pct,r.max_notional_exposure_pct,
+    (SELECT COALESCE(SUM(p.entry_price*p.quantity),0)::numeric FROM positions p WHERE p.uid=$1 AND p.mode='DEMO' AND p.status='OPEN') AS current_exposure,
     (SELECT count(*)::int FROM positions p WHERE p.uid=$1 AND p.mode='DEMO' AND p.status='OPEN') AS open_positions
     FROM global_controls g JOIN account_state a ON a.uid=g.uid JOIN risk_limits r ON r.uid=g.uid WHERE g.uid=$1 FOR UPDATE OF g,a,r`,[uid]);
   if(!controls.rowCount)throw new DemoExecutionError('ACCOUNT_NOT_INITIALIZED','Account is not initialized');
@@ -25,7 +26,7 @@ export async function submitDemoOrder(uid:string,input:DemoOrderInput){
   const t=tick.rows[0],price=Number(t.price),eventMs=new Date(t.event_time).getTime(),now=Date.now();
   if((input.side==='BUY'&&input.stopPrice>=price)||(input.side==='SELL'&&input.stopPrice<=price))throw new DemoExecutionError('INVALID_STOP_SIDE','Stop loss must be below entry for BUY and above entry for SELL');
   if(input.takeProfit!==undefined&&((input.side==='BUY'&&input.takeProfit<=price)||(input.side==='SELL'&&input.takeProfit>=price)))throw new DemoExecutionError('INVALID_TAKE_PROFIT','Take profit must be above entry for BUY and below entry for SELL');
-  const risk=evaluateRisk({equity:Number(c.demo_equity),dailyRealizedPnl:Number(c.daily_realized_pnl),peakEquity:Number(c.peak_equity),openPositions:Number(c.open_positions),maxDailyLossPct:Number(c.max_daily_loss_pct),maxDrawdownPct:Number(c.max_drawdown_pct),maxOpenPositions:Number(c.max_open_positions),maxRiskPerTradePct:Number(c.max_risk_per_trade_pct),quantity:input.quantity,entryPrice:price,stopPrice:input.stopPrice,dataAgeMs:now-eventMs,maxDataAgeMs:15000,globalEnabled:c.enabled,emergencyStop:c.emergency_stop,liveUnlocked:false,mode:'DEMO'});
+  const risk=evaluateRisk({equity:Number(c.demo_equity),dailyRealizedPnl:Number(c.daily_realized_pnl),peakEquity:Number(c.peak_equity),openPositions:Number(c.open_positions),maxDailyLossPct:Number(c.max_daily_loss_pct),maxDrawdownPct:Number(c.max_drawdown_pct),maxOpenPositions:Number(c.max_open_positions),maxRiskPerTradePct:Number(c.max_risk_per_trade_pct),maxNotionalExposurePct:Number(c.max_notional_exposure_pct),currentExposure:Number(c.current_exposure),quantity:input.quantity,entryPrice:price,stopPrice:input.stopPrice,dataAgeMs:now-eventMs,maxDataAgeMs:15000,globalEnabled:c.enabled,emergencyStop:c.emergency_stop,liveUnlocked:false,mode:'DEMO'});
   if(!risk.approved)throw new DemoExecutionError(risk.code,risk.reason);
   const spread=Math.max(Number(t.ask??price)-Number(t.bid??price),price*0.0001);
   const slippage=price*0.00015;
