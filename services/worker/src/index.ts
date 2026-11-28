@@ -6,6 +6,7 @@ import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataE
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
 import { validateTestnetAuthorization } from "./live-authorization.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
+import { loadTestnetContractRules } from "./testnet-contracts.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
@@ -140,7 +141,15 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     });
     const tickMs = tick ? Date.parse(tick.event_time) : NaN;
     const marketDataFresh = Number.isFinite(tickMs) && Date.now() >= tickMs && Date.now() - tickMs <= 15_000;
-    const ready = gate.allowed && marketDataFresh;
+    let contractMetadata: Awaited<ReturnType<typeof loadTestnetContractRules>> | null = null;
+    let contractMetadataError: string | null = null;
+    try {
+      contractMetadata = await loadTestnetContractRules(venue, symbol);
+    } catch (error) {
+      contractMetadataError = error instanceof Error ? error.message : "CONTRACT_METADATA_UNAVAILABLE";
+    }
+    const contractTradable = contractMetadata?.trading === true;
+    const ready = gate.allowed && marketDataFresh && contractTradable;
     return json({
       ready,
       venue,
@@ -148,11 +157,26 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       environment: exchangeEnvironment(env),
       gate,
       marketData: { fresh: marketDataFresh, ageMs: Number.isFinite(tickMs) ? Date.now() - tickMs : null },
-      executionAdapterStage: "FOUNDATION_ONLY",
+      contract: contractMetadata ? {
+        trading: contractMetadata.trading,
+        quantityStep: contractMetadata.quantityStep,
+        minimumQuantity: contractMetadata.minimumQuantity,
+        maximumQuantity: contractMetadata.maximumQuantity,
+        priceTick: contractMetadata.priceTick,
+        minimumNotional: contractMetadata.minimumNotional,
+      } : null,
+      contractMetadataError,
+      executionAdapterStage: "CONTRACT_VALIDATION_ONLY",
       ordersEnabled: false,
       note: ready
-        ? "Preflight gates pass. Order submission is not implemented in this stage; no orders were sent."
-        : marketDataFresh ? gate.allowed ? "Preflight did not pass." : gate.reason : "Fresh exchange market data is required. No orders were sent.",
+        ? "Preflight and exchange contract metadata checks pass. Order submission is not implemented; no orders were sent."
+        : contractMetadataError
+          ? "Exchange contract metadata could not be verified. No orders were sent."
+          : !contractTradable
+            ? "The exchange contract is not currently tradable. No orders were sent."
+            : !marketDataFresh
+              ? "Fresh exchange market data is required. No orders were sent."
+              : !gate.allowed ? gate.reason : "Preflight did not pass.",
     });
   }
 
