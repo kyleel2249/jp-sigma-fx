@@ -21,12 +21,15 @@ export async function getControls(uid:string){
  return {global:g.rows[0],strategies:s.rows,account:a.rows[0],risk:r.rows[0]};
 }
 export async function setGlobal(uid:string,enabled:boolean,reason:string){
- const db=requirePool();
- const result=await db.query(`UPDATE global_controls SET enabled=$2,reason=$3,version=version+1,updated_at=now()
+ const db=requirePool(),c=await db.connect();
+ try{await c.query('BEGIN');
+ const result=await c.query(`UPDATE global_controls SET enabled=$2,reason=$3,version=version+1,updated_at=now()
  WHERE uid=$1 AND (emergency_stop=false OR $2=false) RETURNING *`,[uid,enabled,reason]);
  if(!result.rowCount)throw new Error('EMERGENCY_STOP_ACTIVE');
- await db.query('INSERT INTO audit_events(uid,actor_uid,event_type,details) VALUES($1,$1,$2,$3::jsonb)',[uid,enabled?'GLOBAL_ACTIVATED':'GLOBAL_DEACTIVATED',JSON.stringify({reason,version:result.rows[0].version})]);
- return result.rows[0];
+ await c.query('UPDATE strategy_controls SET enabled=$2,updated_at=now() WHERE uid=$1',[uid,enabled]);
+ await c.query('INSERT INTO audit_events(uid,actor_uid,event_type,details) VALUES($1,$1,$2,$3::jsonb)',[uid,enabled?'GLOBAL_ACTIVATED':'GLOBAL_DEACTIVATED',JSON.stringify({reason,version:result.rows[0].version})]);
+ await c.query('COMMIT');return result.rows[0];
+ }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
 }
 export async function triggerEmergency(uid:string,reason:string){
  const db=requirePool();
