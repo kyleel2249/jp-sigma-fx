@@ -47,8 +47,10 @@ export async function runDemoAgentCycle(db:D1Database,uid:string){
  for(const s of signals){const k=s.venue+":"+s.symbol,old=chosen.get(k);if(!old||s.confidence>old.confidence)chosen.set(k,s)}
  const orders:any[]=[];
  for(const s of chosen.values()){
-  const ex=await db.prepare("SELECT COALESCE(SUM(entry_price_i*quantity_i/?),0) AS exposure_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(Number(SCALE),uid).first<{exposure_i:number}>();
-  const quantityI=sizeAgentOrder(a.demo_equity_i,r.max_risk_per_trade_bps,r.max_notional_exposure_bps,Number(ex?.exposure_i??0),s.entryI,s.stopI);
+  const open=await db.prepare("SELECT entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{entry_price_i:number;quantity_i:number}>();
+  const exposureI=open.results.reduce((sum,p)=>sum+(BigInt(p.entry_price_i)*BigInt(p.quantity_i))/SCALE,0n);
+  const ex=Number(exposureI);
+  const quantityI=sizeAgentOrder(a.demo_equity_i,r.max_risk_per_trade_bps,r.max_notional_exposure_bps,ex,s.entryI,s.stopI);
   if(!quantityI){orders.push({status:"risk_rejected",symbol:s.symbol,venue:s.venue});continue}
   const clientOrderId="agent-"+s.venue.toLowerCase()+"-"+s.strategy+"-"+s.symbol.toLowerCase()+"-"+Math.floor(Date.now()/60000);
   try{const result=await submitDemoOrder(db,uid,{clientOrderId,symbol:s.symbol,side:s.side,quantityI,stopPriceI:s.stopI,takeProfitI:s.takeProfitI,venue:s.venue});orders.push({status:"demo_order",strategy:s.strategy,symbol:s.symbol,venue:s.venue,side:s.side,quantityI,order:result.order,idempotent:result.idempotent})}
