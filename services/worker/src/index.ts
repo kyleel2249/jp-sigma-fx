@@ -111,7 +111,57 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     });
   }
 
-  const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/);
+    if (url.pathname === "/v1/intelligence/overview" && request.method === "GET") {
+    const symbol = (url.searchParams.get("symbol") ?? "BTCUSDT").toUpperCase();
+    const assetMap: Record<string, { coinId: string; ticker: string; eventCoin: string }> = {
+      BTCUSDT: { coinId: "bitcoin", ticker: "BTC", eventCoin: "bitcoin" },
+      SOPHUSDT: { coinId: "sophon", ticker: "SOPH", eventCoin: "sophon" },
+      XAUTUSDT: { coinId: "tether-gold", ticker: "XAUT", eventCoin: "tether-gold" },
+    };
+    const asset = assetMap[symbol];
+    if (!asset) return json({ error: "unsupported_intelligence_asset", supported: Object.keys(assetMap) }, 400);
+
+    const quota = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='INTELLIGENCE_OVERVIEW_REQUEST' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 10 RETURNING id",
+    ).bind(uid, uid, "INTELLIGENCE_OVERVIEW_REQUEST", JSON.stringify({ symbol }), uid).first<{ id: number }>();
+    if (!quota) return json({ error: "INTELLIGENCE_HOURLY_LIMIT_REACHED", limit: 10 }, 429);
+
+    const configured = new Set(getDataProviderStatus(env).filter((provider) => provider.configured).map((provider) => provider.provider));
+    const sources = [
+      { provider: "COINGECKO", category: "Market valuation", resource: "price", params: new URLSearchParams({ id: asset.coinId }) },
+      { provider: "COINMARKETCAP", category: "Market valuation cross-check", resource: "quote", params: new URLSearchParams({ symbol: asset.ticker }) },
+      { provider: "FINNHUB", category: "Crypto news", resource: "news", params: new URLSearchParams({ category: "crypto" }) },
+      { provider: "ALPHAVANTAGE", category: "News sentiment", resource: "news", params: new URLSearchParams({ tickers: asset.ticker }) },
+      { provider: "COINMARKETCAL", category: "Upcoming events", resource: "events", params: new URLSearchParams({ coins: asset.eventCoin, sortBy: "date_asc", limit: "20" }) },
+      { provider: "TOKENOMIST", category: "Token unlock calendar", resource: "upcoming_unlocks", params: new URLSearchParams({ page: "0", pageSize: "20" }) },
+      { provider: "FRED", category: "Macroeconomic conditions", resource: "series", params: new URLSearchParams({ series_id: "DGS10" }) },
+      { provider: "ALPHAVANTAGE", category: "EUR/USD daily FX candles", resource: "fx_daily", params: new URLSearchParams({ from: "EUR", to: "USD" }) },
+    ];
+    const results = await Promise.all(sources.map(async (source) => {
+      if (!configured.has(source.provider)) {
+        return { provider: source.provider, category: source.category, status: "NOT_CONFIGURED" };
+      }
+      try {
+        const data = await fetchProviderData(env, source.provider, source.resource, source.params);
+        return { provider: source.provider, category: source.category, status: "AVAILABLE", data };
+      } catch (error) {
+        const code = error instanceof DataProviderError ? error.code : "UPSTREAM_FAILED";
+        return { provider: source.provider, category: source.category, status: "UNAVAILABLE", reason: code };
+      }
+    }));
+    const ticks = await env.DB.prepare(
+      "SELECT provider AS venue,symbol,price_i,bid_i,ask_i,event_time FROM market_ticks WHERE symbol=? ORDER BY event_time DESC,id DESC LIMIT 2",
+    ).bind(symbol).all();
+    return json({
+      symbol,
+      generatedAt: new Date().toISOString(),
+      marketTicks: ticks.results,
+      sources: results,
+      note: "External feeds are on-demand snapshots. Missing credentials, plan restrictions, provider outages and delayed publication can cause partial results. This intelligence does not generate or execute orders.",
+    });
+  }
+
+const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/);
   if (dataMatch && request.method === "GET") {
     const provider = dataMatch[1]!.toUpperCase();
     const resource = dataMatch[2]!;
