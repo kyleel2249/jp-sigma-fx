@@ -36,7 +36,7 @@ test("testnet URLs cannot resolve to production endpoints", () => {
 
 test("exchange signing helpers produce deterministic HMAC values", async () => {
   assert.equal(await hmacSha256Hex("key", "The quick brown fox jumps over the lazy dog"), "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
-  assert.equal(await hmacSha256Base64("key", "The quick brown fox jumps over the lazy dog"), "97vD9DBThCSxMpjmqm+xQ+T0WaFJRhdZl0edvC0aPNg=");
+  assert.equal(await hmacSha256Base64("key", "The quick brown fox jumps over the lazy dog"), "97yD9DBThCSxMpjmqm+xQ+9NWaFJRhdZl0edvC0aPNg=");
 });
 
 test("client order IDs are bounded and sanitized", () => {
