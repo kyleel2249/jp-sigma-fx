@@ -4,6 +4,14 @@ export type StrategyId='trend'|'momentum'|'volatility'|'scalping';
 export const IMPLEMENTED_STRATEGIES:StrategyId[]=['trend','momentum','volatility','scalping'];
 export interface Proposal{strategyId:StrategyId;symbol:string;side:'BUY'|'SELL';confidence:number;entry:number;stop:number;quantity:number;takeProfit:number;reason:string}
 function ema(v:number[],p:number){const k=2/(p+1);return v.reduce((a,x,i)=>i===0?x:x*k+a*(1-k),v[0]??0)}
+export function calculatePositionSize(equity:number,riskPct:number,maxExposurePct:number,currentExposure:number,entry:number,stop:number){
+ const values=[equity,riskPct,maxExposurePct,currentExposure,entry,stop];
+ if(values.some(v=>!Number.isFinite(v))||equity<=0||riskPct<=0||maxExposurePct<=0||currentExposure<0||entry<=0||Math.abs(entry-stop)<=0)return 0;
+ const riskBudget=equity*riskPct/100*.5;
+ const riskQuantity=riskBudget/Math.abs(entry-stop);
+ const exposureQuantity=Math.max(0,(equity*maxExposurePct/100-currentExposure)/entry);
+ return Math.floor(Math.min(riskQuantity,exposureQuantity)*1e8)/1e8;
+}
 export function evaluateStrategy(strategy:StrategyId,symbol:string,prices:number[]):Proposal|null{
  if(prices.length<30||prices.some(p=>!Number.isFinite(p)||p<=0))return null;
  const sample=prices.slice(-30),last=sample.at(-1)!,prior=sample.at(-6)!,change=(last-prior)/prior;
@@ -44,9 +52,16 @@ export async function runAgentCycle(uid:string){
  const outcomes=[];
  for(const [symbol,prices] of groups)for(const strategy of active){
   const p=evaluateStrategy(strategy,symbol,prices);if(!p||p.confidence<.65)continue;
-  try{const r=await submitDemoOrder(uid,{clientOrderId:`agent-${strategy}-${symbol}-${Math.floor(Date.now()/60000)}`,symbol,side:p.side,quantity:p.quantity,stopPrice:p.stop,takeProfit:p.takeProfit});
-   outcomes.push({status:'demo_order',proposal:p,order:r.order,idempotent:r.idempotent});
-  }catch(e){outcomes.push({status:'risk_rejected',proposal:p,code:e instanceof DemoExecutionError?e.code:'EXECUTION_ERROR',reason:e instanceof Error?e.message:'unknown'})}
+  const sizing=await db.query(`SELECT a.demo_equity,r.max_risk_per_trade_pct,r.max_notional_exposure_pct,
+   (SELECT COALESCE(SUM(entry_price*quantity),0)::numeric FROM positions WHERE uid=$1 AND mode='DEMO' AND status='OPEN') AS current_exposure
+   FROM account_state a JOIN risk_limits r ON r.uid=a.uid WHERE a.uid=$1`,[uid]);
+  if(!sizing.rowCount)continue;
+  const size=calculatePositionSize(Number(sizing.rows[0].demo_equity),Number(sizing.rows[0].max_risk_per_trade_pct),Number(sizing.rows[0].max_notional_exposure_pct),Number(sizing.rows[0].current_exposure),p.entry,p.stop);
+  if(size<=0){outcomes.push({status:'risk_rejected',proposal:p,code:'NO_POSITION_CAPACITY',reason:'Risk or exposure budget leaves no positive order size'});continue}
+  const sizedProposal={...p,quantity:size};
+  try{const r=await submitDemoOrder(uid,{clientOrderId:`agent-${strategy}-${symbol}-${Math.floor(Date.now()/60000)}`,symbol,side:p.side,quantity:size,stopPrice:p.stop,takeProfit:p.takeProfit});
+   outcomes.push({status:'demo_order',proposal:sizedProposal,order:r.order,idempotent:r.idempotent});
+  }catch(e){outcomes.push({status:'risk_rejected',proposal:sizedProposal,code:e instanceof DemoExecutionError?e.code:'EXECUTION_ERROR',reason:e instanceof Error?e.message:'unknown'})}
  }
  return {status:'evaluated',activeStrategies:active,orders:outcomes};
 }
