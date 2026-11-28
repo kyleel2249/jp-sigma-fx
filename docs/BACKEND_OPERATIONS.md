@@ -21,7 +21,7 @@ The API reports the latest persisted ticks and their age. The Demo order service
 ## Scheduled agents and protective position management
 Build the API image and create a Cloud Run Job using command `node`, argument `dist/agents/worker.js`. Schedule the Cloud Run Jobs `run` API with Cloud Scheduler every minute using an OAuth service account restricted to that job. The worker uses a PostgreSQL advisory lock, checks Demo stop-loss/take-profit levels even when new entries are disabled, then evaluates enabled Demo strategies.
 
-Global deactivation blocks new entries and disables strategy toggles. It deliberately does not cancel protective management for open positions. Emergency stop also blocks new entries and disables all strategies; clearing it requires a platform administrator claim and never automatically reactivates trading.
+Global deactivation blocks new entries and disables strategy toggles. It deliberately does not cancel protective management for open positions. Emergency stop also blocks new entries and disables all strategies; clearing it requires a platform administrator claim and never automatically reactivates trading. A trusted operator can assign the claim from an authorized environment using `ADMIN_UID=... CONFIRM_PLATFORM_ADMIN=YES FIREBASE_PROJECT_ID=jp-sigma-fx npm --workspace @jpsigma/api run grant-platform-admin` with Application Default Credentials. Never expose this command through a public API.
 
 ## Current limits
 - Only Demo order execution is implemented.
