@@ -1,0 +1,46 @@
+# Free-tier hosting migration plan
+
+## Decision and constraints
+
+JP SIGMA FX must run without enabling Google Cloud billing or attaching a payment method. Do not provision Cloud SQL, Cloud Run, Artifact Registry, Cloud Build, Pub/Sub, Cloud Tasks, or paid Google Cloud resources.
+
+Keep Firebase Authentication on the Spark plan for email/password identity. The Android app continues to obtain Firebase ID tokens; privileged credentials must never be shipped in the APK.
+
+## Existing implementation facts
+
+The current backend is a Node.js 22 Fastify service. It uses `firebase-admin` with Application Default Credentials, the `pg` Pool API, PostgreSQL transactions/advisory locks, and a long-lived Twelve Data WebSocket worker. The Cloud Run YAML files describe paid/usage-billed infrastructure. These pieces are not directly deployable as Cloudflare Workers.
+
+The financial engine must not be replaced by a thin demo mock. Preserve deterministic risk checks, idempotent order submission, transactional ledger updates, audit events, global controls, emergency stop, and protective position management.
+
+## Target free-tier architecture (subject to account eligibility and current quotas)
+
+- Firebase Authentication Spark: identity only.
+- Cloudflare Workers: HTTP API and bounded scheduled agent execution.
+- Cloudflare D1: transactional SQLite ledger and control state, using explicit schema and migration scripts; alternatively use a genuinely no-card free PostgreSQL plan only after verifying its signup and operational constraints.
+- Cloudflare Cron Triggers: bounded agent cycles; no per-minute perpetual polling assumption until free-plan limits and workload are tested.
+- Cloudflare Worker secrets: server-side Twelve Data key and Firebase verification configuration.
+- Twelve Data free allowance: REST polling only, within documented request and symbol limits. Do not assume WebSocket access or continuous streaming.
+- Expo/React Native Android app remains the client.
+
+## Mandatory migration work before deployment
+
+1. Create a separate Worker-compatible API entrypoint (Fetch/Hono or native module); do not attempt to run Fastify's Node HTTP listener inside Workers.
+2. Replace Firebase Admin SDK ADC verification with a Worker-compatible Firebase ID-token verifier. Validate signature, issuer, audience, expiry and subject; fetch/cache Google's signing keys safely. Add a server-side revocation/disabled-user policy or document the exact limitation before release.
+3. Port every PostgreSQL query to D1 prepared statements. Replace PostgreSQL-specific types, partial indexes, advisory locks, JSONB, BIGSERIAL, UUID handling, and transaction patterns with tested SQLite equivalents.
+4. Preserve transactional invariants for order idempotency, balance/ledger/position writes, risk checks, and global controls. Use D1 batch/transaction semantics and concurrency tests; never emulate atomicity with separate unprotected writes.
+5. Implement scheduled market-data polling with provider quota accounting, stale-data rejection, and bounded symbols. Ensure protective exits are not falsely reported as continuously monitored between cron runs.
+6. Adapt mobile API configuration and response contracts only after Worker routes pass integration tests.
+7. Add CI checks for Worker typecheck, unit tests, migration tests, API integration tests, and a no-secrets scan.
+8. Deploy only after the user has connected Cloudflare and explicitly approved any external service account setup. Do not ask for Google Cloud billing.
+
+## Safety and operational boundaries
+
+- Demo-only execution remains mandatory; no exchange order adapter or live execution.
+- No claims of 24/7 surveillance or uninterrupted execution on free tiers.
+- No automatic creation of paid services.
+- Do not remove the existing GCP implementation until the replacement passes parity tests. Keep GCP manifests clearly marked legacy/non-free.
+- Never store provider keys in GitHub source, Expo public variables, app bundles, or chat messages.
+
+## Current status
+
+Planning and repository inspection only. No Worker has been deployed, no D1 database has been created, no Neon account has been connected, and no application traffic has been migrated. A successful branch commit is not a deployment or operational-readiness claim.
