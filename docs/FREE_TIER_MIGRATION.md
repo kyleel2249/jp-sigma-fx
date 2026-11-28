@@ -25,7 +25,7 @@ The financial engine must not be replaced by a thin demo mock. Preserve determin
 ## Mandatory migration work before deployment
 
 1. Create a separate Worker-compatible API entrypoint (Fetch/Hono or native module); do not attempt to run Fastify's Node HTTP listener inside Workers.
-2. Replace Firebase Admin SDK ADC verification with a Worker-compatible Firebase ID-token verifier. Validate signature, issuer, audience, expiry and subject; fetch/cache Google's signing keys safely. Add a server-side revocation/disabled-user policy or document the exact limitation before release.
+2. Replace Firebase Admin SDK ADC verification with a Worker-compatible Firebase ID-token verifier. The initial Worker verifies RS256 signature, issuer, audience, expiry, issue time and subject using Google's cached signing keys. **Firebase token revocation and disabled-user status are not yet checked**; a server-side revocation/disabled-user policy is required before production release.
 3. Port every PostgreSQL query to D1 prepared statements. Replace PostgreSQL-specific types, partial indexes, advisory locks, JSONB, BIGSERIAL, UUID handling, and transaction patterns with tested SQLite equivalents.
 4. Preserve transactional invariants for order idempotency, balance/ledger/position writes, risk checks, and global controls. Use D1 batch/transaction semantics and concurrency tests; never emulate atomicity with separate unprotected writes.
 5. Implement scheduled market-data polling with provider quota accounting, stale-data rejection, and bounded symbols. Ensure protective exits are not falsely reported as continuously monitored between cron runs.
@@ -45,5 +45,5 @@ The financial engine must not be replaced by a thin demo mock. Preserve determin
 
 - Cloudflare Workers Free account confirmed; D1 database `jp-sigma-fx-ledger` created and its ID added to `services/worker/wrangler.jsonc`.
 - Initial D1 schema committed at `services/worker/migrations/0001_initial.sql`; it has **not** been applied remotely.
-- Minimal Worker scaffold currently exposes health and D1 readiness checks only. Firebase authentication, application routes, ledger operations, risk-engine parity, tests, and scheduled jobs remain unimplemented.
+- Worker now exposes health/readiness checks plus Firebase RS256 ID-token verification, per-user D1 account initialization, profile/controls reads, global and per-strategy switches, emergency-stop activation, and guarded emergency-stop clearing. Control transitions use D1 batch transactions. The Worker does not yet implement order execution, ledger accounting, market-data ingestion, risk evaluation, or scheduled agents.
 - No Worker has been deployed and no application traffic has been migrated. A repository commit is not a deployment or operational-readiness claim.
