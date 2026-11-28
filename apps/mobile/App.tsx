@@ -31,6 +31,7 @@ function summarizeSource(provider:string,category:string,data:unknown):string[]{
  const records=arrays.find(a=>a.length&&typeof a[0]==='object')??[];
  return records.slice(0,4).map((item:any)=>{const headline=item.headline??item.title??item.name??item.event_name??item.eventName??'Market update';const date=item.datetime??item.time_published??item.date??item.date_event??item.startDate;const summary=item.summary??item.description??item.content??'';const source=item.source??item.domain;return [String(headline).slice(0,150),date?String(date).slice(0,24):'',source?String(source).slice(0,45):'',summary?String(summary).slice(0,180):''].filter(Boolean).join(' · ');});
 }
+function accountModeIsLive(status:LiveStatus|null){return status?.activeMode==='LIVE'}
 function Button({title,onPress,danger=false,disabled=false}:{title:string;onPress:()=>void;danger?:boolean;disabled?:boolean}){return <Pressable disabled={disabled} onPress={onPress} style={[s.button,danger&&s.danger,disabled&&{opacity:.45}]}><Text style={s.buttonText}>{title}</Text></Pressable>}
 function Metric({label,value}:{label:string;value:string}){return <View style={s.metric}><Text style={s.muted}>{label}</Text><Text style={s.value}>{value}</Text></View>}
 export default function App(){
@@ -50,6 +51,7 @@ export default function App(){
  const[intelligence,setIntelligence]=useState<IntelligenceOverview|null>(null);
  const[aiQuestion,setAiQuestion]=useState('Review the current short-term market structure and identify what would invalidate the bias.');
  const[aiResult,setAiResult]=useState<{provider:string;model:string;answer:string;fallbackUsed:boolean;disclaimer:string}|null>(null);
+ const[agentCycle,setAgentCycle]=useState<{status:string;reason?:string;signals?:Array<{strategy:string;symbol:string;venue:string;side:string;confidence:number}>;orders?:Array<{status:string;strategy?:string;symbol?:string;venue?:string;reason?:string}>;note?:string}|null>(null);
  const api=useCallback(async(path:string,method='GET',body?:unknown)=>{
   if(!user)throw new Error('Sign in required');
   if(!API)throw new Error('EXPO_PUBLIC_API_BASE_URL is not configured');
@@ -104,6 +106,17 @@ export default function App(){
  </View>)}
  </View>
  <Text style={s.muted}>{liveStatus?.note??'Live exchange connection is not yet configured.'}</Text>
+ </View>
+ <Text style={s.section}>DEMO AGENT ORCHESTRATION</Text><View style={s.panel}>
+ <Text style={s.muted}>Run enabled deterministic agents against fresh market ticks. The strongest signal per exchange and pair is selected; demo orders still pass every server-side risk check.</Text>
+ <Button title={busy?'RUNNING AGENTS…':'RUN DEMO AGENT CYCLE'} onPress={()=>void action(async()=>{const result=await api('/v1/agents/cycle','POST',{});setAgentCycle(result)})} disabled={busy||!global?.enabled||Boolean(global?.emergency_stop)||accountModeIsLive(liveStatus)}/>
+ {agentCycle?<View style={{marginTop:8}}>
+ <Text style={s.label}>CYCLE: {agentCycle.status.toUpperCase()}</Text>
+ {agentCycle.reason?<Text style={s.muted}>{agentCycle.reason}</Text>:null}
+ {(agentCycle.signals??[]).map((signal,i)=><Text key={signal.venue+signal.symbol+signal.strategy+i} style={s.muted}>{signal.venue} · {signal.symbol} · {signal.strategy.toUpperCase()} · {signal.side} · {(signal.confidence*100).toFixed(0)}%</Text>)}
+ {(agentCycle.orders??[]).map((order,i)=><Text key={order.venue+order.symbol+i} style={s.muted}>{order.status.toUpperCase()} · {order.venue??'—'} · {order.symbol??'—'}{order.reason?' · '+order.reason:''}</Text>)}
+ {agentCycle.note?<Text style={s.muted}>{agentCycle.note}</Text>:null}
+ </View>:null}
  </View>
  <Text style={s.section}>PERSISTENT OPERATIONS CONTROL</Text><View style={s.panel}>
  <View style={s.control}><View style={s.copy}><Text style={s.label}>Activate all implemented agents</Text><Text style={s.muted}>Server-persisted global control</Text></View><Switch value={Boolean(global?.enabled)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/global','PUT',{enabled:v,reason:'mobile_global_switch'}))} trackColor={{true:'#197A5B'}}/></View>
