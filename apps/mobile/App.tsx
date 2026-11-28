@@ -13,6 +13,7 @@ const auth=app?(()=>{try{return initializeAuth(app,{persistence:getReactNativePe
 const API=process.env.EXPO_PUBLIC_API_BASE_URL??'';
 type Controls={global?:{enabled:boolean;emergency_stop:boolean;reason?:string};strategies:Array<{strategy_id:string;enabled:boolean;implemented:boolean}>;account?:{mode:string;demo_balance:string;demo_equity:string;daily_realized_pnl:string};risk?:Record<string,string|number>};
 type Position={id:string;symbol:string;side:string;quantity:string;entry_price:string;stop_price:string};
+type ProviderStatus={provider:string;label:string;status:string;configured:boolean;capabilities:string[];note?:string};
 function Button({title,onPress,danger=false,disabled=false}:{title:string;onPress:()=>void;danger?:boolean;disabled?:boolean}){return <Pressable disabled={disabled} onPress={onPress} style={[s.button,danger&&s.danger,disabled&&{opacity:.45}]}><Text style={s.buttonText}>{title}</Text></Pressable>}
 function Metric({label,value}:{label:string;value:string}){return <View style={s.metric}><Text style={s.muted}>{label}</Text><Text style={s.value}>{value}</Text></View>}
 export default function App(){
@@ -22,6 +23,7 @@ export default function App(){
  const[controls,setControls]=useState<Controls|null>(null),[positions,setPositions]=useState<Position[]>([]);
  const[market,setMarket]=useState<{provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:unknown[]}|null>(null);
  const[aiStatus,setAiStatus]=useState<{enabled:boolean;configured:Array<{provider:string;model:string}>;remaining:number;dailyLimit:number}|null>(null);
+ const[dataProviders,setDataProviders]=useState<ProviderStatus[]>([]);
  const[aiQuestion,setAiQuestion]=useState('Review the current short-term market structure and identify what would invalidate the bias.');
  const[aiResult,setAiResult]=useState<{provider:string;model:string;answer:string;fallbackUsed:boolean;disclaimer:string}|null>(null);
  const api=useCallback(async(path:string,method='GET',body?:unknown)=>{
@@ -35,11 +37,11 @@ export default function App(){
  },[user]);
  const refresh=useCallback(async()=>{
   if(!user)return;
-  const [c,p,m,a]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status')]);
-  setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);
+  const [c,p,m,a,d]=await Promise.all([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status')]);
+  setControls(c);setPositions(p.positions??[]);setMarket(m);setAiStatus(a);setDataProviders(d.providers??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
- useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([])}},[user,refresh]);
+ useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([])}},[user,refresh]);
  async function authenticate(){if(!auth)return;setBusy(true);setError('');try{if(register)await createUserWithEmailAndPassword(auth,email.trim(),password);else await signInWithEmailAndPassword(auth,email.trim(),password)}catch(e){setError(e instanceof Error?e.message:'Authentication failed')}finally{setBusy(false)}}
  async function action(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
  if(!authReady)return <SafeAreaView style={s.safe}><ActivityIndicator color={C.green}/></SafeAreaView>;
@@ -58,6 +60,7 @@ export default function App(){
  <Text style={s.section}>STRATEGY AGENTS</Text><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:'#197A5B'}}/></View>)}</View>
  <Text style={s.section}>OPEN DEMO POSITIONS</Text><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {p.quantity} · Entry {p.entry_price} · Stop {p.stop_price}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
  <Text style={s.section}>MARKET DATA & SERVICES</Text><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
+ <Text style={s.section}>MARKET INTELLIGENCE PROVIDERS</Text><View style={s.panel}>{dataProviders.map(p=><View key={p.provider} style={s.control}><View style={s.copy}><Text style={s.label}>{p.label}</Text><Text style={s.muted}>{p.capabilities.join(' · ')}</Text>{p.note?<Text style={s.muted}>{p.note}</Text>:null}</View><Text style={[s.status,(p.status==='NOT_CONFIGURED'||p.status==='SAFE_MANUAL_SETUP'||p.status==='ADAPTER_PENDING')&&{color:C.amber}]}>{p.status.replaceAll('_',' ')}</Text></View>)}</View>
  <Text style={s.section}>LLM ANALYSIS ASSISTANT</Text><View style={s.panel}>
  <View style={s.row}><Text style={s.label}>LLM service</Text><Text style={[s.status,!aiStatus?.enabled&&{color:C.amber}]}>{aiStatus?.enabled?'ENABLED':'DISABLED'}</Text></View>
  <View style={s.row}><Text style={s.label}>Configured providers</Text><Text style={s.status}>{aiStatus?.configured?.map(p=>p.provider).join(', ')||'NONE'}</Text></View>
