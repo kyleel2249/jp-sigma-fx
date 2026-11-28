@@ -72,7 +72,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
 
   const eventMs = Date.parse(tick.event_time);
   const dataAgeMs = Date.now() - eventMs;
-  if (!Number.isFinite(eventMs) || dataAgeMs < 0 || dataAgeMs > 15_000) {
+  if (!Number.isFinite(eventMs) || dataAgeMs < 0 || dataAgeMs > 45_000) {
     throw new DemoOrderError("STALE_MARKET_DATA", "Latest market data is stale or has an invalid event time", 422);
   }
   if ((tick.bid_i !== null && tick.bid_i <= 0) || (tick.ask_i !== null && tick.ask_i <= 0) ||
@@ -124,7 +124,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     entryPriceI: safeInteger(fill, "fill price"),
     stopPriceI: input.stopPriceI,
     dataAgeMs,
-    maxDataAgeMs: 15_000,
+    maxDataAgeMs: 45_000,
     globalEnabled: controls.enabled === 1,
     emergencyStop: controls.emergency_stop === 1,
     liveUnlocked: false,
@@ -227,7 +227,7 @@ export async function closeDemoPosition(db: D1Database, uid: string, positionId:
   }
   const eventMs = Date.parse(tick.event_time);
   const dataAgeMs = Date.now() - eventMs;
-  if (!Number.isFinite(eventMs) || dataAgeMs < 0 || dataAgeMs > 15_000) {
+  if (!Number.isFinite(eventMs) || dataAgeMs < 0 || dataAgeMs > 45_000) {
     throw new DemoOrderError("STALE_MARKET_DATA", "Latest market data is stale; position was not closed", 422);
   }
   const price = BigInt(tick.price_i);
