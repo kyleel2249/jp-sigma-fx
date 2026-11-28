@@ -47,9 +47,10 @@ export const DATA_PROVIDERS: ProviderConfig[] = [
   },
 ];
 
-const hasSecret = (env: DataEnv, key: string): boolean =>
-  typeof (env as Record<string, unknown>)[key] === "string" &&
-  String((env as Record<string, unknown>)[key]).trim().length > 0;
+const hasSecret = (env: DataEnv, key: string): boolean => {
+  const value = env[key as keyof DataEnv];
+  return typeof value === "string" && value.trim().length > 0;
+};
 
 export function getDataProviderStatus(env: DataEnv) {
   return DATA_PROVIDERS.map((provider) => {
