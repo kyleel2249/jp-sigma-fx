@@ -73,7 +73,8 @@ app.post('/v1/demo/positions/:id/close',async(req,reply)=>{
 app.post('/v1/agents/cycle',async req=>runAgentCycle(requirePrincipal(req).uid));
 app.get('/v1/market/snapshot',async()=>{
  const db=requirePool(),r=await db.query('SELECT DISTINCT ON(symbol) symbol,price,bid,ask,event_time,received_at FROM market_ticks ORDER BY symbol,event_time DESC');
- return {provider:process.env.MARKET_DATA_PROVIDER??'not_configured',ticks:r.rows.map(t=>({...t,ageMs:Date.now()-new Date(t.event_time).getTime()}))};
+ const ticks=r.rows.map(t=>({...t,ageMs:Date.now()-new Date(t.event_time).getTime()}));
+ return {provider:process.env.MARKET_DATA_PROVIDER??'not_configured',connected:ticks.some(t=>t.ageMs>=0&&t.ageMs<=15000),ticks};
 });
 app.setNotFoundHandler(async(_req,reply)=>reply.code(404).send({error:'not_found'}));
 const shutdown=async()=>{await app.close();if(pool)await pool.end();process.exit(0)};
