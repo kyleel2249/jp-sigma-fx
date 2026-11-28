@@ -92,20 +92,20 @@ export class MarketFeedCoordinator {
         if (event.data === "pong") return;
         try {
           const message = JSON.parse(String(event.data)) as {
-            arg?: { instId?: string; instType?: string };
+            arg?: { instId?: string; instType?: string; channel?: string };
             data?: Array<Record<string, unknown>>;
             ts?: string | number;
           };
           const symbol = message.arg?.instId;
           const d = message.data?.[0];
-          if (message.arg?.instType !== "USDT-FUTURES" || !symbol || !d) return;
+          if (message.arg?.instType !== "USDT-FUTURES" || message.arg?.channel !== "ticker" || !symbol || !d) return;
           this.accept({
             venue: "BITGET",
             symbol,
-            price: d.lastPrice,
-            bid: d.bid1Price,
-            ask: d.ask1Price,
-            eventMs: Number(d.ts ?? message.ts),
+            price: d.lastPr,
+            bid: d.bidPr,
+            ask: d.askPr,
+            eventMs: Number(message.ts),
           });
         } catch { /* Ignore malformed public feed messages. */ }
       });
