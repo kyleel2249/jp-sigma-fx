@@ -2,10 +2,11 @@ import React from 'react';
 import {Text,View} from 'react-native';
 import {C} from '../theme';
 import {s} from '../styles';
+import {KeysPanel} from '../KeysPanel';
 import type {AppCtx} from '../types';
 
 export function SafetyScreen({ctx}:{ctx:AppCtx}){
- const{controls,global}=ctx;
+ const{controls,global,api}=ctx;
  return <>
  <Text style={s.section}>CAPITAL PROTECTION & SAFETY</Text><View style={s.panel}>
  <View style={s.row}><Text style={s.label}>Global bot status</Text><Text style={[s.status,!global?.enabled&&{color:C.amber}]}>{global?.enabled?'ACTIVE':'PAUSED'}</Text></View>
@@ -14,5 +15,6 @@ export function SafetyScreen({ctx}:{ctx:AppCtx}){
  {Object.entries(controls?.risk??{}).map(([key,value])=><View style={s.row} key={key}><Text style={s.label}>{key.replace(/_/g,' ').toUpperCase()}</Text><Text style={s.status}>{String(value)}</Text></View>)}
  <Text style={s.muted}>Risk settings shown here are server-reported values. This screen does not change risk limits or authorize live trading.</Text></View>
  
+ <KeysPanel api={api}/>
  </>;
 }

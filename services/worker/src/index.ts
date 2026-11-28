@@ -12,11 +12,12 @@ import { makeClientOrderId } from "./testnet-execution.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 import { loadTestnetContractRules } from "./testnet-contracts.js";
 import { runDemoAgentCycle } from "./agents.js";
+import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
-interface Env extends LlmEnv, DataEnv, LiveExchangeEnv {
+interface Env extends LlmEnv, DataEnv, LiveExchangeEnv, SecretStoreEnv {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
   MARKET_FEED: DurableObjectNamespace;
@@ -104,7 +105,7 @@ async function getControls(db: D1Database, uid: string) {
   };
 }
 
-async function handleAuthenticated(request: Request, env: Env, principal: Principal): Promise<Response> {
+async function handleAuthenticated(request: Request, env: Env, principal: Principal, rawEnv: Env = env): Promise<Response> {
   const url = new URL(request.url);
   const uid = principal.uid;
 
@@ -112,6 +113,39 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/me" && request.method === "GET") {
     return json({ uid, email: principal.email ?? null, mode: "DEMO" });
+  }
+
+  if (url.pathname === "/v1/admin/keys" || url.pathname.startsWith("/v1/admin/keys/")) {
+    // Owner-only. Values are write-only: they are never returned, logged, or written to the audit trail.
+    const owner = isLiveOwner(rawEnv, uid);
+    if (!owner) return request.method === "GET" ? json({ ownerAllowed: false }) : json({ error: "owner_required" }, 403);
+    if (url.pathname === "/v1/admin/keys" && request.method === "GET") {
+      return json({ ownerAllowed: true, encryptionConfigured: encryptionConfigured(rawEnv), keys: describeKeys(rawEnv as unknown as Record<string, unknown>, await listRows(env.DB).catch(() => [])) });
+    }
+    if (request.method !== "PUT" && request.method !== "DELETE") return json({ error: "method_not_allowed" }, 405);
+    const fresh = Math.floor(Date.now() / 1000) - Number(principal.claims.auth_time ?? 0);
+    if (!(fresh >= -60 && fresh <= 600)) return json({ error: "fresh_sign_in_required", reason: "Sign out and sign in again, then retry within 10 minutes." }, 403);
+    if (request.method === "PUT" && url.pathname === "/v1/admin/keys") {
+      let body: { name?: unknown; value?: unknown };
+      try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400); }
+      const def = findDef(body.name);
+      if (!def) return json({ error: "unknown_key" }, 400);
+      const checked = validateValue(def, body.value);
+      if (!checked.ok) return json({ error: "invalid_value", reason: checked.reason }, 400);
+      if (def.kind === "secret" && !encryptionConfigured(rawEnv)) return json({ error: "encryption_not_configured", reason: "Set the SECRETS_ENCRYPTION_KEY Worker secret (32+ characters) before saving API keys." }, 503);
+      await saveValue(env.DB, rawEnv, def, checked.value, uid);
+      await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)").bind(uid, uid, "APP_KEY_SET", JSON.stringify({ name: def.name })).run();
+      return json({ saved: true, name: def.name });
+    }
+    const match = /^\/v1\/admin\/keys\/([A-Z0-9_]+)$/.exec(url.pathname);
+    if (request.method === "DELETE" && match) {
+      const def = findDef(match[1]);
+      if (!def) return json({ error: "unknown_key" }, 400);
+      await removeValue(env.DB, def.name);
+      await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)").bind(uid, uid, "APP_KEY_REMOVED", JSON.stringify({ name: def.name })).run();
+      return json({ removed: true, name: def.name });
+    }
+    return json({ error: "not_found" }, 404);
   }
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
@@ -942,7 +976,7 @@ export default {
     const principal = await authenticate(request, env);
     if (principal instanceof Response) return principal;
     try {
-      return await handleAuthenticated(request, env, principal);
+      return await handleAuthenticated(request, await withStoredSecrets(env), principal, env);
     } catch {
       return json({ error: "internal_error" }, 500);
     }
