@@ -33,7 +33,7 @@ app.put('/v1/controls/strategies/:id',async(req,reply)=>{
  const b=req.body as {enabled?:unknown},id=(req.params as {id:string}).id;
  if(typeof b?.enabled!=='boolean')return reply.code(400).send({error:'enabled_must_be_boolean'});
  try{return {strategy:await setStrategy(requirePrincipal(req).uid,id,b.enabled)}}
- catch(e){if(e instanceof Error&&e.message==='UNKNOWN_STRATEGY')return reply.code(404).send({error:e.message});if(e instanceof Error&&e.message==='STRATEGY_NOT_IMPLEMENTED')return reply.code(501).send({error:e.message});throw e}
+ catch(e){if(e instanceof Error&&e.message==='UNKNOWN_STRATEGY')return reply.code(404).send({error:e.message});if(e instanceof Error&&e.message==='STRATEGY_NOT_IMPLEMENTED')return reply.code(501).send({error:e.message});if(e instanceof Error&&e.message==='EMERGENCY_STOP_ACTIVE')return reply.code(423).send({error:e.message});throw e}
 });
 app.post('/v1/controls/emergency-stop',async req=>{
  const b=(req.body??{}) as {reason?:string};
