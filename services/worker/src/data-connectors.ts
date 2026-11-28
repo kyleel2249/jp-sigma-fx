@@ -23,7 +23,7 @@ type ProviderConfig = {
   label: string;
   secretNames: string[];
   capabilities: string[];
-  mode: "api" | "mcp_manual";
+  mode: "api" | "public" | "pending" | "mcp_manual";
   note?: string;
 };
 
@@ -31,14 +31,14 @@ export const DATA_PROVIDERS: ProviderConfig[] = [
   { name: "FRED", label: "Federal Reserve Economic Data", secretNames: ["FRED_API_KEY"], capabilities: ["macro_economic_series"], mode: "api" },
   { name: "ALPACA", label: "Alpaca Market Data", secretNames: ["ALPACA_API_KEY_ID", "ALPACA_API_SECRET_KEY"], capabilities: ["crypto_quotes", "fx_candles"], mode: "api" },
   { name: "FMP", label: "Financial Modeling Prep", secretNames: ["FMP_API_KEY"], capabilities: ["quotes", "company_news", "financial_data"], mode: "api" },
-  { name: "TOKENOMIST", label: "Tokenomist", secretNames: ["TOKENOMIST_API_KEY"], capabilities: ["token_unlocks", "vesting", "emissions"], mode: "api" },
+  { name: "TOKENOMIST", label: "Tokenomist", secretNames: ["TOKENOMIST_API_KEY"], capabilities: ["token_unlocks", "vesting", "emissions"], mode: "pending", note: "Registered; API endpoint contract and account entitlement need verification before requests are enabled." },
   { name: "ALPHAVANTAGE", label: "Alpha Vantage", secretNames: ["ALPHAVANTAGE_API_KEY"], capabilities: ["fx_candles", "crypto_data", "news_sentiment", "macro_data"], mode: "api" },
   { name: "FINNHUB", label: "Finnhub", secretNames: ["FINNHUB_API_KEY"], capabilities: ["quotes", "forex", "crypto", "market_news"], mode: "api" },
-  { name: "QUIVER", label: "Quiver Quantitative", secretNames: ["QUIVER_API_KEY"], capabilities: ["alternative_data", "government_trading", "insider_activity"], mode: "api" },
+  { name: "QUIVER", label: "Quiver Quantitative", secretNames: ["QUIVER_API_KEY"], capabilities: ["alternative_data", "government_trading", "insider_activity"], mode: "pending", note: "Registered; API endpoint contract and account entitlement need verification before requests are enabled." },
   { name: "INFURA", label: "Infura", secretNames: ["INFURA_API_KEY"], capabilities: ["ethereum_json_rpc", "onchain_network_data"], mode: "api" },
   { name: "COINMARKETCAP", label: "CoinMarketCap", secretNames: ["COINMARKETCAP_API_KEY"], capabilities: ["crypto_quotes", "market_metrics", "ohlcv"], mode: "api" },
-  { name: "COINGECKO", label: "CoinGecko", secretNames: ["COINGECKO_API_KEY"], capabilities: ["crypto_quotes", "market_metrics", "dex_data"], mode: "api" },
-  { name: "COINMARKETCAL", label: "CoinMarketCal", secretNames: ["COINMARKETCAL_API_KEY"], capabilities: ["crypto_events", "event_calendar"], mode: "api" },
+  { name: "COINGECKO", label: "CoinGecko", secretNames: [], capabilities: ["crypto_quotes", "market_metrics", "dex_data"], mode: "public", note: "Uses public API access when no Demo API key is configured; a key may be added for higher limits." },
+  { name: "COINMARKETCAL", label: "CoinMarketCal", secretNames: ["COINMARKETCAL_API_KEY"], capabilities: ["crypto_events", "event_calendar"], mode: "pending", note: "Registered; API endpoint contract and account entitlement need verification before requests are enabled." },
   {
     name: "LIQUID_TRADE", label: "Liquid.trade", secretNames: [],
     capabilities: ["market_research", "funding_rates", "open_interest", "liquidation_maps", "news"],
@@ -60,8 +60,8 @@ export function getDataProviderStatus(env: DataEnv) {
     return {
       provider: provider.name,
       label: provider.label,
-      status: provider.mode === "mcp_manual" ? "SAFE_MANUAL_SETUP" : configured ? "CONFIGURED" : "NOT_CONFIGURED",
-      configured,
+      status: provider.mode === "mcp_manual" ? "SAFE_MANUAL_SETUP" : provider.mode === "pending" ? "ADAPTER_PENDING" : provider.mode === "public" ? "PUBLIC_ACCESS" : configured ? "CONFIGURED" : "NOT_CONFIGURED",
+      configured: provider.mode === "public" || configured,
       requiredSecrets: provider.secretNames,
       capabilities: provider.capabilities,
       ...(provider.note ? { note: provider.note } : {}),
@@ -107,7 +107,8 @@ export async function fetchProviderData(
   const config = DATA_PROVIDERS.find((item) => item.name === name);
   if (!config) throw new DataProviderError("UNKNOWN_PROVIDER", 404);
   if (config.mode === "mcp_manual") throw new DataProviderError("READ_ONLY_OAUTH_NOT_AVAILABLE", 501);
-  if (!config.secretNames.every((key) => hasSecret(env, key))) throw new DataProviderError("PROVIDER_NOT_CONFIGURED", 503);
+  if (config.mode === "pending") throw new DataProviderError("PROVIDER_ENDPOINT_REQUIRES_VERIFIED_CONTRACT", 501);
+  if (config.mode === "api" && !config.secretNames.every((key) => hasSecret(env, key))) throw new DataProviderError("PROVIDER_NOT_CONFIGURED", 503);
 
   const symbol = safeSymbol(params.get("symbol"), "BTC");
   switch (name) {
