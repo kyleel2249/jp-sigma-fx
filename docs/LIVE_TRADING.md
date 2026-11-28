@@ -43,3 +43,15 @@ Endpoints:
 - `GET /v1/live/status` reports whether the short-lived authorization remains valid.
 
 This is only a safety gate for a future testnet order adapter. It does not place orders, enable production, or authorize real-money trading. No order endpoint is included in this stage. Revoke authorization when testing is complete.
+
+
+## Testnet execution foundation (current development stage)
+
+The next stage adds:
+
+- A fail-closed execution gate requiring the owner allowlist, TESTNET environment, configured credentials, verified connection, unexpired and unrevoked per-exchange authorization, global activation, no emergency stop, and the app remaining in DEMO account mode.
+- A preflight endpoint: `GET /v1/live/execution/readiness?venue=BINANCE&symbol=BTCUSDT` (or `BITGET`; supported symbols are XAUTUSDT, BTCUSDT, SOPHUSDT).
+- A durable D1 intent schema with explicit states. An uncertain network result is intended to become `UNKNOWN` and must be reconciled before any retry; blind resubmission is prohibited.
+- Unit-tested HMAC helpers and exchange client-order ID sanitization.
+
+**Important:** this stage is still foundation/preflight only. The readiness endpoint never places orders. The actual testnet order adapter, exchange metadata/precision checks, protective stop and take-profit confirmation, position/order reconciliation, and emergency-close behavior must be implemented and tested before any testnet order endpoint is enabled. Production endpoints remain forbidden.
