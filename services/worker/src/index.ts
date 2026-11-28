@@ -176,7 +176,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
             ? "The exchange contract is not currently tradable. No orders were sent."
             : !marketDataFresh
               ? "Fresh exchange market data is required. No orders were sent."
-              : gate.reason,
+              : !gate.allowed ? gate.reason : "Preflight did not pass.",
     });
   }
 
