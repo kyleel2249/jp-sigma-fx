@@ -111,7 +111,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     });
   }
 
-  const dataMatch = url.pathname.match(/^\\/v1\\/data\\/([A-Za-z0-9_-]+)\\/([A-Za-z0-9_-]+)$/);
+  const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/);
   if (dataMatch && request.method === "GET") {
     try {
       const data = await fetchProviderData(env, dataMatch[1]!, dataMatch[2]!, url.searchParams);
