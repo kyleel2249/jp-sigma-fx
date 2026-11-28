@@ -1,5 +1,6 @@
 import {requirePool} from '../db/pool.js';
 const STRATEGIES=['trend','momentum','volatility','smc','fvg','order-flow','vwap','reversal','scalping'];
+const IMPLEMENTED=['trend','momentum','volatility','scalping'];
 export async function ensureAccount(uid:string,email?:string){
  const db=requirePool(),c=await db.connect();
  try{await c.query('BEGIN');
@@ -14,7 +15,7 @@ export async function getControls(uid:string){
  const db=requirePool();
  const [g,s,a,r]=await Promise.all([
  db.query('SELECT enabled,emergency_stop,reason,version,updated_at FROM global_controls WHERE uid=$1',[uid]),
- db.query('SELECT strategy_id,enabled FROM strategy_controls WHERE uid=$1 ORDER BY strategy_id',[uid]),
+ db.query('SELECT strategy_id,enabled,(strategy_id=ANY($2::text[])) AS implemented FROM strategy_controls WHERE uid=$1 ORDER BY strategy_id',[uid,IMPLEMENTED]),
  db.query('SELECT mode,demo_balance,demo_equity,daily_realized_pnl,peak_equity FROM account_state WHERE uid=$1',[uid]),
  db.query('SELECT max_daily_loss_pct,max_drawdown_pct,max_open_positions,max_risk_per_trade_pct FROM risk_limits WHERE uid=$1',[uid])
  ]);
@@ -26,7 +27,7 @@ export async function setGlobal(uid:string,enabled:boolean,reason:string){
  const result=await c.query(`UPDATE global_controls SET enabled=$2,reason=$3,version=version+1,updated_at=now()
  WHERE uid=$1 AND (emergency_stop=false OR $2=false) RETURNING *`,[uid,enabled,reason]);
  if(!result.rowCount)throw new Error('EMERGENCY_STOP_ACTIVE');
- await c.query('UPDATE strategy_controls SET enabled=$2,updated_at=now() WHERE uid=$1',[uid,enabled]);
+ await c.query('UPDATE strategy_controls SET enabled=($2 AND strategy_id=ANY($3::text[])),updated_at=now() WHERE uid=$1',[uid,enabled,IMPLEMENTED]);
  await c.query('INSERT INTO audit_events(uid,actor_uid,event_type,details) VALUES($1,$1,$2,$3::jsonb)',[uid,enabled?'GLOBAL_ACTIVATED':'GLOBAL_DEACTIVATED',JSON.stringify({reason,version:result.rows[0].version})]);
  await c.query('COMMIT');return result.rows[0];
  }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
@@ -44,6 +45,7 @@ export async function triggerEmergency(uid:string,reason:string){
 }
 export async function setStrategy(uid:string,id:string,enabled:boolean){
  if(!STRATEGIES.includes(id))throw new Error('UNKNOWN_STRATEGY');
+ if(!IMPLEMENTED.includes(id))throw new Error('STRATEGY_NOT_IMPLEMENTED');
  const db=requirePool();
  const r=await db.query('UPDATE strategy_controls SET enabled=$3,updated_at=now() WHERE uid=$1 AND strategy_id=$2 RETURNING *',[uid,id,enabled]);
  if(!r.rowCount)throw new Error('ACCOUNT_NOT_INITIALIZED');
