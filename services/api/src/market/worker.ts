@@ -1,10 +1,14 @@
 import 'dotenv/config';
 import Fastify from 'fastify';
 import {TwelveDataFeed} from './twelvedata.js';
-import {pool} from '../db/pool.js';
+import {pool,requirePool} from '../db/pool.js';
+import {enforceDemoStops} from '../demo/position-manager.js';
 const app=Fastify({logger:true});
 const symbols=(process.env.MARKET_SYMBOLS??'').split(',').map(s=>s.trim()).filter(Boolean);
-const feed=new TwelveDataFeed(symbols);
+const feed=new TwelveDataFeed(symbols,process.env.TWELVEDATA_API_KEY,async tick=>{
+ const users=await requirePool().query("SELECT DISTINCT uid FROM positions WHERE mode='DEMO' AND status='OPEN' AND symbol=$1",[tick.symbol]);
+ for(const row of users.rows){try{await enforceDemoStops(row.uid,tick.symbol)}catch(e){console.error('Tick-driven protective exit failed',row.uid,tick.symbol,e)}}
+});
 app.get('/health',async()=>({status:'ok',service:'jp-sigma-market-data',feed:feed.getStatus()}));
 app.get('/ready',async(_req,reply)=>{
  if(!pool)return reply.code(503).send({status:'not_ready',reason:'DATABASE_URL is not configured'});
