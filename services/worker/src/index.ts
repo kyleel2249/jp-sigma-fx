@@ -104,14 +104,13 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
   }
 
   if (url.pathname === "/v1/ai/status" && request.method === "GET") {
-    if (configuredProviders(env).length === 0) return json({ error: "LLM_NOT_CONFIGURED" }, 503);
     const usage = await env.DB.prepare(
       "SELECT COUNT(*) AS used FROM audit_events WHERE uid=? AND event_type='LLM_ANALYSIS_ATTEMPT' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
     ).bind(uid).first<{ used: number }>();
     const limit = Math.max(1, Math.min(50, Number.parseInt(env.LLM_DAILY_REQUEST_LIMIT ?? "5", 10) || 5));
     const providers = configuredProviders(env);
     return json({
-      enabled: env.LLM_ENABLED === "true",
+      enabled: env.LLM_ENABLED === "true" && providers.length > 0,
       configured: providers.map(({ provider, model }) => ({ provider, model })),
       primaryProvider: env.LLM_PRIMARY_PROVIDER ?? "OPENAI",
       fallbackProviders: env.LLM_FALLBACK_PROVIDERS ?? "GEMINI,CLAUDE,GROK,OPENAI",
