@@ -64,7 +64,7 @@ test("Bitget Classic Futures adapter requires one-way mode and attaches preset s
   const result = await submitTestnetMarketOrder(bitgetEnv, { ...order, venue: "BITGET" }, async (input, init) => {
     const url = String(input);
     requests.push({ url, init });
-    if (url.includes("/account/accounts")) return Response.json({ code: "00000", data: [{ marginCoin: "USDT", posMode: "one_way_mode" }] });
+    if (url.includes("/account/accounts")) return Response.json({ code: "00000", data: [{ marginCoin: "USDT", posMode: "one_way_mode", marginMode: "isolated" }] });
     if (url.includes("/order/place-order")) return Response.json({ code: "00000", data: { orderId: "bg-123", clientOid: "JPSownerBTC000001" } });
     return new Response("unexpected request", { status: 404 });
   });
