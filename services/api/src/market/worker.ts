@@ -1,0 +1,19 @@
+import Fastify from 'fastify';
+import {TwelveDataFeed} from './twelvedata.js';
+import {pool} from '../db/pool.js';
+const app=Fastify({logger:true});
+const symbols=(process.env.MARKET_SYMBOLS??'').split(',').map(s=>s.trim()).filter(Boolean);
+const feed=new TwelveDataFeed(symbols);
+app.get('/health',async()=>({status:'ok',service:'jp-sigma-market-data',feed:feed.getStatus()}));
+app.get('/ready',async(_req,reply)=>{
+ if(!symbols.length)return reply.code(503).send({status:'not_ready',reason:'MARKET_SYMBOLS is empty'});
+ if(!feed.getStatus().connected)return reply.code(503).send({status:'not_ready',feed:feed.getStatus()});
+ return {status:'ready',feed:feed.getStatus()};
+});
+if(!process.env.TWELVEDATA_API_KEY)throw new Error('TWELVEDATA_API_KEY is required');
+if(!symbols.length)throw new Error('MARKET_SYMBOLS must contain at least one supported symbol');
+feed.start();
+const shutdown=async()=>{feed.stop();await app.close();if(pool)await pool.end();process.exit(0)};
+process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
+try{await app.listen({port:Number(process.env.PORT??8081),host:'0.0.0.0'})}
+catch(e){app.log.error(e);feed.stop();process.exit(1)}
