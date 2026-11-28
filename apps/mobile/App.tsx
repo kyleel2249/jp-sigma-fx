@@ -19,7 +19,7 @@ export default function App(){
  const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[register,setRegister]=useState(false);
  const[busy,setBusy]=useState(false),[error,setError]=useState('');
  const[controls,setControls]=useState<Controls|null>(null),[positions,setPositions]=useState<Position[]>([]);
- const[market,setMarket]=useState<{provider:string;ticks:unknown[]}|null>(null);
+ const[market,setMarket]=useState<{provider:string;connected:boolean;ticks:unknown[]}|null>(null);
  const api=useCallback(async(path:string,method='GET',body?:unknown)=>{
   if(!user)throw new Error('Sign in required');
   if(!API)throw new Error('EXPO_PUBLIC_API_BASE_URL is not configured');
@@ -53,7 +53,7 @@ export default function App(){
  </View>
  <Text style={s.section}>STRATEGY AGENTS</Text><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:'#197A5B'}}/></View>)}</View>
  <Text style={s.section}>OPEN DEMO POSITIONS</Text><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {p.quantity} · Entry {p.entry_price} · Stop {p.stop_price}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
- <Text style={s.section}>MARKET DATA & SERVICES</Text><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.provider??'CHECKING'}</Text></View><View style={s.row}><Text style={s.label}>Latest tick records</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
+ <Text style={s.section}>MARKET DATA & SERVICES</Text><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View><View style={s.row}><Text style={s.label}>Latest tick records</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
  <View style={s.lock}><Text style={{color:C.red,fontWeight:'900',marginBottom:5}}>LIVE TRADING LOCKED</Text><Text style={s.muted}>Live exchange execution remains disabled until venue adapters, credentials, order reconciliation and independent release tests are complete.</Text></View>
  <Button title={busy?'REFRESHING…':'REFRESH DASHBOARD'} onPress={()=>void action(async()=>{})} disabled={busy}/><Pressable onPress={()=>void signOut(auth)}><Text style={s.link}>Sign out · {user.email??user.uid}</Text></Pressable>
  <Text style={s.footer}>JP SIGMA FX • v0.2.0 • DEMO-FIRST</Text></ScrollView></SafeAreaView>;
