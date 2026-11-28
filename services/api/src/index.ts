@@ -6,7 +6,6 @@ import {ensureAccount,getControls,setGlobal,setStrategy,triggerEmergency} from '
 import {submitDemoOrder,DemoExecutionError} from './demo/simulator.js';
 import {runAgentCycle} from './agents/orchestrator.js';
 import {closeDemoPosition} from './demo/position-manager.js';
-import {TwelveDataFeed} from './market/twelvedata.js';
 const app=Fastify({logger:true,trustProxy:true,bodyLimit:65536});
 const port=Number(process.env.PORT??8080),host=process.env.HOST??'0.0.0.0',version=process.env.APP_VERSION??'0.2.0';
 await app.register(helmet,{contentSecurityPolicy:false});
@@ -74,11 +73,9 @@ app.post('/v1/demo/positions/:id/close',async(req,reply)=>{
 app.post('/v1/agents/cycle',async req=>runAgentCycle(requirePrincipal(req).uid));
 app.get('/v1/market/snapshot',async()=>{
  const db=requirePool(),r=await db.query('SELECT DISTINCT ON(symbol) symbol,price,bid,ask,event_time,received_at FROM market_ticks ORDER BY symbol,event_time DESC');
- return {provider:process.env.TWELVEDATA_API_KEY?'twelvedata':'not_configured',ticks:r.rows};
+ return {provider:process.env.MARKET_DATA_PROVIDER??'not_configured',ticks:r.rows.map(t=>({...t,ageMs:Date.now()-new Date(t.event_time).getTime()}))};
 });
 app.setNotFoundHandler(async(_req,reply)=>reply.code(404).send({error:'not_found'}));
-let feed:TwelveDataFeed|undefined;
-if(process.env.TWELVEDATA_API_KEY&&process.env.MARKET_SYMBOLS){feed=new TwelveDataFeed(process.env.MARKET_SYMBOLS.split(',').map(s=>s.trim()).filter(Boolean));try{feed.start()}catch(e){app.log.error(e)}}
-const shutdown=async()=>{feed?.stop();await app.close();if(pool)await pool.end();process.exit(0)};
+const shutdown=async()=>{await app.close();if(pool)await pool.end();process.exit(0)};
 process.on('SIGTERM',()=>void shutdown());process.on('SIGINT',()=>void shutdown());
 try{await app.listen({port,host})}catch(error){app.log.error(error);process.exit(1)}
