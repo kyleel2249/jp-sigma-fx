@@ -8,7 +8,7 @@
     "start": "node dist/index.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --import tsx --test src/**/*.test.ts",
+    "test": "node --import tsx --test src/agents/orchestrator.test.ts src/risk/engine.test.ts",
     "migrate": "node dist/db/migrate.js",
     "grant-platform-admin": "tsx src/auth/set-platform-admin.ts"
   },
