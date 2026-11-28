@@ -2,12 +2,13 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 import { MarketFeedCoordinator, SUPPORTED_PERPETUAL_SYMBOLS } from "./market-feed.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
+import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
-interface Env extends LlmEnv {
+interface Env extends LlmEnv, DataEnv {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
   MARKET_FEED: DurableObjectNamespace;
@@ -101,6 +102,30 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
     return json(await getControls(env.DB, uid));
+  }
+
+  if (url.pathname === "/v1/data/status" && request.method === "GET") {
+    return json({
+      providers: getDataProviderStatus(env),
+      policy: "Read-only market intelligence. Provider credentials are server-side secrets. No provider is permitted to place, modify, or cancel orders.",
+    });
+  }
+
+  const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/);
+  if (dataMatch && request.method === "GET") {
+    const provider = dataMatch[1]!.toUpperCase();
+    const resource = dataMatch[2]!;
+    const quota = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='DATA_PROVIDER_REQUEST' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 30 RETURNING id",
+    ).bind(uid, uid, "DATA_PROVIDER_REQUEST", JSON.stringify({ provider, resource }), uid).first<{ id: number }>();
+    if (!quota) return json({ error: "DATA_PROVIDER_HOURLY_LIMIT_REACHED", limit: 30 }, 429);
+    try {
+      const data = await fetchProviderData(env, provider, resource, url.searchParams);
+      return json({ provider, resource, data });
+    } catch (error) {
+      if (error instanceof DataProviderError) return json({ error: error.code }, error.status);
+      return json({ error: "DATA_PROVIDER_FAILED" }, 502);
+    }
   }
 
   if (url.pathname === "/v1/ai/status" && request.method === "GET") {
