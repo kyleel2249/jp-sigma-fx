@@ -1,6 +1,6 @@
 export interface RiskInput{
  equity:number;dailyRealizedPnl:number;peakEquity:number;openPositions:number;
- maxDailyLossPct:number;maxDrawdownPct:number;maxOpenPositions:number;maxRiskPerTradePct:number;
+ maxDailyLossPct:number;maxDrawdownPct:number;maxOpenPositions:number;maxRiskPerTradePct:number;maxNotionalExposurePct:number;currentExposure:number;
  quantity:number;entryPrice:number;stopPrice:number;dataAgeMs:number;maxDataAgeMs:number;
  globalEnabled:boolean;emergencyStop:boolean;liveUnlocked:boolean;mode:'DEMO'|'LIVE';
 }
