@@ -6,6 +6,7 @@ export async function ensureAccount(uid:string,email?:string){
  try{await c.query('BEGIN');
  await c.query('INSERT INTO app_users(uid,email) VALUES($1,$2) ON CONFLICT(uid) DO UPDATE SET email=COALESCE(EXCLUDED.email,app_users.email)',[uid,email??null]);
  await c.query('INSERT INTO account_state(uid) VALUES($1) ON CONFLICT DO NOTHING',[uid]);
+ await c.query('UPDATE account_state SET daily_realized_pnl=0,daily_pnl_date=CURRENT_DATE WHERE uid=$1 AND daily_pnl_date<CURRENT_DATE',[uid]);
  await c.query('INSERT INTO global_controls(uid) VALUES($1) ON CONFLICT DO NOTHING',[uid]);
  await c.query('INSERT INTO risk_limits(uid) VALUES($1) ON CONFLICT DO NOTHING',[uid]);
  for(const id of STRATEGIES)await c.query('INSERT INTO strategy_controls(uid,strategy_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[uid,id]);
