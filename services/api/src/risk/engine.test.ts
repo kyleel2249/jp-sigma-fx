@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {evaluateRisk,type RiskInput} from './engine.js';
+const base:RiskInput={equity:10000,dailyRealizedPnl:0,peakEquity:10000,openPositions:0,maxDailyLossPct:3,maxDrawdownPct:8,maxOpenPositions:3,maxRiskPerTradePct:.5,quantity:1,entryPrice:100,stopPrice:95,dataAgeMs:100,maxDataAgeMs:5000,globalEnabled:true,emergencyStop:false,liveUnlocked:false,mode:'DEMO'};
+test('approves a valid demo proposal within risk budget',()=>assert.equal(evaluateRisk(base).approved,true));
+test('blocks when global switch is off',()=>assert.equal(evaluateRisk({...base,globalEnabled:false}).code,'TRADING_DISABLED'));
+test('emergency stop overrides global activation',()=>assert.equal(evaluateRisk({...base,emergencyStop:true}).code,'EMERGENCY_STOP'));
+test('blocks live mode until explicitly unlocked',()=>assert.equal(evaluateRisk({...base,mode:'LIVE',liveUnlocked:false}).code,'LIVE_LOCKED'));
+test('blocks stale market data',()=>assert.equal(evaluateRisk({...base,dataAgeMs:5001}).code,'STALE_MARKET_DATA'));
+test('blocks trade risk above cap',()=>assert.equal(evaluateRisk({...base,quantity:2}).code,'TRADE_RISK_LIMIT'));
+test('blocks daily loss cap',()=>assert.equal(evaluateRisk({...base,dailyRealizedPnl:-300}).code,'DAILY_LOSS_LIMIT'));
+test('blocks excessive drawdown',()=>assert.equal(evaluateRisk({...base,equity:9100,peakEquity:10000}).code,'DRAWDOWN_LIMIT'));
+test('rejects zero stop distance',()=>assert.equal(evaluateRisk({...base,stopPrice:100}).code,'INVALID_STOP'));
