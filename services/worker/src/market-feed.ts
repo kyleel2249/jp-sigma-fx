@@ -36,8 +36,15 @@ export class MarketFeedCoordinator {
       if ((row.venue === "BINANCE" || row.venue === "BITGET") && isSupportedPerpetualSymbol(row.symbol) &&
           next[row.venue].length < 8) next[row.venue].push(row.symbol);
     }
-    if (next.BINANCE.length === 0) next.BINANCE = [...DEFAULT_PERPETUAL_SYMBOLS];
-    if (next.BITGET.length === 0) next.BITGET = [...DEFAULT_PERPETUAL_SYMBOLS];
+    for (const venue of ["BINANCE", "BITGET"] as const) {
+      if (next[venue].length === 0) {
+        const active = await this.env.DB.prepare(
+          "SELECT symbol FROM market_instruments WHERE venue=? AND ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal')) AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
+        ).bind(venue).all<{symbol:string}>();
+        next[venue] = active.results.map((row) => row.symbol).slice(0,3);
+        if (next[venue].length === 0) next[venue] = [...DEFAULT_PERPETUAL_SYMBOLS];
+      }
+    }
     for (const venue of ["BINANCE", "BITGET"] as const) {
       const before = this.activeSymbols[venue].join(",");
       const after = next[venue].join(",");
