@@ -206,14 +206,15 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       return json({ error: "invalid_testnet_intent" }, 400);
     }
     const venue = venueValue as ExchangeVenue;
-    const [connection, authorization, controls, accountState, limits, tick, activeIntent] = await Promise.all([
+    const [connection, authorization, controls, accountState, limits, tick, activeIntent, existingIntent] = await Promise.all([
       env.DB.prepare("SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?").bind(uid,venue).first<{connected:number;environment:string}>(),
       env.DB.prepare("SELECT authorized,environment,expires_at,revoked_at FROM live_trading_authorizations WHERE uid=? AND venue=?").bind(uid,venue).first<{authorized:number;environment:string;expires_at:string|null;revoked_at:string|null}>(),
       env.DB.prepare("SELECT enabled,emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{enabled:number;emergency_stop:number}>(),
       env.DB.prepare("SELECT mode FROM account_state WHERE uid=?").bind(uid).first<{mode:string}>(),
       env.DB.prepare("SELECT max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first<{max_risk_per_trade_bps:number;max_notional_exposure_bps:number}>(),
       env.DB.prepare("SELECT price_i,event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1").bind(venue,symbol).first<{price_i:number;event_time:string}>(),
-      env.DB.prepare("SELECT id,state,client_order_id,quantity,stop_price,take_profit FROM testnet_execution_intents WHERE uid=? AND state IN ('CREATED','SUBMITTING','SUBMITTED','PROTECTED','UNKNOWN') AND (state<>'CREATED' OR preflight_expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) LIMIT 1").bind(uid).first<{id:string;state:string;client_order_id:string;quantity:string;stop_price:string;take_profit:string|null}>(),
+      env.DB.prepare("SELECT id,state,client_order_id,venue,symbol,side,stop_price,take_profit FROM testnet_execution_intents WHERE uid=? AND state IN ('CREATED','SUBMITTING','SUBMITTED','PROTECTED','UNKNOWN') AND (state<>'CREATED' OR preflight_expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) LIMIT 1").bind(uid).first<{id:string;state:string;client_order_id:string;venue:string;symbol:string;side:string;stop_price:string;take_profit:string|null}>(),
+      env.DB.prepare("SELECT * FROM testnet_execution_intents WHERE uid=? AND venue=? AND client_order_id=?").bind(uid,venue,clientOrderId).first<Record<string,unknown>>(),
     ]);
     const gate = validateTestnetExecutionGate({
       ownerAllowed:isLiveOwner(env,uid), environment:exchangeEnvironment(env), venue,
@@ -227,11 +228,15 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     if (!limits || !tick) return json({error:!tick?"NO_MARKET_DATA":"RISK_LIMITS_UNAVAILABLE"},422);
     const tickMs=Date.parse(tick.event_time);
     if (!Number.isFinite(tickMs) || Date.now()<tickMs || Date.now()-tickMs>45_000) return json({error:"STALE_MARKET_DATA"},422);
+    if (existingIntent) {
+      const same=existingIntent.symbol===symbol && existingIntent.side===side &&
+        existingIntent.stop_price===String(body.stopPrice) && existingIntent.take_profit===String(body.takeProfitPrice);
+      return same
+        ? json({intent:existingIntent,idempotent:true,ordersEnabled:false})
+        : json({error:"CLIENT_ORDER_ID_REUSED",reason:"Use a new clientOrderId when any order parameter changes."},409);
+    }
     if (activeIntent) return json({error:"ACTIVE_OR_UNRESOLVED_TESTNET_INTENT",intentId:activeIntent.id,state:activeIntent.state,
       reason:"Only one testnet position/intent may be active. Reconcile or close the existing position before preparing another."},409);
-    const existing=await env.DB.prepare("SELECT * FROM testnet_execution_intents WHERE uid=? AND venue=? AND client_order_id=?")
-      .bind(uid,venue,clientOrderId).first<Record<string,unknown>>();
-    if (existing) return json({intent:existing,idempotent:true,ordersEnabled:false});
     let stopPriceI:number,takeProfitI:number;
     try {
       stopPriceI=parseScaled(body.stopPrice,"stopPrice");
@@ -272,15 +277,22 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       estimatedRiskI:sizing.estimatedRiskI,notionalI:sizing.notionalI,rewardRiskRatio:rr,
       quantityStep:rules.quantityStep,minimumQuantity:rules.minimumQuantity,maximumQuantity:rules.maximumQuantity,
       maxNotionalBps:Math.min(limits.max_notional_exposure_bps,10_000),equitySource:"EXCHANGE_TESTNET_WALLET_BALANCE"};
-    await env.DB.prepare(
-      "INSERT INTO testnet_execution_intents(id,uid,venue,environment,client_order_id,exchange_client_order_id,symbol,side,quantity,stop_price,take_profit,state,reference_price,risk_json,preflight_expires_at) VALUES(?,?,?,'TESTNET',?,?,?,?,?, ?,?,'CREATED',?,?,?)",
+    const inserted=await env.DB.prepare(
+      "INSERT OR IGNORE INTO testnet_execution_intents(id,uid,venue,environment,client_order_id,exchange_client_order_id,symbol,side,quantity,stop_price,take_profit,state,reference_price,risk_json,preflight_expires_at) VALUES(?,?,?,'TESTNET',?,?,?,?,?,?,?,'CREATED',?,?,?)",
     ).bind(intentId,uid,venue,clientOrderId,exchangeClientOrderId,symbol,side,sizing.quantity,stopPrice,takeProfitPrice,
       referencePrice,JSON.stringify(riskSnapshot),expiresAt).run();
+    const intent=await env.DB.prepare("SELECT * FROM testnet_execution_intents WHERE uid=? AND venue=? AND client_order_id=?")
+      .bind(uid,venue,clientOrderId).first<Record<string,unknown>>();
+    if (!intent) return json({error:"INTENT_PERSISTENCE_FAILED"},503);
+    if ((inserted.meta?.changes ?? 0)===0) {
+      const same=intent.symbol===symbol && intent.side===side && intent.stop_price===stopPrice && intent.take_profit===takeProfitPrice;
+      return same?json({intent,idempotent:true,ordersEnabled:false}):json({error:"CLIENT_ORDER_ID_REUSED"},409);
+    }
     await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)")
       .bind(uid,uid,"TESTNET_INTENT_PREPARED",JSON.stringify({intentId,venue,symbol,side,clientOrderId,quantity:sizing.quantity,riskBps,expiresAt})).run();
-    const intent=await env.DB.prepare("SELECT * FROM testnet_execution_intents WHERE id=? AND uid=?").bind(intentId,uid).first();
-    return json({intent,risk:riskSnapshot,preflightExpiresAt:expiresAt,ordersEnabled:false,
-      note:"Prepared and durably recorded only. No exchange order was submitted. Portfolio exposure reconciliation and final submission authorization are required in the next stage."},201);
+    return json({intent,risk:riskSnapshot,preflightExpiresAt:expiresAt,ordersEnabled:false,executionApproved:false,
+      exposureAssumption:"ZERO — this is a sizing preview, not a verified account exposure snapshot.",
+      note:"Prepared and durably recorded only. No exchange order was submitted. External open-position reconciliation, actual portfolio exposure calculation and a separate final submission gate are required before any testnet order."},201);
   }
 
   if (url.pathname === "/v1/live/execution/intents" && request.method === "GET") {
