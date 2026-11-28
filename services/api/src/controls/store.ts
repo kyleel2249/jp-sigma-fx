@@ -47,8 +47,16 @@ export async function triggerEmergency(uid:string,reason:string){
 export async function setStrategy(uid:string,id:string,enabled:boolean){
  if(!STRATEGIES.includes(id))throw new Error('UNKNOWN_STRATEGY');
  if(!IMPLEMENTED.includes(id))throw new Error('STRATEGY_NOT_IMPLEMENTED');
- const db=requirePool();
- const r=await db.query('UPDATE strategy_controls SET enabled=$3,updated_at=now() WHERE uid=$1 AND strategy_id=$2 RETURNING *',[uid,id,enabled]);
- if(!r.rowCount)throw new Error('ACCOUNT_NOT_INITIALIZED');
- return r.rows[0];
+ const db=requirePool(),c=await db.connect();
+ try{await c.query('BEGIN');
+ const r=await c.query(`UPDATE strategy_controls SET enabled=$3,updated_at=now()
+ WHERE uid=$1 AND strategy_id=$2 AND ($3=false OR NOT EXISTS(SELECT 1 FROM global_controls g WHERE g.uid=$1 AND g.emergency_stop=true)) RETURNING *`,[uid,id,enabled]);
+ if(!r.rowCount){
+  const stop=await c.query('SELECT emergency_stop FROM global_controls WHERE uid=$1',[uid]);
+  if(stop.rows[0]?.emergency_stop)throw new Error('EMERGENCY_STOP_ACTIVE');
+  throw new Error('ACCOUNT_NOT_INITIALIZED');
+ }
+ await c.query('INSERT INTO audit_events(uid,actor_uid,event_type,details) VALUES($1,$1,$2,$3::jsonb)',[uid,enabled?'STRATEGY_ACTIVATED':'STRATEGY_DEACTIVATED',JSON.stringify({strategyId:id})]);
+ await c.query('COMMIT');return r.rows[0];
+ }catch(e){await c.query('ROLLBACK');throw e}finally{c.release()}
 }
