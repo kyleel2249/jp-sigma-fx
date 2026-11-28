@@ -55,6 +55,12 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Type-check Android interface
         run: npm --workspace @jpsigma/mobile run typecheck
+      - name: Render branded Android app icon
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-bin
+          mkdir -p apps/mobile/assets
+          rsvg-convert --width 1024 --height 1024 apps/mobile/assets/jp-sigma-icon.svg > apps/mobile/assets/icon.png
       - name: Generate native Android project
         working-directory: apps/mobile
         run: npx expo prebuild --platform android --non-interactive
