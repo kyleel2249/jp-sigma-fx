@@ -16,7 +16,7 @@ The financial engine must not be replaced by a thin demo mock. Preserve determin
 
 - Firebase Authentication Spark: identity only.
 - Cloudflare Workers: HTTP API and bounded scheduled agent execution.
-- Cloudflare D1: transactional SQLite ledger and control state, using explicit schema and migration scripts; alternatively use a genuinely no-card free PostgreSQL plan only after verifying its signup and operational constraints.
+- Cloudflare D1: transactional SQLite ledger and control state. The `jp-sigma-fx-ledger` database has been created on the user's Workers Free account; its ID is configured in `services/worker/wrangler.jsonc`.
 - Cloudflare Cron Triggers: bounded agent cycles; no per-minute perpetual polling assumption until free-plan limits and workload are tested.
 - Cloudflare Worker secrets: server-side Twelve Data key and Firebase verification configuration.
 - Twelve Data free allowance: REST polling only, within documented request and symbol limits. Do not assume WebSocket access or continuous streaming.
