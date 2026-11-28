@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jp-sigma-fx-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jp-sigma-fx-ledger",
+      "database_id": "d7dd1a0e-5344-4ed9-afde-6652e9336305",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
