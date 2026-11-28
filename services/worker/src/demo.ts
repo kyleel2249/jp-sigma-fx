@@ -221,6 +221,10 @@ export async function closeDemoPosition(db: D1Database, uid: string, positionId:
   if (!position) throw new DemoOrderError("POSITION_NOT_OPEN", "No open demo position was found", 404);
   if (!account || account.mode !== "DEMO") throw new DemoOrderError("ACCOUNT_NOT_INITIALIZED", "Demo account is unavailable", 409);
   if (!tick) throw new DemoOrderError("NO_MARKET_DATA", "No market price is available for this position", 422);
+  if ((tick.bid_i !== null && tick.bid_i <= 0) || (tick.ask_i !== null && tick.ask_i <= 0) ||
+      (tick.bid_i !== null && tick.ask_i !== null && tick.ask_i < tick.bid_i)) {
+    throw new DemoOrderError("INVALID_MARKET_DATA", "Bid/ask quote is invalid", 422);
+  }
   const eventMs = Date.parse(tick.event_time);
   const dataAgeMs = Date.now() - eventMs;
   if (!Number.isFinite(eventMs) || dataAgeMs < 0 || dataAgeMs > 15_000) {
