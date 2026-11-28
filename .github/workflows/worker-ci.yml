@@ -19,5 +19,7 @@ jobs:
         run: npm install --prefix services/worker --workspaces=false
       - name: Typecheck Worker
         run: npm --prefix services/worker run typecheck
-      - name: Test deterministic risk engine
+      - name: Apply D1 migrations locally
+        run: npm --prefix services/worker run db:local
+      - name: Test deterministic risk engine and market allowlist
         run: npm --prefix services/worker run test
