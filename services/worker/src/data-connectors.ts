@@ -81,6 +81,11 @@ const safeSymbol = (value: string | null, fallback: string): string => {
   if (!/^[A-Za-z0-9._-]{1,24}(?:\/[A-Za-z0-9._-]{1,24})?$/.test(candidate)) throw new DataProviderError("INVALID_SYMBOL", 400);
   return candidate;
 };
+const safeTicker = (value: string | null, fallback: string): string => {
+  const candidate = value ?? fallback;
+  if (!/^[A-Za-z0-9.-]{1,16}$/.test(candidate)) throw new DataProviderError("INVALID_SYMBOL", 400);
+  return candidate;
+};
 
 async function requestJson(url: URL, init: RequestInit = {}): Promise<unknown> {
   const response = await fetch(url, {
@@ -241,7 +246,7 @@ export async function fetchProviderData(
       if (resource === "congress_trading") {
         url.pathname = "/beta/live/congresstrading";
       } else if (resource === "congress_trading_by_ticker") {
-        const ticker = safeSymbol(params.get("symbol"), "AAPL");
+        const ticker = safeTicker(params.get("symbol"), "AAPL");
         url.pathname = `/beta/historical/congresstrading/${ticker}`;
       } else {
         throw new DataProviderError("UNSUPPORTED_RESOURCE", 404);
