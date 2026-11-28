@@ -1,0 +1,26 @@
+import WebSocket from 'ws';
+import {requirePool} from '../db/pool.js';
+type Tick={symbol:string;price:number;timestamp:number;bid?:number;ask?:number};
+export class TwelveDataFeed{
+ private socket?:WebSocket;private retry?:NodeJS.Timeout;private stopped=false;
+ private latest=new Map<string,Tick>();
+ constructor(private symbols:string[],private apiKey=process.env.TWELVEDATA_API_KEY??''){}
+ start(){
+  if(!this.apiKey)throw new Error('TWELVEDATA_API_KEY is required for market data');
+  this.stopped=false;this.connect();
+ }
+ private connect(){
+  if(this.stopped)return;
+  this.socket=new WebSocket('wss://ws.twelvedata.com/v1/quotes/price?apikey='+encodeURIComponent(this.apiKey));
+  this.socket.on('open',()=>{this.socket?.send(JSON.stringify({action:'subscribe',params:{symbols:this.symbols.join(',')}}))});
+  this.socket.on('message',data=>{try{const raw=JSON.parse(data.toString());if(raw.event==='price'&&raw.symbol&&Number(raw.price)>0){const tick:Tick={symbol:String(raw.symbol),price:Number(raw.price),timestamp:Number(raw.timestamp??Date.now()/1000)};this.latest.set(tick.symbol,tick);void this.persist(tick)}}catch(e){console.error('Market tick parse error',e)}});
+  this.socket.on('error',e=>console.error('Twelve Data socket error',e.message));
+  this.socket.on('close',()=>{if(!this.stopped)this.retry=setTimeout(()=>this.connect(),5000)});
+ }
+ private async persist(t:Tick){
+  try{await requirePool().query('INSERT INTO market_ticks(provider,symbol,price,event_time) VALUES($1,$2,$3,to_timestamp($4))',['twelvedata',t.symbol,t.price,t.timestamp])}
+  catch(e){console.error('Market tick persistence failed',e)}
+ }
+ getSnapshot(){return [...this.latest.values()].map(t=>({...t,ageMs:Date.now()-t.timestamp*1000}))}
+ stop(){this.stopped=true;if(this.retry)clearTimeout(this.retry);this.socket?.close()}
+}
