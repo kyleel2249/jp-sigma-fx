@@ -24,3 +24,22 @@ For initial connectivity checks, use testnet/demo credentials with read/account 
 - `POST /v1/live/disconnect`: marks the app-side connection inactive; it does not revoke exchange keys.
 
 Live account verification is not an authorization to trade. The future order path must require a separate, deliberate live activation and enforce risk limits server-side.
+
+
+## Explicit testnet execution authorization gate
+
+A separate owner-only endpoint can create a short-lived (30-minute) testnet execution authorization after all of these checks pass:
+
+- The Firebase UID exactly matches `LIVE_TRADING_UID`.
+- The Worker environment is `TESTNET`; production is rejected.
+- The selected exchange has a successful testnet account verification record.
+- The request includes the exact confirmation phrase `ENABLE TESTNET EXECUTION`.
+- The Firebase session was freshly authenticated within the previous five minutes.
+
+Endpoints:
+
+- `POST /v1/live/authorize-testnet` with `{"venue":"BINANCE","confirmation":"ENABLE TESTNET EXECUTION"}` or Bitget.
+- `POST /v1/live/revoke-testnet` with the selected venue.
+- `GET /v1/live/status` reports whether the short-lived authorization remains valid.
+
+This is only a safety gate for a future testnet order adapter. It does not place orders, enable production, or authorize real-money trading. No order endpoint is included in this stage. Revoke authorization when testing is complete.
