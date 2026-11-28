@@ -43,4 +43,7 @@ The financial engine must not be replaced by a thin demo mock. Preserve determin
 
 ## Current status
 
-Planning and repository inspection only. No Worker has been deployed, no D1 database has been created, no Neon account has been connected, and no application traffic has been migrated. A successful branch commit is not a deployment or operational-readiness claim.
+- Cloudflare Workers Free account confirmed; D1 database `jp-sigma-fx-ledger` created and its ID added to `services/worker/wrangler.jsonc`.
+- Initial D1 schema committed at `services/worker/migrations/0001_initial.sql`; it has **not** been applied remotely.
+- Minimal Worker scaffold currently exposes health and D1 readiness checks only. Firebase authentication, application routes, ledger operations, risk-engine parity, tests, and scheduled jobs remain unimplemented.
+- No Worker has been deployed and no application traffic has been migrated. A repository commit is not a deployment or operational-readiness claim.
