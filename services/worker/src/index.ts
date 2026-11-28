@@ -121,7 +121,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       environment,
       exchanges: (["BINANCE", "BITGET"] as const).map((venue) => ({
         venue,
-        credentialsConfigured: exchangeCredentialsConfigured(env, venue),
+        credentialsConfigured: ownerAllowed && exchangeCredentialsConfigured(env, venue),
         connected: ownerAllowed && byVenue.get(venue)?.connected === 1 &&
           byVenue.get(venue)?.environment === environment,
         lastVerifiedAt: byVenue.get(venue)?.last_verified_at ?? null,
@@ -167,6 +167,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
   }
 
   if (url.pathname === "/v1/live/disconnect" && request.method === "POST") {
+    if (!isLiveOwner(env, uid)) return json({ error: "live_owner_not_authorized" }, 403);
     let body: { venue?: unknown };
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
