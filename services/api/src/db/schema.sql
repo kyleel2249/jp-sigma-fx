@@ -35,8 +35,10 @@ CREATE TABLE IF NOT EXISTS risk_limits (
   max_daily_loss_pct NUMERIC(8,4) NOT NULL DEFAULT 3 CHECK (max_daily_loss_pct > 0 AND max_daily_loss_pct <= 20),
   max_drawdown_pct NUMERIC(8,4) NOT NULL DEFAULT 8 CHECK (max_drawdown_pct > 0 AND max_drawdown_pct <= 30),
   max_open_positions INTEGER NOT NULL DEFAULT 3 CHECK (max_open_positions BETWEEN 1 AND 20),
-  max_risk_per_trade_pct NUMERIC(8,4) NOT NULL DEFAULT 0.5 CHECK (max_risk_per_trade_pct > 0 AND max_risk_per_trade_pct <= 2)
+  max_risk_per_trade_pct NUMERIC(8,4) NOT NULL DEFAULT 0.5 CHECK (max_risk_per_trade_pct > 0 AND max_risk_per_trade_pct <= 2),
+  max_notional_exposure_pct NUMERIC(8,4) NOT NULL DEFAULT 200 CHECK (max_notional_exposure_pct > 0 AND max_notional_exposure_pct <= 1000)
 );
+ALTER TABLE risk_limits ADD COLUMN IF NOT EXISTS max_notional_exposure_pct NUMERIC(8,4) NOT NULL DEFAULT 200 CHECK (max_notional_exposure_pct > 0 AND max_notional_exposure_pct <= 1000);
 CREATE TABLE IF NOT EXISTS market_ticks (
   id BIGSERIAL PRIMARY KEY,
   provider TEXT NOT NULL,
