@@ -5,6 +5,7 @@ import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type L
 import { DataProviderError, fetchProviderData, getDataProviderStatus, type DataEnv } from "./data-connectors.js";
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner, LiveExchangeError, verifyExchangeAccount, type ExchangeVenue, type LiveExchangeEnv } from "./live-exchange.js";
 import { validateTestnetAuthorization } from "./live-authorization.js";
+import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_MARKET_SYMBOLS = new Set<string>(SUPPORTED_PERPETUAL_SYMBOLS);
@@ -106,6 +107,55 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     return json(await getControls(env.DB, uid));
   }
 
+  if (url.pathname === "/v1/live/execution/readiness" && request.method === "GET") {
+    if (!isLiveOwner(env, uid)) return json({ ready: false, error: "live_owner_not_authorized" }, 403);
+    const venueValue = (url.searchParams.get("venue") ?? "").toUpperCase();
+    const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
+    if (venueValue !== "BINANCE" && venueValue !== "BITGET") return json({ ready: false, error: "unsupported_exchange" }, 400);
+    if (!isExecutionSymbol(symbol)) return json({ ready: false, error: "unsupported_symbol", supported: ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] }, 400);
+    const venue = venueValue as ExchangeVenue;
+    const [connection, authorization, controls, account, tick] = await Promise.all([
+      env.DB.prepare("SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?").bind(uid, venue).first<{ connected: number; environment: string }>(),
+      env.DB.prepare("SELECT authorized,environment,expires_at,revoked_at FROM live_trading_authorizations WHERE uid=? AND venue=?").bind(uid, venue).first<{ authorized: number; environment: string; expires_at: string | null; revoked_at: string | null }>(),
+      env.DB.prepare("SELECT enabled,emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{ enabled: number; emergency_stop: number }>(),
+      env.DB.prepare("SELECT mode FROM account_state WHERE uid=?").bind(uid).first<{ mode: string }>(),
+      env.DB.prepare("SELECT event_time FROM market_ticks WHERE provider=? AND symbol=? ORDER BY event_time DESC,id DESC LIMIT 1").bind(venue, symbol).first<{ event_time: string }>(),
+    ]);
+    const gate = validateTestnetExecutionGate({
+      ownerAllowed: isLiveOwner(env, uid),
+      environment: exchangeEnvironment(env),
+      venue,
+      credentialsConfigured: exchangeCredentialsConfigured(env, venue),
+      exchangeConnected: connection?.connected === 1 && connection.environment === "TESTNET",
+      authorization: authorization ? {
+        authorized: authorization.authorized === 1,
+        environment: authorization.environment,
+        expiresAt: authorization.expires_at,
+        revokedAt: authorization.revoked_at,
+      } : null,
+      tradingEnabled: controls?.enabled === 1,
+      emergencyStop: controls?.emergency_stop === 1,
+      accountMode: account?.mode ?? "UNKNOWN",
+      nowMs: Date.now(),
+    });
+    const tickMs = tick ? Date.parse(tick.event_time) : NaN;
+    const marketDataFresh = Number.isFinite(tickMs) && Date.now() >= tickMs && Date.now() - tickMs <= 15_000;
+    const ready = gate.allowed && marketDataFresh;
+    return json({
+      ready,
+      venue,
+      symbol,
+      environment: exchangeEnvironment(env),
+      gate,
+      marketData: { fresh: marketDataFresh, ageMs: Number.isFinite(tickMs) ? Date.now() - tickMs : null },
+      executionAdapterStage: "FOUNDATION_ONLY",
+      ordersEnabled: false,
+      note: ready
+        ? "Preflight gates pass. Order submission is not implemented in this stage; no orders were sent."
+        : marketDataFresh ? gate.allowed ? "Preflight did not pass." : gate.reason : "Fresh exchange market data is required. No orders were sent.",
+    });
+  }
+
   if (url.pathname === "/v1/live/status" && request.method === "GET") {
     const rows = await env.DB.prepare(
       "SELECT venue,environment,connected,last_verified_at,last_error_code,updated_at FROM live_exchange_connections WHERE uid=? ORDER BY venue",
@@ -122,6 +172,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       demoAvailable: true,
       liveAvailable: false,
       liveOrderExecutionEnabled: false,
+      executionAdapterStage: "FOUNDATION_ONLY",
       ownerAllowed,
       environment,
       exchanges: (["BINANCE", "BITGET"] as const).map((venue) => ({
@@ -140,11 +191,11 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       })),
       requirements: [
         "Testnet account verification",
-        "Exchange order adapter and protective-order reconciliation",
+        "Testnet execution adapter and protective-order reconciliation",
         "Independent test coverage and production release approval",
         "Separate explicit live-trading authorization",
       ],
-      note: "Demo is fully available. Live account verification is read-only in this release; no real-money order endpoint is enabled.",
+      note: "Demo is fully available. Testnet execution preflight is being built; no exchange order endpoint is enabled.",
     });
   }
 
