@@ -64,5 +64,32 @@ jobs:
             echo "::error::Could not determine the deployed workers.dev URL from Wrangler output."
             exit 1
           fi
-          echo "Checking $WORKER_URL/health"
-          curl --fail --silent --show-error "$WORKER_URL/health"
+          # Cloudflare edge propagation can briefly lag behind a successful deploy.
+          # Retry health/readiness checks and preserve the response body for diagnosis.
+          check_endpoint() {
+            local endpoint="$1"
+            local attempt status
+            for attempt in {1..10}; do
+              status="$(curl --silent --show-error --connect-timeout 10 --max-time 20 \
+                --output /tmp/endpoint-response --write-out "%{http_code}" \
+                "$WORKER_URL$endpoint" || true)"
+              if [ "$status" = "200" ]; then
+                echo "$endpoint returned HTTP 200:"
+                cat /tmp/endpoint-response
+                echo
+                return 0
+              fi
+              echo "Attempt $attempt/10: $endpoint returned HTTP ${status:-000}."
+              if [ "$attempt" -lt 10 ]; then sleep 3; fi
+            done
+            echo "::error::Endpoint check failed: $WORKER_URL$endpoint (last HTTP ${status:-000})."
+            if [ -f /tmp/endpoint-response ]; then
+              echo "Last response body:"
+              cat /tmp/endpoint-response
+              echo
+            fi
+            return 1
+          }
+
+          check_endpoint "/health"
+          check_endpoint "/ready"
