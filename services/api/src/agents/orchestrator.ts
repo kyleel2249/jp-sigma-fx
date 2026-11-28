@@ -2,7 +2,7 @@ import {requirePool} from '../db/pool.js';
 import {submitDemoOrder,DemoExecutionError} from '../demo/simulator.js';
 export type StrategyId='trend'|'momentum'|'volatility'|'scalping';
 export const IMPLEMENTED_STRATEGIES:StrategyId[]=['trend','momentum','volatility','scalping'];
-export interface Proposal{strategyId:StrategyId;symbol:string;side:'BUY'|'SELL';confidence:number;entry:number;stop:number;quantity:number;reason:string}
+export interface Proposal{strategyId:StrategyId;symbol:string;side:'BUY'|'SELL';confidence:number;entry:number;stop:number;quantity:number;takeProfit:number;reason:string}
 function ema(v:number[],p:number){const k=2/(p+1);return v.reduce((a,x,i)=>i===0?x:x*k+a*(1-k),v[0]??0)}
 export function evaluateStrategy(strategy:StrategyId,symbol:string,prices:number[]):Proposal|null{
  if(prices.length<30||prices.some(p=>!Number.isFinite(p)||p<=0))return null;
@@ -27,7 +27,8 @@ export function evaluateStrategy(strategy:StrategyId,symbol:string,prices:number
   confidence=Math.min(.85,.56+Math.abs(change)*30);stop=last*(side==='BUY'?.998:1.002);
  }
  if(!side)return null;
- return {strategyId:strategy,symbol,side,confidence,entry:last,stop,quantity:.001,reason:`${strategy} deterministic signal; 5-tick momentum ${(change*100).toFixed(3)}%`};
+ const takeProfit=last+(side==='BUY'?1:-1)*Math.abs(last-stop)*1.5;
+ return {strategyId:strategy,symbol,side,confidence,entry:last,stop,takeProfit,quantity:.001,reason:`${strategy} deterministic signal; 5-tick momentum ${(change*100).toFixed(3)}%`};
 }
 export async function runAgentCycle(uid:string){
  const db=requirePool();
@@ -43,7 +44,7 @@ export async function runAgentCycle(uid:string){
  const outcomes=[];
  for(const [symbol,prices] of groups)for(const strategy of active){
   const p=evaluateStrategy(strategy,symbol,prices);if(!p||p.confidence<.65)continue;
-  try{const r=await submitDemoOrder(uid,{clientOrderId:`agent-${strategy}-${symbol}-${Math.floor(Date.now()/60000)}`,symbol,side:p.side,quantity:p.quantity,stopPrice:p.stop});
+  try{const r=await submitDemoOrder(uid,{clientOrderId:`agent-${strategy}-${symbol}-${Math.floor(Date.now()/60000)}`,symbol,side:p.side,quantity:p.quantity,stopPrice:p.stop,takeProfit:p.takeProfit});
    outcomes.push({status:'demo_order',proposal:p,order:r.order,idempotent:r.idempotent});
   }catch(e){outcomes.push({status:'risk_rejected',proposal:p,code:e instanceof DemoExecutionError?e.code:'EXECUTION_ERROR',reason:e instanceof Error?e.message:'unknown'})}
  }
