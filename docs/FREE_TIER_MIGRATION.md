@@ -45,5 +45,7 @@ The financial engine must not be replaced by a thin demo mock. Preserve determin
 
 - Cloudflare Workers Free account confirmed; D1 database `jp-sigma-fx-ledger` created and its ID added to `services/worker/wrangler.jsonc`.
 - Initial D1 schema committed at `services/worker/migrations/0001_initial.sql`; it has **not** been applied remotely.
-- Worker now exposes health/readiness checks plus Firebase RS256 ID-token verification, per-user D1 account initialization, profile/controls reads, global and per-strategy switches, emergency-stop activation, and guarded emergency-stop clearing. Control transitions use D1 batch transactions. The Worker does not yet implement order execution, ledger accounting, market-data ingestion, risk evaluation, or scheduled agents.
+- Worker now exposes health/readiness checks plus Firebase RS256 ID-token verification, per-user D1 account initialization, profile/controls reads, global and per-strategy switches, emergency-stop activation, and guarded emergency-stop clearing. Control transitions use D1 batch transactions.
+- A D1-compatible deterministic risk module has been ported to BigInt/integer-scaled arithmetic with conservative rounding and 12 unit-test cases. Worker CI now installs dependencies, typechecks the Worker, and runs those tests; no CI result has yet been observed.
+- The Worker does not yet implement order execution, ledger accounting, market-data ingestion, or scheduled agents.
 - No Worker has been deployed and no application traffic has been migrated. A repository commit is not a deployment or operational-readiness claim.
