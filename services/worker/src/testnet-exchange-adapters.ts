@@ -29,7 +29,6 @@ export class TestnetAdapterError extends Error {
 }
 
 type Fetcher = typeof fetch;
-const encoder = new TextEncoder();
 const ALLOWED = new Set(["XAUTUSDT", "BTCUSDT", "SOPHUSDT"]);
 
 function positive(value: string): boolean {
@@ -131,11 +130,11 @@ async function submitBinance(env: LiveExchangeEnv, input: TestnetOrderInput, fet
       ...common, type: "TAKE_PROFIT_MARKET", triggerPrice: input.takeProfitPrice,
       clientAlgoId: (input.clientOrderId + "TP").slice(0,36),
     }, fetcher);
-  } catch (error) {
+  } catch {
     throw new TestnetAdapterError("PROTECTION_NOT_CONFIRMED", "The entry was accepted but both protective exits were not confirmed. The position requires immediate reconciliation and emergency close.", true);
   }
   return { venue:"BINANCE", symbol:input.symbol, clientOrderId:input.clientOrderId, exchangeOrderId, accepted:true,
-    protection:{ stopLoss:"EXCHANGE_CONFIRMED", takeProfit:"EXCHANGE_CONFIRMED" } };
+    protection:{ stopLoss:"ATTACHED", takeProfit:"ATTACHED" } };
 }
 
 async function submitBitget(env: LiveExchangeEnv, input: TestnetOrderInput, fetcher: Fetcher): Promise<TestnetOrderResult> {
