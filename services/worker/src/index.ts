@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 
 interface Env {
   DB: D1Database;
@@ -152,6 +153,62 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     const result = statements[0]?.results?.[0] as Record<string, unknown> | undefined;
     if (!result) return json({ error: "account_not_initialized" }, 409);
     return json({ control: result });
+  }
+
+  if (url.pathname === "/v1/demo/orders" && request.method === "POST") {
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; }
+    catch { return json({ error: "invalid_json" }, 400); }
+    if (typeof body.clientOrderId !== "string" || body.clientOrderId.length < 8 || body.clientOrderId.length > 128 ||
+        typeof body.symbol !== "string" || !/^[A-Z0-9_./:-]{2,32}$/i.test(body.symbol) ||
+        (body.side !== "BUY" && body.side !== "SELL")) {
+      return json({ error: "invalid_order_request" }, 400);
+    }
+    try {
+      const quantityI = parseScaled(body.quantity, "quantity");
+      const stopPriceI = parseScaled(body.stopPrice, "stopPrice");
+      const takeProfitI = body.takeProfit === undefined || body.takeProfit === null
+        ? null : parseScaled(body.takeProfit, "takeProfit");
+      const venue = typeof body.venue === "string" ? body.venue.slice(0, 64) : "TwelveData-Sim";
+      return json(await submitDemoOrder(env.DB, uid, {
+        clientOrderId: body.clientOrderId,
+        symbol: body.symbol.toUpperCase(),
+        side: body.side,
+        quantityI,
+        stopPriceI,
+        takeProfitI,
+        venue,
+      }));
+    } catch (error) {
+      if (error instanceof DemoOrderError) return json({ error: error.code, reason: error.message }, error.status);
+      throw error;
+    }
+  }
+
+  if (url.pathname === "/v1/demo/orders" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT * FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 100",
+    ).bind(uid).all();
+    return json({ orders: result.results, monetaryScale: 10_000_000_000 });
+  }
+
+  if (url.pathname === "/v1/demo/positions" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT * FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN' ORDER BY opened_at DESC",
+    ).bind(uid).all();
+    return json({ positions: result.results, monetaryScale: 10_000_000_000 });
+  }
+
+  if (url.pathname === "/v1/market/snapshot" && request.method === "GET") {
+    const result = await env.DB.prepare(
+      "SELECT symbol,price_i,bid_i,ask_i,event_time,received_at FROM (SELECT symbol,price_i,bid_i,ask_i,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY symbol",
+    ).all<{ symbol: string; event_time: string }>();
+    const ticks = result.results.map((tick) => ({ ...tick, ageMs: Date.now() - Date.parse(tick.event_time) }));
+    return json({
+      provider: "D1_TICK_STORE",
+      connected: ticks.some((tick) => Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 15_000),
+      ticks,
+    });
   }
 
   if (url.pathname === "/v1/controls/emergency-stop/clear" && request.method === "POST") {
