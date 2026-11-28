@@ -19,6 +19,8 @@ spec:
               command: ["node"]
               args: ["dist/agents/worker.js"]
               env:
+                - name: PGSSL
+                  value: disable
                 - name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:
