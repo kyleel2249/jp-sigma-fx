@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ema, rsi, runEmaCrossBacktest, sma, type Candle } from './indicatorsAndBacktest';
-import { evaluateTradeRisk } from '../../../workers/jp-sigma-fx-api/src/index';
+import { evaluateTradeRisk } from '../../worker/src/index';
 
 describe('Indicators & Backtester', () => {
   it('computes SMA, EMA, and RSI with warm-up nulls', () => {

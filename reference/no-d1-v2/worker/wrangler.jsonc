@@ -1,5 +1,5 @@
 {
-  "name": "jp-sigma-fx-api",
+  "name": "jp-sigma-fx-api-nod1-reference",
   "main": "src/index.ts",
   "compatibility_date": "2026-01-01",
   "vars": {

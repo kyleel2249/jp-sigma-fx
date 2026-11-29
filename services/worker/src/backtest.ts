@@ -1,16 +1,34 @@
 import { evaluateAgent, type AgentId } from "./agents.js";
 
 export interface Bar { time: number; open: number; high: number; low: number; close: number }
-export interface BacktestOptions { strategy: AgentId; startEquity?: number; riskPct?: number; feeBps?: number; slippageBps?: number; maxHoldBars?: number; maxLeverage?: number }
+export type BacktestStrategy = AgentId | "ema_cross";
+export const BACKTEST_STRATEGIES: BacktestStrategy[] = ["trend", "momentum", "volatility", "scalping", "ema_cross"];
+export interface BacktestOptions {
+  strategy: BacktestStrategy; startEquity?: number; riskPct?: number; feeBps?: number; slippageBps?: number; maxHoldBars?: number; maxLeverage?: number;
+  /** ema_cross only */ emaFast?: number; emaSlow?: number; stopLossPct?: number; takeProfitPct?: number;
+}
 export interface BacktestTrade { side: "BUY" | "SELL"; entryTime: number; exitTime: number; entry: number; exit: number; pnl: number; r: number; reason: "STOP" | "TARGET" | "TIMEOUT" }
 export interface BacktestResult {
-  strategy: AgentId; bars: number; trades: number; wins: number; winRate: number | null; profitFactor: number | null;
+  strategy: BacktestStrategy; bars: number; trades: number; wins: number; winRate: number | null; profitFactor: number | null;
   returnPct: number; buyHoldPct: number; maxDrawdownPct: number; avgR: number | null; startEquity: number; endEquity: number;
+  exposurePct: number; longestLosingStreak: number;
   equityCurve: number[]; recent: BacktestTrade[];
-  assumptions: { riskPct: number; feeBpsPerSide: number; slippageBps: number; maxHoldBars: number; entry: string; intrabar: string };
+  params: { emaFast?: number; emaSlow?: number; stopLossPct?: number; takeProfitPct?: number };
+  assumptions: { riskPct: number; feeBpsPerSide: number; slippageBps: number; maxHoldBars: number; entry: string; intrabar: string; drawdown: string };
 }
 export const MIN_BARS = 60;
 const WINDOW = 30;
+
+/** Exponential moving average seeded with the SMA of the first `period` values; warm-up entries are null. */
+export function ema(values: number[], period: number): Array<number | null> {
+  const out: Array<number | null> = values.map(() => null);
+  if (!Number.isInteger(period) || period < 1 || values.length < period) return out;
+  const k = 2 / (period + 1);
+  let prev = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  out[period - 1] = prev;
+  for (let i = period; i < values.length; i++) { prev = values[i]! * k + prev * (1 - k); out[i] = prev; }
+  return out;
+}
 
 /** Stop wins when a single bar touches both levels: the conservative assumption for intrabar ordering. */
 export function resolveExit(side: "BUY" | "SELL", stop: number, target: number, bars: Bar[]): { index: number; price: number; reason: BacktestTrade["reason"] } {
@@ -25,41 +43,72 @@ export function resolveExit(side: "BUY" | "SELL", stop: number, target: number, 
   return { index: last, price: bars[last]!.close, reason: "TIMEOUT" };
 }
 
-/** Walk-forward replay of the app's deterministic agents. Signals use only closes up to the signal bar (no look-ahead); entry is that bar's close. */
+/** EMA cross on bar i: fast crossing above slow is a BUY, below is a SELL. Uses only values up to bar i. */
+export function emaCrossSignal(fast: Array<number | null>, slow: Array<number | null>, i: number): "BUY" | "SELL" | null {
+  const f0 = fast[i - 1], s0 = slow[i - 1], f1 = fast[i], s1 = slow[i];
+  if (i < 1 || f0 == null || s0 == null || f1 == null || s1 == null) return null;
+  if (f0 <= s0 && f1 > s1) return "BUY";
+  if (f0 >= s0 && f1 < s1) return "SELL";
+  return null;
+}
+
+/** Walk-forward replay. Signals use only data up to the signal bar (no look-ahead). Agents enter at the signal bar's close;
+ *  the EMA cross enters at the next bar's open. One position at a time. Drawdown is marked to market on every bar held. */
 export function runBacktest(candles: Bar[], options: BacktestOptions): BacktestResult {
   const startEquity = options.startEquity ?? 10_000, riskPct = options.riskPct ?? 1, feeBps = options.feeBps ?? 4, slipBps = options.slippageBps ?? 1;
   const maxHold = options.maxHoldBars ?? 48, maxLev = options.maxLeverage ?? 5;
-  const peak = candles.reduce((m, c) => Math.max(m, c.high), 0);
-  const PS = peak * 1e10 < 9e15 ? 1e10 : 1e6;
+  const isCross = options.strategy === "ema_cross";
+  const emaFast = options.emaFast ?? 9, emaSlow = options.emaSlow ?? 21, slPct = options.stopLossPct ?? 0.5, tpPct = options.takeProfitPct ?? 1;
+  const closes = candles.map((c) => c.close);
+  const fast = isCross ? ema(closes, emaFast) : [], slow = isCross ? ema(closes, emaSlow) : [];
+  const peakPrice = candles.reduce((m, c) => Math.max(m, c.high), 0);
+  const PS = peakPrice * 1e10 < 9e15 ? 1e10 : 1e6;
+  const slip = slipBps / 10_000, fee = feeBps / 10_000;
   const trades: BacktestTrade[] = [];
   const curve = [startEquity];
-  let equity = startEquity, grossWin = 0, grossLoss = 0, rSum = 0, wins = 0, maxDd = 0, top = startEquity;
+  let equity = startEquity, grossWin = 0, grossLoss = 0, rSum = 0, wins = 0, maxDd = 0, top = startEquity, barsHeld = 0, streak = 0, worstStreak = 0;
 
-  let i = WINDOW - 1;
+  let i = isCross ? Math.max(emaSlow, emaFast) : WINDOW - 1;
   while (i < candles.length - 2) {
-    const scaled = candles.slice(i - WINDOW + 1, i + 1).map((c) => Math.round(c.close * PS));
-    const sig = evaluateAgent(options.strategy, "BT", "BINANCE", scaled);
-    if (!sig) { i++; continue; }
-    const slip = slipBps / 10_000;
-    const entry = candles[i]!.close * (sig.side === "BUY" ? 1 + slip : 1 - slip);
-    const stop = sig.stopI / PS, target = sig.takeProfitI / PS;
+    let side: "BUY" | "SELL" | null = null, entryRaw = 0, stop = 0, target = 0;
+    if (isCross) {
+      side = emaCrossSignal(fast, slow, i);
+      if (side) {
+        entryRaw = candles[i + 1]!.open;
+        stop = entryRaw * (side === "BUY" ? 1 - slPct / 100 : 1 + slPct / 100);
+        target = entryRaw * (side === "BUY" ? 1 + tpPct / 100 : 1 - tpPct / 100);
+      }
+    } else {
+      const sig = evaluateAgent(options.strategy as AgentId, "BT", "BINANCE", candles.slice(i - WINDOW + 1, i + 1).map((c) => Math.round(c.close * PS)));
+      if (sig) { side = sig.side; entryRaw = candles[i]!.close; stop = sig.stopI / PS; target = sig.takeProfitI / PS; }
+    }
+    if (!side) { i++; continue; }
+    const entry = entryRaw * (side === "BUY" ? 1 + slip : 1 - slip);
     const risk = Math.abs(entry - stop);
-    if (!(risk > 0) || (sig.side === "BUY" ? stop >= entry : stop <= entry)) { i++; continue; }
-    const riskAmount = equity * (riskPct / 100);
-    const qty = Math.min(riskAmount / risk, (equity * maxLev) / entry);
+    if (!(risk > 0) || (side === "BUY" ? stop >= entry : stop <= entry)) { i++; continue; }
+    const qty = Math.min((equity * (riskPct / 100)) / risk, (equity * maxLev) / entry);
     if (!(qty > 0)) { i++; continue; }
     const fwd = candles.slice(i + 1, i + 1 + maxHold);
-    const ex = resolveExit(sig.side, stop, target, fwd);
-    const exitPrice = ex.price * (sig.side === "BUY" ? 1 - slip : 1 + slip);
-    const gross = (sig.side === "BUY" ? exitPrice - entry : entry - exitPrice) * qty;
-    const fees = (entry * qty + exitPrice * qty) * (feeBps / 10_000);
-    const pnl = gross - fees, r = pnl / (qty * risk);
-    equity += pnl;
-    if (pnl > 0) { grossWin += pnl; wins++; } else grossLoss += -pnl;
+    if (!fwd.length) break;
+    const ex = resolveExit(side, stop, target, fwd);
+    const exitPrice = ex.price * (side === "BUY" ? 1 - slip : 1 + slip);
+    const dir = side === "BUY" ? 1 : -1;
+    const entryFee = entry * qty * fee;
+    // Mark-to-market drawdown: worst adverse price on every bar of the hold.
+    top = Math.max(top, equity);
+    for (let j = 0; j <= ex.index; j++) {
+      const adverse = j === ex.index ? exitPrice : (side === "BUY" ? fwd[j]!.low : fwd[j]!.high);
+      const mtm = equity + dir * (adverse - entry) * qty - entryFee;
+      maxDd = Math.max(maxDd, top > 0 ? (top - mtm) / top : 0);
+    }
+    const gross = dir * (exitPrice - entry) * qty;
+    const pnl = gross - entryFee - exitPrice * qty * fee, r = pnl / (qty * risk);
+    equity += pnl; barsHeld += ex.index + 1;
+    if (pnl > 0) { grossWin += pnl; wins++; streak = 0; } else { grossLoss += -pnl; streak++; worstStreak = Math.max(worstStreak, streak); }
     rSum += r; curve.push(equity);
-    top = Math.max(top, equity); maxDd = Math.max(maxDd, top > 0 ? (top - equity) / top : 0);
-    trades.push({ side: sig.side, entryTime: candles[i]!.time, exitTime: fwd[ex.index]!.time, entry, exit: exitPrice, pnl, r, reason: ex.reason });
-    i = i + 1 + ex.index + 1; // one position at a time; resume after the exit bar
+    top = Math.max(top, equity);
+    trades.push({ side, entryTime: fwd[0]!.time, exitTime: fwd[ex.index]!.time, entry, exit: exitPrice, pnl, r, reason: ex.reason });
+    i = i + 1 + ex.index + 1;
     if (equity <= 0) break;
   }
   const first = candles[0]!.close, last = candles[candles.length - 1]!.close;
@@ -69,7 +118,14 @@ export function runBacktest(candles: Bar[], options: BacktestOptions): BacktestR
     profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
     returnPct: ((equity - startEquity) / startEquity) * 100, buyHoldPct: ((last - first) / first) * 100,
     maxDrawdownPct: maxDd * 100, avgR: trades.length ? rSum / trades.length : null, startEquity, endEquity: equity,
+    exposurePct: (barsHeld / candles.length) * 100, longestLosingStreak: worstStreak,
     equityCurve: curve, recent: trades.slice(-20),
-    assumptions: { riskPct, feeBpsPerSide: feeBps, slippageBps: slipBps, maxHoldBars: maxHold, entry: "Signal bar close, plus slippage", intrabar: "If one bar touches both stop and target, the stop is assumed first" },
+    params: isCross ? { emaFast, emaSlow, stopLossPct: slPct, takeProfitPct: tpPct } : {},
+    assumptions: {
+      riskPct, feeBpsPerSide: feeBps, slippageBps: slipBps, maxHoldBars: maxHold,
+      entry: isCross ? "Next bar open after the cross, plus slippage" : "Signal bar close, plus slippage",
+      intrabar: "If one bar touches both stop and target, the stop is assumed first",
+      drawdown: "Marked to market on the worst price of every bar held",
+    },
   };
 }

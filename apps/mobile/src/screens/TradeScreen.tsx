@@ -5,11 +5,13 @@ import {s} from '../styles';
 import {Button} from '../components';
 import {trimScaled,accountModeIsLive} from '../format';
 import {BacktestPanel} from '../BacktestPanel';
+import {OrderTicket} from '../OrderTicket';
 import type {AppCtx} from '../types';
 
 export function TradeScreen({ctx}:{ctx:AppCtx}){
  const{action,agentCycle,api,busy,chartInterval,chartSymbol,chartVenue,controls,global,liveStatus,market,positions,setAgentCycle}=ctx;
  return <>
+ <OrderTicket ctx={ctx}/>
  <Text style={s.section}>ACCOUNT MODE · DEMO & LIVE</Text><View style={s.panel}>
  <View style={s.row}><Text style={s.label}>DEMO</Text><Text style={s.status}>ACTIVE · SIMULATED ORDERS</Text></View>
  <View style={s.row}><Text style={s.label}>LIVE</Text><Text style={[s.status,{color:C.amber}]}>TESTNET SETUP · REAL ORDERS LOCKED</Text></View>

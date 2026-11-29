@@ -12,10 +12,12 @@ import { makeClientOrderId } from "./testnet-execution.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 import { loadTestnetContractRules } from "./testnet-contracts.js";
 import { runDemoAgentCycle } from "./agents.js";
-import { MIN_BARS, runBacktest } from "./backtest.js";
+import { BACKTEST_STRATEGIES, MIN_BARS, runBacktest, type BacktestStrategy } from "./backtest.js";
 import { fetchCandleHistory } from "./candle-history.js";
 import { buildPerformance } from "./analytics.js";
 import { validateLevels } from "./position-levels.js";
+import { enforceDemoExits } from "./exits.js";
+import { tagsFromColumn, tagsToColumn, validateJournal } from "./journal.js";
 import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
 export { MarketFeedCoordinator };
 
@@ -759,8 +761,18 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
     const interval = url.searchParams.get("interval") ?? "5m";
     const strategy = url.searchParams.get("strategy") ?? "";
-    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !["trend","momentum","volatility","scalping"].includes(strategy)) {
+    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !(BACKTEST_STRATEGIES as string[]).includes(strategy)) {
       return json({ error: "invalid_backtest_request" }, 400);
+    }
+    const num = (name: string, lo: number, hi: number, whole = false): number | undefined | null => {
+      const raw = url.searchParams.get(name);
+      if (raw === null || raw === "") return undefined;
+      const v = Number(raw);
+      return Number.isFinite(v) && v >= lo && v <= hi && (!whole || Number.isInteger(v)) ? v : null;
+    };
+    const emaFast = num("fast", 2, 50, true), emaSlow = num("slow", 3, 200, true), stopLossPct = num("sl", 0.1, 10), takeProfitPct = num("tp", 0.1, 20);
+    if ([emaFast, emaSlow, stopLossPct, takeProfitPct].includes(null) || (emaFast !== undefined && emaSlow !== undefined && emaFast !== null && emaSlow !== null && emaFast >= emaSlow)) {
+      return json({ error: "invalid_backtest_parameters", reason: "fast 2-50, slow 3-200 (slow must exceed fast), sl 0.1-10%, tp 0.1-20%." }, 400);
     }
     const allowed = await env.DB.prepare(
       "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='BACKTEST_RUN' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 20 RETURNING id",
@@ -771,7 +783,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     try {
       const bars = await fetchCandleHistory(venue, symbol, interval, 500);
       if (bars.length < MIN_BARS) return json({ error: "insufficient_history", reason: "Not enough candles to backtest.", bars: bars.length }, 422);
-      return json({ venue, symbol, interval, result: runBacktest(bars, { strategy: strategy as "trend" | "momentum" | "volatility" | "scalping" }), note: "Simulation on public candle history with assumed fees and slippage. Past simulated results do not predict future performance." });
+      return json({ venue, symbol, interval, result: runBacktest(bars, { strategy: strategy as BacktestStrategy, ...(emaFast != null ? { emaFast } : {}), ...(emaSlow != null ? { emaSlow } : {}), ...(stopLossPct != null ? { stopLossPct } : {}), ...(takeProfitPct != null ? { takeProfitPct } : {}) }), note: "Simulation on public candle history with assumed fees and slippage. Past simulated results do not predict future performance." });
     } catch (error) {
       return json({ error: "backtest_data_unavailable", reason: error instanceof Error ? error.message : "upstream_error" }, 502);
     }
@@ -782,6 +794,31 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       "SELECT client_order_id,symbol,venue,status,fee_i,realized_pnl_i,filled_at,created_at FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 1000",
     ).bind(uid).all<Parameters<typeof buildPerformance>[0][number]>();
     return json({ mode: "DEMO", ordersConsidered: rows.results.length, report: buildPerformance(rows.results) });
+  }
+
+  if (url.pathname === "/v1/journal" && request.method === "GET") {
+    const rows = await env.DB.prepare(
+      "SELECT o.id,o.symbol,o.venue,o.side,o.realized_pnl_i,o.filled_at,j.notes,j.lessons,j.rating,j.tags,j.updated_at FROM orders o LEFT JOIN trade_journal j ON j.uid=o.uid AND j.order_id=o.id WHERE o.uid=? AND o.mode='DEMO' AND o.status='FILLED' AND o.client_order_id LIKE 'close-%' ORDER BY o.filled_at DESC LIMIT 30",
+    ).bind(uid).all<{ id: string; symbol: string; venue: string; side: string; realized_pnl_i: number; filled_at: string | null; notes: string | null; lessons: string | null; rating: number | null; tags: string | null; updated_at: string | null }>();
+    return json({
+      monetaryScale: 10_000_000_000,
+      entries: (rows.results ?? []).map((r) => ({ orderId: r.id, symbol: r.symbol, venue: r.venue, positionSide: r.side === "SELL" ? "BUY" : "SELL", realizedPnlI: r.realized_pnl_i, closedAt: r.filled_at,
+        notes: r.notes ?? "", lessons: r.lessons ?? "", rating: r.rating, tags: tagsFromColumn(r.tags), updatedAt: r.updated_at })),
+    });
+  }
+  const journalMatch = url.pathname.match(/^\/v1\/journal\/([0-9a-f-]{36})$/i);
+  if (journalMatch && request.method === "PUT") {
+    let body: unknown;
+    try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+    const checked = validateJournal(body);
+    if (!checked.ok) return json({ error: "invalid_journal_entry", reason: checked.reason }, 400);
+    const order = await env.DB.prepare("SELECT id FROM orders WHERE id=? AND uid=? AND mode='DEMO' AND status='FILLED' AND client_order_id LIKE 'close-%'").bind(journalMatch[1], uid).first();
+    if (!order) return json({ error: "trade_not_found" }, 404);
+    const v = checked.value;
+    await env.DB.prepare(
+      "INSERT INTO trade_journal(uid,order_id,notes,lessons,rating,tags) VALUES(?,?,?,?,?,?) ON CONFLICT(uid,order_id) DO UPDATE SET notes=excluded.notes,lessons=excluded.lessons,rating=excluded.rating,tags=excluded.tags,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
+    ).bind(uid, journalMatch[1], v.notes, v.lessons, v.rating, tagsToColumn(v.tags)).run();
+    return json({ saved: true, orderId: journalMatch[1] });
   }
 
   const levelsMatch = url.pathname.match(/^\/v1\/demo\/positions\/([0-9a-f-]{36})\/levels$/i);
@@ -820,6 +857,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
   }
 
   if (url.pathname === "/v1/demo/positions" && request.method === "GET") {
+    await enforceDemoExits(env.DB, uid).catch(() => []);
     const result = await env.DB.prepare(
       "SELECT * FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN' ORDER BY opened_at DESC",
     ).bind(uid).all();
@@ -1013,6 +1051,7 @@ export default {
       }
       const id = env.MARKET_FEED.idFromName("primary");
       await env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure");
+      await enforceDemoExits(env.DB, null).catch(() => []);
     })());
   },
   async fetch(request: Request, env: Env): Promise<Response> {

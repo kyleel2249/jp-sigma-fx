@@ -1,77 +1,63 @@
 # JP SIGMA FX
 
-Standalone Android-first, demo-first AI-assisted scalping platform.
+Android-first, **demo-first** AI-assisted scalping platform. Live (real-money) execution is locked; the app trades a simulated Demo account against real public market data.
 
-## Current implementation status
+> Source in this repository is not the same as a running service. Firebase, Cloudflare (Worker + D1) and exchange or data-provider keys must be configured by you. See [Setup](#setup).
 
-The repository now contains:
-- Expo / React Native Android app with Firebase email/password sign-in and persistent auth storage.
-- Authenticated Fastify API that verifies Firebase ID tokens and checks revocation.
-- PostgreSQL schema for users, account state, global/strategy controls, risk limits, market ticks, orders, positions, ledger entries and audit events.
-- Deterministic risk engine with unit tests.
-- Demo execution with idempotency keys, simulated spread/slippage/fees, stop-loss/take-profit, position close and persistent accounting.
-- Twelve Data read-only WebSocket market-data worker with tick persistence and reconnect handling.
-- Four deterministic starter agents: trend, momentum, volatility and scalping.
-- Scheduled Cloud Run agent job definition, global deactivation and latched emergency stop.
-- GitHub Actions type-check and unit-test workflow.
+## Architecture
 
-**Important:** source implementation is not the same as a deployed operational service. Firebase Authentication, Cloud SQL, Secret Manager, Cloud Run, Twelve Data credentials and Cloud Scheduler still require project configuration and deployment. No APK has been built. Live exchange execution is not implemented or enabled.
+| Part | Path | Notes |
+|---|---|---|
+| Mobile app | `apps/mobile` | Expo / React Native (Android package `com.jpsigmafx.app`), Firebase sign-in, SVG live chart |
+| API (production) | `services/worker` | Cloudflare Worker + **D1** database + Durable Object market feed (Binance and Bitget public WebSockets) |
+| Legacy API | `services/api` | Earlier Fastify / PostgreSQL implementation, kept for reference and its tests |
+| Shared contracts | `packages/contracts` | Types shared between app and API |
+| Archived scaffold | `reference/no-d1-v2` | Not built or deployed; see its README for what was merged |
 
-## Stack
-- React Native + Expo + TypeScript (Android package: `com.jpsigmafx.app`)
-- Fastify API on Node.js 22
-- Firebase project identifier: `jp-sigma-fx`
-- PostgreSQL / Cloud SQL for authoritative financial state
-- Cloud Run API, market-data service and scheduled agent job
-- Twelve Data read-only streaming prices
+Auth: Firebase ID tokens are verified by the Worker. Money is stored as scaled integers (10^10) and all risk maths uses integer / BigInt arithmetic.
+
+## Features
+
+**Trading (Demo)**
+- Four deterministic agents (trend, momentum, volatility, scalping) and a manual **order ticket** with risk-based sizing and live reward/risk.
+- Server-side risk engine: daily loss, drawdown, position and exposure limits, stale-data and bad-quote rejection, **spread cap**, **loss-streak lockout** (4 losses in a row pauses new orders for up to 6 h), global switch and latched emergency stop.
+- **Stop-loss / take-profit enforcement**: a scheduled check (every minute) and an on-demand check when positions are listed close positions whose level was hit, through the same simulated close as a manual close.
+- Idempotent orders, simulated spread, slippage and fees, full ledger and audit trail.
+
+**Analysis**
+- Live candlestick chart (react-native-svg): MA20, EMA20, Bollinger Bands, VWAP, RSI, MACD; pinch zoom and pan; entry / SL / TP lines with drag-to-edit (stop can only be tightened).
+- **Backtesting** of all strategies plus a configurable **EMA cross** (long and short, SL/TP %), mark-to-market drawdown, fees and slippage. Up to 20 runs per hour.
+- **Performance** analytics from the real Demo ledger and a **trade journal** (notes, lessons, rating, tags per closed trade).
+
+**Platform**
+- Owner-only, encrypted in-app **API key manager** (keys are write-only and never stored on the phone).
+- Offline cache for candles and the dashboard snapshot, in-app update check, email verification and password reset.
+- CI builds a release APK on every push to `main`, verifies it contains every feature, and publishes it to the `latest` release and the single-commit `apk-latest` branch (`android/app/`).
+
+## Setup
+
+1. **Firebase**: create the project and set the Expo public values in `apps/mobile/.env` (see `docs/FIREBASE_SETUP.md`).
+2. **Cloudflare**: create the D1 database, then deploy with `.github/workflows/cloudflare-free-deploy.yml` (applies migrations in `services/worker/migrations`, deploys the Worker, syncs your GitHub secrets to Worker secrets).
+3. **Worker secrets** (Cloudflare or GitHub secrets): `SECRETS_ENCRYPTION_KEY` (32+ random characters, needed to save keys in the app), `LIVE_TRADING_UID` (your Firebase UID; unlocks the owner-only key manager), plus any provider or AI keys. Keys can also be entered in the app (Safety tab).
+4. **Android**: push to `main`; download `jp-sigma-fx.apk` from the `latest` release. The APK is signed with Expo's default debug key (fine for testing; use your own keystore before Play Store).
 
 ## Local development
-Requirements: Node.js 22, npm 10+, Android Studio/Android SDK.
+
+Requirements: Node.js 22, npm 10+, Android Studio / SDK.
 
 ```bash
 npm install
-cp .env.example apps/mobile/.env
-# Fill in Firebase public config and API URL in apps/mobile/.env
-npm run dev:mobile
+npm run dev:mobile          # Expo
+npm run typecheck           # api, mobile, worker
+npm test                    # api, mobile and worker suites
 ```
 
-For Android emulator API access, use `http://10.0.2.2:8080` as the API URL. For a physical device, use a reachable HTTPS or LAN URL.
+Worker locally: `cd services/worker && npx wrangler dev` (needs a local D1; see `package.json` scripts).
 
-API development:
+## Safety notes
 
-```bash
-cp services/api/.env.example services/api/.env
-npm run dev:api
-```
+- Demo only. Past simulated or backtested results do not predict real performance.
+- Exchange keys entered in the app are for **testnet**; use trade-only, no-withdrawal, IP-restricted keys.
+- Live trading remains locked behind several independent gates (see `docs/LIVE_TRADING.md` and `docs/RELEASE_GATES.md`).
 
-Run checks:
-
-```bash
-npm run typecheck
-npm test
-```
-
-Apply database schema after PostgreSQL is provisioned:
-
-```bash
-npm run build
-npm run migrate
-```
-
-## Configuration
-- Enable Email/Password in Firebase Authentication and provide the public Firebase app config to the Android build.
-- Configure Cloud Run Application Default Credentials and PostgreSQL DATABASE_URL.
-- Store DATABASE_URL and TWELVEDATA_API_KEY in Google Secret Manager.
-- Configure MARKET_SYMBOLS only for symbols enabled by the Twelve Data subscription.
-- Deploy the API, single-instance market-data service and scheduled agent job using manifests under infra/gcp/.
-
-See [Firebase setup](docs/FIREBASE_SETUP.md), [backend operations](docs/BACKEND_OPERATIONS.md), [architecture](docs/ARCHITECTURE.md) and [release gates](docs/RELEASE_GATES.md).
-
-## Safety and limitations
-- Demo is the only execution mode.
-- Live market data is read-only; the API has no exchange order adapter.
-- Every Demo entry passes deterministic server-side risk checks and rejects stale prices.
-- Global deactivation blocks new entries and disables implemented strategies while protective position management continues.
-- Emergency stop latches and requires a platform-admin claim to clear; clearing never reactivates trading.
-- Four starter agents are implemented. SMC, FVG, order-flow, VWAP and reversal agents remain unavailable until their data and strategies are implemented.
-- Demo fills currently model spread, slippage and fees; full partial fills, funding, latency distributions and exchange-specific execution behavior remain future work.
+More documentation lives in `docs/`.

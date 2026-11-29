@@ -1,4 +1,4 @@
-import { evaluateRisk, MONEY_SCALE } from "./risk.js";
+import { consecutiveLosses, evaluateRisk, LOSS_STREAK_LIMIT, MAX_SPREAD_BPS, MONEY_SCALE, spreadBps } from "./risk.js";
 
 interface DemoOrderInput {
   clientOrderId: string;
@@ -48,7 +48,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
   ).bind(uid, input.clientOrderId).first();
   if (prior) return { order: prior, idempotent: true, monetaryScale: Number(MONEY_SCALE) };
 
-  const [controls, account, limits, tick, openPositions] = await Promise.all([
+  const [controls, account, limits, tick, openPositions, recentCloses] = await Promise.all([
     db.prepare("SELECT enabled,emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{ enabled: number; emergency_stop: number }>(),
     db.prepare("SELECT mode,demo_balance_i,demo_equity_i,daily_realized_pnl_i,daily_pnl_date,peak_equity_i FROM account_state WHERE uid=?").bind(uid).first<{
       mode: string; demo_balance_i: number; demo_equity_i: number; daily_realized_pnl_i: number; daily_pnl_date: string; peak_equity_i: number;
@@ -62,6 +62,8 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     db.prepare("SELECT venue,symbol,entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{
       venue: string; symbol: string; entry_price_i: number; quantity_i: number;
     }>(),
+    db.prepare("SELECT realized_pnl_i,filled_at FROM orders WHERE uid=? AND mode='DEMO' AND status='FILLED' AND client_order_id LIKE 'close-%' ORDER BY filled_at DESC LIMIT 10")
+      .bind(uid).all<{ realized_pnl_i: number; filled_at: string | null }>(),
   ]);
 
   if (!controls || !account || !limits) throw new DemoOrderError("ACCOUNT_NOT_INITIALIZED", "Account controls are unavailable", 409);
@@ -129,6 +131,10 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     emergencyStop: controls.emergency_stop === 1,
     liveUnlocked: false,
     mode: "DEMO",
+    spreadBps: spreadBps(tick.bid_i, tick.ask_i),
+    maxSpreadBps: MAX_SPREAD_BPS,
+    consecutiveLosses: consecutiveLosses(recentCloses.results ?? [], Date.now()),
+    maxConsecutiveLosses: LOSS_STREAK_LIMIT,
   });
   if (!risk.approved) throw new DemoOrderError(risk.code, risk.reason);
 

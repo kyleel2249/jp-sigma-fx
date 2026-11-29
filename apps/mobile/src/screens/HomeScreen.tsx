@@ -8,6 +8,7 @@ import {LiveChart} from '../LiveChart';
 import {SCALE,scaled,accountModeIsLive} from '../format';
 import {formatPrice} from '../chartMath';
 import {PerformancePanel} from '../PerformancePanel';
+import {JournalPanel} from '../JournalPanel';
 import type {AppCtx} from '../types';
 
 export function HomeScreen({ctx}:{ctx:AppCtx}){
@@ -53,6 +54,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  <Button title={busy?'REFRESHING…':'REFRESH DASHBOARD'} onPress={()=>void action(async()=>{})} disabled={busy}/>
  <Pressable onPress={()=>void signOut()}><Text style={s.link}>Sign out · {user.email??user.uid}</Text></Pressable>
  <PerformancePanel api={api} openPositions={positions.length}/>
+ <JournalPanel api={api} openPositions={positions.length}/>
  <Text style={s.footer}>JP SIGMA FX • v0.4.0 • DEMO-FIRST</Text>
  
  </>;

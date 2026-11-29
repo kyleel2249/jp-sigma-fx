@@ -21,6 +21,11 @@ export interface RiskInput {
   emergencyStop: boolean;
   mode: "DEMO" | "LIVE";
   liveUnlocked: boolean;
+  /** Optional protections. When the paired limit is omitted the check is skipped. */
+  spreadBps?: number;
+  maxSpreadBps?: number;
+  consecutiveLosses?: number;
+  maxConsecutiveLosses?: number;
 }
 
 export type RiskResult =
@@ -57,6 +62,19 @@ export function evaluateRisk(input: RiskInput): RiskResult {
     return { approved: false, code: "STALE_MARKET_DATA", reason: "Market data is stale or has an invalid event time" };
   }
 
+  if (input.maxSpreadBps !== undefined) {
+    if (!Number.isFinite(input.spreadBps) || input.spreadBps! < 0 || !Number.isFinite(input.maxSpreadBps) || input.maxSpreadBps <= 0) {
+      return { approved: false, code: "INVALID_INPUT", reason: "Spread values are invalid" };
+    }
+    if (input.spreadBps! > input.maxSpreadBps) return { approved: false, code: "SPREAD_TOO_WIDE", reason: "Bid/ask spread is wider than the allowed maximum" };
+  }
+  if (input.maxConsecutiveLosses !== undefined) {
+    if (!Number.isSafeInteger(input.consecutiveLosses) || input.consecutiveLosses! < 0 || !Number.isSafeInteger(input.maxConsecutiveLosses) || input.maxConsecutiveLosses <= 0) {
+      return { approved: false, code: "INVALID_INPUT", reason: "Loss-streak values are invalid" };
+    }
+    if (input.consecutiveLosses! >= input.maxConsecutiveLosses) return { approved: false, code: "CONSECUTIVE_LOSS_LOCKOUT", reason: "Too many consecutive losing trades; new orders are paused until a win or the cool-down ends" };
+  }
+
   const equity = BigInt(input.equityI);
   const dailyPnl = BigInt(input.dailyRealizedPnlI);
   const peak = BigInt(input.peakEquityI);
@@ -85,4 +103,24 @@ export function evaluateRisk(input: RiskInput): RiskResult {
   }
   const riskPctBps = Number(riskAmount * BPS / equity);
   return { approved: true, riskAmountI: riskAmount.toString(), riskPctBps };
+}
+
+export const LOSS_STREAK_LIMIT = 4;
+export const LOSS_STREAK_WINDOW_MS = 6 * 60 * 60 * 1000;
+export const MAX_SPREAD_BPS = 15;
+
+/** Counts the most recent closed trades in a row that lost, ignoring any older than the window (the cool-down). Rows must be newest first. */
+export function consecutiveLosses(rows: Array<{ realized_pnl_i: number; filled_at: string | null }>, nowMs: number, windowMs = LOSS_STREAK_WINDOW_MS): number {
+  let n = 0;
+  for (const row of rows) {
+    const at = Date.parse(row.filled_at ?? "");
+    if (!Number.isFinite(at) || nowMs - at > windowMs) break;
+    if (row.realized_pnl_i < 0) n++; else break;
+  }
+  return n;
+}
+/** Spread in basis points of mid; 0 when the book is unavailable. */
+export function spreadBps(bidI: number | null, askI: number | null): number {
+  if (bidI === null || askI === null || bidI <= 0 || askI < bidI) return 0;
+  return Math.round(((askI - bidI) * 10_000) / ((askI + bidI) / 2) * 100) / 100;
 }
