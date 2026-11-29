@@ -1,1 +1,7 @@
-export const C={bg:'#080D18',panel:'#111A2B',border:'#243149',text:'#F3F6FC',muted:'#91A0B8',green:'#38D996',amber:'#F4B860',red:'#FF667A'};
+// "Command" design: calm slate surfaces, flat cards, blue primary actions. Green/red are reserved for profit/loss and status.
+export const C={
+  bg:'#0b0f17',panel:'#131b2e',panelAlt:'#0b0f17',border:'#334155',
+  text:'#f8fafc',text2:'#cbd5e1',muted:'#94a3b8',
+  primary:'#2563eb',accent:'#60a5fa',selBg:'#172554',neutral:'#334155',disabled:'#475569',danger:'#dc2626',
+  green:'#22c55e',amber:'#f59e0b',red:'#ef4444',
+};

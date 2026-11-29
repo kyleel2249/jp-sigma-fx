@@ -244,8 +244,8 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
         </View>:<View style={st.empty}><Text style={st.emptyText}>{state==='error'?(error||'Live candle feed unavailable'):'Loading live candles…'}</Text></View>}
       </View>
       {!compact?<>
-        <View style={st.chips}>{INTERVALS.map(i=><PressableScale key={i} accessibilityRole="button" accessibilityState={{selected:interval===i}} onPress={()=>onIntervalChange?.(i)} style={[st.chip,interval===i&&st.chipActive]}><Text style={[st.chipText,interval===i&&{color:C.green}]}>{i.toUpperCase()}</Text></PressableScale>)}</View>
-        <View style={[st.chips,{flexWrap:'wrap'}]}>{INDICATORS.map(i=>{const sel=active.includes(i.id);return <PressableScale key={i.id} accessibilityRole="button" accessibilityLabel={i.label+(sel?' on':' off')} accessibilityState={{selected:sel}} onPress={()=>toggle(i.id)} style={[st.chip,{minWidth:'30%'},sel&&{borderColor:i.color,backgroundColor:'#17203A'}]}><Text style={[st.chipText,sel&&{color:i.color}]}>{i.label}</Text></PressableScale>})}
+        <View style={st.chips}>{INTERVALS.map(i=><PressableScale key={i} accessibilityRole="button" accessibilityState={{selected:interval===i}} onPress={()=>onIntervalChange?.(i)} style={[st.chip,interval===i&&st.chipActive]}><Text style={[st.chipText,interval===i&&{color:C.accent}]}>{i.toUpperCase()}</Text></PressableScale>)}</View>
+        <View style={[st.chips,{flexWrap:'wrap'}]}>{INDICATORS.map(i=>{const sel=active.includes(i.id);return <PressableScale key={i.id} accessibilityRole="button" accessibilityLabel={i.label+(sel?' on':' off')} accessibilityState={{selected:sel}} onPress={()=>toggle(i.id)} style={[st.chip,{minWidth:'30%'},sel&&{borderColor:i.color,backgroundColor:C.selBg}]}><Text style={[st.chipText,sel&&{color:i.color}]}>{i.label}</Text></PressableScale>})}
           {zoomed?<PressableScale accessibilityRole="button" onPress={()=>{setVisibleN(DEFAULT_VISIBLE);setPanBack(0)}} style={[st.chip,{minWidth:'30%'}]}><Text style={st.chipText}>RESET VIEW</Text></PressableScale>:null}</View>
         <Text style={st.hint}>Pinch to zoom · two fingers to pan{onLevelChange?' · drag SL / TP lines to edit':''}</Text>
         <View style={st.foot}>
@@ -260,26 +260,26 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
 }
 
 const st=StyleSheet.create({
-  card:{backgroundColor:'#0E1627',borderWidth:1,borderColor:'#2B4565',borderRadius:14,padding:12},
+  card:{backgroundColor:C.panel,borderRadius:12,padding:14},
   head:{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',gap:8},
   titleRow:{flexDirection:'row',alignItems:'center',gap:7},
   dot:{width:8,height:8,borderRadius:4},
   pair:{color:C.text,fontSize:14,fontWeight:'900',flexShrink:1},
-  quote:{color:C.muted,fontSize:10,fontWeight:'700'},
-  state:{fontSize:9,fontWeight:'900',letterSpacing:.6,marginTop:4},
+  quote:{color:C.muted,fontSize:12,fontWeight:'700'},
+  state:{fontSize:11,fontWeight:'900',letterSpacing:0,marginTop:4},
   price:{fontSize:20,fontWeight:'900',fontVariant:['tabular-nums']},
   change:{fontSize:11,fontWeight:'900',marginTop:2},
-  ohlc:{color:C.muted,fontSize:10,lineHeight:14,marginTop:8,fontVariant:['tabular-nums']},
+  ohlc:{color:C.muted,fontSize:12,lineHeight:14,marginTop:8,fontVariant:['tabular-nums']},
   empty:{flex:1,alignItems:'center',justifyContent:'center',padding:12},
   emptyText:{color:C.muted,fontSize:11,textAlign:'center'},
   chips:{flexDirection:'row',gap:6,marginTop:10},
   chip:{flex:1,paddingVertical:8,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center'},
-  chipActive:{borderColor:C.green,backgroundColor:'#12382F'},
-  chipText:{color:C.muted,fontSize:10,fontWeight:'900'},
-  hint:{color:'#65738B',fontSize:9,marginTop:8},
+  chipActive:{borderColor:C.primary,backgroundColor:C.selBg},
+  chipText:{color:C.muted,fontSize:12,fontWeight:'900'},
+  hint:{color:C.muted,fontSize:11,marginTop:8},
   foot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:6},
-  footText:{color:'#65738B',fontSize:9,flexShrink:1},
-  retry:{paddingHorizontal:12,paddingVertical:6,borderRadius:7,backgroundColor:'#17664F'},
-  retryText:{color:C.text,fontSize:10,fontWeight:'900'},
-  err:{color:C.amber,fontSize:10,marginTop:6},
+  footText:{color:C.muted,fontSize:11,flexShrink:1},
+  retry:{paddingHorizontal:12,paddingVertical:6,borderRadius:7,backgroundColor:C.primary},
+  retryText:{color:C.text,fontSize:12,fontWeight:'900'},
+  err:{color:C.amber,fontSize:12,marginTop:6},
 });

@@ -3,7 +3,7 @@ import {Pressable,Text,TextInput,View} from 'react-native';
 import {createUserWithEmailAndPassword,sendEmailVerification,sendPasswordResetEmail,signInWithEmailAndPassword,type Auth} from 'firebase/auth';
 import {C} from './theme';
 import {s} from './styles';
-import {Button} from './components';
+import {Button,SectionTitle} from './components';
 import {authErrorMessage,isValidEmail,passwordProblem} from './validation';
 
 type Mode='signin'|'register'|'reset';
@@ -39,8 +39,8 @@ export function AuthScreen({auth}:{auth:Auth}){
   const canSubmit=!busy&&email.length>0&&(mode==='reset'||password.length>0);
   return <View style={s.authPage}>
     <Text style={s.eyebrow}>AUTONOMOUS SCALPING PLATFORM</Text>
-    <Text style={s.brand}>JP SIGMA <Text style={{color:C.green}}>FX</Text></Text>
-    <Text style={s.section}>{title}</Text>
+    <Text style={s.brand}>JP SIGMA <Text style={{color:C.accent}}>FX</Text></Text>
+    <SectionTitle>{title}</SectionTitle>
     <TextInput value={email} onChangeText={setEmail} placeholder="Email address" placeholderTextColor={C.muted} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" accessibilityLabel="Email address" style={s.input}/>
     {mode!=='reset'?<View style={s.passwordRow}>
       <TextInput value={password} onChangeText={setPassword} placeholder={mode==='register'?'Password (8+ characters, letters and numbers)':'Password'} placeholderTextColor={C.muted} secureTextEntry={!showPassword} autoCapitalize="none" autoCorrect={false} textContentType={mode==='register'?'newPassword':'password'} accessibilityLabel="Password" style={s.passwordInput}/>

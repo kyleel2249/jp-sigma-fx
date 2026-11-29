@@ -1,8 +1,9 @@
 import React,{useState} from 'react';
 import {Text,View} from 'react-native';
 import {C} from './theme';
+import {sentenceCase,titleCase} from './text';
 import {s} from './styles';
-import {Button} from './components';
+import {Button,SectionTitle} from './components';
 import {PressableScale} from './ui';
 import {Sparkline} from './Sparkline';
 import {fmtMoney,fmtPct,fmtRate,fmtRatio,signColor} from './stats';
@@ -11,7 +12,7 @@ import type {Api} from './types';
 import type {IntervalId,Venue} from './chartMath';
 
 const STRATEGIES=['trend','momentum','volatility','scalping','ema_cross'] as const;
-const LABEL:Record<string,string>={trend:'TREND',momentum:'MOMENTUM',volatility:'VOLATILITY',scalping:'SCALPING',ema_cross:'EMA CROSS'};
+const LABEL:Record<typeof STRATEGIES[number],string>={trend:'TREND',momentum:'MOMENTUM',volatility:'VOLATILITY',scalping:'SCALPING',ema_cross:'EMA CROSS'};
 interface Result{strategy:string;bars:number;trades:number;winRate:number|null;profitFactor:number|null;returnPct:number;buyHoldPct:number;maxDrawdownPct:number;avgR:number|null;startEquity:number;endEquity:number;exposurePct:number;longestLosingStreak:number;equityCurve:number[];
   assumptions:{riskPct:number;feeBpsPerSide:number;slippageBps:number;maxHoldBars:number;entry:string;intrabar:string}}
 
@@ -22,24 +23,24 @@ export function BacktestPanel({api,venue,symbol,interval}:{api:Api;venue:Venue;s
     setBusy(true);setError('');
     try{
       const r=await api('/v1/backtest?venue='+venue+'&symbol='+symbol+'&interval='+interval+'&strategy='+strategy+(strategy==='ema_cross'?paramQuery(ema):'')) as {result:Result};
-      setRes(r.result);setRan(symbol.replace('USDT','')+' · '+interval+' · '+LABEL[strategy]);
+      setRes(r.result);setRan(symbol.replace('USDT','')+' · '+interval+' · '+titleCase(LABEL[strategy]));
     }catch(e){setRes(null);setError(e instanceof Error?e.message:'Backtest failed')}finally{setBusy(false)}
   }
-  const tile=(label:string,value:string,color:string=C.text)=><View style={{width:'31%',marginTop:10}} key={label}><Text style={s.muted}>{label}</Text><Text style={{color,fontWeight:'900',fontSize:15}}>{value}</Text></View>;
+  const tile=(label:string,value:string,color:string=C.text)=><View style={{width:'31%',marginTop:10}} key={label}><Text style={s.muted}>{sentenceCase(label)}</Text><Text style={{color,fontWeight:'700',fontSize:15}}>{value}</Text></View>;
   return <View style={{marginTop:14}}>
-    <Text style={s.section}>STRATEGY BACKTEST</Text>
+    <SectionTitle>STRATEGY BACKTEST</SectionTitle>
     <View style={s.panel}>
       <Text style={s.muted}>Replays a strategy over recent public candles for {symbol.replace('USDT','')} ({interval}). Uses the pair and interval selected on the Markets chart.</Text>
       <View style={{flexDirection:'row',flexWrap:'wrap',gap:8,marginVertical:10}}>
-        {STRATEGIES.map(x=><PressableScale key={x} accessibilityRole="button" accessibilityState={{selected:strategy===x}} onPress={()=>setStrategy(x)} style={{paddingVertical:8,paddingHorizontal:14,borderRadius:8,borderWidth:1,borderColor:strategy===x?C.green:C.border,backgroundColor:strategy===x?'#12382F':'transparent'}}><Text style={{color:strategy===x?C.green:C.muted,fontWeight:'900',fontSize:11}}>{LABEL[x]}</Text></PressableScale>)}
+        {STRATEGIES.map(x=><PressableScale key={x} accessibilityRole="button" accessibilityState={{selected:strategy===x}} onPress={()=>setStrategy(x)} style={{paddingVertical:8,paddingHorizontal:14,borderRadius:8,borderWidth:1,borderColor:strategy===x?C.primary:C.border,backgroundColor:strategy===x?C.selBg:'transparent'}}><Text style={{color:strategy===x?C.accent:C.muted,fontWeight:'600',fontSize:13}}>{titleCase(LABEL[x])}</Text></PressableScale>)}
       </View>
       {strategy==='ema_cross'?<View style={{marginBottom:10}}>
         {([['fast','FAST EMA',''],['slow','SLOW EMA',''],['sl','STOP-LOSS','%'],['tp','TAKE-PROFIT','%']] as const).map(([k,label,unit])=><View key={k} style={{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:6}}>
-          <Text style={s.muted}>{label}</Text>
+          <Text style={s.muted}>{sentenceCase(label)}</Text>
           <View style={{flexDirection:'row',alignItems:'center',gap:10}}>
-            <PressableScale accessibilityRole="button" accessibilityLabel={'Decrease '+label} onPress={()=>setEma(p=>step(p,k,-1))} style={{width:34,height:30,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center',justifyContent:'center'}}><Text style={{color:C.text,fontWeight:'900'}}>−</Text></PressableScale>
-            <Text style={{color:C.text,fontWeight:'900',minWidth:54,textAlign:'center'}}>{ema[k]}{unit}</Text>
-            <PressableScale accessibilityRole="button" accessibilityLabel={'Increase '+label} onPress={()=>setEma(p=>step(p,k,1))} style={{width:34,height:30,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center',justifyContent:'center'}}><Text style={{color:C.text,fontWeight:'900'}}>+</Text></PressableScale>
+            <PressableScale accessibilityRole="button" accessibilityLabel={'Decrease '+label} onPress={()=>setEma(p=>step(p,k,-1))} style={{width:34,height:30,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center',justifyContent:'center'}}><Text style={{color:C.text,fontWeight:'700'}}>−</Text></PressableScale>
+            <Text style={{color:C.text,fontWeight:'700',minWidth:54,textAlign:'center'}}>{ema[k]}{unit}</Text>
+            <PressableScale accessibilityRole="button" accessibilityLabel={'Increase '+label} onPress={()=>setEma(p=>step(p,k,1))} style={{width:34,height:30,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center',justifyContent:'center'}}><Text style={{color:C.text,fontWeight:'700'}}>+</Text></PressableScale>
           </View>
         </View>)}
         <Text style={[s.muted,{marginTop:6}]}>Trades both directions: a fast cross above the slow EMA is a long, below is a short. Entry is the next candle open.</Text>
@@ -47,7 +48,7 @@ export function BacktestPanel({api,venue,symbol,interval}:{api:Api;venue:Venue;s
       <Button title={busy?'RUNNING…':'RUN BACKTEST'} onPress={()=>void run()} disabled={busy||(strategy==='ema_cross'&&!paramsValid(ema))}/>
       {error?<Text style={s.error}>{error}</Text>:null}
       {res?<View style={{marginTop:12}}>
-        <Text style={{color:C.green,fontSize:10,fontWeight:'900',letterSpacing:1}}>{ran.toUpperCase()} · {res.bars} CANDLES</Text>
+        <Text style={{color:C.accent,fontSize:13,fontWeight:'600'}}>{ran} · {res.bars} candles</Text>
         <View style={{marginTop:8}}><Sparkline values={res.equityCurve} baseline={res.startEquity} color={res.returnPct>=0?C.green:C.red}/></View>
         <View style={{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between'}}>
           {tile('RETURN',fmtPct(res.returnPct),signColor(res.returnPct,C.green,C.red,C.text))}

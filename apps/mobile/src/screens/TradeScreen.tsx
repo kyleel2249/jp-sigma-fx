@@ -2,7 +2,7 @@ import React from 'react';
 import {Alert,Switch,Text,View} from 'react-native';
 import {C} from '../theme';
 import {s} from '../styles';
-import {Button} from '../components';
+import {Button,SectionTitle} from '../components';
 import {trimScaled,accountModeIsLive} from '../format';
 import {BacktestPanel} from '../BacktestPanel';
 import {OrderTicket} from '../OrderTicket';
@@ -12,7 +12,7 @@ export function TradeScreen({ctx}:{ctx:AppCtx}){
  const{action,agentCycle,api,busy,chartInterval,chartSymbol,chartVenue,controls,global,liveStatus,market,positions,setAgentCycle}=ctx;
  return <>
  <OrderTicket ctx={ctx}/>
- <Text style={s.section}>ACCOUNT MODE · DEMO & LIVE</Text><View style={s.panel}>
+ <SectionTitle>ACCOUNT MODE · DEMO & LIVE</SectionTitle><View style={s.panel}>
  <View style={s.row}><Text style={s.label}>DEMO</Text><Text style={s.status}>ACTIVE · SIMULATED ORDERS</Text></View>
  <View style={s.row}><Text style={s.label}>LIVE</Text><Text style={[s.status,{color:C.amber}]}>TESTNET SETUP · REAL ORDERS LOCKED</Text></View>
  <Text style={s.muted}>Demo remains available at all times. Live setup verifies an exchange account on testnet first. This release does not send real-money orders.</Text>
@@ -26,7 +26,7 @@ export function TradeScreen({ctx}:{ctx:AppCtx}){
  </View>
  <Text style={s.muted}>{liveStatus?.note??'Live exchange connection is not yet configured.'}</Text>
  </View>
- <Text style={s.section}>DEMO AGENT ORCHESTRATION</Text><View style={s.panel}>
+ <SectionTitle>DEMO AGENT ORCHESTRATION</SectionTitle><View style={s.panel}>
  <Text style={s.muted}>Run enabled deterministic agents against fresh market ticks. The strongest signal per exchange and pair is selected; demo orders still pass every server-side risk check.</Text>
  <Button title={busy?'RUNNING AGENTS…':'RUN DEMO AGENT CYCLE'} onPress={()=>void action(async()=>{const result=await api('/v1/agents/cycle','POST',{});setAgentCycle(result)})} disabled={busy||!global?.enabled||Boolean(global?.emergency_stop)||accountModeIsLive(liveStatus)}/>
  {agentCycle?<View style={{marginTop:8}}>
@@ -37,12 +37,12 @@ export function TradeScreen({ctx}:{ctx:AppCtx}){
  {agentCycle.note?<Text style={s.muted}>{agentCycle.note}</Text>:null}
  </View>:null}
  </View>
- <Text style={s.section}>PERSISTENT OPERATIONS CONTROL</Text><View style={s.panel}>
- <View style={s.control}><View style={s.copy}><Text style={s.label}>Activate all implemented agents</Text><Text style={s.muted}>Server-persisted global control</Text></View><Switch value={Boolean(global?.enabled)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/global','PUT',{enabled:v,reason:'mobile_global_switch'}))} trackColor={{true:'#197A5B'}}/></View>
- <View style={s.control}><View style={s.copy}><Text style={s.label}>Emergency stop</Text><Text style={s.muted}>Disables new entries and all strategy agents</Text></View><Switch value={Boolean(global?.emergency_stop)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>{if(v)Alert.alert('Activate emergency stop?','This will immediately block new entries.',[{text:'Cancel',style:'cancel'},{text:'Activate',style:'destructive',onPress:()=>void action(()=>api('/v1/controls/emergency-stop','POST',{reason:'mobile_emergency_stop'}))}])}} trackColor={{true:'#8E3040'}}/></View>
+ <SectionTitle>PERSISTENT OPERATIONS CONTROL</SectionTitle><View style={s.panel}>
+ <View style={s.control}><View style={s.copy}><Text style={s.label}>Activate all implemented agents</Text><Text style={s.muted}>Server-persisted global control</Text></View><Switch value={Boolean(global?.enabled)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/global','PUT',{enabled:v,reason:'mobile_global_switch'}))} trackColor={{true:C.primary}}/></View>
+ <View style={s.control}><View style={s.copy}><Text style={s.label}>Emergency stop</Text><Text style={s.muted}>Disables new entries and all strategy agents</Text></View><Switch value={Boolean(global?.emergency_stop)} disabled={busy||Boolean(global?.emergency_stop)} onValueChange={v=>{if(v)Alert.alert('Activate emergency stop?','This will immediately block new entries.',[{text:'Cancel',style:'cancel'},{text:'Activate',style:'destructive',onPress:()=>void action(()=>api('/v1/controls/emergency-stop','POST',{reason:'mobile_emergency_stop'}))}])}} trackColor={{true:C.danger}}/></View>
  </View>
- <Text style={s.section}>STRATEGY AGENTS</Text><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:'#197A5B'}}/></View>)}</View>
- <Text style={s.section}>OPEN DEMO POSITIONS</Text><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {trimScaled(p.quantity_i)} · Entry {trimScaled(p.entry_price_i)} · Stop {trimScaled(p.stop_price_i)}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
+ <SectionTitle>STRATEGY AGENTS</SectionTitle><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:C.primary}}/></View>)}</View>
+ <SectionTitle>OPEN DEMO POSITIONS</SectionTitle><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {trimScaled(p.quantity_i)} · Entry {trimScaled(p.entry_price_i)} · Stop {trimScaled(p.stop_price_i)}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
  
  <BacktestPanel api={api} venue={chartVenue} symbol={chartSymbol} interval={chartInterval}/>
  </>;

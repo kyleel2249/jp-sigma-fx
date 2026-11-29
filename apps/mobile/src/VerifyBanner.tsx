@@ -3,7 +3,7 @@ import {Text,View} from 'react-native';
 import {reload,sendEmailVerification,type User} from 'firebase/auth';
 import {C} from './theme';
 import {s} from './styles';
-import {Button} from './components';
+import {Button,NoticeTitle} from './components';
 import {authErrorMessage} from './validation';
 
 const COOLDOWN_S=60;
@@ -23,7 +23,7 @@ export function VerifyBanner({user,onChanged}:{user:User;onChanged:()=>void}){
     catch(e){setMsg(authErrorMessage(e))}finally{setBusy(false)}
   }
   return <View style={s.notice} accessibilityRole="alert">
-    <Text style={{color:C.amber,fontWeight:'900',fontSize:11}}>VERIFY YOUR EMAIL</Text>
+    <NoticeTitle color={C.amber}>VERIFY YOUR EMAIL</NoticeTitle>
     <Text style={s.muted}>Confirm {user.email??'your email'} to secure account recovery.</Text>
     {msg?<Text style={[s.muted,{color:C.text}]}>{msg}</Text>:null}
     <View style={{flexDirection:'row',gap:8,marginTop:6}}>

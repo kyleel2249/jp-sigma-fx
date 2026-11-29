@@ -1,5 +1,6 @@
 import React from 'react';
 import {Text,View} from 'react-native';
+import {SectionTitle} from '../components';
 import {C} from '../theme';
 import {s} from '../styles';
 import {KeysPanel} from '../KeysPanel';
@@ -9,7 +10,7 @@ import type {AppCtx} from '../types';
 export function SafetyScreen({ctx}:{ctx:AppCtx}){
  const{controls,global,api}=ctx;
  return <>
- <Text style={s.section}>CAPITAL PROTECTION & SAFETY</Text><View style={s.panel}>
+ <SectionTitle>CAPITAL PROTECTION & SAFETY</SectionTitle><View style={s.panel}>
  <View style={s.row}><Text style={s.label}>Global bot status</Text><Text style={[s.status,!global?.enabled&&{color:C.amber}]}>{global?.enabled?'ACTIVE':'PAUSED'}</Text></View>
  <View style={s.row}><Text style={s.label}>Emergency stop</Text><Text style={[s.status,global?.emergency_stop?{color:C.red}:{color:C.green}]}>{global?.emergency_stop?'ENGAGED':'NOT ENGAGED'}</Text></View>
  <View style={s.row}><Text style={s.label}>Live real-money orders</Text><Text style={[s.status,{color:C.amber}]}>LOCKED</Text></View>

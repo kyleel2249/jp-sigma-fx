@@ -2,7 +2,7 @@ import React,{useMemo,useState} from 'react';
 import {Alert,Text,TextInput,View} from 'react-native';
 import {C} from './theme';
 import {s} from './styles';
-import {Button} from './components';
+import {Button,SectionTitle} from './components';
 import {PressableScale} from './ui';
 import {formatPrice} from './chartMath';
 import {checkTicket,newClientOrderId,priceStringForOrder,qtyString,type Side} from './orderMath';
@@ -39,13 +39,13 @@ export function OrderTicket({ctx}:{ctx:AppCtx}){
         setStopText('');setTpText('');
       })}]);
   }
-  const chip=(label:string,on:boolean,press:()=>void,key:string)=><PressableScale key={key} accessibilityRole="button" accessibilityState={{selected:on}} onPress={press} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:on?C.green:C.border,backgroundColor:on?'#12382F':'transparent'}}><Text style={{color:on?C.green:C.muted,fontWeight:'900',fontSize:11}}>{label}</Text></PressableScale>;
+  const chip=(label:string,on:boolean,press:()=>void,key:string)=><PressableScale key={key} accessibilityRole="button" accessibilityState={{selected:on}} onPress={press} style={{paddingVertical:7,paddingHorizontal:12,borderRadius:8,borderWidth:1,borderColor:on?C.primary:C.border,backgroundColor:on?C.selBg:'transparent'}}><Text style={{color:on?C.accent:C.muted,fontWeight:'700',fontSize:11}}>{label}</Text></PressableScale>;
   const row=(label:string,value:string,color:string=C.text)=><View key={label} style={{flexDirection:'row',justifyContent:'space-between',marginTop:4}}><Text style={s.muted}>{label}</Text><Text style={{color,fontWeight:'800',fontSize:12}}>{value}</Text></View>;
 
   return <View style={{marginTop:14}}>
-    <Text style={s.section}>MANUAL DEMO ORDER</Text>
+    <SectionTitle>MANUAL DEMO ORDER</SectionTitle>
     <View style={s.panel}>
-      <Text style={{color:C.text,fontWeight:'900',fontSize:14}}>{chartSymbol.replace('USDT','')} / USDT · {chartVenue}</Text>
+      <Text style={{color:C.text,fontWeight:'700',fontSize:14}}>{chartSymbol.replace('USDT','')} / USDT · {chartVenue}</Text>
       <Text style={s.muted}>{entry>0?'Market reference '+formatPrice(entry):'No fresh price for this pair yet. Open it on the Markets tab so the feed starts.'} · change the pair on the Markets chart.</Text>
       <View style={{flexDirection:'row',gap:8,marginTop:10}}>
         {chip('BUY / LONG',side==='BUY',()=>setSide('BUY'),'b')}{chip('SELL / SHORT',side==='SELL',()=>setSide('SELL'),'s')}

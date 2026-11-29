@@ -1,8 +1,9 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {Text,TextInput,View} from 'react-native';
 import {C} from './theme';
+import {sentenceCase} from './text';
 import {s} from './styles';
-import {Button} from './components';
+import {Button,NoticeTitle,SectionTitle} from './components';
 import {PressableScale} from './ui';
 import type {Api} from './types';
 import {groupKeys,type KeyStatus,type KeysResponse} from './keys';
@@ -28,12 +29,12 @@ export function KeysPanel({api}:{api:Api}){
   }
 
   return <View style={{marginTop:14}}>
-    <Text style={s.section}>API KEYS & INTEGRATIONS</Text>
+    <SectionTitle>API KEYS & INTEGRATIONS</SectionTitle>
     <Text style={s.muted}>Keys are encrypted on the server and never stored on this phone. Values are write-only: they cannot be read back. Use trade-only, no-withdrawal, IP-restricted keys for exchanges.</Text>
-    {!data.encryptionConfigured?<View style={s.notice}><Text style={{color:C.amber,fontWeight:'900',fontSize:11}}>ONE-TIME SERVER SETUP NEEDED</Text><Text style={s.muted}>Add a Cloudflare Worker secret named SECRETS_ENCRYPTION_KEY (32+ random characters) to save API keys here. AI settings can be changed without it.</Text></View>:null}
+    {!data.encryptionConfigured?<View style={s.notice}><NoticeTitle color={C.amber}>ONE-TIME SERVER SETUP NEEDED</NoticeTitle><Text style={s.muted}>Add a Cloudflare Worker secret named SECRETS_ENCRYPTION_KEY (32+ random characters) to save API keys here. AI settings can be changed without it.</Text></View>:null}
     {msg?<Text style={[s.muted,{color:C.text,marginVertical:6}]} accessibilityLiveRegion="polite">{msg}</Text>:null}
     {groupKeys(data.keys).map(g=><View key={g.group} style={{marginTop:10}}>
-      <Text style={{color:C.green,fontSize:10,fontWeight:'900',letterSpacing:1}}>{g.group.toUpperCase()}</Text>
+      <Text style={{color:C.accent,fontSize:13,fontWeight:'600'}}>{g.group}</Text>
       {g.items.map(k=>{
         const status=k.configured?(k.source==='app'?'SET IN APP':'SET IN CLOUDFLARE'):'NOT SET';
         const isOpen=open===k.name;
@@ -43,7 +44,7 @@ export function KeysPanel({api}:{api:Api}){
             <View style={{flexDirection:'row',justifyContent:'space-between',alignItems:'center'}}>
               <View style={{flex:1}}><Text style={{color:C.text,fontWeight:'800',fontSize:13}}>{k.label}</Text>
                 <Text style={s.muted}>{k.kind==='setting'&&k.value?k.value:k.hint??''}</Text></View>
-              <Text style={{color:k.configured?C.green:C.muted,fontSize:10,fontWeight:'900'}}>{status}</Text>
+              <Text style={{color:k.configured?C.accent:C.muted,fontSize:12,fontWeight:'700'}}>{status}</Text>
             </View>
           </PressableScale>
           {isOpen?<View style={{marginTop:8}}>
