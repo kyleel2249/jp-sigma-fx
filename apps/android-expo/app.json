@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "JP SIGMA FX",
+    "slug": "jp-sigma-fx",
+    "android": {
+      "package": "com.jpsigmafx.app"
+    },
+    "extra": {
+      "firebaseProjectId": "jp-sigma-fx",
+      "workerName": "jp-sigma-fx-api"
+    }
+  }
+}

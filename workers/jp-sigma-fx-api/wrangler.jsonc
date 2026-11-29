@@ -1,0 +1,9 @@
+{
+  "name": "jp-sigma-fx-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-01",
+  "vars": {
+    "FIREBASE_PROJECT_ID": "jp-sigma-fx",
+    "LIVE_EXECUTION_ENABLED": "false"
+  }
+}
