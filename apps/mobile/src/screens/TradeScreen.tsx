@@ -4,10 +4,11 @@ import {C} from '../theme';
 import {s} from '../styles';
 import {Button} from '../components';
 import {trimScaled,accountModeIsLive} from '../format';
+import {BacktestPanel} from '../BacktestPanel';
 import type {AppCtx} from '../types';
 
 export function TradeScreen({ctx}:{ctx:AppCtx}){
- const{action,agentCycle,api,busy,controls,global,liveStatus,market,positions,setAgentCycle}=ctx;
+ const{action,agentCycle,api,busy,chartInterval,chartSymbol,chartVenue,controls,global,liveStatus,market,positions,setAgentCycle}=ctx;
  return <>
  <Text style={s.section}>ACCOUNT MODE · DEMO & LIVE</Text><View style={s.panel}>
  <View style={s.row}><Text style={s.label}>DEMO</Text><Text style={s.status}>ACTIVE · SIMULATED ORDERS</Text></View>
@@ -41,5 +42,6 @@ export function TradeScreen({ctx}:{ctx:AppCtx}){
  <Text style={s.section}>STRATEGY AGENTS</Text><View style={s.panel}>{controls?.strategies?.map(st=><View key={st.strategy_id} style={s.control}><View style={s.copy}><Text style={s.label}>{st.strategy_id.toUpperCase().replace('-',' ')}</Text><Text style={s.muted}>{st.implemented?'Available':'Not yet implemented'}</Text></View><Switch value={st.enabled} disabled={!st.implemented||busy||Boolean(global?.emergency_stop)} onValueChange={v=>void action(()=>api('/v1/controls/strategies/'+st.strategy_id,'PUT',{enabled:v}))} trackColor={{true:'#197A5B'}}/></View>)}</View>
  <Text style={s.section}>OPEN DEMO POSITIONS</Text><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {trimScaled(p.quantity_i)} · Entry {trimScaled(p.entry_price_i)} · Stop {trimScaled(p.stop_price_i)}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
  
+ <BacktestPanel api={api} venue={chartVenue} symbol={chartSymbol} interval={chartInterval}/>
  </>;
 }

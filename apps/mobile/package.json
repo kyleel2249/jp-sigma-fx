@@ -7,7 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/chartMath.test.ts src/apiClient.test.ts src/validation.test.ts src/keys.test.ts"
+    "test": "tsx --test src/chartMath.test.ts src/apiClient.test.ts src/validation.test.ts src/keys.test.ts src/indicators.test.ts src/cache.test.ts src/levels.test.ts src/updates.test.ts src/spark.test.ts src/stats.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -16,7 +16,8 @@
     "firebase": "^12.5.0",
     "react": "19.1.0",
     "react-native": "0.81.5",
-    "react-native-safe-area-context": "~5.6.0"
+    "react-native-safe-area-context": "~5.6.0",
+    "react-native-svg": "15.12.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

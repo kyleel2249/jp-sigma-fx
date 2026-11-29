@@ -1,4 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {candleCacheKey,isCandleArray} from './cache';
+import {readCache,writeCache} from './storage';
 import {BITGET_WS_URL,MAX_CANDLES,binanceStreamUrl,bitgetSubscribeMessage,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,toCandle,type ApiCandle,type Candle,type IntervalId,type Venue} from './chartMath';
 
 export type FeedState='connecting'|'live'|'polling'|'error';
@@ -15,6 +17,8 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
   const[error,setError]=useState('');
   const[updatedAt,setUpdatedAt]=useState<number|null>(null);
   const[nonce,setNonce]=useState(0);
+  const[cachedAt,setCachedAt]=useState<number|null>(null);
+  const lastSave=useRef(0);
   const apiRef=useRef(api);apiRef.current=api;
   const refresh=useCallback(()=>setNonce(n=>n+1),[]);
 
@@ -24,7 +28,10 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
     let socket:WebSocket|null=null;
     let pollTimer:ReturnType<typeof setInterval>|null=null,pingTimer:ReturnType<typeof setInterval>|null=null;
     let retryTimer:ReturnType<typeof setTimeout>|null=null,watchdog:ReturnType<typeof setTimeout>|null=null;
-    setCandles([]);setState('connecting');setError('');
+    setCandles([]);setState('connecting');setError('');setCachedAt(null);
+    let fresh=false;
+    // Show the last saved candles instantly (and when offline) until live data arrives.
+    void readCache(candleCacheKey(venue,symbol,interval),isCandleArray).then(entry=>{if(entry&&!cancelled&&!fresh){setCandles(entry.data);setCachedAt(entry.savedAt)}});
 
     const loadRest=async():Promise<boolean>=>{
       try{
@@ -32,7 +39,7 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
         if(cancelled)return false;
         const parsed=(res.candles??[]).map(toCandle).filter((c):c is Candle=>c!==null);
         if(parsed.length<2)throw new Error('No candle data returned');
-        setCandles(parsed);setUpdatedAt(Date.now());setError('');
+        fresh=true;setCachedAt(null);setCandles(parsed);setUpdatedAt(Date.now());setError('');
         return true;
       }catch(e){
         if(!cancelled)setError(e instanceof Error?e.message:'Candle feed unavailable');
@@ -65,6 +72,7 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
         try{msg=JSON.parse(event.data)}catch{return}
         const incoming=venue==='BINANCE'?[parseBinanceKline(msg)].filter((c):c is Candle=>c!==null):parseBitgetMessage(msg,symbol,interval);
         if(!incoming.length)return;
+        fresh=true;setCachedAt(null);
         if(!received){received=true;retries=0;stopPolling();setState('live');setError('')}
         setCandles(prev=>incoming.reduce((acc,c)=>mergeCandle(acc,c),prev));
         setUpdatedAt(Date.now());
@@ -89,5 +97,12 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
     };
   },[venue,symbol,interval,enabled,nonce]);
 
-  return{candles,state,error,updatedAt,refresh};
+  // Persist fresh candles (at most every 15s) so the chart still has data offline.
+  useEffect(()=>{
+    if(cachedAt!==null||candles.length<2||Date.now()-lastSave.current<15_000)return;
+    lastSave.current=Date.now();
+    void writeCache(candleCacheKey(venue,symbol,interval),candles);
+  },[candles,cachedAt,venue,symbol,interval]);
+
+  return{candles,state,error,updatedAt,refresh,cachedAt};
 }

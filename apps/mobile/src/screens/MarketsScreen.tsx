@@ -1,17 +1,26 @@
 import React from 'react';
-import {Pressable,Text,TextInput,View} from 'react-native';
+import {Alert,Pressable,Text,TextInput,View} from 'react-native';
 import {C} from '../theme';
 import {s} from '../styles';
 import {PressableScale} from '../ui';
 import {Button} from '../components';
 import {LiveChart} from '../LiveChart';
+import {findPosition,levelsForPosition,checkMove,priceString} from '../levels';
+import {formatPrice} from '../chartMath';
 import type {AppCtx} from '../types';
 
 export function MarketsScreen({ctx}:{ctx:AppCtx}){
- const{action,api,busy,chartInterval,chartPairs,chartSymbol,chartVenue,market,marketInstruments,marketSearch,marketSelected,marketVenue,scrollRef,setChartInterval,setChartSymbol,setChartVenue,setMarketSearch,setMarketSelected,setMarketVenue,visibleMarkets,watchlist}=ctx;
+ const{action,api,busy,chartInterval,chartPairs,chartSymbol,chartVenue,market,marketInstruments,marketSearch,marketSelected,marketVenue,positions,scrollRef,setChartInterval,setChartSymbol,setChartVenue,setMarketSearch,setMarketSelected,setMarketVenue,visibleMarkets,watchlist}=ctx;
+ const pos=findPosition(positions,chartVenue,chartSymbol);
+ const moveLevel=(key:'stop'|'tp',price:number)=>{
+  if(!pos)return;
+  const label=key==='stop'?'stop-loss':'take-profit',problem=checkMove(pos,key,price);
+  if(problem){Alert.alert('Cannot move '+label,problem);return}
+  Alert.alert('Move '+label+'?','Set the '+label+' for '+pos.symbol+' to '+formatPrice(price)+'? This is a Demo position.',[{text:'Cancel',style:'cancel'},{text:'Confirm',onPress:()=>void action(()=>api('/v1/demo/positions/'+pos.id+'/levels','PATCH',key==='stop'?{stopPrice:priceString(price)}:{takeProfitPrice:priceString(price)}))}]);
+ };
  return <>
  <Text style={s.section}>LIVE CHART</Text>
- <View style={s.chartWrap}><View style={s.chipRow}>{chartPairs.map(pr=>{const on=pr.venue===chartVenue&&pr.symbol===chartSymbol;return <PressableScale key={pr.venue+'-'+pr.symbol} accessibilityRole="button" accessibilityState={{selected:on}} onPress={()=>{setChartVenue(pr.venue);setChartSymbol(pr.symbol)}} style={[s.pairChip,on&&s.pairChipActive]}><Text style={[s.pairChipText,on&&{color:C.green}]}>{pr.symbol.replace('USDT','')} · {pr.venue.slice(0,3)}</Text></PressableScale>})}</View><LiveChart api={api} venue={chartVenue} symbol={chartSymbol} interval={chartInterval} onIntervalChange={setChartInterval}/></View>
+ <View style={s.chartWrap}><View style={s.chipRow}>{chartPairs.map(pr=>{const on=pr.venue===chartVenue&&pr.symbol===chartSymbol;return <PressableScale key={pr.venue+'-'+pr.symbol} accessibilityRole="button" accessibilityState={{selected:on}} onPress={()=>{setChartVenue(pr.venue);setChartSymbol(pr.symbol)}} style={[s.pairChip,on&&s.pairChipActive]}><Text style={[s.pairChipText,on&&{color:C.green}]}>{pr.symbol.replace('USDT','')} · {pr.venue.slice(0,3)}</Text></PressableScale>})}</View><LiveChart levels={levelsForPosition(pos)} onLevelChange={pos?moveLevel:undefined} api={api} venue={chartVenue} symbol={chartSymbol} interval={chartInterval} onIntervalChange={setChartInterval}/></View>
  <Text style={s.section}>MARKET DATA & SERVICES</Text><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
  <Text style={s.section}>ALL PERPETUAL FUTURES MARKETS</Text><View style={s.panel}>
   <Text style={s.muted}>Synced active USDT-margined perpetual contracts from both exchanges. Search and select any pair, then add it to your market-data watchlist.</Text>

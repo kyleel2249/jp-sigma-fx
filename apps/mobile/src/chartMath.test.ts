@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bitgetChannel,bitgetGranularity,bitgetSubscribeMessage,binanceStreamUrl,changePercent,formatPrice,gridPrices,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,priceScale,priceToY,sma,toCandle,type Candle} from './chartMath';
+import {MAX_CANDLES,bitgetChannel,bitgetGranularity,bitgetSubscribeMessage,binanceStreamUrl,changePercent,formatPrice,gridPrices,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,priceScale,priceToY,sma,yToPrice,nearestLevel,clampWindow,toCandle,type Candle} from './chartMath';
 
 const c=(time:number,o:number,h:number,l:number,cl:number,v=1):Candle=>({time,open:o,high:h,low:l,close:cl,volume:v});
 
@@ -18,9 +18,9 @@ test('mergeCandle appends, replaces the forming candle, patches older ones and c
   assert.equal(replaced.length,2);assert.equal(replaced[1]!.close,4);
   assert.equal(mergeCandle(base,c(0,1,1,1,1)),base,'unknown older candle ignored');
   assert.equal(mergeCandle(base,c(1,1,9,1,9))[0]!.high,9);
-  const long=Array.from({length:60},(_,i)=>c(i+1,1,1,1,1));
-  const next=mergeCandle(long,c(61,1,1,1,1));
-  assert.equal(next.length,60);assert.equal(next[0]!.time,2);
+  const long=Array.from({length:MAX_CANDLES},(_,i)=>c(i+1,1,1,1,1));
+  const next=mergeCandle(long,c(MAX_CANDLES+1,1,1,1,1));
+  assert.equal(next.length,MAX_CANDLES);assert.equal(next[0]!.time,2);
 });
 
 test('price scale, y mapping and grid stay inside the plot',()=>{
@@ -76,4 +76,24 @@ test('sma returns null until the window is full and then the rolling mean',()=>{
   assert.deepEqual(sma(list,3),[null,null,2,3,4]);
   assert.deepEqual(sma(list,0),[null,null,null,null,null]);
   assert.deepEqual(sma([],3),[]);
+});
+
+test('yToPrice inverts priceToY',()=>{
+  const sc={min:90,max:110};
+  for(const p of [90,95,100,109.5])assert.ok(Math.abs(yToPrice(priceToY(p,sc,200),sc,200)-p)<1e-9);
+});
+test('nearestLevel picks the closest line inside the tolerance',()=>{
+  const lv=[{key:'stop' as const,y:100},{key:'tp' as const,y:110},{key:'entry' as const,y:140}];
+  assert.equal(nearestLevel(104,lv),'stop');
+  assert.equal(nearestLevel(109,lv),'tp');
+  assert.equal(nearestLevel(125,lv,10),null);
+  assert.equal(nearestLevel(0,[]),null);
+});
+test('clampWindow keeps the visible range and pan inside the data',()=>{
+  assert.deepEqual(clampWindow(100,60,0),{visible:60,panBack:0});
+  assert.deepEqual(clampWindow(100,500,0),{visible:100,panBack:0});
+  assert.deepEqual(clampWindow(100,5,0),{visible:20,panBack:0});
+  assert.deepEqual(clampWindow(100,60,999),{visible:60,panBack:40});
+  assert.deepEqual(clampWindow(100,60,-5),{visible:60,panBack:0});
+  assert.deepEqual(clampWindow(30,60,5),{visible:30,panBack:0});
 });

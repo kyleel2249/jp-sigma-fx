@@ -1,41 +1,86 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Animated,Easing,StyleSheet,Text,View,type LayoutChangeEvent} from 'react-native';
+import {Animated,Easing,StyleSheet,Text,View,type GestureResponderEvent,type LayoutChangeEvent} from 'react-native';
+import Svg,{Circle,Line,Path,Rect,Text as SvgText} from 'react-native-svg';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {C} from './theme';
 import {PressableScale} from './ui';
-import {INTERVALS,MAX_CANDLES,changePercent,formatClock,formatPrice,formatVolume,gridPrices,priceScale,priceToY,sma,type IntervalId,type Venue} from './chartMath';
+import {DEFAULT_VISIBLE,INTERVALS,changePercent,clampWindow,formatClock,formatPrice,formatVolume,gridPrices,nearestLevel,priceScale,priceToY,sma,yToPrice,type IntervalId,type Venue} from './chartMath';
+import {bollinger,emaCloses,macd,rsi,seriesRange,vwap,type Series} from './indicators';
+import {bandPath,rectsPath,seriesPath} from './spark';
+import {ageLabel} from './cache';
+import type {ChartLevel} from './levels';
 import {useLiveCandles,type FeedState} from './useLiveCandles';
 
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
-type Props={api:Api;venue:Venue;symbol:string;interval:IntervalId;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void};
+type Props={api:Api;venue:Venue;symbol:string;interval:IntervalId;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void;
+  levels?:ChartLevel[];onLevelChange?:((key:'stop'|'tp',price:number)=>void)|undefined};
+type IndicatorId='ma'|'ema'|'bb'|'vwap'|'rsi'|'macd';
 
-const MA_PERIOD=20;
+const INDICATORS:Array<{id:IndicatorId;label:string;color:string}>=[
+  {id:'ma',label:'MA20',color:C.amber},{id:'ema',label:'EMA20',color:'#4DA3FF'},{id:'bb',label:'BB',color:'#B28DFF'},
+  {id:'vwap',label:'VWAP',color:'#FF8AD8'},{id:'rsi',label:'RSI',color:'#B28DFF'},{id:'macd',label:'MACD',color:'#4DA3FF'},
+];
+const PREF_KEY='prefs:chart-indicators';
+const DEFAULT_ON:IndicatorId[]=['ma'];
 const STATE_META:Record<FeedState,{label:string;color:string}>={
   live:{label:'LIVE · STREAMING',color:C.green},
   polling:{label:'DELAYED · REFRESH EVERY 15s',color:C.amber},
   connecting:{label:'CONNECTING…',color:C.muted},
   error:{label:'FEED UNAVAILABLE',color:C.red},
 };
+const LEVEL_META:Record<ChartLevel['key'],{tag:string;color:string}>={entry:{tag:'ENTRY',color:C.muted},stop:{tag:'SL',color:C.red},tp:{tag:'TP',color:C.green}};
+const SUB_H=56,GAP=6,AXIS=62;
 
-export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=false,onOpen}:Props){
-  const{candles,state,error,updatedAt,refresh}=useLiveCandles(api,venue,symbol,interval,true);
+export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=false,onOpen,levels=[],onLevelChange}:Props){
+  const{candles,state,error,updatedAt,refresh,cachedAt}=useLiveCandles(api,venue,symbol,interval,true);
   const[width,setWidth]=useState(0);
   const[cursor,setCursor]=useState<number|null>(null);
   const[flashUp,setFlashUp]=useState(true);
-  const[showMa,setShowMa]=useState(true);
+  const[active,setActive]=useState<IndicatorId[]>(DEFAULT_ON);
+  const[visibleN,setVisibleN]=useState(DEFAULT_VISIBLE),[panBack,setPanBack]=useState(0);
+  const[drag,setDrag]=useState<{key:'stop'|'tp';price:number}|null>(null);
   const pulse=useRef(new Animated.Value(0.35)).current;
   const flash=useRef(new Animated.Value(0)).current;
   const prevClose=useRef<number|null>(null);
 
-  const H=compact?110:230,VOL=compact?0:44,TIME=compact?0:18,AXIS=compact?0:62;
-  const plotW=Math.max(0,width-AXIS);
-  const n=candles.length,last=n?candles[n-1]!:null;
-  const slot=plotW/MAX_CANDLES,offset=(MAX_CANDLES-n)*slot;
-  const scale=useMemo(()=>priceScale(candles),[candles]);
-  const ma=useMemo(()=>sma(candles,MA_PERIOD),[candles]);
-  const maxVol=useMemo(()=>candles.reduce((m,c)=>Math.max(m,c.volume),0),[candles]);
-  const shown=cursor!==null&&candles[cursor]?candles[cursor]!:last;
+  useEffect(()=>{AsyncStorage.getItem(PREF_KEY).then(v=>{if(v){const p=JSON.parse(v) as IndicatorId[];if(Array.isArray(p))setActive(p.filter(x=>INDICATORS.some(i=>i.id===x)))}}).catch(()=>undefined)},[]);
+  const toggle=(id:IndicatorId)=>setActive(a=>{const next=a.includes(id)?a.filter(x=>x!==id):[...a,id];AsyncStorage.setItem(PREF_KEY,JSON.stringify(next)).catch(()=>undefined);return next});
+  const on=(id:IndicatorId)=>!compact&&active.includes(id);
+
+  const win=clampWindow(candles.length,visibleN,panBack);
+  const end=candles.length-win.panBack,start=Math.max(0,end-win.visible);
+  const view=useMemo(()=>candles.slice(start,end),[candles,start,end]);
+  const n=view.length,last=candles.length?candles[candles.length-1]!:null;
+  const ind=useMemo(()=>({ma:sma(candles,20) as Series,ema:emaCloses(candles,20),bb:bollinger(candles),vwap:vwap(candles),rsi:rsi(candles),macd:macd(candles)}),[candles]);
+
+  const panes=(['rsi','macd'] as const).filter(p=>on(p));
+  const PRICE_H=compact?110:230,VOL_H=compact?0:40,TIME_H=compact?0:18;
+  const totalH=PRICE_H+VOL_H+panes.length*(SUB_H+GAP)+TIME_H;
+  const axisW=compact?0:AXIS,plotW=Math.max(0,width-axisW);
+  const slot=plotW/Math.max(1,win.visible),offset=(win.visible-n)*slot;
+  const xAt=(i:number)=>offset+i*slot+slot/2;
+
+  const levelsEff=levels.map(l=>drag&&drag.key===l.key?{...l,price:drag.price}:l);
+  const scale=useMemo(()=>{
+    let lo=Infinity,hi=-Infinity;
+    for(const c of view){if(c.low<lo)lo=c.low;if(c.high>hi)hi=c.high}
+    const extend=(series:Series[])=>{const r=seriesRange(series,start,end);if(r){lo=Math.min(lo,r.min);hi=Math.max(hi,r.max)}};
+    if(!compact){
+      const s:Series[]=[];if(active.includes('ma'))s.push(ind.ma);if(active.includes('ema'))s.push(ind.ema);
+      if(active.includes('bb'))s.push(ind.bb.upper,ind.bb.lower);if(active.includes('vwap'))s.push(ind.vwap);
+      extend(s);
+      const span=hi-lo||1;
+      for(const l of levelsEff)if(l.price>lo-span*0.4&&l.price<hi+span*0.4){lo=Math.min(lo,l.price);hi=Math.max(hi,l.price)}
+    }
+    if(!Number.isFinite(lo))return priceScale([]);
+    return priceScale([{time:0,open:lo,high:hi,low:lo,close:hi,volume:0}]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[view,start,end,ind,active,compact,levels,drag]);
+  const yP=(p:number)=>priceToY(p,scale,PRICE_H);
+  const maxVol=useMemo(()=>view.reduce((m,c)=>Math.max(m,c.volume),0),[view]);
+  const shown=cursor!==null&&view[cursor]?view[cursor]!:last;
   const change=changePercent(candles);
-  const meta=STATE_META[state];
+  const meta=cachedAt!==null?{label:'OFFLINE · SAVED CANDLES · '+ageLabel(Date.now()-cachedAt).toUpperCase(),color:C.amber}:STATE_META[state];
 
   useEffect(()=>{
     const loop=Animated.loop(Animated.sequence([
@@ -44,7 +89,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
     ]));
     loop.start();return()=>loop.stop();
   },[pulse]);
-  useEffect(()=>{prevClose.current=null;setCursor(null)},[venue,symbol,interval]);
+  useEffect(()=>{prevClose.current=null;setCursor(null);setDrag(null);setVisibleN(DEFAULT_VISIBLE);setPanBack(0)},[venue,symbol,interval]);
   useEffect(()=>{
     const close=last?.close;
     if(close==null)return;
@@ -52,25 +97,72 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
     if(prev!=null&&close!==prev){setFlashUp(close>prev);flash.setValue(1);Animated.timing(flash,{toValue:0,duration:700,useNativeDriver:false}).start()}
     prevClose.current=close;
   },[last?.close,flash]);
-
   const flashColor=flash.interpolate({inputRange:[0,1],outputRange:[C.text,flashUp?C.green:C.red]});
-  const pick=(x:number)=>{if(!n||slot<=0)return;setCursor(Math.max(0,Math.min(n-1,Math.floor((x-offset)/slot))))};
-  const responder=compact?{}:{
-    onStartShouldSetResponder:()=>true,
-    onResponderGrant:(e:{nativeEvent:{locationX:number}})=>pick(e.nativeEvent.locationX),
-    onResponderMove:(e:{nativeEvent:{locationX:number}})=>pick(e.nativeEvent.locationX),
-    onResponderRelease:()=>setCursor(null),
-    onResponderTerminate:()=>setCursor(null),
+
+  // ---- gestures: 1 finger = crosshair (or drag an SL/TP line), 2 fingers = pinch zoom + pan
+  const mode=useRef<'none'|'cross'|'drag'|'pinch'>('none');
+  const dragKey=useRef<'stop'|'tp'|null>(null),dragPrice=useRef(0);
+  const pinch=useRef<{dist:number;mid:number;visible:number;pan:number}|null>(null);
+  type T={pageX:number;pageY:number;locationX:number;locationY:number};
+  const touches=(e:GestureResponderEvent)=>e.nativeEvent.touches as unknown as T[];
+  const pickIndex=(x:number)=>{if(!n||slot<=0)return;setCursor(Math.max(0,Math.min(n-1,Math.floor((x-offset)/slot))))};
+  const onGrant=(e:GestureResponderEvent)=>{
+    const t=touches(e);
+    if(t.length>=2){startPinch(t);return}
+    const first=t[0];if(!first)return;
+    const editable=onLevelChange?levelsEff.filter(l=>l.key==='stop'||l.key==='tp').map(l=>({key:l.key as 'stop'|'tp',y:yP(l.price)})):[];
+    const hit=first.locationY<=PRICE_H?nearestLevel(first.locationY,editable,22):null;
+    if(hit){mode.current='drag';dragKey.current=hit;dragPrice.current=levelsEff.find(l=>l.key===hit)!.price;setDrag({key:hit,price:dragPrice.current})}
+    else{mode.current='cross';pickIndex(first.locationX)}
   };
+  const startPinch=(t:T[])=>{
+    mode.current='pinch';setCursor(null);setDrag(null);
+    pinch.current={dist:Math.hypot(t[0]!.pageX-t[1]!.pageX,t[0]!.pageY-t[1]!.pageY)||1,mid:(t[0]!.pageX+t[1]!.pageX)/2,visible:win.visible,pan:win.panBack};
+  };
+  const onMove=(e:GestureResponderEvent)=>{
+    const t=touches(e);
+    if(t.length>=2){
+      if(mode.current!=='pinch'||!pinch.current){startPinch(t);return}
+      const p=pinch.current,dist=Math.hypot(t[0]!.pageX-t[1]!.pageX,t[0]!.pageY-t[1]!.pageY)||1,mid=(t[0]!.pageX+t[1]!.pageX)/2;
+      const next=clampWindow(candles.length,p.visible*(p.dist/dist),p.pan+(slot>0?(mid-p.mid)/slot:0));
+      setVisibleN(next.visible);setPanBack(next.panBack);return;
+    }
+    const first=t[0];if(!first)return;
+    if(mode.current==='drag'&&dragKey.current){
+      const price=Math.max(scale.min,Math.min(scale.max,yToPrice(Math.max(0,Math.min(PRICE_H,first.locationY)),scale,PRICE_H)));
+      dragPrice.current=price;setDrag({key:dragKey.current,price});
+    }else if(mode.current==='cross')pickIndex(first.locationX);
+  };
+  const onRelease=()=>{
+    if(mode.current==='drag'&&dragKey.current){const key=dragKey.current,price=dragPrice.current;onLevelChange?.(key,price)}
+    mode.current='none';dragKey.current=null;pinch.current=null;setDrag(null);setCursor(null);
+  };
+  const responder=compact?{}:{
+    onStartShouldSetResponder:()=>true,onResponderGrant:onGrant,onResponderMove:onMove,onResponderRelease:onRelease,onResponderTerminate:onRelease,
+    onResponderTerminationRequest:()=>mode.current==='none'||mode.current==='cross',
+  };
+  const zoomed=win.visible!==DEFAULT_VISIBLE||win.panBack>0;
+
   const lastColor=last&&last.close>=last.open?C.green:C.red;
-  const yLast=last?priceToY(last.close,scale,H):0;
+  const yLast=last?yP(last.close):0;
+  const upW:{x:number;y:number;w:number;h:number}[]=[],dnW:typeof upW=[],upB:typeof upW=[],dnB:typeof upW=[],upV:typeof upW=[],dnV:typeof upW=[];
+  let wickUp='',wickDn='';
+  view.forEach((c,i)=>{
+    const up=c.close>=c.open,cx=xAt(i),yH=yP(c.high),yL=yP(c.low),yO=yP(c.open),yC=yP(c.close),bw=Math.max(1,slot*0.64);
+    const wick='M'+cx.toFixed(1)+' '+yH.toFixed(1)+'V'+Math.max(yL,yH+1).toFixed(1);
+    if(up)wickUp+=wick;else wickDn+=wick;
+    (up?upB:dnB).push({x:cx-bw/2,y:Math.min(yO,yC),w:bw,h:Math.max(1.5,Math.abs(yO-yC))});
+    if(!compact){const h=maxVol>0?Math.max(1,(c.volume/maxVol)*(VOL_H-4)):1;(up?upV:dnV).push({x:cx-bw/2,y:PRICE_H+2+(VOL_H-4-h)+2,w:bw,h})}
+  });
+  const slice=(s:Series)=>s.slice(start,end);
+  const yTop=(i:number)=>PRICE_H+VOL_H+GAP+i*(SUB_H+GAP);
 
   const card=(
     <View style={st.card} accessibilityLabel={'Live candlestick chart '+symbol+' '+(last?formatPrice(last.close):'loading')}>
       <View style={st.head}>
         <View style={{flex:1,minWidth:0}}>
           <View style={st.titleRow}>
-            <Animated.View style={[st.dot,{backgroundColor:meta.color,opacity:state==='live'?pulse:1}]}/>
+            <Animated.View style={[st.dot,{backgroundColor:meta.color,opacity:state==='live'&&cachedAt===null?pulse:1}]}/>
             <Text style={st.pair} numberOfLines={1}>{symbol.replace('USDT','')}<Text style={st.quote}> / USDT PERP · {venue}</Text></Text>
           </View>
           <Text style={[st.state,{color:meta.color}]}>{meta.label}</Text>
@@ -81,49 +173,83 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
         </View>
       </View>
       {!compact&&shown?<Text style={st.ohlc}>O {formatPrice(shown.open)}  H {formatPrice(shown.high)}  L {formatPrice(shown.low)}  C {formatPrice(shown.close)}  ·  VOL {formatVolume(shown.volume)}  ·  {formatClock(shown.time,interval)}</Text>:null}
-      <View onLayout={(e:LayoutChangeEvent)=>setWidth(e.nativeEvent.layout.width)} style={{height:H+VOL+TIME,marginTop:8}} {...responder}>
+      <View onLayout={(e:LayoutChangeEvent)=>setWidth(e.nativeEvent.layout.width)} style={{height:totalH,marginTop:8}} {...responder}>
         {width>0&&n>0?<View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          {gridPrices(scale,compact?2:3).map(p=>{const y=priceToY(p,scale,H);return <View key={'g'+p} style={{position:'absolute',left:0,top:y,width:plotW,height:StyleSheet.hairlineWidth,backgroundColor:C.border}}>
-            {!compact?<Text style={[st.axis,{left:plotW+6}]}>{formatPrice(p)}</Text>:null}
-          </View>})}
-          {candles.map((c,i)=>{
-            const up=c.close>=c.open,col=up?C.green:C.red,cx=offset+i*slot+slot/2;
-            const yH=priceToY(c.high,scale,H),yL=priceToY(c.low,scale,H),yO=priceToY(c.open,scale,H),yC=priceToY(c.close,scale,H);
-            const bw=Math.max(1,slot*0.64);
-            return <React.Fragment key={c.time}>
-              <View style={{position:'absolute',left:cx-0.5,top:yH,width:1,height:Math.max(1,yL-yH),backgroundColor:col}}/>
-              <View style={{position:'absolute',left:cx-bw/2,top:Math.min(yO,yC),width:bw,height:Math.max(1.5,Math.abs(yO-yC)),backgroundColor:col,borderRadius:1}}/>
-            </React.Fragment>;
-          })}
-          {!compact&&showMa?ma.map((v,i)=>{
-            const prev=i>0?ma[i-1]:null;
-            if(v==null||prev==null)return null;
-            const x1=offset+(i-1)*slot+slot/2,x2=offset+i*slot+slot/2,y1=priceToY(prev,scale,H),y2=priceToY(v,scale,H);
-            const len=Math.hypot(x2-x1,y2-y1);
-            return <View key={'m'+candles[i]!.time} style={{position:'absolute',left:(x1+x2)/2-len/2,top:(y1+y2)/2-0.75,width:len,height:1.5,backgroundColor:C.amber,transform:[{rotate:Math.atan2(y2-y1,x2-x1)+'rad'}]}}/>;
-          }):null}
-          {last?<>
-            <View style={{position:'absolute',left:0,top:yLast,width:plotW,height:1,backgroundColor:lastColor,opacity:0.55}}/>
-            {!compact?<View style={[st.tag,{left:plotW+2,top:yLast-9,backgroundColor:lastColor}]}><Text style={st.tagText}>{formatPrice(last.close)}</Text></View>:null}
-          </>:null}
-          {!compact?<View style={{position:'absolute',left:0,top:H+2,width:plotW,height:VOL}}>
-            {candles.map((c,i)=>{const h=maxVol>0?Math.max(1,(c.volume/maxVol)*(VOL-4)):1;return <View key={'v'+c.time} style={{position:'absolute',left:offset+i*slot+slot*0.18,bottom:0,width:Math.max(1,slot*0.64),height:h,backgroundColor:c.close>=c.open?C.green:C.red,opacity:0.35}}/>})}
-          </View>:null}
-          {!compact?<>
-            <Text style={[st.time,{left:Math.max(0,offset)}]}>{formatClock(candles[0]!.time,interval)}</Text>
-            <Text style={[st.time,{left:plotW/2-22}]}>{formatClock(candles[Math.floor(n/2)]!.time,interval)}</Text>
-            <Text style={[st.time,{left:plotW-44}]}>{formatClock(candles[n-1]!.time,interval)}</Text>
-          </>:null}
-          {cursor!==null&&candles[cursor]?<>
-            <View style={{position:'absolute',left:offset+cursor*slot+slot/2-0.5,top:0,width:1,height:H+VOL,backgroundColor:C.muted,opacity:0.7}}/>
-            <View style={{position:'absolute',left:0,top:priceToY(candles[cursor]!.close,scale,H),width:plotW,height:StyleSheet.hairlineWidth,backgroundColor:C.muted,opacity:0.7}}/>
-          </>:null}
+          <Svg width={width} height={totalH}>
+            {gridPrices(scale,compact?2:3).map(p=><React.Fragment key={'g'+p}>
+              <Line x1={0} x2={plotW} y1={yP(p)} y2={yP(p)} stroke={C.border} strokeWidth={0.5}/>
+              {!compact?<SvgText x={plotW+6} y={yP(p)+3} fill={C.muted} fontSize={8} fontWeight="700">{formatPrice(p)}</SvgText>:null}
+            </React.Fragment>)}
+            {on('bb')?<>
+              <Path d={bandPath(slice(ind.bb.upper),slice(ind.bb.lower),xAt,yP)} fill="#B28DFF" fillOpacity={0.1}/>
+              <Path d={seriesPath(slice(ind.bb.upper),xAt,yP)} stroke="#B28DFF" strokeWidth={1} fill="none"/>
+              <Path d={seriesPath(slice(ind.bb.lower),xAt,yP)} stroke="#B28DFF" strokeWidth={1} fill="none"/>
+              <Path d={seriesPath(slice(ind.bb.mid),xAt,yP)} stroke="#B28DFF" strokeWidth={0.8} strokeDasharray="3 3" fill="none"/>
+            </>:null}
+            <Path d={wickUp} stroke={C.green} strokeWidth={1} fill="none"/><Path d={wickDn} stroke={C.red} strokeWidth={1} fill="none"/>
+            <Path d={rectsPath(upB)} fill={C.green}/><Path d={rectsPath(dnB)} fill={C.red}/>
+            {on('ma')?<Path d={seriesPath(slice(ind.ma),xAt,yP)} stroke={C.amber} strokeWidth={1.5} fill="none"/>:null}
+            {on('ema')?<Path d={seriesPath(slice(ind.ema),xAt,yP)} stroke="#4DA3FF" strokeWidth={1.5} fill="none"/>:null}
+            {on('vwap')?<Path d={seriesPath(slice(ind.vwap),xAt,yP)} stroke="#FF8AD8" strokeWidth={1.4} strokeDasharray="6 3" fill="none"/>:null}
+            {!compact?levelsEff.map(l=>{
+              const m=LEVEL_META[l.key],y=Math.max(2,Math.min(PRICE_H-2,yP(l.price))),dragging=drag?.key===l.key,editable=!!onLevelChange&&l.key!=='entry';
+              return <React.Fragment key={l.key}>
+                <Line x1={0} x2={plotW} y1={y} y2={y} stroke={m.color} strokeWidth={dragging?2:1.2} strokeDasharray={l.key==='entry'?'2 3':'7 4'}/>
+                <SvgText x={4} y={y-4} fill={m.color} fontSize={9} fontWeight="900">{m.tag+' '+formatPrice(l.price)+(editable&&!dragging?'  ↕':'')}</SvgText>
+                {editable?<Circle cx={plotW-10} cy={y} r={dragging?8:6} fill={m.color} fillOpacity={dragging?0.9:0.55}/>:null}
+              </React.Fragment>;
+            }):null}
+            {last?<>
+              <Line x1={0} x2={plotW} y1={yLast} y2={yLast} stroke={lastColor} strokeOpacity={0.55} strokeWidth={1}/>
+              {!compact?<><Rect x={plotW+2} y={yLast-9} width={58} height={18} rx={4} fill={lastColor}/><SvgText x={plotW+31} y={yLast+3} fill="#06101C" fontSize={8} fontWeight="900" textAnchor="middle">{formatPrice(last.close)}</SvgText></>:null}
+            </>:null}
+            {!compact?<><Path d={rectsPath(upV)} fill={C.green} fillOpacity={0.45}/><Path d={rectsPath(dnV)} fill={C.red} fillOpacity={0.45}/></>:null}
+            {panes.map((p,k)=>{
+              const top=yTop(k);
+              if(p==='rsi'){
+                const r=slice(ind.rsi),yR=(v:number)=>top+SUB_H-(v/100)*SUB_H,lastR=[...r].reverse().find(v=>v!=null);
+                return <React.Fragment key="rsi">
+                  <Rect x={0} y={top} width={plotW} height={SUB_H} fill="none" stroke={C.border} strokeWidth={0.5}/>
+                  <Line x1={0} x2={plotW} y1={yR(70)} y2={yR(70)} stroke={C.red} strokeOpacity={0.5} strokeDasharray="3 3" strokeWidth={0.8}/>
+                  <Line x1={0} x2={plotW} y1={yR(30)} y2={yR(30)} stroke={C.green} strokeOpacity={0.5} strokeDasharray="3 3" strokeWidth={0.8}/>
+                  <Path d={seriesPath(r,xAt,yR)} stroke="#B28DFF" strokeWidth={1.4} fill="none"/>
+                  <SvgText x={4} y={top+10} fill={C.muted} fontSize={8} fontWeight="900">{'RSI 14  '+(lastR!=null?lastR.toFixed(1):'—')}</SvgText>
+                </React.Fragment>;
+              }
+              const m=ind.macd,mm=slice(m.macd),ss=slice(m.signal),hh=slice(m.hist);
+              const rg=seriesRange([mm,ss,hh],0,mm.length),mag=rg?Math.max(Math.abs(rg.min),Math.abs(rg.max))||1:1;
+              const yM=(v:number)=>top+SUB_H/2-(v/mag)*(SUB_H/2-2);
+              const pos:typeof upW=[],neg:typeof upW=[];
+              hh.forEach((v,i)=>{if(v==null)return;const y0=yM(0),y1=yM(v),bw=Math.max(1,slot*0.6);(v>=0?pos:neg).push({x:xAt(i)-bw/2,y:Math.min(y0,y1),w:bw,h:Math.max(0.5,Math.abs(y1-y0))})});
+              const lastM=[...mm].reverse().find(v=>v!=null);
+              return <React.Fragment key="macd">
+                <Rect x={0} y={top} width={plotW} height={SUB_H} fill="none" stroke={C.border} strokeWidth={0.5}/>
+                <Line x1={0} x2={plotW} y1={yM(0)} y2={yM(0)} stroke={C.muted} strokeOpacity={0.5} strokeWidth={0.6}/>
+                <Path d={rectsPath(pos)} fill={C.green} fillOpacity={0.55}/><Path d={rectsPath(neg)} fill={C.red} fillOpacity={0.55}/>
+                <Path d={seriesPath(mm,xAt,yM)} stroke="#4DA3FF" strokeWidth={1.3} fill="none"/>
+                <Path d={seriesPath(ss,xAt,yM)} stroke={C.amber} strokeWidth={1.1} fill="none"/>
+                <SvgText x={4} y={top+10} fill={C.muted} fontSize={8} fontWeight="900">{'MACD 12·26·9  '+(lastM!=null?lastM.toPrecision(3):'—')}</SvgText>
+              </React.Fragment>;
+            })}
+            {!compact?<>
+              <SvgText x={Math.max(0,offset)} y={totalH-4} fill={C.muted} fontSize={8} fontWeight="700">{formatClock(view[0]!.time,interval)}</SvgText>
+              <SvgText x={plotW/2} y={totalH-4} fill={C.muted} fontSize={8} fontWeight="700" textAnchor="middle">{formatClock(view[Math.floor(n/2)]!.time,interval)}</SvgText>
+              <SvgText x={plotW-2} y={totalH-4} fill={C.muted} fontSize={8} fontWeight="700" textAnchor="end">{formatClock(view[n-1]!.time,interval)}</SvgText>
+            </>:null}
+            {cursor!==null&&view[cursor]?<>
+              <Line x1={xAt(cursor)} x2={xAt(cursor)} y1={0} y2={PRICE_H+VOL_H} stroke={C.muted} strokeOpacity={0.7} strokeWidth={1}/>
+              <Line x1={0} x2={plotW} y1={yP(view[cursor]!.close)} y2={yP(view[cursor]!.close)} stroke={C.muted} strokeOpacity={0.7} strokeWidth={0.6}/>
+            </>:null}
+          </Svg>
         </View>:<View style={st.empty}><Text style={st.emptyText}>{state==='error'?(error||'Live candle feed unavailable'):'Loading live candles…'}</Text></View>}
       </View>
       {!compact?<>
-        <View style={st.chips}>{INTERVALS.map(i=><PressableScale key={i} accessibilityRole="button" accessibilityState={{selected:interval===i}} onPress={()=>onIntervalChange?.(i)} style={[st.chip,interval===i&&st.chipActive]}><Text style={[st.chipText,interval===i&&{color:C.green}]}>{i.toUpperCase()}</Text></PressableScale>)}<PressableScale accessibilityRole="button" accessibilityLabel={'Moving average '+MA_PERIOD+(showMa?' on':' off')} accessibilityState={{selected:showMa}} onPress={()=>setShowMa(v=>!v)} style={[st.chip,showMa&&st.chipMa]}><Text style={[st.chipText,showMa&&{color:C.amber}]}>MA{MA_PERIOD}</Text></PressableScale></View>
+        <View style={st.chips}>{INTERVALS.map(i=><PressableScale key={i} accessibilityRole="button" accessibilityState={{selected:interval===i}} onPress={()=>onIntervalChange?.(i)} style={[st.chip,interval===i&&st.chipActive]}><Text style={[st.chipText,interval===i&&{color:C.green}]}>{i.toUpperCase()}</Text></PressableScale>)}</View>
+        <View style={[st.chips,{flexWrap:'wrap'}]}>{INDICATORS.map(i=>{const sel=active.includes(i.id);return <PressableScale key={i.id} accessibilityRole="button" accessibilityLabel={i.label+(sel?' on':' off')} accessibilityState={{selected:sel}} onPress={()=>toggle(i.id)} style={[st.chip,{minWidth:'30%'},sel&&{borderColor:i.color,backgroundColor:'#17203A'}]}><Text style={[st.chipText,sel&&{color:i.color}]}>{i.label}</Text></PressableScale>})}
+          {zoomed?<PressableScale accessibilityRole="button" onPress={()=>{setVisibleN(DEFAULT_VISIBLE);setPanBack(0)}} style={[st.chip,{minWidth:'30%'}]}><Text style={st.chipText}>RESET VIEW</Text></PressableScale>:null}</View>
+        <Text style={st.hint}>Pinch to zoom · two fingers to pan{onLevelChange?' · drag SL / TP lines to edit':''}</Text>
         <View style={st.foot}>
-          <Text style={st.footText}>{updatedAt?'Updated '+new Date(updatedAt).toLocaleTimeString():'Waiting for data'} · public exchange data, read-only</Text>
+          <Text style={st.footText}>{updatedAt?'Updated '+new Date(updatedAt).toLocaleTimeString():cachedAt!==null?'Saved '+ageLabel(Date.now()-cachedAt):'Waiting for data'} · public exchange data, read-only</Text>
           {state==='error'||error?<PressableScale onPress={refresh} style={st.retry}><Text style={st.retryText}>RETRY</Text></PressableScale>:null}
         </View>
         {error&&state!=='live'&&n>0?<Text style={st.err}>{error}</Text>:null}
@@ -139,25 +265,21 @@ const st=StyleSheet.create({
   titleRow:{flexDirection:'row',alignItems:'center',gap:7},
   dot:{width:8,height:8,borderRadius:4},
   pair:{color:C.text,fontSize:14,fontWeight:'900',flexShrink:1},
-  quote:{color:C.muted,fontSize:9,fontWeight:'700'},
-  state:{fontSize:8,fontWeight:'900',letterSpacing:.6,marginTop:4},
+  quote:{color:C.muted,fontSize:10,fontWeight:'700'},
+  state:{fontSize:9,fontWeight:'900',letterSpacing:.6,marginTop:4},
   price:{fontSize:20,fontWeight:'900',fontVariant:['tabular-nums']},
-  change:{fontSize:10,fontWeight:'900',marginTop:2},
-  ohlc:{color:C.muted,fontSize:9,lineHeight:14,marginTop:8,fontVariant:['tabular-nums']},
-  axis:{position:'absolute',top:-7,color:C.muted,fontSize:8,fontWeight:'700',fontVariant:['tabular-nums']},
-  tag:{position:'absolute',width:60,height:18,borderRadius:4,alignItems:'center',justifyContent:'center'},
-  tagText:{color:'#06101C',fontSize:8,fontWeight:'900',fontVariant:['tabular-nums']},
-  time:{position:'absolute',bottom:0,color:C.muted,fontSize:8,fontWeight:'700'},
+  change:{fontSize:11,fontWeight:'900',marginTop:2},
+  ohlc:{color:C.muted,fontSize:10,lineHeight:14,marginTop:8,fontVariant:['tabular-nums']},
   empty:{flex:1,alignItems:'center',justifyContent:'center',padding:12},
   emptyText:{color:C.muted,fontSize:11,textAlign:'center'},
   chips:{flexDirection:'row',gap:6,marginTop:10},
   chip:{flex:1,paddingVertical:8,borderRadius:8,borderWidth:1,borderColor:C.border,alignItems:'center'},
   chipActive:{borderColor:C.green,backgroundColor:'#12382F'},
-  chipMa:{borderColor:C.amber,backgroundColor:'#3A2E14'},
   chipText:{color:C.muted,fontSize:10,fontWeight:'900'},
-  foot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:8},
-  footText:{color:'#65738B',fontSize:8,flexShrink:1},
+  hint:{color:'#65738B',fontSize:9,marginTop:8},
+  foot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:6},
+  footText:{color:'#65738B',fontSize:9,flexShrink:1},
   retry:{paddingHorizontal:12,paddingVertical:6,borderRadius:7,backgroundColor:'#17664F'},
-  retryText:{color:C.text,fontSize:9,fontWeight:'900'},
+  retryText:{color:C.text,fontSize:10,fontWeight:'900'},
   err:{color:C.amber,fontSize:10,marginTop:6},
 });

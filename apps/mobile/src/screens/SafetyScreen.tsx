@@ -3,6 +3,7 @@ import {Text,View} from 'react-native';
 import {C} from '../theme';
 import {s} from '../styles';
 import {KeysPanel} from '../KeysPanel';
+import {AboutPanel} from '../UpdateCheck';
 import type {AppCtx} from '../types';
 
 export function SafetyScreen({ctx}:{ctx:AppCtx}){
@@ -16,5 +17,6 @@ export function SafetyScreen({ctx}:{ctx:AppCtx}){
  <Text style={s.muted}>Risk settings shown here are server-reported values. This screen does not change risk limits or authorize live trading.</Text></View>
  
  <KeysPanel api={api}/>
+ <AboutPanel/>
  </>;
 }

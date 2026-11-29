@@ -12,6 +12,10 @@ import {Button} from './src/components';
 import {request} from './src/apiClient';
 import {AuthScreen} from './src/AuthScreen';
 import {VerifyBanner} from './src/VerifyBanner';
+import {UpdateBanner} from './src/UpdateCheck';
+import {ageLabel,snapshotCacheKey} from './src/cache';
+import {clearCache,readCache,writeCache} from './src/storage';
+import {ApiError} from './src/apiClient';
 import {HomeScreen} from './src/screens/HomeScreen';
 import {TradeScreen} from './src/screens/TradeScreen';
 import {MarketsScreen} from './src/screens/MarketsScreen';
@@ -31,7 +35,8 @@ export default function App(){return <SafeAreaProvider><Root/></SafeAreaProvider
 
 function Root(){
  const insets=useSafeAreaInsets();
- const[user,setUser]=useState<User|null>(null),[authReady,setAuthReady]=useState(false),[,setVerifyTick]=useState(0);
+ const freshData=useRef(false);
+ const[user,setUser]=useState<User|null>(null),[authReady,setAuthReady]=useState(false),[,setVerifyTick]=useState(0),[snapshotAt,setSnapshotAt]=useState<number|null>(null);
  const pulse=useRef(new Animated.Value(0.35)).current;
  useEffect(()=>{const animation=Animated.loop(Animated.sequence([Animated.timing(pulse,{toValue:1,duration:1100,easing:Easing.inOut(Easing.ease),useNativeDriver:true}),Animated.timing(pulse,{toValue:0.35,duration:1100,easing:Easing.inOut(Easing.ease),useNativeDriver:true})]));animation.start();return()=>animation.stop()},[pulse]);
  const[activeTab,setActiveTab]=useState<Tab>('home');
@@ -63,10 +68,27 @@ function Root(){
   const [c,p,m,a,d,l,binanceCatalog,bitgetCatalog,w]=[0,1,2,3,4,5,6,7,8].map(got);
   const failed=settled.find((r):r is PromiseRejectedResult=>r.status==='rejected');
   if(failed)setError(failed.reason instanceof Error?failed.reason.message:'Some dashboard data failed to load');
+  const allDown=settled.every(r=>r.status==='rejected');
+  if(allDown&&failed&&failed.reason instanceof ApiError&&failed.reason.status===null){/* offline: keep showing the saved snapshot */}
+  else if(c||p){
+    freshData.current=true;setSnapshotAt(null);
+    void writeCache(snapshotCacheKey(user.uid),{controls:c,positions:p?.positions??null,liveStatus:l,market:m,aiStatus:a,watchlist:w?.watchlist??null});
+  }
   if(c)setControls(c);if(p)setPositions(p.positions??[]);if(m)setMarket(m);if(a)setAiStatus(a);if(d)setDataProviders(d.providers??[]);if(l)setLiveStatus(l);
   if(binanceCatalog||bitgetCatalog)setMarketInstruments([...(binanceCatalog?.instruments??[]),...(bitgetCatalog?.instruments??[])]);if(w)setWatchlist(w.watchlist??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
+ useEffect(()=>{
+  if(!user)return;
+  let live=true;
+  void readCache(snapshotCacheKey(user.uid),(d):d is Record<string,any>=>!!d&&typeof d==='object').then(entry=>{
+   if(!entry||!live||freshData.current)return;
+   const d=entry.data;
+   setControls(prev=>prev??d.controls??null);setPositions(prev=>prev.length?prev:(d.positions??[]));setLiveStatus(prev=>prev??d.liveStatus??null);setMarket(prev=>prev??d.market??null);setAiStatus(prev=>prev??d.aiStatus??null);setWatchlist(prev=>prev.length?prev:(d.watchlist??[]));
+   setSnapshotAt(prev=>prev===null?entry.savedAt:prev);
+  });
+  return()=>{live=false};
+ },[user]);
  useEffect(()=>{if(user){setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}else{setControls(null);setPositions([]);setDataProviders([]);setMarketInstruments([]);setWatchlist([]);setMarketSelected(null)}},[user,refresh]);
   useEffect(()=>{if(!user||(activeTab!=='home'&&activeTab!=='markets'))return;const timer=setInterval(()=>{void api('/v1/market/snapshot').then(setMarket).catch(()=>undefined)},15_000);return()=>clearInterval(timer)},[user,api,activeTab]);
  async function action(fn:()=>Promise<unknown>){setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(e instanceof Error?e.message:'Request failed')}finally{setBusy(false)}}
@@ -78,12 +100,14 @@ function Root(){
  const homeWatchPairs=[...watchlist,...(['BTCUSDT','SOPHUSDT','XAUTUSDT'].filter(symbol=>!watchlist.some(item=>item.symbol===symbol)).map(symbol=>({venue:'BINANCE' as const,symbol})))].slice(0,3);
  const chartPairs:WatchPair[]=homeWatchPairs.map(p=>({venue:p.venue as Venue,symbol:p.symbol}));
  if(!chartPairs.some(p=>p.venue===chartVenue&&p.symbol===chartSymbol))chartPairs.unshift({venue:chartVenue,symbol:chartSymbol});
- const ctx:AppCtx={user,busy,error,pulse,setActiveTab,signOut:()=>void signOut(auth),api,action,controls,positions,liveStatus,market,marketInstruments,watchlist,marketVenue,setMarketVenue,marketSearch,setMarketSearch,marketSelected,setMarketSelected,chartVenue,setChartVenue,chartSymbol,setChartSymbol,chartInterval,setChartInterval,scrollRef,aiStatus,dataProviders,intelSymbol,setIntelSymbol,intelligence,setIntelligence,aiQuestion,setAiQuestion,aiResult,setAiResult,agentCycle,setAgentCycle,global,enabledStrategies,visibleMarkets,homeWatchPairs,chartPairs};
+ const ctx:AppCtx={user,busy,error,pulse,setActiveTab,signOut:()=>{void clearCache().finally(()=>{if(auth)void signOut(auth)})},api,action,controls,positions,liveStatus,market,marketInstruments,watchlist,marketVenue,setMarketVenue,marketSearch,setMarketSearch,marketSelected,setMarketSelected,chartVenue,setChartVenue,chartSymbol,setChartSymbol,chartInterval,setChartInterval,scrollRef,aiStatus,dataProviders,intelSymbol,setIntelSymbol,intelligence,setIntelligence,aiQuestion,setAiQuestion,aiResult,setAiResult,agentCycle,setAgentCycle,global,enabledStrategies,visibleMarkets,homeWatchPairs,chartPairs};
  return <SafeAreaView style={s.safe} edges={EDGES}><StatusBar barStyle="light-content"/><ExpoStatusBar style="light"/><View style={s.safetyStrip}><View style={{flex:1}}><Text style={[s.safetyTitle,global?.emergency_stop&&{color:C.red}]}>{global?.emergency_stop?'EMERGENCY STOP ACTIVE':'PROTECTION CONTROL'}</Text><Text style={s.muted}>{global?.emergency_stop?'New entries are blocked by the server.':'Emergency stop remains accessible on every tab.'}</Text></View><Button title={global?.emergency_stop?'STOP ACTIVE':'STOP BOT'} danger onPress={()=>{if(!global?.emergency_stop)Alert.alert('Activate emergency stop?','This immediately blocks new entries and disables strategy agents.',[{text:'Cancel',style:'cancel'},{text:'Activate',style:'destructive',onPress:()=>void action(()=>api('/v1/controls/emergency-stop','POST',{reason:'mobile_persistent_emergency_stop'}))}])}} disabled={busy||Boolean(global?.emergency_stop)}/></View><ScrollView ref={scrollRef} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
  <View style={s.head}><View><Text style={s.eyebrow}>AUTONOMOUS SCALPING PLATFORM</Text><Text style={s.brand}>JP SIGMA <Text style={{color:C.green}}>FX</Text></Text></View><Text style={s.pill}>DEMO MODE</Text></View>
  <View style={s.notice}><Text style={{color:C.amber,fontWeight:'900',fontSize:11}}>DEMO ENVIRONMENT</Text><Text style={s.muted}>Authenticated backend controls are active. Demo orders use simulated fills and do not reach an exchange.</Text></View>
  {error?<Text style={s.error}>{error}</Text>:null}
  {!user.emailVerified?<VerifyBanner user={user} onChanged={()=>setVerifyTick(n=>n+1)}/>:null}
+ <UpdateBanner/>
+ {snapshotAt!==null?<View style={s.notice} accessibilityRole="alert"><Text style={{color:C.amber,fontWeight:'900',fontSize:11}}>OFFLINE · SHOWING SAVED DATA</Text><Text style={s.muted}>Last synced {ageLabel(Date.now()-snapshotAt)}. Values may be out of date and actions need a connection.</Text><View style={{marginTop:6}}><Button title="RETRY" onPress={()=>{setBusy(true);refresh().catch(e=>setError(e.message)).finally(()=>setBusy(false))}}/></View></View>:null}
  
   <FadeIn key={activeTab}>
  {activeTab==='home'&&<HomeScreen ctx={ctx}/>}

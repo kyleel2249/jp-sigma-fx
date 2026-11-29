@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 35
     env:
       EXPO_PUBLIC_API_BASE_URL: https://jp-sigma-fx-api.incdisplay.workers.dev
+      EXPO_PUBLIC_BUILD_COMMIT: ${{ github.sha }}
       EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: jp-sigma-fx.firebaseapp.com
       EXPO_PUBLIC_FIREBASE_PROJECT_ID: jp-sigma-fx
     steps:
@@ -103,8 +104,8 @@ jobs:
             grep -q "$f" /tmp/apk-files.txt || { echo "Missing in APK: $f" >&2; exit 1; }
           done
           unzip -p "$APK" assets/index.android.bundle > /tmp/bundle.bin
-          # One marker per feature area: auth, reset, verification, trading, emergency stop, markets, AI, agents, safety, networking.
-          for m in "RESET PASSWORD" "VERIFY YOUR EMAIL" "EMERGENCY STOP ACTIVE" "DEMO AGENT ORCHESTRATION" "ALL PERPETUAL FUTURES MARKETS" "LLM ANALYSIS ASSISTANT" "MARKET INTELLIGENCE PROVIDERS" "CAPITAL PROTECTION & SAFETY" "LIVE THREE-PAIR WATCHLIST" "Request timed out"; do
+          # One marker per feature area: auth, reset, verification, trading, emergency stop, markets, AI, agents, safety, networking, backtest, analytics, chart tools, updates, level editing.
+          for m in "RESET PASSWORD" "VERIFY YOUR EMAIL" "EMERGENCY STOP ACTIVE" "DEMO AGENT ORCHESTRATION" "ALL PERPETUAL FUTURES MARKETS" "LLM ANALYSIS ASSISTANT" "MARKET INTELLIGENCE PROVIDERS" "CAPITAL PROTECTION & SAFETY" "LIVE THREE-PAIR WATCHLIST" "Request timed out" "RUN BACKTEST" "UPDATE AVAILABLE" "RESET VIEW" "EMA20" "No closed Demo trades yet" "Take-profit must be on the profit side"; do
             grep -aq "$m" /tmp/bundle.bin || { echo "Feature missing from bundle: $m" >&2; exit 1; }
           done
           echo "APK verified: $SIZE bytes, all ABIs and feature markers present."

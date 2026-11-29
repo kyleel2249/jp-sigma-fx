@@ -2,7 +2,8 @@
 export type Venue='BINANCE'|'BITGET';
 export type IntervalId='1m'|'5m'|'15m'|'1h'|'4h';
 export const INTERVALS:IntervalId[]=['1m','5m','15m','1h','4h'];
-export const MAX_CANDLES=60;
+export const MAX_CANDLES=100;
+export const DEFAULT_VISIBLE=60,MIN_VISIBLE=20;
 export const BITGET_WS_URL='wss://ws.bitget.com/v2/ws/public';
 
 export interface Candle{time:number;open:number;high:number;low:number;close:number;volume:number}
@@ -102,4 +103,21 @@ export function sma(candles:Candle[],period:number):Array<number|null>{
     out.push(period>0&&i>=period-1?sum/period:null);
   }
   return out;
+}
+
+/** Inverse of priceToY, used to turn a touch position into a price when dragging order levels. */
+export function yToPrice(y:number,scale:PriceScale,height:number):number{
+  const span=scale.max-scale.min||1;
+  return scale.min+((height-y)/height)*span;
+}
+/** Returns the key of the level whose line is within `tolerance` px of y, preferring the closest. */
+export function nearestLevel<K extends string>(y:number,levels:Array<{key:K;y:number}>,tolerance=18):K|null{
+  let best:K|null=null,bestD=tolerance+1;
+  for(const l of levels){const d=Math.abs(l.y-y);if(d<bestD){bestD=d;best=l.key}}
+  return best;
+}
+/** Pinch/pan window: how many candles are visible and how many are hidden past the right edge. */
+export function clampWindow(total:number,visible:number,panBack:number):{visible:number;panBack:number}{
+  const v=Math.max(Math.min(MIN_VISIBLE,total),Math.min(Math.round(visible),total||MIN_VISIBLE));
+  return{visible:v,panBack:Math.max(0,Math.min(Math.round(panBack),Math.max(0,total-v)))};
 }

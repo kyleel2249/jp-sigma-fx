@@ -12,6 +12,10 @@ import { makeClientOrderId } from "./testnet-execution.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 import { loadTestnetContractRules } from "./testnet-contracts.js";
 import { runDemoAgentCycle } from "./agents.js";
+import { MIN_BARS, runBacktest } from "./backtest.js";
+import { fetchCandleHistory } from "./candle-history.js";
+import { buildPerformance } from "./analytics.js";
+import { validateLevels } from "./position-levels.js";
 import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
 export { MarketFeedCoordinator };
 
@@ -748,6 +752,61 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       "SELECT * FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 100",
     ).bind(uid).all();
     return json({ orders: result.results, monetaryScale: 10_000_000_000 });
+  }
+
+  if (url.pathname === "/v1/backtest" && request.method === "GET") {
+    const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
+    const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
+    const interval = url.searchParams.get("interval") ?? "5m";
+    const strategy = url.searchParams.get("strategy") ?? "";
+    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !["trend","momentum","volatility","scalping"].includes(strategy)) {
+      return json({ error: "invalid_backtest_request" }, 400);
+    }
+    const allowed = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='BACKTEST_RUN' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 20 RETURNING id",
+    ).bind(uid, uid, "BACKTEST_RUN", JSON.stringify({ venue, symbol, interval, strategy }), uid).first();
+    if (!allowed) return json({ error: "backtest_rate_limited", reason: "Up to 20 backtests per hour." }, 429);
+    const instrument = await env.DB.prepare("SELECT status FROM market_instruments WHERE venue=? AND symbol=?").bind(venue, symbol).first<{ status: string }>();
+    if (!instrument || (venue === "BINANCE" ? instrument.status !== "TRADING" : instrument.status !== "normal")) return json({ error: "instrument_not_tradable" }, 422);
+    try {
+      const bars = await fetchCandleHistory(venue, symbol, interval, 500);
+      if (bars.length < MIN_BARS) return json({ error: "insufficient_history", reason: "Not enough candles to backtest.", bars: bars.length }, 422);
+      return json({ venue, symbol, interval, result: runBacktest(bars, { strategy: strategy as "trend" | "momentum" | "volatility" | "scalping" }), note: "Simulation on public candle history with assumed fees and slippage. Past simulated results do not predict future performance." });
+    } catch (error) {
+      return json({ error: "backtest_data_unavailable", reason: error instanceof Error ? error.message : "upstream_error" }, 502);
+    }
+  }
+
+  if (url.pathname === "/v1/analytics/performance" && request.method === "GET") {
+    const rows = await env.DB.prepare(
+      "SELECT client_order_id,symbol,venue,status,fee_i,realized_pnl_i,filled_at,created_at FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 1000",
+    ).bind(uid).all<Parameters<typeof buildPerformance>[0][number]>();
+    return json({ mode: "DEMO", ordersConsidered: rows.results.length, report: buildPerformance(rows.results) });
+  }
+
+  const levelsMatch = url.pathname.match(/^\/v1\/demo\/positions\/([0-9a-f-]{36})\/levels$/i);
+  if (levelsMatch && request.method === "PATCH") {
+    let body: { stopPrice?: unknown; takeProfitPrice?: unknown };
+    try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" }, 400); }
+    try {
+      const position = await env.DB.prepare("SELECT id,side,entry_price_i,stop_price_i,take_profit_i FROM positions WHERE id=? AND uid=? AND mode='DEMO' AND status='OPEN'")
+        .bind(levelsMatch[1], uid).first<{ id: string; side: string; entry_price_i: number; stop_price_i: number; take_profit_i: number | null }>();
+      if (!position) return json({ error: "position_not_found" }, 404);
+      const stopI = body.stopPrice === undefined ? null : parseScaled(body.stopPrice, "stopPrice");
+      const clearTarget = body.takeProfitPrice === null;
+      const targetI = body.takeProfitPrice === undefined || clearTarget ? undefined : parseScaled(body.takeProfitPrice, "takeProfitPrice");
+      if (stopI === null && targetI === undefined && !clearTarget) return json({ error: "no_changes" }, 400);
+      const check = validateLevels(position, stopI, targetI);
+      if (!check.ok) return json({ error: "invalid_levels", reason: check.reason }, 422);
+      const newStop = stopI ?? position.stop_price_i, newTarget = clearTarget ? null : (targetI ?? position.take_profit_i);
+      const done = await env.DB.prepare("UPDATE positions SET stop_price_i=?,take_profit_i=? WHERE id=? AND uid=? AND mode='DEMO' AND status='OPEN'").bind(newStop, newTarget, position.id, uid).run();
+      if (!done.meta.changes) return json({ error: "position_not_found" }, 404);
+      await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)").bind(uid, uid, "DEMO_POSITION_LEVELS_UPDATED", JSON.stringify({ positionId: position.id, stopPriceI: newStop, takeProfitI: newTarget })).run();
+      return json({ updated: true, stop_price_i: newStop, take_profit_i: newTarget, monetaryScale: 10_000_000_000 });
+    } catch (error) {
+      if (error instanceof DemoOrderError) return json({ error: error.code, reason: error.message }, error.status);
+      throw error;
+    }
   }
 
   const closeMatch = url.pathname.match(/^\/v1\/demo\/positions\/([0-9a-f-]{36})\/close$/i);
