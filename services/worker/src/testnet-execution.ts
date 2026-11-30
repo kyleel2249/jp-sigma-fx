@@ -27,7 +27,6 @@ export type ExecutionGateResult =
   | { allowed: false; code: string; reason: string };
 
 export const TESTNET_BASE_URLS = Object.freeze({
-  BINANCE: "https://testnet.binancefuture.com",
   BITGET: "https://api.bitget.com",
 });
 
@@ -60,7 +59,8 @@ export function isExecutionSymbol(value: string): value is typeof EXECUTION_SYMB
 
 export function testnetBaseUrl(venue: ExchangeVenue, environment: ExchangeEnvironment): string {
   if (environment !== "TESTNET") throw new Error("PRODUCTION_LOCKED");
-  return TESTNET_BASE_URLS[venue];
+  if (venue !== "BITGET") throw new Error("UNSUPPORTED_EXCHANGE");
+  return TESTNET_BASE_URLS.BITGET;
 }
 
 const encoder = new TextEncoder();
