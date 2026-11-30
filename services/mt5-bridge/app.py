@@ -111,7 +111,7 @@ def account_information(account_id: str, auth_token: str | None = Header(default
             "login": str(a.login)}
 
 
-@app.get("/users/current/accounts/{account_id}/symbols/symbols")
+@app.get("/users/current/accounts/{account_id}/symbols")
 def symbols(account_id: str, auth_token: str | None = Header(default=None, alias="auth-token")):
     require_auth(auth_token); account_id_guard(account_id); ensure_terminal()
     return [s.name for s in (mt5.symbols_get() or [])]
