@@ -55,7 +55,7 @@ export function MarketsScreen({ctx}:{ctx:AppCtx}){
  </View>
  {!mt5Mode?<OrderFlowPanel ctx={ctx} onData={setFlow}/>:null}
  <SectionTitle>MARKET DATA & SERVICES</SectionTitle><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
- <SectionTitle>ALL PERPETUAL FUTURES MARKETS</SectionTitle><View style={s.panel}>
+ <SectionTitle>BITGET PERPETUAL FUTURES MARKETS</SectionTitle><View style={s.panel}>
   <Text style={s.muted}>Synced active USDT-margined perpetual contracts from Bitget. Search and select any pair, then add it to your market-data watchlist.</Text>
   <View style={{flexDirection:'row',gap:8,marginVertical:10}}><View style={{padding:11,borderRadius:8,borderWidth:1,borderColor:C.primary,backgroundColor:C.selBg}}><Text style={{color:C.accent,textAlign:"center",fontSize:11,fontWeight:"700"}}>BITGET</Text></View></View>
   <TextInput value={marketSearch} onChangeText={setMarketSearch} placeholder="Search symbol or asset (e.g. ETH, SOL, XRP)" placeholderTextColor={C.muted} autoCapitalize="characters" style={s.input}/>
