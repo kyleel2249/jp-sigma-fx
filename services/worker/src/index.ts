@@ -928,7 +928,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
   if (url.pathname === "/v1/market/instruments" && request.method === "GET") {
     const syncRows = await env.DB.prepare("SELECT venue,synced_at,instrument_count,last_error FROM market_catalog_sync ORDER BY venue").all();
     const syncByVenue = new Map(syncRows.results.map((row) => [String(row.venue), row]));
-    for (const venue of ["BINANCE", "BITGET"] as const) {
+    for (const venue of ["BITGET"] as const) {
       const last = syncByVenue.get(venue);
       const age = last ? Date.now() - Date.parse(String(last.synced_at)) : Number.POSITIVE_INFINITY;
       if (!last || !Number.isFinite(age) || age > 6 * 60 * 60 * 1000) {
@@ -948,7 +948,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const filters = [
       ...(venue ? ["i.venue=?"] : []),
       ...(search ? ["(i.symbol LIKE ? OR i.base_asset LIKE ?)"] : []),
-      ...(status === "TRADABLE" ? ["((i.venue='BINANCE' AND i.status='TRADING') OR (i.venue='BITGET' AND i.status='normal'))"] : []),
+      ...(status === "TRADABLE" ? ["(i.venue='BITGET' AND i.status='normal')"] : []),
     ];
     const params: (string|number)[] = [];
     if (venue) params.push(venue);
@@ -958,7 +958,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       "SELECT i.venue,i.symbol,i.base_asset AS baseAsset,i.quote_asset AS quoteAsset,i.contract_type AS contractType,i.status,i.quantity_step AS quantityStep,i.minimum_quantity AS minimumQuantity,i.maximum_quantity AS maximumQuantity,i.price_tick AS priceTick,i.minimum_notional AS minimumNotional,i.maximum_leverage AS maximumLeverage,i.synced_at AS syncedAt,CASE WHEN w.enabled=1 THEN 1 ELSE 0 END AS selected FROM market_instruments i LEFT JOIN market_watchlist w ON w.uid=? AND w.venue=i.venue AND w.symbol=i.symbol"+where+" ORDER BY i.venue,i.symbol LIMIT ? OFFSET ?",
     ).bind(uid,...params,limit,offset).all();
     const counts = await env.DB.prepare(
-      "SELECT venue,COUNT(*) AS total,SUM(CASE WHEN (venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal') THEN 1 ELSE 0 END) AS tradable FROM market_instruments GROUP BY venue",
+      "SELECT venue,COUNT(*) AS total,SUM(CASE WHEN venue='BITGET' AND status='normal' THEN 1 ELSE 0 END) AS tradable FROM market_instruments GROUP BY venue",
     ).all();
     const sync = await env.DB.prepare("SELECT venue,synced_at,instrument_count,last_error FROM market_catalog_sync ORDER BY venue").all();
     return json({ instruments: result.results, counts: counts.results, sync: sync.results, limit, offset, statusFilter: status });
