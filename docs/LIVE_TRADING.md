@@ -81,11 +81,10 @@ These checks reduce risk; they cannot guarantee capital preservation or future p
 ## Full perpetual-market discovery and sync
 
 The market catalogue is sourced independently from each exchange's public contract metadata:
-- Binance has been removed. Bitget is the only supported exchange provider.
 - Bitget: USDT-margined `perpetual` contracts from `/api/v2/mix/market/contracts?productType=USDT-FUTURES`.
 
-The catalogue is stored in D1 and refreshed at least every six hours. Each venue has its own instrument status and exact contract quantity/price increments. Inactive or delisted symbols are excluded from the tradable selector.
+The catalogue is stored in D1 and refreshed at least every six hours. The Bitget catalogue includes instrument status and exact contract quantity/price increments. Inactive or delisted symbols are excluded from the tradable selector.
 
-Users can search both catalogues and maintain up to three selected venue/symbol pairs. The shared market-feed Durable Object subscribes only to selected symbols (maximum eight distinct symbols per venue across accounts); when no custom watchlist exists it retains the original BTCUSDT, SOPHUSDT and XAUTUSDT defaults. Quote persistence is throttled to 30 seconds per venue/symbol to protect the Cloudflare Workers Free D1 write allowance.
+Users can search the Bitget catalogue and maintain up to three selected Bitget symbol pairs. The shared market-feed Durable Object subscribes only to selected symbols (maximum eight distinct symbols per venue across accounts); when no custom watchlist exists it retains the original BTCUSDT, SOPHUSDT and XAUTUSDT defaults. Quote persistence is throttled to 30 seconds per venue/symbol to protect the Cloudflare Workers Free D1 write allowance.
 
 The market selector and demo order validation accept any currently active catalogue instrument. Testnet order readiness remains separately restricted to the three initially verified symbols until each additional contract is validated against the testnet venue metadata and execution safeguards. Production execution remains disabled.
