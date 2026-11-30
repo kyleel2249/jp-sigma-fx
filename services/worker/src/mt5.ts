@@ -274,7 +274,7 @@ export async function getSymbolSpecification(env: Mt5Env, symbol: string): Promi
 export interface Mt5Price { symbol: string; bid: number; ask: number; time: string | null; ageMs: number | null }
 
 export async function getSymbolPrice(env: Mt5Env, symbol: string): Promise<Mt5Price> {
-  const record = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-price"));
+  const record = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-price?keepSubscription=true"));
   const bid = toNumber(record.bid);
   const ask = toNumber(record.ask);
   if (bid === null || ask === null || bid <= 0 || ask <= 0 || ask < bid) {
@@ -375,7 +375,7 @@ async function readJsonAt(env: Mt5Env, baseUrl: string, path: string): Promise<u
 }
 
 export async function getSymbols(env: Mt5Env): Promise<string[]> {
-  const data = await readJson(env, "/symbols/symbols");
+  const data = await readJson(env, "/symbols");
   if (!Array.isArray(data)) throw new Mt5Error("MT5_SYMBOLS_INVALID", "The provider returned an invalid symbols list.", 502);
   return data.filter((symbol): symbol is string => typeof symbol === "string" && isValidMt5Symbol(symbol)).slice(0, 5000);
 }
@@ -400,7 +400,7 @@ export async function getHistoricalCandles(env: Mt5Env, symbol: string, timefram
 export async function getCurrentCandle(env: Mt5Env, symbol: string, timeframe: string): Promise<Mt5Candle> {
   if (!isValidMt5Symbol(symbol)) throw new Mt5Error("INVALID_SYMBOL", "Invalid broker symbol.", 400);
   if (!ALLOWED_TIMEFRAMES.has(timeframe)) throw new Mt5Error("INVALID_TIMEFRAME", "Unsupported MT5 timeframe.", 400);
-  const r = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-candles/" + timeframe));
+  const r = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-candles/" + timeframe + "?keepSubscription=true"));
   const time = typeof r.time === "string" ? r.time : null;
   const open = toNumber(r.open), high = toNumber(r.high), low = toNumber(r.low), close = toNumber(r.close);
   if (!time || open === null || high === null || low === null || close === null || open <= 0 || high < low || low <= 0 || close <= 0) {
