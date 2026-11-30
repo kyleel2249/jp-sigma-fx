@@ -20,6 +20,7 @@ export function MarketsScreen({ctx}:{ctx:AppCtx}){
  const[mt5Status,setMt5Status]=useState<any>(null);
  const[mt5Error,setMt5Error]=useState('');
  useEffect(()=>{
+  if(!mt5Mode)return;
   let active=true;
   const refresh=async()=>{
    try{const result=await api('/v1/mt5/status?provider='+mt5Provider);if(active){setMt5Status(result);setMt5Error('')}}
@@ -28,7 +29,7 @@ export function MarketsScreen({ctx}:{ctx:AppCtx}){
   void refresh();
   const timer=setInterval(()=>void refresh(),30_000);
   return()=>{active=false;clearInterval(timer)};
- },[api,mt5Provider]);
+ },[api,mt5Provider,mt5Mode]);
  const pos=findPosition(positions,chartVenue,chartSymbol);
  const moveLevel=(key:'stop'|'tp',price:number)=>{
   if(!pos)return;
