@@ -39,7 +39,8 @@ export function mt5ProviderEnv(env: Mt5Env, provider: Mt5Provider): Mt5Env {
 }
 
 export function mt5ProviderConfigured(env: Mt5Env, provider: Mt5Provider): boolean {
-  return mt5Configured(mt5ProviderEnv(env, provider));
+  const resolved = mt5ProviderEnv(env, provider);
+  return Boolean(resolved.MT5_API_TOKEN && resolved.MT5_ACCOUNT_ID && (provider !== "SELF_HOSTED" || resolved.MT5_API_BASE_URL));
 }
 
 export class Mt5Error extends Error {
@@ -53,7 +54,7 @@ const DEFAULT_MARKET_DATA_BASE_URL = "https://mt-market-data-client-api-v1.new-y
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export function mt5Configured(env: Mt5Env): boolean {
-  return Boolean(env.MT5_API_TOKEN && env.MT5_ACCOUNT_ID);
+  return Boolean(env.MT5_API_TOKEN && env.MT5_ACCOUNT_ID && (env.MT5_ACTIVE_PROVIDER !== "SELF_HOSTED" || env.MT5_API_BASE_URL));
 }
 
 export function mt5BaseUrl(env: Mt5Env): string {
