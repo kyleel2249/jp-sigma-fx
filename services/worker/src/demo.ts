@@ -5,7 +5,7 @@ interface DemoOrderInput {
   symbol: string;
   side: "BUY" | "SELL";
   quantityI: number;
-  maxNotionalI: number;
+  maxNotionalI?: number;
   stopPriceI: number;
   takeProfitI: number | null;
   venue: string;
