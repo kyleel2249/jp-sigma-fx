@@ -65,7 +65,7 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
       return()=>{cancelled=true;if(pollTimer)clearInterval(pollTimer)};
     }
     // Show the last saved candles instantly (and when offline) until live data arrives.
-    void readCache(candleCacheKey(venue,symbol,interval),isCandleArray).then(entry=>{if(entry&&!cancelled&&!fresh){setCandles(entry.data);setCachedAt(entry.savedAt)}});
+    if(source==='exchange')void readCache(candleCacheKey(venue,symbol,interval),isCandleArray).then(entry=>{if(entry&&!cancelled&&!fresh){setCandles(entry.data);setCachedAt(entry.savedAt)}});
 
     const loadRest=async():Promise<boolean>=>{
       try{
@@ -133,10 +133,10 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
 
   // Persist fresh candles (at most every 15s) so the chart still has data offline.
   useEffect(()=>{
-    if(cachedAt!==null||candles.length<2||Date.now()-lastSave.current<15_000)return;
+    if(source==='mt5'||cachedAt!==null||candles.length<2||Date.now()-lastSave.current<15_000)return;
     lastSave.current=Date.now();
     void writeCache(candleCacheKey(venue,symbol,interval),candles);
-  },[candles,cachedAt,venue,symbol,interval]);
+  },[candles,cachedAt,venue,symbol,interval,source]);
 
   return{candles,state,error,updatedAt,refresh,cachedAt};
 }
