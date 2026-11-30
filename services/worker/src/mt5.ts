@@ -343,18 +343,20 @@ const ALLOWED_TIMEFRAMES = new Set(["1m", "5m", "15m", "30m", "1h", "4h", "1d", 
 
 function marketDataBaseUrl(env: Mt5Env): string {
   if (env.MT5_ACTIVE_PROVIDER === "SELF_HOSTED") return mt5BaseUrl(env);
-  const raw = (env.MT5_MARKET_DATA_BASE_URL ?? DEFAULT_MARKET_DATA_BASE_URL).trim().replace(/\\/+$/, "");
-  if (!/^https:\\/\\/[A-Za-z0-9.-]+(:\\d{2,5})?(\\/[A-Za-z0-9._~\\/-]*)?$/.test(raw)) {
-    throw new Mt5Error("MT5_MARKET_DATA_URL_INVALID", "MT5_MARKET_DATA_BASE_URL must be an https URL.", 503);
-  }
+  let raw = (env.MT5_MARKET_DATA_BASE_URL ?? DEFAULT_MARKET_DATA_BASE_URL).trim();
+  while (raw.endsWith("/")) raw = raw.slice(0, -1);
+  let parsed: URL;
+  try { parsed = new URL(raw); } catch { throw new Mt5Error("MT5_MARKET_DATA_URL_INVALID", "MT5_MARKET_DATA_BASE_URL must be an https URL.", 503); }
+  if (parsed.protocol !== "https:" || !parsed.hostname) throw new Mt5Error("MT5_MARKET_DATA_URL_INVALID", "MT5_MARKET_DATA_BASE_URL must be an https URL.", 503);
   return raw;
 }
 
 async function readJsonAt(env: Mt5Env, baseUrl: string, path: string): Promise<unknown> {
   if (!mt5Configured(env)) throw new Mt5Error("MT5_NOT_CONFIGURED", "The selected MT5 provider is not configured.", 503);
+  const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
   let response: Response;
   try {
-    response = await fetch(baseUrl.replace(/\\/+$/, "") + "/users/current/accounts/" + encodeURIComponent(env.MT5_ACCOUNT_ID!) + path, {
+    response = await fetch(base + "/users/current/accounts/" + encodeURIComponent(env.MT5_ACCOUNT_ID!) + path, {
       method: "GET",
       headers: { "auth-token": env.MT5_API_TOKEN!, accept: "application/json" },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
