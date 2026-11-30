@@ -10,6 +10,7 @@ export interface RiskInput {
   maxDrawdownBps: number;
   maxOpenPositions: number;
   maxRiskPerTradeBps: number;
+  maxTradeNotionalI?: number;
   maxNotionalExposureBps: number;
   currentExposureI: number;
   quantityI: number;
@@ -83,6 +84,9 @@ export function evaluateRisk(input: RiskInput): RiskResult {
   const quantity = BigInt(input.quantityI);
   const exposure = BigInt(input.currentExposureI);
   const proposedNotional = entry * quantity / MONEY_SCALE;
+  if (input.maxTradeNotionalI !== undefined && (!Number.isSafeInteger(input.maxTradeNotionalI) || input.maxTradeNotionalI <= 0 || proposedNotional > BigInt(input.maxTradeNotionalI))) {
+    return { approved: false, code: "TRADE_ALLOCATION_LIMIT", reason: "Order notional exceeds the selected per-trade allocation" };
+  }
   const riskAmount = (entry > stop ? entry - stop : stop - entry) * quantity / MONEY_SCALE;
 
   if (dailyPnl <= -(equity * BigInt(input.maxDailyLossBps) / BPS)) {

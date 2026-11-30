@@ -96,7 +96,7 @@ async function getControls(db: D1Database, uid: string) {
   const [global, strategies, account, risk] = await Promise.all([
     db.prepare("SELECT enabled,emergency_stop,reason,version,updated_at FROM global_controls WHERE uid=?").bind(uid).first(),
     db.prepare("SELECT strategy_id,enabled FROM strategy_controls WHERE uid=? ORDER BY strategy_id").bind(uid).all(),
-    db.prepare("SELECT mode,demo_balance_i,demo_equity_i,daily_realized_pnl_i,peak_equity_i FROM account_state WHERE uid=?").bind(uid).first(),
+    db.prepare("SELECT mode,demo_balance_i,demo_equity_i,daily_realized_pnl_i,peak_equity_i,demo_starting_equity_i FROM account_state WHERE uid=?").bind(uid).first(),
     db.prepare("SELECT max_daily_loss_bps,max_drawdown_bps,max_open_positions,max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first(),
   ]);
   return {
@@ -153,6 +153,24 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       return json({ removed: true, name: def.name });
     }
     return json({ error: "not_found" }, 404);
+  }
+
+  if (url.pathname === "/v1/account/demo-settings" && request.method === "POST") {
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "invalid_json" }, 400); }
+    try {
+      const startingEquityI = parseScaled(body.startingEquity, "startingEquity");
+      if (startingEquityI < 10_000_000_000 || startingEquityI > 9_000_000_000_000_000) return json({ error: "starting_equity_out_of_range", minimum: "1", maximum: "900000" }, 422);
+      const account = await env.DB.prepare("SELECT mode FROM account_state WHERE uid=?").bind(uid).first<{mode:string}>();
+      if (!account || account.mode !== "DEMO") return json({ error: "DEMO_ACCOUNT_ONLY", reason: "Only simulated demo equity can be changed. Broker equity is read-only." }, 403);
+      const updated = await env.DB.prepare("UPDATE account_state SET demo_starting_equity_i=?,demo_balance_i=?,demo_equity_i=?,peak_equity_i=?,daily_realized_pnl_i=0,daily_pnl_date=date('now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND mode='DEMO' AND NOT EXISTS(SELECT 1 FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN') RETURNING demo_starting_equity_i,demo_balance_i,demo_equity_i,peak_equity_i").bind(startingEquityI,startingEquityI,startingEquityI,startingEquityI,uid,uid).first<Record<string,number>>();
+      if (!updated) return json({ error: "OPEN_POSITIONS_EXIST_OR_ACCOUNT_CHANGED", reason: "Close all demo positions before changing starting equity, then refresh and retry." }, 409);
+      await env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) VALUES(?,?,?,?)").bind(uid,uid,"DEMO_STARTING_EQUITY_CHANGED",JSON.stringify({startingEquityI})).run();
+      return json({ saved: true, account: updated, monetaryScale: 10_000_000_000 });
+    } catch (error) {
+      if (error instanceof DemoOrderError) return json({ error: error.code, reason: error.message }, error.status);
+      throw error;
+    }
   }
 
   if (url.pathname === "/v1/controls" && request.method === "GET") {
@@ -731,6 +749,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     if (!listedInstrument) return json({ error: "unsupported_or_inactive_instrument" }, 400);
     try {
       const quantityI = parseScaled(body.quantity, "quantity");
+      const maxNotionalI = parseScaled(body.allocationUsd, "allocationUsd");
       const stopPriceI = parseScaled(body.stopPrice, "stopPrice");
       const takeProfitI = body.takeProfit === undefined || body.takeProfit === null
         ? null : parseScaled(body.takeProfit, "takeProfit");
@@ -740,6 +759,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
         symbol: body.symbol.toUpperCase(),
         side: body.side,
         quantityI,
+        maxNotionalI,
         stopPriceI,
         takeProfitI,
         venue,

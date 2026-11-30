@@ -2,7 +2,7 @@ import type React from 'react';
 import type {Animated,ScrollView} from 'react-native';
 import type {User} from 'firebase/auth';
 import type {IntervalId,Venue} from './chartMath';
-export type Controls={global?:{enabled:boolean;emergency_stop:boolean;reason?:string};strategies:Array<{strategy_id:string;enabled:boolean;implemented:boolean}>;account?:{mode:string;demo_balance_i:number;demo_equity_i:number;daily_realized_pnl_i:number;peak_equity_i:number};risk?:Record<string,string|number>};
+export type Controls={global?:{enabled:boolean;emergency_stop:boolean;reason?:string};strategies:Array<{strategy_id:string;enabled:boolean;implemented:boolean}>;account?:{mode:string;demo_balance_i:number;demo_equity_i:number;demo_starting_equity_i?:number;daily_realized_pnl_i:number;peak_equity_i:number};risk?:Record<string,string|number>};
 export type LiveStatus={activeMode:string;demoAvailable:boolean;liveAvailable:boolean;liveOrderExecutionEnabled:boolean;ownerAllowed:boolean;environment:string;exchanges:Array<{venue:string;credentialsConfigured:boolean;connected:boolean;lastVerifiedAt:string|null;lastErrorCode:string|null;testnetExecutionAuthorized:boolean;testnetAuthorizationExpiresAt:string|null}>;note:string};
 export type Position={id:string;symbol:string;side:string;venue?:string;quantity_i:number;entry_price_i:number;stop_price_i:number;take_profit_i?:number|null};
 export type MarketInstrument={venue:"BINANCE"|"BITGET";symbol:string;baseAsset:string;quoteAsset:string;contractType:string;status:string;quantityStep:string|null;priceTick:string|null;maximumLeverage:string|null;selected?:number};
