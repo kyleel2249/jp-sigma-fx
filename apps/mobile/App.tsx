@@ -22,7 +22,7 @@ import {MarketsScreen} from './src/screens/MarketsScreen';
 import {AiScreen} from './src/screens/AiScreen';
 import {SafetyScreen} from './src/screens/SafetyScreen';
 import type {Venue,IntervalId} from './src/chartMath';
-import type {AgentCycle,AiResult,AiStatus,AppCtx,Controls,IntelligenceOverview,LiveStatus,MarketInstrument,MarketSnapshot,Position,ProviderStatus,Tab} from './src/types';
+import type {AgentCycle,AiResult,AiStatus,AppCtx,Controls,IntelligenceOverview,LiveStatus,MarketInstrument,MarketSnapshot,Position,ProviderStatus,Tab,WatchPair} from './src/types';
 const cfg={apiKey:process.env.EXPO_PUBLIC_FIREBASE_API_KEY,authDomain:process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,projectId:process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,appId:process.env.EXPO_PUBLIC_FIREBASE_APP_ID};
 const firebaseConfigured=Boolean(cfg.apiKey&&cfg.authDomain&&cfg.projectId);
 const firebaseOptions={apiKey:cfg.apiKey??'',authDomain:cfg.authDomain??'',projectId:cfg.projectId??'',...(cfg.appId?{appId:cfg.appId}:{})};
@@ -44,7 +44,7 @@ function Root(){
  const[controls,setControls]=useState<Controls|null>(null),[positions,setPositions]=useState<Position[]>([]);
  const[liveStatus,setLiveStatus]=useState<LiveStatus|null>(null);
  const[market,setMarket]=useState<MarketSnapshot|null>(null);
- const[marketInstruments,setMarketInstruments]=useState<MarketInstrument[]>([]),[watchlist,setWatchlist]=useState<MarketInstrument[]>([]);
+ const[marketInstruments,setMarketInstruments]=useState<MarketInstrument[]>([]);
  const[marketVenue,setMarketVenue]=useState<"BITGET">("BITGET"),[marketSearch,setMarketSearch]=useState(""),[marketSelected,setMarketSelected]=useState<MarketInstrument|null>(null);
  const[chartVenue,setChartVenue]=useState<Venue>("BITGET"),[chartSymbol,setChartSymbol]=useState("BTCUSDT"),[chartInterval,setChartInterval]=useState<IntervalId>("1m");
  const scrollRef=useRef<ScrollView>(null);
@@ -75,7 +75,7 @@ function Root(){
     void writeCache(snapshotCacheKey(user.uid),{controls:c,positions:p?.positions??null,liveStatus:l,market:m,aiStatus:a,});
   }
   if(c)setControls(c);if(p)setPositions(p.positions??[]);if(m)setMarket(m);if(a)setAiStatus(a);if(d)setDataProviders(d.providers??[]);if(l)setLiveStatus(l);
-  if(bitgetCatalog)setMarketInstruments(bitgetCatalog.instruments??[]);if(w)setWatchlist(w.watchlist??[]);
+  if(bitgetCatalog)setMarketInstruments(bitgetCatalog.instruments??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
  useEffect(()=>{
