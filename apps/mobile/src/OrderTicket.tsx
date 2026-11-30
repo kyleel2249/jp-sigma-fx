@@ -46,7 +46,7 @@ export function OrderTicket({ctx}:{ctx:AppCtx}){
 
   async function saveStartingEquity(){
     const value=Number(startingEquityText);
-    if(!Number.isFinite(value)||value<1||value>1000000){Alert.alert('Invalid demo equity','Choose an amount from $1 to $1,000,000.');return;}
+    if(!Number.isFinite(value)||value<1||value>900000){Alert.alert('Invalid demo equity','Choose an amount from $1 to $900,000.');return;}
     setSavingEquity(true);
     try{
       await api('/v1/account/demo-settings','POST',{startingEquity:value.toFixed(2)});
@@ -62,7 +62,7 @@ export function OrderTicket({ctx}:{ctx:AppCtx}){
     <SectionTitle>MANUAL DEMO ORDER</SectionTitle>
     <View style={s.panel}>
       <Text style={{color:C.text,fontWeight:'700',fontSize:13}}>SIMULATED STARTING EQUITY</Text>
-      <Text style={s.muted}>Demo only · $1–$1,000,000. Close all demo positions before resetting.</Text>
+      <Text style={s.muted}>Demo only · $1–$900,000. Close all demo positions before resetting.</Text>
       <TextInput value={startingEquityText} onChangeText={setStartingEquityText} keyboardType="decimal-pad" placeholder="Starting equity (USD)" placeholderTextColor={C.muted} accessibilityLabel="Demo starting equity in USD" style={s.input}/>
       <View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{[1,10,50,100,500,1000,10000].map(v=>chip('$'+v,Number(startingEquityText)===v,()=>setStartingEquityText(String(v)),'eq'+v))}</View>
       <View style={{marginTop:8}}><Button title={savingEquity?'SAVING…':'SET DEMO STARTING EQUITY'} onPress={()=>void saveStartingEquity()} disabled={savingEquity||busy}/></View>
