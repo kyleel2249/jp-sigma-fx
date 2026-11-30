@@ -921,7 +921,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     if (search) params.push("%"+search+"%","%"+search+"%");
     const where = filters.length ? " WHERE "+filters.join(" AND ") : "";
     const result = await env.DB.prepare(
-      undefined
+      "SELECT i.venue,i.symbol,i.base_asset AS baseAsset,i.quote_asset AS quoteAsset,i.contract_type AS contractType,i.status,i.quantity_step AS quantityStep,i.minimum_quantity AS minimumQuantity,i.maximum_quantity AS maximumQuantity,i.price_tick AS priceTick,i.minimum_notional AS minimumNotional,i.maximum_leverage AS maximumLeverage,i.synced_at AS syncedAt FROM market_instruments i"+where+" ORDER BY i.venue,i.symbol LIMIT ? OFFSET ?"
     ).bind(...params,limit,offset).all();
     const counts = await env.DB.prepare(
       "SELECT venue,COUNT(*) AS total,SUM(CASE WHEN venue='BITGET' AND status='normal' THEN 1 ELSE 0 END) AS tradable FROM market_instruments GROUP BY venue",
