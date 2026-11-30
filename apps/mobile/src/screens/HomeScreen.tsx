@@ -25,7 +25,7 @@ const shortcuts=[
 function pairName(symbol:string){return symbol.replace(/USDT$/,'')+'/USDT';}
 
 export function HomeScreen({ctx}:{ctx:AppCtx}){
- const{controls,global,homeWatchPairs,market,setActiveTab,setChartSymbol,setChartVenue,setMarketSearch,signOut,user}=ctx;
+ const{controls,global,coreMarketPairs,market,setActiveTab,setChartSymbol,setChartVenue,setMarketSearch,signOut,user}=ctx;
  const[hidden,setHidden]=useState(false);
  const[query,setQuery]=useState('');
  const[category,setCategory]=useState<Category>('Futures');
@@ -41,7 +41,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  });
  const listing=useMemo(()=>{
   let rows:WatchPair[]=[];
-  if(category==='Futures')rows=homeWatchPairs;
+  if(category==='Futures')rows=coreMarketPairs;
   else if(category==='Spot')rows=[];
   const q=query.trim().toUpperCase();
   rows=rows.filter(p=>!q||p.symbol.includes(q)||p.symbol.replace('USDT','').includes(q));
@@ -50,7 +50,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
    const bv=market?.ticks?.find(t=>t.symbol===b.symbol)?.price_i??0;
    return (sortPrice==='desc'?-1:1)*(av-bv);
   });
- },[category,homeWatchPairs,market,query,sortPrice]);
+ },[category,coreMarketPairs,market,query,sortPrice]);
  const openPair=(pair:WatchPair)=>{
   setChartVenue(pair.venue);setChartSymbol(pair.symbol);setActiveTab('markets');
  };
