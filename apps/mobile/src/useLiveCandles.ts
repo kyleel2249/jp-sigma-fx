@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {candleCacheKey,isCandleArray} from './cache';
 import {readCache,writeCache} from './storage';
-import {BITGET_WS_URL,MAX_CANDLES,binanceStreamUrl,bitgetSubscribeMessage,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,toCandle,type ApiCandle,type Candle,type IntervalId,type Venue} from './chartMath';
+import {BITGET_WS_URL,MAX_CANDLES,bitgetSubscribeMessage,isValidSymbol,mergeCandle,parseBitgetMessage,toCandle,type ApiCandle,type Candle,type IntervalId,type Venue} from './chartMath';
 
 export type FeedState='connecting'|'live'|'polling'|'error';
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
@@ -86,20 +86,18 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
     const connect=()=>{
       if(cancelled)return;
       let received=false;
-      try{socket=new WebSocket(venue==='BINANCE'?binanceStreamUrl(symbol,interval):BITGET_WS_URL)}catch{startPolling();return}
+      try{socket=new WebSocket(BITGET_WS_URL)}catch{startPolling();return}
       const ws=socket;
       watchdog=setTimeout(()=>{if(!received)startPolling()},WATCHDOG_MS);
       ws.onopen=()=>{
-        if(venue==='BITGET'){
-          ws.send(bitgetSubscribeMessage(symbol,interval));
-          pingTimer=setInterval(()=>{try{ws.send('ping')}catch{/* closed */}},PING_MS);
-        }
+        ws.send(bitgetSubscribeMessage(symbol,interval));
+        pingTimer=setInterval(()=>{try{ws.send('ping')}catch{/* closed */}},PING_MS);
       };
       ws.onmessage=event=>{
         if(typeof event.data!=='string'||event.data==='pong')return;
         let msg:unknown;
         try{msg=JSON.parse(event.data)}catch{return}
-        const incoming=venue==='BINANCE'?[parseBinanceKline(msg)].filter((c):c is Candle=>c!==null):parseBitgetMessage(msg,symbol,interval);
+        const incoming=parseBitgetMessage(msg,symbol,interval);
         if(!incoming.length)return;
         fresh=true;setCachedAt(null);
         if(!received){received=true;retries=0;stopPolling();setState('live');setError('')}
