@@ -28,7 +28,7 @@ test('size risks exactly the chosen percentage and rounds down to the step',()=>
 test('checkTicket totals',()=>{
   const c=checkTicket({side:'BUY',entry:100,stop:95,target:110,equity:10_000,riskPct:1});
   assert.equal(c.ok,true);assert.equal(c.quantity,20);assert.equal(c.riskAmount,100);assert.equal(c.notional,2000);
-  assert.equal(c.rewardRisk,2);assert.equal(c.stopDistancePct,5);assert.equal(c.leverage,0.2);
+  assert.equal(c.rewardRisk,2);assert.equal(c.stopDistancePct,5);assert.equal(c.leverage,0.2);\n  const capped=checkTicket({side:'BUY',entry:100,stop:95,target:110,equity:10_000,riskPct:1,maxNotional:500});\n  assert.equal(capped.ok,true);assert.equal(capped.quantity,5);assert.equal(capped.notional,500);assert.equal(capped.riskAmount,25);\n  const invalidAllocation=checkTicket({side:'BUY',entry:100,stop:95,target:null,equity:10_000,riskPct:1,maxNotional:NaN});\n  assert.equal(invalidAllocation.ok,false);assert.equal(invalidAllocation.quantity,0);
   const bad=checkTicket({side:'BUY',entry:100,stop:105,target:null,equity:10_000,riskPct:1});
   assert.equal(bad.ok,false);assert.equal(bad.quantity,0);
   const tiny=checkTicket({side:'BUY',entry:100,stop:95,target:null,equity:1,riskPct:0.01},10);
