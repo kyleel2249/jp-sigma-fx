@@ -199,7 +199,7 @@ const home={
  perpBadge:{color:'#b6b8bc',borderColor:'#55585e',borderWidth:1,borderRadius:5,paddingHorizontal:5,paddingVertical:1,fontSize:9},
  volumeText:{color:'#888b91',fontSize:10,marginTop:3},
  priceCell:{width:82,alignItems:'flex-end' as const},
- priceText:{color:'#fff',fontSize:15,fontWeight:'700' as const,fontVariant:['tabular-nums']},
+ priceText:{color:'#fff',fontSize:15,fontWeight:'700' as const},
  priceHint:{color:'#777b82',fontSize:9,marginTop:3},
  changeCell:{width:75,alignItems:'flex-end' as const},
  changeUnavailable:{color:'#777b82',fontSize:16,fontWeight:'700' as const},
