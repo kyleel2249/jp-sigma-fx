@@ -27,7 +27,7 @@ export function defaultMt5Provider(env: Mt5Env): Mt5Provider {
 }
 
 /** Resolve either credential set into the existing adapter contract without mixing account credentials. */
-export function mt5ProviderEnv(env: Mt5Env, provider: Mt5Provider): Mt5Env {
+export function mt5ProviderEnv<T extends Mt5Env>(env: T, provider: Mt5Provider): T & Mt5Env {
   if (provider === "SELF_HOSTED") return {
     ...env,
     MT5_API_BASE_URL: env.SELF_HOSTED_MT5_BASE_URL,
