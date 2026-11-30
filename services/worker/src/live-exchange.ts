@@ -1,4 +1,4 @@
-export type ExchangeVenue = "BINANCE" | "BITGET";
+export type ExchangeVenue = "BITGET";
 export type ExchangeEnvironment = "TESTNET" | "PRODUCTION";
 
 export interface LiveExchangeEnv {
