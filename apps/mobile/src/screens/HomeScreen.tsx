@@ -28,7 +28,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  const{controls,global,homeWatchPairs,market,setActiveTab,setChartSymbol,setChartVenue,setMarketSearch,signOut,user}=ctx;
  const[hidden,setHidden]=useState(false);
  const[query,setQuery]=useState('');
- const[category,setCategory]=useState<Category>('Favorites');
+ const[category,setCategory]=useState<Category>('Futures');
  const[sortPrice,setSortPrice]=useState<'asc'|'desc'>('desc');
  const equity=Number(controls?.account?.demo_equity_i??0)/SCALE;
  const available=Number(controls?.account?.demo_balance_i??0)/SCALE;
