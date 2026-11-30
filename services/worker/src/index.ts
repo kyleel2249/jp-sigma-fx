@@ -188,7 +188,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
     if (!ALLOWED_VENUES.has(venueValue)) return json({ ready: false, error: "unsupported_exchange" }, 400);
     if (!isExecutionSymbol(symbol)) return json({ ready: false, error: "unsupported_symbol", supported: ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] }, 400);
-    const venue = venueValue as ExchangeVenue;
+    const venue = venueValue as "BITGET";
     const [connection, authorization, controls, account, tick] = await Promise.all([
       env.DB.prepare("SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?").bind(uid, venue).first<{ connected: number; environment: string }>(),
       env.DB.prepare("SELECT authorized,environment,expires_at,revoked_at FROM live_trading_authorizations WHERE uid=? AND venue=?").bind(uid, venue).first<{ authorized: number; environment: string; expires_at: string | null; revoked_at: string | null }>(),
