@@ -22,6 +22,8 @@ export default {
     return base.fetch!(request, env, ctx);
   },
   async scheduled(controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
-    await base.scheduled!(controller, env, ctx);
+    // Preserve the ExecutionContext used by index.ts's waitUntil-based cron coordinator.
+    const scheduled = base.scheduled as unknown as (controller: ScheduledController, env: WorkerEnv, ctx: ExecutionContext) => Promise<void>;
+    await scheduled(controller, env, ctx);
   },
 } satisfies ExportedHandler<WorkerEnv>;
