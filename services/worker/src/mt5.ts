@@ -34,8 +34,8 @@ export function mt5ProviderEnv<T extends Mt5Env>(env: T, provider: Mt5Provider):
     MT5_API_TOKEN: env.SELF_HOSTED_MT5_TOKEN,
     MT5_ACCOUNT_ID: env.SELF_HOSTED_MT5_ACCOUNT_ID,
     MT5_ACTIVE_PROVIDER: provider,
-  };
-  return { ...env, MT5_ACTIVE_PROVIDER: provider };
+  } as T & Mt5Env;
+  return { ...env, MT5_ACTIVE_PROVIDER: provider } as T & Mt5Env;
 }
 
 export function mt5ProviderConfigured(env: Mt5Env, provider: Mt5Provider): boolean {
