@@ -12,7 +12,7 @@ import type {ChartLevel} from './levels';
 import {useLiveCandles,type FeedState} from './useLiveCandles';
 
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
-type Props={api:Api;venue:Venue;symbol:string;interval:IntervalId;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void;
+type Props={api:Api;venue:Venue;symbol:string;interval:IntervalId;feedSource?:'exchange'|'mt5';mt5Provider?:'METAAPI'|'SELF_HOSTED';mt5Symbol?:string;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void;
   levels?:ChartLevel[];onLevelChange?:((key:'stop'|'tp',price:number)=>void)|undefined};
 type IndicatorId='ma'|'ema'|'bb'|'vwap'|'rsi'|'macd';
 
@@ -31,8 +31,8 @@ const STATE_META:Record<FeedState,{label:string;color:string}>={
 const LEVEL_META:Record<ChartLevel['key'],{tag:string;color:string}>={entry:{tag:'ENTRY',color:C.muted},stop:{tag:'SL',color:C.red},tp:{tag:'TP',color:C.green},bidWall:{tag:'BID WALL',color:C.green},askWall:{tag:'ASK WALL',color:C.red}};
 const SUB_H=56,GAP=6,AXIS=62;
 
-export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=false,onOpen,levels=[],onLevelChange}:Props){
-  const{candles,state,error,updatedAt,refresh,cachedAt}=useLiveCandles(api,venue,symbol,interval,true);
+export function LiveChart({api,venue,symbol,interval,feedSource='exchange',mt5Provider='METAAPI',mt5Symbol,onIntervalChange,compact=false,onOpen,levels=[],onLevelChange}:Props){
+  const{candles,state,error,updatedAt,refresh,cachedAt}=useLiveCandles(api,venue,symbol,interval,true,feedSource,mt5Provider,mt5Symbol??symbol);
   const[width,setWidth]=useState(0);
   const[cursor,setCursor]=useState<number|null>(null);
   const[flashUp,setFlashUp]=useState(true);
@@ -80,7 +80,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
   const maxVol=useMemo(()=>view.reduce((m,c)=>Math.max(m,c.volume),0),[view]);
   const shown=cursor!==null&&view[cursor]?view[cursor]!:last;
   const change=changePercent(candles);
-  const meta=cachedAt!==null?{label:'OFFLINE · SAVED CANDLES · '+ageLabel(Date.now()-cachedAt).toUpperCase(),color:C.amber}:STATE_META[state];
+  const meta=feedSource==='mt5'?(state==='error'?{label:'MT5 BROKER FEED · ERROR',color:C.red}:state==='connecting'?{label:'CONNECTING TO MT5 BROKER…',color:C.muted}:{label:'LIVE · MT5 BROKER · 2s REFRESH',color:C.green}):cachedAt!==null?{label:'OFFLINE · SAVED CANDLES · '+ageLabel(Date.now()-cachedAt).toUpperCase(),color:C.amber}:STATE_META[state];
 
   useEffect(()=>{
     const loop=Animated.loop(Animated.sequence([
@@ -163,7 +163,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
         <View style={{flex:1,minWidth:0}}>
           <View style={st.titleRow}>
             <Animated.View style={[st.dot,{backgroundColor:meta.color,opacity:state==='live'&&cachedAt===null?pulse:1}]}/>
-            <Text style={st.pair} numberOfLines={1}>{symbol.replace('USDT','')}<Text style={st.quote}> / USDT PERP · {venue}</Text></Text>
+            <Text style={st.pair} numberOfLines={1}>{feedSource==='mt5'?(mt5Symbol??symbol):symbol.replace('USDT','')}<Text style={st.quote}>{feedSource==='mt5'?' · MT5 '+mt5Provider:' / USDT PERP · '+venue}</Text></Text>
           </View>
           <Text style={[st.state,{color:meta.color}]}>{meta.label}</Text>
         </View>

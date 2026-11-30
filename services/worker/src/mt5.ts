@@ -8,6 +8,39 @@ export interface Mt5Env {
   MT5_ACCOUNT_ID?: string;
   MT5_MAX_LOTS?: string;
   MT5_MAX_SPREAD_BPS?: string;
+  MT5_PROVIDER?: string;
+  MT5_MARKET_DATA_BASE_URL?: string;
+  SELF_HOSTED_MT5_BASE_URL?: string;
+  SELF_HOSTED_MT5_TOKEN?: string;
+  SELF_HOSTED_MT5_ACCOUNT_ID?: string;
+  MT5_ACTIVE_PROVIDER?: string;
+}
+
+export type Mt5Provider = "METAAPI" | "SELF_HOSTED";
+
+export function normalizeMt5Provider(value: unknown): Mt5Provider | null {
+  return value === "METAAPI" || value === "SELF_HOSTED" ? value : null;
+}
+
+export function defaultMt5Provider(env: Mt5Env): Mt5Provider {
+  return normalizeMt5Provider(env.MT5_PROVIDER) ?? "METAAPI";
+}
+
+/** Resolve either credential set into the existing adapter contract without mixing account credentials. */
+export function mt5ProviderEnv<T extends Mt5Env>(env: T, provider: Mt5Provider): T & Mt5Env {
+  if (provider === "SELF_HOSTED") return {
+    ...env,
+    MT5_API_BASE_URL: env.SELF_HOSTED_MT5_BASE_URL,
+    MT5_API_TOKEN: env.SELF_HOSTED_MT5_TOKEN,
+    MT5_ACCOUNT_ID: env.SELF_HOSTED_MT5_ACCOUNT_ID,
+    MT5_ACTIVE_PROVIDER: provider,
+  } as T & Mt5Env;
+  return { ...env, MT5_ACTIVE_PROVIDER: provider } as T & Mt5Env;
+}
+
+export function mt5ProviderConfigured(env: Mt5Env, provider: Mt5Provider): boolean {
+  const resolved = mt5ProviderEnv(env, provider);
+  return Boolean(resolved.MT5_API_TOKEN && resolved.MT5_ACCOUNT_ID && (provider !== "SELF_HOSTED" || resolved.MT5_API_BASE_URL));
 }
 
 export class Mt5Error extends Error {
@@ -17,10 +50,11 @@ export class Mt5Error extends Error {
 }
 
 const DEFAULT_BASE_URL = "https://mt-client-api-v1.new-york.agiliumtrade.ai";
+const DEFAULT_MARKET_DATA_BASE_URL = "https://mt-market-data-client-api-v1.new-york.agiliumtrade.ai";
 const REQUEST_TIMEOUT_MS = 10_000;
 
 export function mt5Configured(env: Mt5Env): boolean {
-  return Boolean(env.MT5_API_TOKEN && env.MT5_ACCOUNT_ID);
+  return Boolean(env.MT5_API_TOKEN && env.MT5_ACCOUNT_ID && (env.MT5_ACTIVE_PROVIDER !== "SELF_HOSTED" || env.MT5_API_BASE_URL));
 }
 
 export function mt5BaseUrl(env: Mt5Env): string {
@@ -240,7 +274,7 @@ export async function getSymbolSpecification(env: Mt5Env, symbol: string): Promi
 export interface Mt5Price { symbol: string; bid: number; ask: number; time: string | null; ageMs: number | null }
 
 export async function getSymbolPrice(env: Mt5Env, symbol: string): Promise<Mt5Price> {
-  const record = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-price"));
+  const record = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-price?keepSubscription=true"));
   const bid = toNumber(record.bid);
   const ask = toNumber(record.ask);
   if (bid === null || ask === null || bid <= 0 || ask <= 0 || ask < bid) {
@@ -288,6 +322,92 @@ export async function getPositions(env: Mt5Env): Promise<Mt5Position[]> {
     });
   }
   return positions;
+}
+
+// ---------- broker-native market data ----------
+
+export interface Mt5Candle {
+  symbol: string;
+  timeframe: string;
+  time: string;
+  brokerTime?: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  tickVolume?: number;
+  volume?: number;
+  spread?: number;
+}
+
+const ALLOWED_TIMEFRAMES = new Set(["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w", "1mn"]);
+
+function marketDataBaseUrl(env: Mt5Env): string {
+  if (env.MT5_ACTIVE_PROVIDER === "SELF_HOSTED") return mt5BaseUrl(env);
+  let raw = (env.MT5_MARKET_DATA_BASE_URL ?? DEFAULT_MARKET_DATA_BASE_URL).trim();
+  while (raw.endsWith("/")) raw = raw.slice(0, -1);
+  let parsed: URL;
+  try { parsed = new URL(raw); } catch { throw new Mt5Error("MT5_MARKET_DATA_URL_INVALID", "MT5_MARKET_DATA_BASE_URL must be an https URL.", 503); }
+  if (parsed.protocol !== "https:" || !parsed.hostname) throw new Mt5Error("MT5_MARKET_DATA_URL_INVALID", "MT5_MARKET_DATA_BASE_URL must be an https URL.", 503);
+  return raw;
+}
+
+async function readJsonAt(env: Mt5Env, baseUrl: string, path: string): Promise<unknown> {
+  if (!mt5Configured(env)) throw new Mt5Error("MT5_NOT_CONFIGURED", "The selected MT5 provider is not configured.", 503);
+  const base = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  let response: Response;
+  try {
+    response = await fetch(base + "/users/current/accounts/" + encodeURIComponent(env.MT5_ACCOUNT_ID!) + path, {
+      method: "GET",
+      headers: { "auth-token": env.MT5_API_TOKEN!, accept: "application/json" },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+  } catch {
+    throw new Mt5Error("MT5_UNREACHABLE", "The selected MT5 market-data endpoint did not respond.", 504);
+  }
+  let data: unknown = null;
+  try { data = await response.json(); } catch { /* invalid upstream body */ }
+  if (response.status === 401 || response.status === 403) throw new Mt5Error("MT5_AUTH_FAILED", "The MT5 provider rejected its API token.", 502);
+  if (response.status === 404) throw new Mt5Error("MT5_NOT_FOUND", "The MT5 account, symbol or timeframe was not found.", 404);
+  if (response.status === 429) throw new Mt5Error("MT5_RATE_LIMITED", "The MT5 provider is rate limiting requests.", 429);
+  if (response.status < 200 || response.status >= 300) throw new Mt5Error("MT5_UPSTREAM_ERROR", "The MT5 provider returned HTTP " + response.status + ".", 502);
+  return data;
+}
+
+export async function getSymbols(env: Mt5Env): Promise<string[]> {
+  const data = await readJson(env, "/symbols");
+  if (!Array.isArray(data)) throw new Mt5Error("MT5_SYMBOLS_INVALID", "The provider returned an invalid symbols list.", 502);
+  return data.filter((symbol): symbol is string => typeof symbol === "string" && isValidMt5Symbol(symbol)).slice(0, 5000);
+}
+
+export async function getHistoricalCandles(env: Mt5Env, symbol: string, timeframe: string, limit = 100): Promise<Mt5Candle[]> {
+  if (!isValidMt5Symbol(symbol)) throw new Mt5Error("INVALID_SYMBOL", "Invalid broker symbol.", 400);
+  if (!ALLOWED_TIMEFRAMES.has(timeframe)) throw new Mt5Error("INVALID_TIMEFRAME", "Unsupported MT5 timeframe.", 400);
+  const boundedLimit = Math.max(2, Math.min(Math.trunc(limit), 500));
+  const path = "/historical-market-data/symbols/" + encodeURIComponent(symbol) + "/timeframes/" + timeframe + "/candles?limit=" + boundedLimit;
+  const data = await readJsonAt(env, marketDataBaseUrl(env), path);
+  if (!Array.isArray(data)) throw new Mt5Error("MT5_CANDLES_INVALID", "The provider returned an invalid candle series.", 502);
+  return data.map((item): Mt5Candle | null => {
+    const r = asRecord(item);
+    const time = typeof r.time === "string" ? r.time : null;
+    const open = toNumber(r.open), high = toNumber(r.high), low = toNumber(r.low), close = toNumber(r.close);
+    if (!time || open === null || high === null || low === null || close === null || open <= 0 || high < low || low <= 0 || close <= 0) return null;
+    return { symbol, timeframe, time, ...(typeof r.brokerTime === "string" ? { brokerTime: r.brokerTime } : {}), open, high, low, close,
+      tickVolume: toNumber(r.tickVolume) ?? undefined, volume: (toNumber(r.volume) ?? 0) > 0 ? toNumber(r.volume)! : toNumber(r.tickVolume) ?? undefined, spread: toNumber(r.spread) ?? undefined };
+  }).filter((item): item is Mt5Candle => item !== null).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+}
+
+export async function getCurrentCandle(env: Mt5Env, symbol: string, timeframe: string): Promise<Mt5Candle> {
+  if (!isValidMt5Symbol(symbol)) throw new Mt5Error("INVALID_SYMBOL", "Invalid broker symbol.", 400);
+  if (!ALLOWED_TIMEFRAMES.has(timeframe)) throw new Mt5Error("INVALID_TIMEFRAME", "Unsupported MT5 timeframe.", 400);
+  const r = asRecord(await readJson(env, "/symbols/" + encodeURIComponent(symbol) + "/current-candles/" + timeframe + "?keepSubscription=true"));
+  const time = typeof r.time === "string" ? r.time : null;
+  const open = toNumber(r.open), high = toNumber(r.high), low = toNumber(r.low), close = toNumber(r.close);
+  if (!time || open === null || high === null || low === null || close === null || open <= 0 || high < low || low <= 0 || close <= 0) {
+    throw new Mt5Error("MT5_CANDLE_INVALID", "The provider returned an invalid current candle.", 502);
+  }
+  return { symbol, timeframe, time, ...(typeof r.brokerTime === "string" ? { brokerTime: r.brokerTime } : {}), open, high, low, close,
+    tickVolume: toNumber(r.tickVolume) ?? undefined, volume: toNumber(r.volume) ?? toNumber(r.tickVolume) ?? undefined, spread: toNumber(r.spread) ?? undefined };
 }
 
 // ---------- trade endpoints ----------

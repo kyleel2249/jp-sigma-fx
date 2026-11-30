@@ -2,8 +2,9 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { isLiveOwner, type LiveExchangeEnv } from "./live-exchange.js";
 import {
-  Mt5Error, closePosition, getAccountInformation, getPositions, getSymbolPrice, getSymbolSpecification, isValidMt5Symbol,
+  Mt5Error, closePosition, getAccountInformation, getPositions, getSymbolPrice, getSymbolSpecification, getSymbols, getHistoricalCandles, getCurrentCandle, isValidMt5Symbol,
   makeMt5ClientId, mt5Configured, mt5MaxLots, mt5MaxSpreadBps, placeMarketOrder, spreadBps, validateProtection, validateVolume,
+  defaultMt5Provider, normalizeMt5Provider, mt5ProviderEnv, mt5ProviderConfigured,
   type Mt5Env, type Mt5TradeOutcome,
 } from "./mt5.js";
 
@@ -85,18 +86,22 @@ export async function handleMt5(request: Request, env: Mt5RouteEnv, url: URL): P
   const uid = auth;
   if (!isLiveOwner(env, uid)) return json({ error: "live_owner_not_authorized" }, 403);
   const path = url.pathname;
+  const provider = normalizeMt5Provider(url.searchParams.get("provider")) ?? defaultMt5Provider(env);
+  const readEnv = mt5ProviderEnv(env, provider);
+  const executionEnv = mt5ProviderEnv(env, defaultMt5Provider(env));
   try {
     if (path === "/v1/mt5/status" && request.method === "GET") {
-      const configured = mt5Configured(env);
+      const configured = mt5Configured(readEnv);
       let account: Awaited<ReturnType<typeof getAccountInformation>> | null = null;
       let connectionError: string | null = null;
       if (configured) {
-        try { account = await getAccountInformation(env); }
+        try { account = await getAccountInformation(readEnv); }
         catch (error) { connectionError = error instanceof Mt5Error ? error.code : "MT5_CONNECTION_FAILED"; }
       }
       const unresolved = await env.DB.prepare("SELECT COUNT(*) AS n FROM mt5_orders WHERE uid=? AND state IN ('UNKNOWN','SUBMITTING')").bind(uid).first<{ n: number }>();
       return json({
-        configured, connected: account !== null, connectionError, account,
+        provider, configured, connected: account !== null, connectionError, account,
+        providers: { METAAPI: mt5ProviderConfigured(env, "METAAPI"), SELF_HOSTED: mt5ProviderConfigured(env, "SELF_HOSTED") },
         executionEnabled: configured && account !== null && account.tradeAllowed && !account.investorMode,
         limits: { maxLots: mt5MaxLots(env), maxSpreadBps: mt5MaxSpreadBps(env), maxQuoteAgeMs: MAX_QUOTE_AGE_MS },
         unresolvedOrders: unresolved?.n ?? 0,
@@ -107,12 +112,32 @@ export async function handleMt5(request: Request, env: Mt5RouteEnv, url: URL): P
     if (path === "/v1/mt5/quote" && request.method === "GET") {
       const symbol = url.searchParams.get("symbol") ?? "";
       if (!isValidMt5Symbol(symbol)) return json({ error: "invalid_symbol" }, 400);
-      const price = await getSymbolPrice(env, symbol);
+      const price = await getSymbolPrice(readEnv, symbol);
       return json({ ...price, spreadBps: spreadBps(price.bid, price.ask), stale: price.ageMs === null || price.ageMs > MAX_QUOTE_AGE_MS });
     }
 
+    if (path === "/v1/mt5/symbols" && request.method === "GET") {
+      return json({ provider, symbols: await getSymbols(readEnv) });
+    }
+
+    if (path === "/v1/mt5/candles" && request.method === "GET") {
+      const symbol = url.searchParams.get("symbol") ?? "";
+      const timeframe = url.searchParams.get("timeframe") ?? "1m";
+      const rawLimit = Number(url.searchParams.get("limit") ?? 100);
+      if (!isValidMt5Symbol(symbol) || !Number.isFinite(rawLimit)) return json({ error: "invalid_candle_request" }, 400);
+      const historical = await getHistoricalCandles(readEnv, symbol, timeframe, rawLimit);
+      let current = null;
+      try { current = await getCurrentCandle(readEnv, symbol, timeframe); }
+      catch (error) { if (!historical.length) throw error; }
+      const merged = new Map<string, typeof historical[number]>();
+      for (const candle of historical) merged.set(candle.time, candle);
+      if (current) merged.set(current.time, current);
+      const candles = [...merged.values()].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).slice(-Math.min(500, Math.max(2, Math.trunc(rawLimit))));
+      return json({ provider, symbol, timeframe, candles, latestAt: candles.at(-1)?.time ?? null });
+    }
+
     if (path === "/v1/mt5/positions" && request.method === "GET") {
-      return json({ positions: await getPositions(env) });
+      return json({ positions: await getPositions(executionEnv) });
     }
 
     if (path === "/v1/mt5/orders" && request.method === "GET") {
@@ -120,12 +145,12 @@ export async function handleMt5(request: Request, env: Mt5RouteEnv, url: URL): P
       return json({ orders: rows.results });
     }
 
-    if (path === "/v1/mt5/orders" && request.method === "POST") return await placeOrder(request, env, uid);
+    if (path === "/v1/mt5/orders" && request.method === "POST") return await placeOrder(request, executionEnv, uid);
 
     const closeMatch = /^\/v1\/mt5\/positions\/(\d{1,20})\/close$/.exec(path);
     if (closeMatch && request.method === "POST") {
       const positionId = closeMatch[1]!;
-      const outcome = await closePosition(env, positionId);
+      const outcome = await closePosition(executionEnv, positionId);
       await audit(env, uid, "MT5_POSITION_CLOSE", { positionId, outcome: outcome.outcome, code: outcome.code });
       if (outcome.outcome === "FILLED") {
         await env.DB.prepare("UPDATE mt5_orders SET state='CLOSED',updated_at=" + NOW + " WHERE uid=? AND mt5_position_id=? AND state='FILLED'").bind(uid, positionId).run();

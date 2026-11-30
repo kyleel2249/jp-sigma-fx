@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   closePosition, interpretTradeResponse, isTradeSuccess, isValidMt5Symbol, makeMt5ClientId, mt5BaseUrl,
   mt5Configured, mt5MaxLots, mt5MaxSpreadBps, placeMarketOrder, spreadBps, validateProtection, validateVolume, Mt5Error,
+  defaultMt5Provider, mt5ProviderConfigured, mt5ProviderEnv, getHistoricalCandles, getCurrentCandle, getSymbols,
 } from "./mt5.js";
 
 const spec = { minVolume: 0.01, maxVolume: 50, volumeStep: 0.01 };
@@ -119,4 +120,66 @@ test("unconfigured adapter refuses to trade", async () => {
 
 test("closePosition validates the id before any network call", () => {
   assert.throws(() => closePosition(env, "1; DROP"), (e: unknown) => e instanceof Mt5Error && e.code === "INVALID_POSITION_ID");
+});
+
+
+test("provider selection keeps MetaApi and self-hosted credentials isolated", () => {
+  const both = {
+    MT5_API_BASE_URL: "https://meta.example.com", MT5_API_TOKEN: "meta-token", MT5_ACCOUNT_ID: "meta-account",
+    SELF_HOSTED_MT5_BASE_URL: "https://bridge.example.com", SELF_HOSTED_MT5_TOKEN: "bridge-token", SELF_HOSTED_MT5_ACCOUNT_ID: "123456",
+    MT5_PROVIDER: "SELF_HOSTED",
+  };
+  assert.equal(defaultMt5Provider(both), "SELF_HOSTED");
+  assert.equal(mt5ProviderConfigured(both, "METAAPI"), true);
+  assert.equal(mt5ProviderConfigured(both, "SELF_HOSTED"), true);
+  assert.equal(mt5ProviderConfigured({ SELF_HOSTED_MT5_TOKEN: "t", SELF_HOSTED_MT5_ACCOUNT_ID: "1" }, "SELF_HOSTED"), false);
+  const self = mt5ProviderEnv(both, "SELF_HOSTED");
+  assert.equal(self.MT5_API_BASE_URL, "https://bridge.example.com");
+  assert.equal(self.MT5_API_TOKEN, "bridge-token");
+  assert.equal(self.MT5_ACCOUNT_ID, "123456");
+  const meta = mt5ProviderEnv(both, "METAAPI");
+  assert.equal(meta.MT5_API_BASE_URL, "https://meta.example.com");
+  assert.equal(meta.MT5_API_TOKEN, "meta-token");
+  assert.equal(meta.MT5_ACCOUNT_ID, "meta-account");
+});
+
+test("MetaApi historical candles use the separate market-data host and normalize broker candles", async () => {
+  let seenUrl = "";
+  const provider = mt5ProviderEnv({ MT5_API_TOKEN: "secret", MT5_ACCOUNT_ID: "acc" }, "METAAPI");
+  const candles = await withFetch((async (url: string | URL | Request) => {
+    seenUrl = String(url);
+    return new Response(JSON.stringify([{symbol:"EURUSD",timeframe:"5m",time:"2026-11-30T10:00:00.000Z",open:1.1,high:1.2,low:1.05,close:1.15,tickVolume:22,spread:2,volume:0}]), {status:200});
+  }) as typeof fetch, () => getHistoricalCandles(provider, "EURUSD", "5m", 100));
+  assert.match(seenUrl, /^https:\/\/mt-market-data-client-api-v1\.new-york\.agiliumtrade\.ai\//);
+  assert.equal(candles.length, 1);
+  assert.equal(candles[0]?.volume, 22);
+  assert.equal(candles[0]?.close, 1.15);
+});
+
+test("self-hosted bridge uses its own base URL for historical, current candle and symbols", async () => {
+  const provider = mt5ProviderEnv({
+    SELF_HOSTED_MT5_BASE_URL: "https://bridge.example.com", SELF_HOSTED_MT5_TOKEN: "bridge-secret", SELF_HOSTED_MT5_ACCOUNT_ID: "12345",
+  }, "SELF_HOSTED");
+  const urls: string[] = [];
+  const queue = [
+    [{symbol:"XAUUSD.a",timeframe:"1m",time:"2026-11-30T10:00:00.000Z",open:2600,high:2601,low:2599,close:2600.5,tickVolume:9}],
+    {symbol:"XAUUSD.a",timeframe:"1m",time:"2026-11-30T10:01:00.000Z",open:2600.5,high:2602,low:2600,close:2601,tickVolume:4},
+    ["XAUUSD.a","EURUSD"],
+  ];
+  await withFetch((async (url: string | URL | Request) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify(queue.shift()), {status:200});
+  }) as typeof fetch, async () => {
+    const history = await getHistoricalCandles(provider, "XAUUSD.a", "1m", 50);
+    const current = await getCurrentCandle(provider, "XAUUSD.a", "1m");
+    const symbols = await getSymbols(provider);
+    assert.equal(history.length, 1);
+    assert.equal(current.close, 2601);
+    assert.deepEqual(symbols, ["XAUUSD.a","EURUSD"]);
+  });
+  assert.equal(urls.length, 3);
+  assert.ok(urls.every(url => url.startsWith("https://bridge.example.com/")));
+  assert.ok(urls[0]?.includes("/historical-market-data/symbols/XAUUSD.a/timeframes/1m/candles"));
+  assert.ok(urls[1]?.includes("/current-candles/1m?keepSubscription=true"));
+  assert.ok(urls[2]?.endsWith("/users/current/accounts/12345/symbols"));
 });

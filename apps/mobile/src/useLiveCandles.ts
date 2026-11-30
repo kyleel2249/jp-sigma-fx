@@ -5,13 +5,15 @@ import {BITGET_WS_URL,MAX_CANDLES,binanceStreamUrl,bitgetSubscribeMessage,isVali
 
 export type FeedState='connecting'|'live'|'polling'|'error';
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
+export type ChartFeedSource='exchange'|'mt5';
+export type Mt5ChartProvider='METAAPI'|'SELF_HOSTED';
 const POLL_MS=15_000,WATCHDOG_MS=8_000,PING_MS=25_000;
 
 /**
  * Candles = authenticated REST baseline (Worker) + direct public exchange WebSocket for the forming candle.
  * If the socket cannot deliver data (blocked region, outage) it falls back to REST polling and keeps retrying.
  */
-export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:IntervalId,enabled=true){
+export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:IntervalId,enabled=true,source:ChartFeedSource='exchange',mt5Provider:Mt5ChartProvider='METAAPI',mt5Symbol=symbol){
   const[candles,setCandles]=useState<Candle[]>([]);
   const[state,setState]=useState<FeedState>('connecting');
   const[error,setError]=useState('');
@@ -23,15 +25,42 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
   const refresh=useCallback(()=>setNonce(n=>n+1),[]);
 
   useEffect(()=>{
-    if(!enabled||!isValidSymbol(symbol))return;
+    if(!enabled)return;
     let cancelled=false,retries=0;
     let socket:WebSocket|null=null;
     let pollTimer:ReturnType<typeof setInterval>|null=null,pingTimer:ReturnType<typeof setInterval>|null=null;
     let retryTimer:ReturnType<typeof setTimeout>|null=null,watchdog:ReturnType<typeof setTimeout>|null=null;
     setCandles([]);setState('connecting');setError('');setCachedAt(null);
     let fresh=false;
+    if(source==='mt5'&&!/^[A-Za-z0-9._#-]{3,24}$/.test(mt5Symbol)){
+      setState('error');setError('Enter a valid broker-native MT5 symbol');
+      return()=>{cancelled=true};
+    }
+    if(source==='exchange'&&!isValidSymbol(symbol)){
+      setState('error');setError('Invalid exchange symbol');
+      return()=>{cancelled=true};
+    }
+    if(source==='mt5'){
+      let brokerRequestActive=false;
+      const loadBrokerCandles=async():Promise<boolean>=>{
+        if(brokerRequestActive)return false;
+        brokerRequestActive=true;
+        try{
+          const query='symbol='+encodeURIComponent(mt5Symbol)+'&timeframe='+encodeURIComponent(interval)+'&limit='+MAX_CANDLES+'&provider='+mt5Provider;
+          const res=await apiRef.current('/v1/mt5/candles?'+query) as {candles?:Array<ApiCandle & {tickVolume?:number;volume?:number}>};
+          if(cancelled)return false;
+          const parsed=(res.candles??[]).map(c=>toCandle({...c,time:typeof c.time==='string'?Date.parse(c.time):c.time,volume:c.tickVolume??c.volume??0})).filter((v):v is Candle=>v!==null);
+          if(parsed.length<2)throw new Error('MT5 returned fewer than two valid candles');
+          fresh=true;setCachedAt(null);setCandles(parsed);setUpdatedAt(Date.now());setError('');setState('polling');return true;
+        }catch(e){if(!cancelled){setError(e instanceof Error?e.message:'MT5 candle feed unavailable');setState('error')}return false}
+        finally{brokerRequestActive=false}
+      };
+      void loadBrokerCandles();
+      pollTimer=setInterval(()=>{void loadBrokerCandles()},2_000);
+      return()=>{cancelled=true;if(pollTimer)clearInterval(pollTimer)};
+    }
     // Show the last saved candles instantly (and when offline) until live data arrives.
-    void readCache(candleCacheKey(venue,symbol,interval),isCandleArray).then(entry=>{if(entry&&!cancelled&&!fresh){setCandles(entry.data);setCachedAt(entry.savedAt)}});
+    if(source==='exchange')void readCache(candleCacheKey(venue,symbol,interval),isCandleArray).then(entry=>{if(entry&&!cancelled&&!fresh){setCandles(entry.data);setCachedAt(entry.savedAt)}});
 
     const loadRest=async():Promise<boolean>=>{
       try{
@@ -95,14 +124,14 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
       if(retryTimer)clearTimeout(retryTimer);
       if(socket){socket.onclose=null;socket.onmessage=null;try{socket.close()}catch{/* already closed */}}
     };
-  },[venue,symbol,interval,enabled,nonce]);
+  },[venue,symbol,interval,enabled,nonce,source,mt5Provider,mt5Symbol]);
 
   // Persist fresh candles (at most every 15s) so the chart still has data offline.
   useEffect(()=>{
-    if(cachedAt!==null||candles.length<2||Date.now()-lastSave.current<15_000)return;
+    if(source==='mt5'||cachedAt!==null||candles.length<2||Date.now()-lastSave.current<15_000)return;
     lastSave.current=Date.now();
     void writeCache(candleCacheKey(venue,symbol,interval),candles);
-  },[candles,cachedAt,venue,symbol,interval]);
+  },[candles,cachedAt,venue,symbol,interval,source]);
 
   return{candles,state,error,updatedAt,refresh,cachedAt};
 }
