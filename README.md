@@ -9,7 +9,7 @@ Android-first, **demo-first** AI-assisted scalping platform. Live (real-money) e
 | Part | Path | Notes |
 |---|---|---|
 | Mobile app | `apps/mobile` | Expo / React Native (Android package `com.jpsigmafx.app`), Firebase sign-in, SVG live chart |
-| API (production) | `services/worker` | Cloudflare Worker + **D1** database + Durable Object market feed (Binance and Bitget public WebSockets) and owner-only MT5 broker gateway (MetaApi / self-hosted bridge) |
+| API (production) | `services/worker` | Cloudflare Worker + **D1** database + Durable Object market feed (Bitget public WebSocket only) and owner-only MT5 broker gateway (MetaApi / self-hosted bridge) |
 | MT5 terminal bridge | `services/mt5-bridge` | Optional Windows service using the official MetaTrader5 Python package; forwards broker candles, quotes, account state and orders |
 | Legacy API | `services/api` | Earlier Fastify / PostgreSQL implementation, kept for reference and its tests |
 | Shared contracts | `packages/contracts` | Types shared between app and API |
