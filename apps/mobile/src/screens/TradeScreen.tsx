@@ -5,6 +5,8 @@ import {s} from '../styles';
 import {Button,SectionTitle} from '../components';
 import {trimScaled,accountModeIsLive} from '../format';
 import {BacktestPanel} from '../BacktestPanel';
+import {PerformancePanel} from '../PerformancePanel';
+import {JournalPanel} from '../JournalPanel';
 import {OrderTicket} from '../OrderTicket';
 import type {AppCtx} from '../types';
 
@@ -45,5 +47,7 @@ export function TradeScreen({ctx}:{ctx:AppCtx}){
  <SectionTitle>OPEN DEMO POSITIONS</SectionTitle><View style={s.panel}>{positions.length===0?<Text style={s.muted}>No open Demo positions.</Text>:positions.map(p=><View key={p.id} style={s.position}><View><Text style={s.label}>{p.symbol} · {p.side}</Text><Text style={s.muted}>Qty {trimScaled(p.quantity_i)} · Entry {trimScaled(p.entry_price_i)} · Stop {trimScaled(p.stop_price_i)}</Text></View><Button title="CLOSE" danger onPress={()=>void action(()=>api('/v1/demo/positions/'+p.id+'/close','POST',{}))} disabled={busy}/></View>)}</View>
  
  <BacktestPanel api={api} venue={chartVenue} symbol={chartSymbol} interval={chartInterval}/>
+ <PerformancePanel api={api} openPositions={positions.length}/>
+ <JournalPanel api={api} openPositions={positions.length}/>
  </>;
 }
