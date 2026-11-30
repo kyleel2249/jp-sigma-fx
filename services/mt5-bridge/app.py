@@ -5,6 +5,7 @@ Run on Windows with the official MetaTrader5 Python package installed.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from dotenv import load_dotenv
@@ -23,6 +24,14 @@ PASSWORD = os.environ.get("MT5_PASSWORD", "")
 SERVER = os.environ.get("MT5_SERVER", "")
 TERMINAL_PATH = os.environ.get("MT5_TERMINAL_PATH") or None
 app = FastAPI(title="JP SIGMA FX MT5 Bridge", version="1.0.0")
+MT5_REQUEST_LOCK = asyncio.Lock()
+
+
+@app.middleware("http")
+async def serialize_terminal_requests(request, call_next):
+    # MetaTrader5's local terminal API is not designed for concurrent command execution.
+    async with MT5_REQUEST_LOCK:
+        return await call_next(request)
 TIMEFRAMES = {
     "1m": mt5.TIMEFRAME_M1, "5m": mt5.TIMEFRAME_M5, "15m": mt5.TIMEFRAME_M15,
     "30m": mt5.TIMEFRAME_M30, "1h": mt5.TIMEFRAME_H1, "4h": mt5.TIMEFRAME_H4,
