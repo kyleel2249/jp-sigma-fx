@@ -34,17 +34,15 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  const available=Number(controls?.account?.demo_balance_i??0)/SCALE;
  const isLive=controls?.account?.mode==='LIVE';
  const marketReady=Boolean(market?.connected);
- const getPair=(symbol:string)=>homeWatchPairs.find(p=>p.symbol===symbol);
  const featuredData=featured.map(item=>{
-  const pair=getPair(item.symbol);
-  const tick=pair?market?.ticks?.find(t=>t.symbol===item.symbol):undefined;
+  const tick=market?.ticks?.find(t=>t.symbol===item.symbol);
   const isAvailable=Boolean(tick);
   return {...item,price:tick?formatPrice(Number(tick.price_i)/SCALE):null,isAvailable};
  });
  const listing=useMemo(()=>{
   let rows:WatchPair[]=[];
   if(category==='Favorites')rows=homeWatchPairs;
-  else if(category==='Futures')rows=marketWatchPairs(homeWatchPairs,market?.ticks??[]);
+  else if(category==='Futures')rows=homeWatchPairs;
   else if(category==='Spot')rows=[];
   const q=query.trim().toUpperCase();
   rows=rows.filter(p=>!q||p.symbol.includes(q)||p.symbol.replace('USDT','').includes(q));
@@ -135,8 +133,6 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
   <View style={home.footerSpace}/>
  </>;
 }
-
-function marketWatchPairs(pairs:WatchPair[],_ticks:unknown[]):WatchPair[]{return pairs.filter(p=>p.symbol.endsWith('USDT'));}
 
 const home={
  topBar:{flexDirection:'row' as const,alignItems:'center' as const,gap:9,marginBottom:26},
