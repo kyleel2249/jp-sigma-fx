@@ -5,6 +5,7 @@ interface DemoOrderInput {
   symbol: string;
   side: "BUY" | "SELL";
   quantityI: number;
+  maxNotionalI: number;
   stopPriceI: number;
   takeProfitI: number | null;
   venue: string;
@@ -130,6 +131,7 @@ async function submitDemoOrderCore(db: D1Database, uid: string, input: DemoOrder
     maxDrawdownBps: limits.max_drawdown_bps,
     maxOpenPositions: limits.max_open_positions,
     maxRiskPerTradeBps: limits.max_risk_per_trade_bps,
+    maxTradeNotionalI: input.maxNotionalI,
     maxNotionalExposureBps: limits.max_notional_exposure_bps,
     currentExposureI: exposure,
     quantityI: input.quantityI,
