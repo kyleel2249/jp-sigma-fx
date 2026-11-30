@@ -132,6 +132,7 @@ test("provider selection keeps MetaApi and self-hosted credentials isolated", ()
   assert.equal(defaultMt5Provider(both), "SELF_HOSTED");
   assert.equal(mt5ProviderConfigured(both, "METAAPI"), true);
   assert.equal(mt5ProviderConfigured(both, "SELF_HOSTED"), true);
+  assert.equal(mt5ProviderConfigured({ SELF_HOSTED_MT5_TOKEN: "t", SELF_HOSTED_MT5_ACCOUNT_ID: "1" }, "SELF_HOSTED"), false);
   const self = mt5ProviderEnv(both, "SELF_HOSTED");
   assert.equal(self.MT5_API_BASE_URL, "https://bridge.example.com");
   assert.equal(self.MT5_API_TOKEN, "bridge-token");
