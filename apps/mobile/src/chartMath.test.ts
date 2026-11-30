@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {MAX_CANDLES,bitgetChannel,bitgetGranularity,bitgetSubscribeMessage,binanceStreamUrl,changePercent,formatPrice,gridPrices,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,priceScale,priceToY,sma,yToPrice,nearestLevel,clampWindow,toCandle,type Candle} from './chartMath';
+import {MAX_CANDLES,bitgetChannel,bitgetGranularity,bitgetSubscribeMessage,changePercent,formatPrice,gridPrices,isValidSymbol,mergeCandle,parseBitgetMessage,priceScale,priceToY,sma,yToPrice,nearestLevel,clampWindow,toCandle,type Candle} from './chartMath';
 
 const c=(time:number,o:number,h:number,l:number,cl:number,v=1):Candle=>({time,open:o,high:h,low:l,close:cl,volume:v});
 
@@ -51,13 +51,9 @@ test('Bitget granularity is case-sensitive for hours and channel names follow it
   assert.equal(bitgetGranularity('15m'),'15m');
   assert.equal(bitgetChannel('1h'),'candle1H');
   assert.deepEqual(JSON.parse(bitgetSubscribeMessage('BTCUSDT','5m')),{op:'subscribe',args:[{instType:'USDT-FUTURES',channel:'candle5m',instId:'BTCUSDT'}]});
-  assert.equal(binanceStreamUrl('BTCUSDT','1m'),'wss://fstream.binance.com/ws/btcusdt@kline_1m');
 });
 
 test('stream payload parsers',()=>{
-  const bin=parseBinanceKline({e:'kline',k:{t:1000,o:'1',h:'2',l:'0.5',c:'1.5',v:'10'}});
-  assert.deepEqual(bin,c(1000,1,2,0.5,1.5,10));
-  assert.equal(parseBinanceKline({e:'other'}),null);
   const msg={action:'update',arg:{instType:'USDT-FUTURES',channel:'candle1H',instId:'BTCUSDT'},data:[['1695685500000','27000','27000.5','26999','27000.5','0.057','1539.0','1539.0']]};
   assert.equal(parseBitgetMessage(msg,'BTCUSDT','1h').length,1);
   assert.equal(parseBitgetMessage(msg,'BTCUSDT','1m').length,0,'wrong channel ignored');
