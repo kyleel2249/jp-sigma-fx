@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { exchangeCredentialsConfigured, exchangeEnvironment, isLiveOwner } from "./live-exchange.js";
 
-test("only Bitget credentials are accepted; legacy Binance credentials are disabled", () => {
-  assert.equal(exchangeCredentialsConfigured({ BINANCE_FUTURES_API_KEY:"k", BINANCE_FUTURES_API_SECRET:"s" } as never, "BINANCE" as never), false);
+test("unsupported exchange venues fail closed", () => {
+  assert.equal(exchangeCredentialsConfigured({} as never, "UNSUPPORTED" as never), false);
   assert.equal(exchangeCredentialsConfigured({ BITGET_FUTURES_API_KEY:"k", BITGET_FUTURES_API_SECRET:"s" }, "BITGET"), false);
   assert.equal(exchangeCredentialsConfigured({ BITGET_FUTURES_API_KEY:"k", BITGET_FUTURES_API_SECRET:"s", BITGET_FUTURES_PASSPHRASE:"p" }, "BITGET"), true);
 });
