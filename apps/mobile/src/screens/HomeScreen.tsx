@@ -1,7 +1,6 @@
 import React,{useMemo,useState} from 'react';
 import {Alert,Text,TextInput,View} from 'react-native';
 import {C} from '../theme';
-import {s} from '../styles';
 import {PressableScale} from '../ui';
 import {SCALE} from '../format';
 import {formatPrice} from '../chartMath';
@@ -23,10 +22,6 @@ const shortcuts=[
  {name:'More',sub:'',icon:'⊞'},
 ];
 
-function priceFor(ctx:AppCtx,symbol:string){
- const tick=ctx.market?.ticks?.find(t=>t.symbol===symbol);
- return tick?formatPrice(Number(tick.price_i)/SCALE):null;
-}
 function pairName(symbol:string){return symbol.replace(/USDT$/,'')+'/USDT';}
 
 export function HomeScreen({ctx}:{ctx:AppCtx}){
@@ -44,7 +39,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
   const pair=getPair(item.symbol);
   const tick=pair?market?.ticks?.find(t=>t.symbol===item.symbol):undefined;
   const isAvailable=Boolean(tick);
-  return {...item,price:tick?formatPrice(Number(tick.price_i)/SCALE):null,change:null,isAvailable};
+  return {...item,price:tick?formatPrice(Number(tick.price_i)/SCALE):null,isAvailable};
  });
  const listing=useMemo(()=>{
   let rows:WatchPair[]=[];
@@ -105,7 +100,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
       return <PressableScale key={item.symbol} onPress={()=>item.symbol==='BTCUSDT'||item.symbol==='XAUTUSDT'?openPair({venue:'BITGET',symbol:item.symbol}):Alert.alert(item.name+' · '+item.kind,'A live '+item.kind.toLowerCase()+' data provider is not connected yet. No indicative or stale price is shown.')} style={home.featureCard}>
      <View style={home.featureHead}><Text style={home.featureName}>{item.name}</Text><Text style={home.featureKind}>{item.kind}</Text><View style={{flex:1}}/><Text style={[home.featureIcon,{color:item.isAvailable?C.cyan:C.muted}]}>{item.icon}</Text></View>
      <Text style={home.featurePrice}>{item.price??'—'}</Text>
-     <Text style={[home.featureChange,{color:item.isAvailable?(positive?C.cyan:C.pink):C.muted}]}>{item.isAvailable?'LIVE · BITGET':'DATA FEED NOT CONNECTED'}</Text>
+     <Text style={[home.featureChange,{color:item.isAvailable?C.cyan:C.muted}]}>{item.isAvailable?'LIVE · BITGET':'DATA FEED NOT CONNECTED'}</Text>
     </PressableScale>
    })}
   </View>
