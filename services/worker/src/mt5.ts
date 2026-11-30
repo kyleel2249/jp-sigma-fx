@@ -392,7 +392,7 @@ export async function getHistoricalCandles(env: Mt5Env, symbol: string, timefram
     const open = toNumber(r.open), high = toNumber(r.high), low = toNumber(r.low), close = toNumber(r.close);
     if (!time || open === null || high === null || low === null || close === null || open <= 0 || high < low || low <= 0 || close <= 0) return null;
     return { symbol, timeframe, time, ...(typeof r.brokerTime === "string" ? { brokerTime: r.brokerTime } : {}), open, high, low, close,
-      tickVolume: toNumber(r.tickVolume) ?? undefined, volume: toNumber(r.volume) ?? toNumber(r.tickVolume) ?? undefined, spread: toNumber(r.spread) ?? undefined };
+      tickVolume: toNumber(r.tickVolume) ?? undefined, volume: (toNumber(r.volume) ?? 0) > 0 ? toNumber(r.volume)! : toNumber(r.tickVolume) ?? undefined, spread: toNumber(r.spread) ?? undefined };
   }).filter((item): item is Mt5Candle => item !== null).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
 }
 
