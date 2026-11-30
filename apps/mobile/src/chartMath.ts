@@ -1,5 +1,5 @@
 // Pure chart logic (no React Native imports) so it can be unit-tested with `npm test`.
-export type Venue='BINANCE'|'BITGET';
+export type Venue='BITGET';
 export type IntervalId='1m'|'5m'|'15m'|'1h'|'4h';
 export const INTERVALS:IntervalId[]=['1m','5m','15m','1h','4h'];
 export const MAX_CANDLES=100;
@@ -71,17 +71,11 @@ export function changePercent(candles:Candle[]):number|null{
 }
 
 // ---- Exchange streams (public, read-only market data) ----
-export const binanceStreamUrl=(symbol:string,interval:IntervalId):string=>'wss://fstream.binance.com/ws/'+symbol.toLowerCase()+'@kline_'+interval;
 /** Bitget is case-sensitive: hours are "1H"/"4H". */
 export const bitgetGranularity=(i:IntervalId):string=>i==='1h'?'1H':i==='4h'?'4H':i;
 export const bitgetChannel=(i:IntervalId):string=>'candle'+bitgetGranularity(i);
 export const bitgetSubscribeMessage=(symbol:string,i:IntervalId):string=>JSON.stringify({op:'subscribe',args:[{instType:'USDT-FUTURES',channel:bitgetChannel(i),instId:symbol}]});
 
-export function parseBinanceKline(raw:unknown):Candle|null{
-  const k=(raw as {k?:Record<string,unknown>}|null)?.k;
-  if(!k)return null;
-  return toCandle({time:k.t as number,open:k.o as string,high:k.h as string,low:k.l as string,close:k.c as string,volume:k.v as string});
-}
 export function parseBitgetMessage(raw:unknown,symbol:string,interval:IntervalId):Candle[]{
   const m=raw as {data?:unknown;arg?:{instId?:string;channel?:string}}|null;
   if(!m||!Array.isArray(m.data)||m.arg?.instId!==symbol||m.arg?.channel!==bitgetChannel(interval))return [];
