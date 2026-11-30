@@ -30,7 +30,7 @@ export function sizeForRisk(equity:number,riskPct:number,entry:number,stop:numbe
 export function checkTicket(t:Ticket,step=0):TicketCheck{
   const problems=sideProblems(t.side,t.entry,t.stop,t.target);
   let quantity=problems.length?0:sizeForRisk(t.equity,t.riskPct,t.entry,t.stop,step);
-  if(quantity>0&&t.maxNotional!==undefined){const cap=t.maxNotional/t.entry;const capped=step>0?Math.floor(cap/step+1e-9)*step:cap;quantity=Math.min(quantity,capped);}
+  if(quantity>0&&t.maxNotional!==undefined){if(!Number.isFinite(t.maxNotional)||t.maxNotional<=0){quantity=0;problems.push('Enter a valid allocation of at least $1.');}else{const cap=t.maxNotional/t.entry;const capped=step>0?Math.floor(cap/step+1e-9)*step:cap;quantity=Math.min(quantity,capped);}}
   const notional=quantity*t.entry;
   if(!problems.length&&quantity<=0)problems.push(t.maxNotional!==undefined?'Allocation is below this market’s minimum tradable size.':'Risk amount is too small for this stop distance.');
   return{ok:problems.length===0,problems,riskAmount:quantity*Math.abs(t.entry-t.stop),quantity,notional,
