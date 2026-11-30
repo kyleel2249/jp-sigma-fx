@@ -18,20 +18,10 @@ export class MarketFeedCoordinator {
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname !== "/ensure") return Response.json({ error: "not_found" }, { status: 404 });
-    const selected = await this.env.DB.prepare(
-      "SELECT DISTINCT w.symbol FROM market_watchlist w JOIN market_instruments i ON i.venue=w.venue AND i.symbol=w.symbol WHERE w.enabled=1 AND w.venue='BITGET' AND i.status='normal' ORDER BY w.symbol",
-    ).all<{symbol:string}>();
-    let next = selected.results.map(row=>row.symbol).filter(isSupportedPerpetualSymbol).slice(0,8);
-    if (!next.length) {
-      const active = await this.env.DB.prepare(
-        "SELECT symbol FROM market_instruments WHERE venue='BITGET' AND status='normal' AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
-      ).all<{symbol:string}>();
-      next = active.results.map(row=>row.symbol).slice(0,3);
-      if (!next.length) next = [...DEFAULT_PERPETUAL_SYMBOLS];
-    }
+    const next = [...DEFAULT_PERPETUAL_SYMBOLS];
     if (this.activeSymbols.join(",") !== next.join(",")) {
       this.activeSymbols = next;
-      if (this.socket) { const old=this.socket; this.socket=undefined; try { old.close(1000,"watchlist_changed"); } catch {} }
+      if (this.socket) { const old=this.socket; this.socket=undefined; try { old.close(1000,"default_symbols_changed"); } catch {} }
     }
     this.connectBitget();
     return Response.json({
