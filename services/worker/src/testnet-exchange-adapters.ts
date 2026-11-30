@@ -199,6 +199,7 @@ export async function submitTestnetMarketOrder(
   env: LiveExchangeEnv, input: TestnetOrderInput, fetcher: Fetcher = fetch,
 ): Promise<TestnetOrderResult> {
   if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production order execution is disabled.");
+  if (input.venue !== "BITGET") throw new TestnetAdapterError("UNSUPPORTED_EXCHANGE", "Only Bitget is supported.");
   if (!ALLOWED.has(input.symbol)) throw new TestnetAdapterError("UNSUPPORTED_SYMBOL", "This contract has not been individually approved for testnet execution.");
   if (!/^[A-Za-z0-9_-]{8,36}$/.test(input.clientOrderId)) throw new TestnetAdapterError("INVALID_CLIENT_ORDER_ID", "The client order ID is invalid.");
   if (!validProtection(input)) throw new TestnetAdapterError("INVALID_ORDER_PROTECTION", "Quantity, reference price, stop-loss and take-profit must be valid, and both exits must be on the correct side of the reference price.");
@@ -220,6 +221,7 @@ export async function verifyTestnetProtection(
   env: LiveExchangeEnv, input: TestnetOrderInput, fetcher: Fetcher = fetch,
 ): Promise<{ positionOpen: true; stopLossConfirmed: true; takeProfitConfirmed: true }> {
   if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production reconciliation is disabled.");
+  if (input.venue !== "BITGET") throw new TestnetAdapterError("UNSUPPORTED_EXCHANGE", "Only Bitget is supported.");
   if (input.venue === "BINANCE") {
     const [positions, algorithms] = await Promise.all([
       binanceRequest(env, "/fapi/v2/positionRisk", "GET", { symbol: input.symbol }, fetcher),
@@ -256,6 +258,7 @@ export async function emergencyCloseTestnetPosition(
   env: LiveExchangeEnv, venue: ExchangeVenue, symbol: TestnetOrderInput["symbol"], fetcher: Fetcher = fetch,
 ): Promise<{ venue: ExchangeVenue; symbol: string; flat: true }> {
   if (env.LIVE_EXCHANGE_ENVIRONMENT === "PRODUCTION") throw new TestnetAdapterError("PRODUCTION_LOCKED", "Production emergency close is disabled.");
+  if (venue !== "BITGET") throw new TestnetAdapterError("UNSUPPORTED_EXCHANGE", "Only Bitget is supported.");
   if (venue === "BINANCE") {
     const mode = await binanceRequest(env, "/fapi/v1/positionSide/dual", "GET", {}, fetcher);
     if (mode.dualSidePosition !== false) throw new TestnetAdapterError("UNSUPPORTED_POSITION_MODE", "Emergency close requires Binance One-way Mode.");
