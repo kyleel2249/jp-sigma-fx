@@ -22,7 +22,7 @@ import { tagsFromColumn, tagsToColumn, validateJournal } from "./journal.js";
 import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
 export { MarketFeedCoordinator };
 
-const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
+const ALLOWED_VENUES = new Set(["BITGET"]);
 
 interface Env extends LlmEnv, DataEnv, LiveExchangeEnv, SecretStoreEnv {
   DB: D1Database;
@@ -186,7 +186,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     if (!isLiveOwner(env, uid)) return json({ ready: false, error: "live_owner_not_authorized" }, 403);
     const venueValue = (url.searchParams.get("venue") ?? "").toUpperCase();
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
-    if (venueValue !== "BINANCE" && venueValue !== "BITGET") return json({ ready: false, error: "unsupported_exchange" }, 400);
+    if (!ALLOWED_VENUES.has(venueValue)) return json({ ready: false, error: "unsupported_exchange" }, 400);
     if (!isExecutionSymbol(symbol)) return json({ ready: false, error: "unsupported_symbol", supported: ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] }, 400);
     const venue = venueValue as ExchangeVenue;
     const [connection, authorization, controls, account, tick] = await Promise.all([
@@ -265,7 +265,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
     const side = body.side === "BUY" || body.side === "SELL" ? body.side : null;
     const clientOrderId = typeof body.clientOrderId === "string" ? body.clientOrderId : "";
-    if ((venueValue !== "BINANCE" && venueValue !== "BITGET") ||
+    if ((!ALLOWED_VENUES.has(venueValue)) ||
         !isExecutionSymbol(symbol) || !side ||
         !/^[A-Za-z0-9_-]{8,36}$/.test(clientOrderId)) {
       return json({ error: "invalid_testnet_intent" }, 400);
@@ -386,7 +386,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
       executionAdapterStage: "FOUNDATION_ONLY",
       ownerAllowed,
       environment,
-      exchanges: (["BINANCE", "BITGET"] as const).map((venue) => ({
+      exchanges: (["BITGET"] as const).map((venue) => ({
         venue,
         credentialsConfigured: ownerAllowed && exchangeCredentialsConfigured(env, venue),
         connected: ownerAllowed && byVenue.get(venue)?.connected === 1 &&
@@ -419,7 +419,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
     try {
       const account = await verifyExchangeAccount(env, venue as ExchangeVenue);
       await env.DB.prepare(
@@ -445,7 +445,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
     const connection = await env.DB.prepare(
       "SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?",
     ).bind(uid, venue).first<{ connected: number; environment: string }>();
@@ -475,7 +475,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
     await env.DB.prepare(
       "UPDATE live_trading_authorizations SET authorized=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=? AND environment='TESTNET'",
     ).bind(uid, venue).run();
@@ -491,7 +491,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (venue !== "BINANCE" && venue !== "BITGET") return json({ error: "unsupported_exchange" }, 400);
+    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
     await env.DB.prepare(
       "UPDATE live_exchange_connections SET connected=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=?",
     ).bind(uid, venue).run();
@@ -609,7 +609,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       return json({ error: "invalid_analysis_request" }, 400);
     }
     const listedInstrument = await env.DB.prepare(
-      "SELECT 1 AS listed FROM market_instruments WHERE venue=? AND symbol=? AND ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal'))",
+      "SELECT 1 AS listed FROM market_instruments WHERE venue=? AND symbol=? AND (venue='BITGET' AND status='normal')",
     ).bind(venue, symbol).first();
     if (!listedInstrument) return json({ error: "unsupported_or_inactive_instrument" }, 400);
     const usage = await env.DB.prepare(
@@ -644,7 +644,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const input: LlmInput = {
       task: task as LlmTask,
       symbol,
-      venue: venue as "BINANCE" | "BITGET",
+      venue: venue as "BITGET",
       market: { price: formatPrice(tick.price_i)!, bid: formatPrice(tick.bid_i), ask: formatPrice(tick.ask_i), eventTime: tick.event_time, ageMs },
       account: {
         mode: account?.mode ?? "DEMO",
@@ -744,7 +744,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       return json({ error: "invalid_order_request" }, 400);
     }
     const listedInstrument = await env.DB.prepare(
-      "SELECT 1 AS listed FROM market_instruments WHERE venue=? AND symbol=? AND ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal'))",
+      "SELECT 1 AS listed FROM market_instruments WHERE venue=? AND symbol=? AND (venue='BITGET' AND status='normal')",
     ).bind(body.venue.toUpperCase(), body.symbol.toUpperCase()).first();
     if (!listedInstrument) return json({ error: "unsupported_or_inactive_instrument" }, 400);
     try {
@@ -780,13 +780,13 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
   if (url.pathname === "/v1/orderflow" && request.method === "GET") {
     const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
-    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error: "invalid_orderflow_request" }, 400);
+    if ((!ALLOWED_VENUES.has(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error: "invalid_orderflow_request" }, 400);
     const allowed = await env.DB.prepare(
       "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='ORDERFLOW_ANALYSIS' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 300 RETURNING id",
     ).bind(uid, uid, "ORDERFLOW_ANALYSIS", JSON.stringify({ venue, symbol }), uid).first();
     if (!allowed) return json({ error: "orderflow_rate_limited", reason: "Up to 300 order-flow analyses per hour." }, 429);
     const instrument = await env.DB.prepare("SELECT status FROM market_instruments WHERE venue=? AND symbol=?").bind(venue, symbol).first<{ status: string }>();
-    if (!instrument || (venue === "BINANCE" ? instrument.status !== "TRADING" : instrument.status !== "normal")) return json({ error: "instrument_not_tradable" }, 422);
+    if (!instrument || instrument.status !== "normal") return json({ error: "instrument_not_tradable" }, 422);
     const result = await analyzeLive(venue, symbol);
     const a = result.analysis;
     let order: Record<string, unknown> | null = null, riskPreview: Record<string, unknown> | null = null;
@@ -822,7 +822,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
     const interval = url.searchParams.get("interval") ?? "5m";
     const strategy = url.searchParams.get("strategy") ?? "";
-    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !(BACKTEST_STRATEGIES as string[]).includes(strategy)) {
+    if ((!ALLOWED_VENUES.has(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !(BACKTEST_STRATEGIES as string[]).includes(strategy)) {
       return json({ error: "invalid_backtest_request" }, 400);
     }
     const num = (name: string, lo: number, hi: number, whole = false): number | undefined | null => {
@@ -840,7 +840,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     ).bind(uid, uid, "BACKTEST_RUN", JSON.stringify({ venue, symbol, interval, strategy }), uid).first();
     if (!allowed) return json({ error: "backtest_rate_limited", reason: "Up to 20 backtests per hour." }, 429);
     const instrument = await env.DB.prepare("SELECT status FROM market_instruments WHERE venue=? AND symbol=?").bind(venue, symbol).first<{ status: string }>();
-    if (!instrument || (venue === "BINANCE" ? instrument.status !== "TRADING" : instrument.status !== "normal")) return json({ error: "instrument_not_tradable" }, 422);
+    if (!instrument || instrument.status !== "normal") return json({ error: "instrument_not_tradable" }, 422);
     try {
       const bars = await fetchCandleHistory(venue, symbol, interval, 500);
       if (bars.length < MIN_BARS) return json({ error: "insufficient_history", reason: "Not enough candles to backtest.", bars: bars.length }, 422);
@@ -982,7 +982,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       const instrument = await env.DB.prepare(
         "SELECT status FROM market_instruments WHERE venue=? AND symbol=?",
       ).bind(venue,symbol).first<{status:string}>();
-      const tradable = instrument && (venue === "BINANCE" ? instrument.status === "TRADING" : instrument.status === "normal");
+      const tradable = instrument && instrument.status === "normal";
       if (!tradable) return json({ error:"instrument_not_tradable" },422);
       const own = await env.DB.prepare("SELECT COUNT(*) AS count FROM market_watchlist WHERE uid=? AND enabled=1").bind(uid).first<{count:number}>();
       const existing = await env.DB.prepare("SELECT enabled FROM market_watchlist WHERE uid=? AND venue=? AND symbol=?").bind(uid,venue,symbol).first<{enabled:number}>();
@@ -1009,10 +1009,10 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     let expected: Array<{venue:string;symbol:string}> = selected.results;
     if (expected.length === 0) {
       const defaults = await env.DB.prepare(
-        "SELECT venue,symbol FROM market_instruments WHERE ((venue='BINANCE' AND status='TRADING') OR (venue='BITGET' AND status='normal')) AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY venue,CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
+        "SELECT venue,symbol FROM market_instruments WHERE (venue='BITGET' AND status='normal') AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY venue,CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
       ).all<{venue:string;symbol:string}>();
       expected = defaults.results;
-      if (expected.length === 0) expected = [...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BINANCE",symbol},{venue:"BITGET",symbol}])];
+      if (expected.length === 0) expected = [...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BITGET",symbol}])];
     }
     const result = await env.DB.prepare(
       "SELECT provider,symbol,price_i,bid_i,ask_i,event_time,received_at FROM (SELECT provider,symbol,price_i,bid_i,ask_i,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
@@ -1023,12 +1023,12 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       return { venue, symbol, status: tick && Number.isFinite(tick.ageMs) && tick.ageMs >= 0 && tick.ageMs <= 45_000 ? "FRESH" : "STALE_OR_MISSING", ageMs: tick?.ageMs ?? null };
     });
     return json({
-      provider: "BINANCE_BITGET_WEBSOCKETS",
+      provider: "BITGET_WEBSOCKET",
       connected: feeds.length > 0 && feeds.every((feed) => feed.status === "FRESH"),
       feeds, ticks: ticks.filter((tick) => expected.some((item) => item.venue === tick.provider && item.symbol === tick.symbol)),
       pricesHidden: false,
       monetaryScale: 10_000_000_000,
-      note: "Live quotes are sourced from Binance and Bitget public perpetual-futures WebSocket feeds. Each quote includes exchange event time and server receipt time; stale feeds must be visibly marked.",
+      note: "Live quotes are sourced from the Bitget public perpetual-futures WebSocket feed. Each quote includes exchange event time and server receipt time; stale feeds must be visibly marked.",
     });
   }
 
@@ -1038,30 +1038,21 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const interval = url.searchParams.get("interval") ?? "1m";
     const allowedIntervals = new Set(["1m","5m","15m","1h","4h"]);
     const limit = Math.min(100, Math.max(20, Number(url.searchParams.get("limit") ?? 60) || 60));
-    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !allowedIntervals.has(interval)) {
+    if ((!ALLOWED_VENUES.has(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !allowedIntervals.has(interval)) {
       return json({ error: "invalid_candle_request" }, 400);
     }
     const instrument = await env.DB.prepare(
       "SELECT status FROM market_instruments WHERE venue=? AND symbol=?",
     ).bind(venue, symbol).first<{status:string}>();
-    const tradable = instrument && (venue === "BINANCE" ? instrument.status === "TRADING" : instrument.status === "normal");
+    const tradable = instrument && instrument.status === "normal";
     if (!tradable) return json({ error: "instrument_not_tradable" }, 422);
     try {
-      const endpoint = venue === "BINANCE"
-        ? "https://fapi.binance.com/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval="+interval+"&limit="+limit
-        : "https://api.bitget.com/api/v2/mix/market/candles?symbol="+encodeURIComponent(symbol)+"&granularity="+(BITGET_GRANULARITY[interval] ?? interval)+"&productType=USDT-FUTURES&limit="+limit;
+      const endpoint = "https://api.bitget.com/api/v2/mix/market/candles?symbol="+encodeURIComponent(symbol)+"&granularity="+(BITGET_GRANULARITY[interval] ?? interval)+"&productType=USDT-FUTURES&limit="+limit;
       const response = await fetch(endpoint, { headers: { accept: "application/json" } });
       if (!response.ok) return json({ error: "market_candles_upstream_unavailable", venue, upstreamStatus: response.status }, 502);
-      const payload = await response.json() as { code?: string; data?: unknown; msg?: string } | unknown[];
-      let rows: unknown[];
-      if (venue === "BINANCE") {
-        if (!Array.isArray(payload)) throw new Error("invalid_binance_candle_payload");
-        rows = payload;
-      } else {
-        const bitget = payload as { code?: string; data?: unknown; msg?: string };
-        if (bitget.code !== "00000" || !Array.isArray(bitget.data)) throw new Error("invalid_bitget_candle_payload");
-        rows = bitget.data;
-      }
+      const payload = await response.json() as { code?: string; data?: unknown; msg?: string };
+      if (payload.code !== "00000" || !Array.isArray(payload.data)) throw new Error("invalid_bitget_candle_payload");
+      const rows: unknown[] = payload.data;
       const candles = rows.map((row) => {
         if (!Array.isArray(row) || row.length < 5) return null;
         const [time, open, high, low, close, volume] = row;
@@ -1072,7 +1063,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       }).filter((candle): candle is NonNullable<typeof candle> => candle !== null)
         .sort((a,b) => a.time-b.time);
       if (candles.length < 2) return json({ error: "insufficient_market_candles", venue, symbol }, 502);
-      return json({ venue, symbol, interval, candles, source: venue === "BINANCE" ? "BINANCE_USDT_PERPETUAL_REST" : "BITGET_USDT_FUTURES_REST", fetchedAt: new Date().toISOString(), stale: false });
+      return json({ venue, symbol, interval, candles, source: "BITGET_USDT_FUTURES_REST", fetchedAt: new Date().toISOString(), stale: false });
     } catch (error) {
       return json({ error: "market_candles_unavailable", venue, symbol, reason: error instanceof Error ? error.message : "upstream_error" }, 502);
     }
