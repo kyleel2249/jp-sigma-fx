@@ -1,6 +1,6 @@
 # MetaTrader 5 (MT5) execution
 
-The app can place orders on a MetaTrader 5 account, including an MT5 **demo** account, in addition to its built-in simulated Demo account. The existing simulator, risk engine and Binance/Bitget testnet foundation are unchanged.
+The app can place orders on a MetaTrader 5 account, including an MT5 **demo** account, in addition to its built-in simulated Demo account. The existing simulator, risk engine and Bitget testnet foundation are unchanged.
 
 ## How it connects
 
@@ -36,7 +36,7 @@ The app does not decide this: orders execute on whichever MT5 account the bridge
 ## Known limitations (this release)
 
 - Risk-per-trade is enforced exactly only when the symbol's profit currency equals the account currency (for example XAUUSD on a USD account). For other pairs the lot cap and spread/position limits apply, but currency conversion is not guessed.
-- Market orders only. No MT5 market-data feed into the chart/agents yet, and no mobile screens yet; the agents and chart still use Binance/Bitget data.
+- Market orders only. No MT5 market-data feed into the chart/agents yet, and no mobile screens yet; the agents use Bitget market data; the chart can also use the selected MT5 broker feed.
 - The MetaApi endpoint shapes were checked against its public documentation but not against a live account. Run the checks below on a demo account first.
 
 ## First live check (demo account)
