@@ -172,7 +172,7 @@ const home={
  featureName:{color:'#f5f5f5',fontSize:14,fontWeight:'600' as const},
  featureKind:{color:'#85888e',fontSize:12,marginLeft:4},
  featureIcon:{fontSize:17,fontWeight:'800' as const},
- featurePrice:{color:'#fff',fontSize:24,fontWeight:'700' as const,marginTop:10,fontVariant:['tabular-nums'] as const},
+ featurePrice:{color:'#fff',fontSize:24,fontWeight:'700' as const,marginTop:10,fontVariant:['tabular-nums']},
  featureChange:{fontSize:10,fontWeight:'600' as const,marginTop:2},
  promo:{borderWidth:1,borderColor:'#303236',borderRadius:18,minHeight:112,padding:13,flexDirection:'row' as const,alignItems:'center' as const,gap:12,marginBottom:25,backgroundColor:'#08090b'},
  promoArt:{width:58,alignItems:'center' as const,justifyContent:'center' as const},
