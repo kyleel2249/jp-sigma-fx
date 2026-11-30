@@ -15,6 +15,6 @@ test("testnet base URL is fixed to Bitget and production remains locked",()=>{
 });
 test("client order IDs are bounded and venue-scoped",()=>{
  const id=makeClientOrderId("uid:owner-123456789","BITGET","my-order-000001");
- assert.ok(id.length<=36);assert.ok(id.startsWith("JPSuidownerB"));
+ assert.ok(id.length<=36);assert.ok(id.startsWith("JPSuidowner-1B"));
  assert.throws(()=>makeClientOrderId("","BITGET","short"),/INVALID_CLIENT_ORDER_ID/);
 });
