@@ -6,7 +6,7 @@ import {SCALE} from '../format';
 import {formatPrice} from '../chartMath';
 import type {AppCtx,WatchPair} from '../types';
 
-const categories=['Favorites','Spot','Futures','Stocks','Commodities'] as const;
+const categories=['Futures','Spot','Stocks','Commodities'] as const;
 type Category=typeof categories[number];
 const featured=[
  {symbol:'BTCUSDT',name:'BTC',kind:'Crypto',icon:'₿'},
@@ -41,8 +41,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  });
  const listing=useMemo(()=>{
   let rows:WatchPair[]=[];
-  if(category==='Favorites')rows=homeWatchPairs;
-  else if(category==='Futures')rows=homeWatchPairs;
+  if(category==='Futures')rows=homeWatchPairs;
   else if(category==='Spot')rows=[];
   const q=query.trim().toUpperCase();
   rows=rows.filter(p=>!q||p.symbol.includes(q)||p.symbol.replace('USDT','').includes(q));
@@ -119,7 +118,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
   </View>
   {category==='Stocks'||category==='Commodities'?<View style={home.emptyState}><Text style={home.emptyTitle}>{category} market data</Text><Text style={home.emptyText}>The home layout is ready. A verified {category.toLowerCase()} market-data provider will be connected in the next phase.</Text></View>
   :category==='Spot'?<View style={home.emptyState}><Text style={home.emptyTitle}>Spot markets</Text><Text style={home.emptyText}>No Bitget spot catalogue is connected yet. Perpetual futures remain available under Futures.</Text></View>
-  :listing.length===0?<View style={home.emptyState}><Text style={home.emptyTitle}>No matching markets</Text><Text style={home.emptyText}>Try another search or add a pair from Markets.</Text></View>
+  :listing.length===0?<View style={home.emptyState}><Text style={home.emptyTitle}>No matching markets</Text><Text style={home.emptyText}>Try another search or choose a contract in Markets.</Text></View>
   :listing.map(pair=>{
    const tick=market?.ticks?.find(t=>t.symbol===pair.symbol);
    const price=tick?formatPrice(Number(tick.price_i)/SCALE):'—';
