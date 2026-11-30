@@ -36,5 +36,5 @@ export interface AppCtx{
   aiQuestion:string;setAiQuestion:Set<string>;aiResult:AiResult|null;setAiResult:Set<AiResult|null>;
   agentCycle:AgentCycle|null;setAgentCycle:Set<AgentCycle|null>;
   global:Controls['global'];enabledStrategies:number;visibleMarkets:MarketInstrument[];
-  homeWatchPairs:WatchPair[];chartPairs:WatchPair[];
+  coreMarketPairs:WatchPair[];chartPairs:WatchPair[];
 }
