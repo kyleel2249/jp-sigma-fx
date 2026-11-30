@@ -178,10 +178,12 @@ def trade(account_id: str, body: TradeRequest, auth_token: str | None = Header(d
         if not pos: return {"numericCode": 10036, "stringCode": "TRADE_RETCODE_POSITION_CLOSED", "message": "Position not found"}
         p = pos[0]; tick = mt5.symbol_info_tick(p.symbol)
         if tick is None: raise HTTPException(status_code=503, detail="No current quote")
+        s = symbol_info(p.symbol)
+        fill = mt5.ORDER_FILLING_IOC if (s.filling_mode & 2) else mt5.ORDER_FILLING_FOK if (s.filling_mode & 1) else mt5.ORDER_FILLING_RETURN
         request = {"action": mt5.TRADE_ACTION_DEAL, "position": ticket, "symbol": p.symbol, "volume": float(p.volume),
                    "type": mt5.ORDER_TYPE_BUY if p.type == mt5.POSITION_TYPE_SELL else mt5.ORDER_TYPE_SELL,
                    "price": float(tick.ask if p.type == mt5.POSITION_TYPE_SELL else tick.bid),
-                   "deviation": 20, "type_time": mt5.ORDER_TIME_GTC, "type_filling": mt5.ORDER_FILLING_IOC,
+                   "deviation": 20, "type_time": mt5.ORDER_TIME_GTC, "type_filling": fill,
                    "comment": "JPSigmaFX-close"}
     else:
         action = TRADE_ACTIONS.get(body.actionType)
@@ -189,9 +191,10 @@ def trade(account_id: str, body: TradeRequest, auth_token: str | None = Header(d
             raise HTTPException(status_code=400, detail="Unsupported or incomplete order")
         s = symbol_info(body.symbol); tick = mt5.symbol_info_tick(body.symbol)
         if tick is None: raise HTTPException(status_code=503, detail="No current quote")
+        fill = mt5.ORDER_FILLING_IOC if (s.filling_mode & 2) else mt5.ORDER_FILLING_FOK if (s.filling_mode & 1) else mt5.ORDER_FILLING_RETURN
         request = {"action": mt5.TRADE_ACTION_DEAL, "symbol": body.symbol, "volume": float(body.volume), "type": action,
                    "price": float(tick.ask if action == mt5.ORDER_TYPE_BUY else tick.bid), "deviation": 20,
-                   "type_time": mt5.ORDER_TIME_GTC, "type_filling": s.filling_mode,
+                   "type_time": mt5.ORDER_TIME_GTC, "type_filling": fill,
                    "sl": float(body.stopLoss or 0), "tp": float(body.takeProfit or 0),
                    "comment": (body.clientId or body.comment or "JPSigmaFX")[:31]}
     result = mt5.order_send(request)
@@ -199,4 +202,4 @@ def trade(account_id: str, body: TradeRequest, auth_token: str | None = Header(d
     code = int(result.retcode)
     success = code in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_PLACED, mt5.TRADE_RETCODE_DONE_PARTIAL)
     return {"numericCode": code, "stringCode": "TRADE_RETCODE_DONE" if success else f"TRADE_RETCODE_{code}",
-            "message": result.comment, "orderId": str(result.order), "positionId": str(result.deal or result.order)}
+            "message": result.comment, "orderId": str(result.order), "positionId": str(result.order)}
