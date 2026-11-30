@@ -10,7 +10,7 @@ export type ProviderStatus={provider:string;label:string;status:string;configure
 export type IntelligenceSource={provider:string;category:string;status:string;reason?:string;data?:unknown};
 export type MarketTick={provider:string;symbol:string;price_i:number;bid_i:number|null;ask_i:number|null;event_time:string;received_at:string;ageMs:number};
 export type IntelligenceOverview={symbol:string;generatedAt:string;marketTicks:Array<{venue:string;symbol:string;price_i:number;bid_i:number|null;ask_i:number|null;event_time:string}>;sources:IntelligenceSource[];note:string};
-export type Tab='home'|'markets'|'trade'|'ai'|'safety';
+export type Tab='home'|'markets'|'trade'|'ai'|'safety'|'tradfi'|'assets';
 export type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
 type Set<T>=React.Dispatch<React.SetStateAction<T>>;
 export type MarketSnapshot={provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:MarketTick[]};
