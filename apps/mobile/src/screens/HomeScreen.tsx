@@ -125,7 +125,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
    const price=tick?formatPrice(Number(tick.price_i)/SCALE):'—';
    const fresh=Boolean(tick&&Date.now()-Date.parse(tick.event_time)>=0&&Date.now()-Date.parse(tick.event_time)<=45000);
    return <PressableScale key={pair.venue+'-'+pair.symbol} onPress={()=>openPair(pair)} style={home.marketRow}>
-    <View style={home.coinCell}><View style={home.coinBadge}><Text style={home.coinBadgeText}>{pair.symbol.startsWith('BTC')?'₿':pair.symbol.startsWith('XAUT')?'Au':pair.symbol.startsWith('SOPH')?'S':'◈'}</Text></View><View style={{flex:1}}><View style={home.symbolLine}><Text style={home.symbolText}>{pairName(pair.symbol)}</Text>{category==='Futures'?<Text style={home.perpBadge}>Perp</Text>:null}</View><Text style={home.volumeText}>{fresh?'LIVE MARKET DATA':'Waiting for market feed'} · {pair.venue}</Text></View></View>
+    <View style={home.coinCell}><View style={home.coinBadge}><Text style={home.coinBadgeText}>{pair.symbol.startsWith('BTC')?'₿':pair.symbol.startsWith('XAUT')?'Au':pair.symbol.startsWith('SOPH')?'S':'◈'}</Text></View><View style={{flex:1}}><View style={home.symbolLine}><Text style={home.symbolText}>{pairName(pair.symbol)}</Text><Text style={home.perpBadge}>Perp</Text></View><Text style={home.volumeText}>{fresh?'LIVE MARKET DATA':'Waiting for market feed'} · {pair.venue}</Text></View></View>
     <View style={home.priceCell}><Text style={home.priceText}>{price}</Text><Text style={home.priceHint}>{tick?'Last traded price':'No live quote'}</Text></View>
     <View style={home.changeCell}><Text style={home.changeUnavailable}>—</Text></View>
    </PressableScale>
