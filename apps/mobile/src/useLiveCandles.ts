@@ -7,8 +7,6 @@ export type FeedState='connecting'|'live'|'polling'|'error';
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
 export type ChartFeedSource='exchange'|'mt5';
 export type Mt5ChartProvider='METAAPI'|'SELF_HOSTED';
-export type ChartFeedSource='exchange'|'mt5';
-export type Mt5ChartProvider='METAAPI'|'SELF_HOSTED';
 const POLL_MS=15_000,WATCHDOG_MS=8_000,PING_MS=25_000;
 
 /**
@@ -34,21 +32,6 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
     let retryTimer:ReturnType<typeof setTimeout>|null=null,watchdog:ReturnType<typeof setTimeout>|null=null;
     setCandles([]);setState('connecting');setError('');setCachedAt(null);
     let fresh=false;
-    if(source==='mt5'){
-      const loadBrokerCandles=async():Promise<boolean>=>{
-        try{
-          const query='symbol='+encodeURIComponent(mt5Symbol)+'&timeframe='+encodeURIComponent(interval)+'&limit='+MAX_CANDLES+'&provider='+mt5Provider;
-          const res=await apiRef.current('/v1/mt5/candles?'+query) as {candles?:Array<ApiCandle & {tickVolume?:number;volume?:number}>};
-          if(cancelled)return false;
-          const parsed=(res.candles??[]).map(c=>toCandle({...c,time:typeof c.time==='string'?Date.parse(c.time):c.time,volume:c.tickVolume??c.volume??0})).filter((v):v is Candle=>v!==null);
-          if(parsed.length<2)throw new Error('MT5 returned fewer than two valid candles');
-          fresh=true;setCachedAt(null);setCandles(parsed);setUpdatedAt(Date.now());setError('');setState('polling');return true;
-        }catch(e){if(!cancelled){setError(e instanceof Error?e.message:'MT5 candle feed unavailable');setState('error')}return false}
-      };
-      void loadBrokerCandles();
-      pollTimer=setInterval(()=>{void loadBrokerCandles()},2_000);
-      return()=>{cancelled=true;if(pollTimer)clearInterval(pollTimer)};
-    }
     if(source==='mt5'){
       const loadBrokerCandles=async():Promise<boolean>=>{
         try{
