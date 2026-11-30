@@ -25,7 +25,7 @@ const shortcuts=[
 function pairName(symbol:string){return symbol.replace(/USDT$/,'')+'/USDT';}
 
 export function HomeScreen({ctx}:{ctx:AppCtx}){
- const{controls,global,homeWatchPairs,market,setActiveTab,setChartSymbol,setChartVenue,signOut,user}=ctx;
+ const{controls,global,homeWatchPairs,market,setActiveTab,setChartSymbol,setChartVenue,setMarketSearch,signOut,user}=ctx;
  const[hidden,setHidden]=useState(false);
  const[query,setQuery]=useState('');
  const[category,setCategory]=useState<Category>('Favorites');
@@ -71,9 +71,9 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  return <>
   <View style={home.topBar}>
    <PressableScale onPress={()=>Alert.alert('JP SIGMA FX',user.email??'Account', [{text:'Sign out',style:'destructive',onPress:signOut},{text:'Close',style:'cancel'}])} style={home.profile}><Text style={home.profileGlyph}>◆</Text></PressableScale>
-   <View style={home.searchBox}><Text style={home.searchIcon}>⌕</Text><TextInput value={query} onChangeText={setQuery} placeholder="Search markets" placeholderTextColor={C.muted} autoCapitalize="characters" returnKeyType="search" style={home.searchInput} onSubmitEditing={()=>setActiveTab('markets')}/></View>
+   <View style={home.searchBox}><Text style={home.searchIcon}>⌕</Text><TextInput value={query} onChangeText={value=>{setQuery(value);setMarketSearch(value)}} placeholder="Search markets" placeholderTextColor={C.muted} autoCapitalize="characters" returnKeyType="search" style={home.searchInput} onSubmitEditing={()=>setActiveTab('markets')}/></View>
    <PressableScale onPress={()=>setActiveTab('tradfi')} style={home.stockButton}><Text style={home.stockGlyph}>▥</Text><Text style={home.stockText}>Stock+</Text></PressableScale>
-   <PressableScale onPress={()=>Alert.alert('Notifications','You are all caught up.')} style={home.bell}><Text style={home.bellGlyph}>♟</Text></PressableScale>
+   <PressableScale onPress={()=>Alert.alert('Notifications','You are all caught up.')} style={home.bell}><Text style={home.bellGlyph}>🔔</Text></PressableScale>
   </View>
   {global?.emergency_stop?<PressableScale onPress={()=>setActiveTab('safety')} style={home.stopNotice}><Text style={home.stopTitle}>EMERGENCY STOP ACTIVE</Text><Text style={home.stopText}>New entries are blocked. Open Safety for protection controls.</Text></PressableScale>:null}
 
