@@ -22,7 +22,7 @@ import { tagsFromColumn, tagsToColumn, validateJournal } from "./journal.js";
 import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
 export { MarketFeedCoordinator };
 
-const ALLOWED_VENUES = new Set(["BITGET"]);
+const isAllowedVenue = (value: string): value is "BITGET" => value === "BITGET";
 
 interface Env extends LlmEnv, DataEnv, LiveExchangeEnv, SecretStoreEnv {
   DB: D1Database;
@@ -186,7 +186,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     if (!isLiveOwner(env, uid)) return json({ ready: false, error: "live_owner_not_authorized" }, 403);
     const venueValue = (url.searchParams.get("venue") ?? "").toUpperCase();
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
-    if (!ALLOWED_VENUES.has(venueValue)) return json({ ready: false, error: "unsupported_exchange" }, 400);
+    if (!isAllowedVenue(venueValue)) return json({ ready: false, error: "unsupported_exchange" }, 400);
     if (!isExecutionSymbol(symbol)) return json({ ready: false, error: "unsupported_symbol", supported: ["XAUTUSDT", "BTCUSDT", "SOPHUSDT"] }, 400);
     const venue = venueValue as "BITGET";
     const [connection, authorization, controls, account, tick] = await Promise.all([
@@ -419,7 +419,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
+    if (!isAllowedVenue(venue)) return json({ error: "unsupported_exchange" }, 400);
     try {
       const account = await verifyExchangeAccount(env, venue as ExchangeVenue);
       await env.DB.prepare(
@@ -739,7 +739,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     catch { return json({ error: "invalid_json" }, 400); }
     if (typeof body.clientOrderId !== "string" || body.clientOrderId.length < 8 || body.clientOrderId.length > 128 ||
         typeof body.symbol !== "string" || !/^[A-Z0-9]{2,40}USDT$/.test(body.symbol.toUpperCase()) ||
-        typeof body.venue !== "string" || !ALLOWED_VENUES.has(body.venue.toUpperCase()) ||
+        typeof body.venue !== "string" || !isAllowedVenue(body.venue.toUpperCase()) ||
         (body.side !== "BUY" && body.side !== "SELL")) {
       return json({ error: "invalid_order_request" }, 400);
     }
