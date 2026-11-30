@@ -25,13 +25,21 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
   const refresh=useCallback(()=>setNonce(n=>n+1),[]);
 
   useEffect(()=>{
-    if(!enabled||(source==='exchange'&&!isValidSymbol(symbol))||(source==='mt5'&&!/^[A-Za-z0-9._#-]{3,24}$/.test(mt5Symbol)))return;
+    if(!enabled)return;
     let cancelled=false,retries=0;
     let socket:WebSocket|null=null;
     let pollTimer:ReturnType<typeof setInterval>|null=null,pingTimer:ReturnType<typeof setInterval>|null=null;
     let retryTimer:ReturnType<typeof setTimeout>|null=null,watchdog:ReturnType<typeof setTimeout>|null=null;
     setCandles([]);setState('connecting');setError('');setCachedAt(null);
     let fresh=false;
+    if(source==='mt5'&&!/^[A-Za-z0-9._#-]{3,24}$/.test(mt5Symbol)){
+      setState('error');setError('Enter a valid broker-native MT5 symbol');
+      return()=>{cancelled=true};
+    }
+    if(source==='exchange'&&!isValidSymbol(symbol)){
+      setState('error');setError('Invalid exchange symbol');
+      return()=>{cancelled=true};
+    }
     if(source==='mt5'){
       let brokerRequestActive=false;
       const loadBrokerCandles=async():Promise<boolean>=>{
