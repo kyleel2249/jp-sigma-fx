@@ -15,10 +15,8 @@ import { runDemoAgentCycle, sizeAgentOrder } from "./agents.js";
 import { analyzeLive } from "./orderflow-data.js";
 import { BACKTEST_STRATEGIES, MIN_BARS, runBacktest, type BacktestStrategy } from "./backtest.js";
 import { BITGET_GRANULARITY, fetchCandleHistory } from "./candle-history.js";
-import { buildPerformance } from "./analytics.js";
 import { validateLevels } from "./position-levels.js";
 import { enforceDemoExits } from "./exits.js";
-import { tagsFromColumn, tagsToColumn, validateJournal } from "./journal.js";
 import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
 export { MarketFeedCoordinator };
 
@@ -850,38 +848,6 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     }
   }
 
-  if (url.pathname === "/v1/analytics/performance" && request.method === "GET") {
-    const rows = await env.DB.prepare(
-      "SELECT client_order_id,symbol,venue,status,fee_i,realized_pnl_i,filled_at,created_at FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 1000",
-    ).bind(uid).all<Parameters<typeof buildPerformance>[0][number]>();
-    return json({ mode: "DEMO", ordersConsidered: rows.results.length, report: buildPerformance(rows.results) });
-  }
-
-  if (url.pathname === "/v1/journal" && request.method === "GET") {
-    const rows = await env.DB.prepare(
-      "SELECT o.id,o.symbol,o.venue,o.side,o.realized_pnl_i,o.filled_at,j.notes,j.lessons,j.rating,j.tags,j.updated_at FROM orders o LEFT JOIN trade_journal j ON j.uid=o.uid AND j.order_id=o.id WHERE o.uid=? AND o.mode='DEMO' AND o.status='FILLED' AND o.client_order_id LIKE 'close-%' ORDER BY o.filled_at DESC LIMIT 30",
-    ).bind(uid).all<{ id: string; symbol: string; venue: string; side: string; realized_pnl_i: number; filled_at: string | null; notes: string | null; lessons: string | null; rating: number | null; tags: string | null; updated_at: string | null }>();
-    return json({
-      monetaryScale: 10_000_000_000,
-      entries: (rows.results ?? []).map((r) => ({ orderId: r.id, symbol: r.symbol, venue: r.venue, positionSide: r.side === "SELL" ? "BUY" : "SELL", realizedPnlI: r.realized_pnl_i, closedAt: r.filled_at,
-        notes: r.notes ?? "", lessons: r.lessons ?? "", rating: r.rating, tags: tagsFromColumn(r.tags), updatedAt: r.updated_at })),
-    });
-  }
-  const journalMatch = url.pathname.match(/^\/v1\/journal\/([0-9a-f-]{36})$/i);
-  if (journalMatch && request.method === "PUT") {
-    let body: unknown;
-    try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-    const checked = validateJournal(body);
-    if (!checked.ok) return json({ error: "invalid_journal_entry", reason: checked.reason }, 400);
-    const order = await env.DB.prepare("SELECT id FROM orders WHERE id=? AND uid=? AND mode='DEMO' AND status='FILLED' AND client_order_id LIKE 'close-%'").bind(journalMatch[1], uid).first();
-    if (!order) return json({ error: "trade_not_found" }, 404);
-    const v = checked.value;
-    await env.DB.prepare(
-      "INSERT INTO trade_journal(uid,order_id,notes,lessons,rating,tags) VALUES(?,?,?,?,?,?) ON CONFLICT(uid,order_id) DO UPDATE SET notes=excluded.notes,lessons=excluded.lessons,rating=excluded.rating,tags=excluded.tags,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-    ).bind(uid, journalMatch[1], v.notes, v.lessons, v.rating, tagsToColumn(v.tags)).run();
-    return json({ saved: true, orderId: journalMatch[1] });
-  }
-
   const levelsMatch = url.pathname.match(/^\/v1\/demo\/positions\/([0-9a-f-]{36})\/levels$/i);
   if (levelsMatch && request.method === "PATCH") {
     let body: { stopPrice?: unknown; takeProfitPrice?: unknown };
@@ -955,8 +921,8 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     if (search) params.push("%"+search+"%","%"+search+"%");
     const where = filters.length ? " WHERE "+filters.join(" AND ") : "";
     const result = await env.DB.prepare(
-      "SELECT i.venue,i.symbol,i.base_asset AS baseAsset,i.quote_asset AS quoteAsset,i.contract_type AS contractType,i.status,i.quantity_step AS quantityStep,i.minimum_quantity AS minimumQuantity,i.maximum_quantity AS maximumQuantity,i.price_tick AS priceTick,i.minimum_notional AS minimumNotional,i.maximum_leverage AS maximumLeverage,i.synced_at AS syncedAt,CASE WHEN w.enabled=1 THEN 1 ELSE 0 END AS selected FROM market_instruments i LEFT JOIN market_watchlist w ON w.uid=? AND w.venue=i.venue AND w.symbol=i.symbol"+where+" ORDER BY i.venue,i.symbol LIMIT ? OFFSET ?",
-    ).bind(uid,...params,limit,offset).all();
+      undefined
+    ).bind(...params,limit,offset).all();
     const counts = await env.DB.prepare(
       "SELECT venue,COUNT(*) AS total,SUM(CASE WHEN venue='BITGET' AND status='normal' THEN 1 ELSE 0 END) AS tradable FROM market_instruments GROUP BY venue",
     ).all();
@@ -964,56 +930,13 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     return json({ instruments: result.results, counts: counts.results, sync: sync.results, limit, offset, statusFilter: status });
   }
 
-  if (url.pathname === "/v1/market/watchlist" && request.method === "GET") {
-    const result = await env.DB.prepare(
-      "SELECT w.venue,w.symbol,w.enabled,i.base_asset AS baseAsset,i.status,i.quantity_step AS quantityStep,i.price_tick AS priceTick FROM market_watchlist w JOIN market_instruments i ON i.venue=w.venue AND i.symbol=w.symbol WHERE w.uid=? AND w.enabled=1 ORDER BY w.venue,w.symbol",
-    ).bind(uid).all();
-    return json({ watchlist: result.results, maxPerUser: 3 });
-  }
-
-  if (url.pathname === "/v1/market/watchlist" && request.method === "POST") {
-    let body: { venue?: unknown; symbol?: unknown; enabled?: unknown };
-    try { body = await request.json() as typeof body; } catch { return json({ error: "invalid_json" },400); }
-    const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
-    const enabled = body.enabled !== false;
-    if (!isAllowedVenue(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error:"invalid_market_selection" },400);
-    if (enabled) {
-      const instrument = await env.DB.prepare(
-        "SELECT status FROM market_instruments WHERE venue=? AND symbol=?",
-      ).bind(venue,symbol).first<{status:string}>();
-      const tradable = instrument && instrument.status === "normal";
-      if (!tradable) return json({ error:"instrument_not_tradable" },422);
-      const own = await env.DB.prepare("SELECT COUNT(*) AS count FROM market_watchlist WHERE uid=? AND enabled=1").bind(uid).first<{count:number}>();
-      const existing = await env.DB.prepare("SELECT enabled FROM market_watchlist WHERE uid=? AND venue=? AND symbol=?").bind(uid,venue,symbol).first<{enabled:number}>();
-      if (!existing?.enabled && (own?.count ?? 0) >= 3) return json({ error:"WATCHLIST_LIMIT_REACHED",limit:3 },409);
-      const global = await env.DB.prepare("SELECT COUNT(DISTINCT symbol) AS count,MAX(CASE WHEN symbol=? THEN 1 ELSE 0 END) AS already_selected FROM market_watchlist WHERE venue=? AND enabled=1").bind(symbol,venue).first<{count:number;already_selected:number}>();
-      if (!existing?.enabled && global?.already_selected !== 1 && (global?.count ?? 0) >= 8) return json({ error:"VENUE_SUBSCRIPTION_CAP_REACHED",limit:8 },409);
-      await env.DB.prepare(
-        "INSERT INTO market_watchlist(uid,venue,symbol,enabled) VALUES(?,?,?,1) ON CONFLICT(uid,venue,symbol) DO UPDATE SET enabled=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-      ).bind(uid,venue,symbol).run();
-    } else {
-      await env.DB.prepare("UPDATE market_watchlist SET enabled=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=? AND symbol=?")
-        .bind(uid,venue,symbol).run();
-    }
-    const id = env.MARKET_FEED.idFromName("primary");
-    const feedStatus = await env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure");
-    const watchlist = await env.DB.prepare("SELECT venue,symbol FROM market_watchlist WHERE uid=? AND enabled=1 ORDER BY venue,symbol").bind(uid).all();
-    return json({ updated:true, venue, symbol, enabled, watchlist:watchlist.results, feedSyncRequested:feedStatus.ok });
-  }
-
   if (url.pathname === "/v1/market/snapshot" && request.method === "GET") {
-    const selected = await env.DB.prepare(
-      "SELECT venue,symbol FROM market_watchlist WHERE uid=? AND enabled=1 ORDER BY venue,symbol",
-    ).bind(uid).all<{venue:string;symbol:string}>();
-    let expected: Array<{venue:string;symbol:string}> = selected.results;
-    if (expected.length === 0) {
-      const defaults = await env.DB.prepare(
-        "SELECT venue,symbol FROM market_instruments WHERE (venue='BITGET' AND status='normal') AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY venue,CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
-      ).all<{venue:string;symbol:string}>();
-      expected = defaults.results;
-      if (expected.length === 0) expected = [...DEFAULT_PERPETUAL_SYMBOLS.flatMap((symbol) => [{venue:"BITGET",symbol}])];
-    }
+    const defaults = await env.DB.prepare(
+      "SELECT venue,symbol FROM market_instruments WHERE venue='BITGET' AND status='normal' AND symbol IN ('BTCUSDT','SOPHUSDT','XAUTUSDT') ORDER BY CASE symbol WHEN 'BTCUSDT' THEN 1 WHEN 'SOPHUSDT' THEN 2 ELSE 3 END",
+    ).all<{venue:string;symbol:string}>();
+    const expected: Array<{venue:string;symbol:string}> = defaults.results.length
+      ? defaults.results
+      : DEFAULT_PERPETUAL_SYMBOLS.map((symbol) => ({ venue:"BITGET", symbol }));
     const result = await env.DB.prepare(
       "SELECT provider,symbol,price_i,bid_i,ask_i,event_time,received_at FROM (SELECT provider,symbol,price_i,bid_i,ask_i,event_time,received_at,ROW_NUMBER() OVER(PARTITION BY provider,symbol ORDER BY event_time DESC,id DESC) AS rn FROM market_ticks) WHERE rn=1 ORDER BY provider,symbol",
     ).all<{ provider: string; symbol: string; price_i: number; bid_i: number | null; ask_i: number | null; event_time: string; received_at: string }>();
