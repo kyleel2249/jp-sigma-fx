@@ -3,11 +3,9 @@ import {Alert,Text,TextInput,View} from 'react-native';
 import {C} from '../theme';
 import {s} from '../styles';
 import {PressableScale} from '../ui';
-import {Button} from '../components';
-import {SCALE,accountModeIsLive} from '../format';
+import {SCALE} from '../format';
 import {formatPrice} from '../chartMath';
-import {fmtMoney,signColor} from '../stats';
-import type {AppCtx,MarketInstrument,WatchPair} from '../types';
+import type {AppCtx,WatchPair} from '../types';
 
 const categories=['Favorites','Spot','Futures','Stocks','Commodities'] as const;
 type Category=typeof categories[number];
@@ -24,7 +22,6 @@ const shortcuts=[
  {name:'PoolX',sub:'',icon:'⚒'},
  {name:'More',sub:'',icon:'⊞'},
 ];
-const demoWave=[8,12,10,17,13,20,15,22,18,25,20,28];
 
 function priceFor(ctx:AppCtx,symbol:string){
  const tick=ctx.market?.ticks?.find(t=>t.symbol===symbol);
@@ -33,15 +30,14 @@ function priceFor(ctx:AppCtx,symbol:string){
 function pairName(symbol:string){return symbol.replace(/USDT$/,'')+'/USDT';}
 
 export function HomeScreen({ctx}:{ctx:AppCtx}){
- const{api,action,busy,controls,enabledStrategies,global,homeWatchPairs,liveStatus,market,positions,pulse,setActiveTab,setChartSymbol,setChartVenue,watchlist,signOut,user}=ctx;
+ const{controls,global,homeWatchPairs,market,setActiveTab,setChartSymbol,setChartVenue,signOut,user}=ctx;
  const[hidden,setHidden]=useState(false);
  const[query,setQuery]=useState('');
  const[category,setCategory]=useState<Category>('Favorites');
  const[sortPrice,setSortPrice]=useState<'asc'|'desc'>('desc');
- const[sortChange,setSortChange]=useState(false);
  const equity=Number(controls?.account?.demo_equity_i??0)/SCALE;
  const available=Number(controls?.account?.demo_balance_i??0)/SCALE;
- const isLive=accountModeIsLive(controls?.account?.mode);
+ const isLive=controls?.account?.mode==='LIVE';
  const marketReady=Boolean(market?.connected);
  const getPair=(symbol:string)=>homeWatchPairs.find(p=>p.symbol===symbol);
  const featuredData=featured.map(item=>{
@@ -105,8 +101,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
 
   <View style={home.featureGrid}>
    {featuredData.map(item=>{
-    const positive=item.change!==null&&item.change>=0;
-    return <PressableScale key={item.symbol} onPress={()=>item.symbol==='BTCUSDT'||item.symbol==='XAUTUSDT'?openPair({venue:'BITGET',symbol:item.symbol}):Alert.alert(item.name+' · '+item.kind,'A live '+item.kind.toLowerCase()+' data provider is not connected yet. No indicative or stale price is shown.')} style={home.featureCard}>
+      return <PressableScale key={item.symbol} onPress={()=>item.symbol==='BTCUSDT'||item.symbol==='XAUTUSDT'?openPair({venue:'BITGET',symbol:item.symbol}):Alert.alert(item.name+' · '+item.kind,'A live '+item.kind.toLowerCase()+' data provider is not connected yet. No indicative or stale price is shown.')} style={home.featureCard}>
      <View style={home.featureHead}><Text style={home.featureName}>{item.name}</Text><Text style={home.featureKind}>{item.kind}</Text><View style={{flex:1}}/><Text style={[home.featureIcon,{color:item.isAvailable?C.cyan:C.muted}]}>{item.icon}</Text></View>
      <Text style={home.featurePrice}>{item.price??'—'}</Text>
      <Text style={[home.featureChange,{color:item.isAvailable?(positive?C.cyan:C.pink):C.muted}]}>{item.isAvailable?'LIVE · BITGET':'DATA FEED NOT CONNECTED'}</Text>
@@ -126,7 +121,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
   <View style={home.tableHeader}>
    <Text style={[home.tableHeading,{flex:1.4}]}>Coin/Volume</Text>
    <PressableScale onPress={()=>setSortPrice(v=>v==='desc'?'asc':'desc')} style={home.sortHead}><Text style={home.tableHeading}>Price {sortPrice==='desc'?'↕':'↑'}</Text></PressableScale>
-   <PressableScale onPress={()=>{setSortChange(v=>!v);Alert.alert('Change sorting','The connected Bitget snapshot currently provides last prices but not 24-hour percentage changes. Change sorting will be available when that market field is supplied.')}} style={home.sortHead}><Text style={home.tableHeading}>Change ↕</Text></PressableScale>
+   <PressableScale onPress={()=>Alert.alert('Change sorting','The connected Bitget snapshot currently provides last prices but not 24-hour percentage changes. Change sorting will be available when that market field is supplied.')} style={home.sortHead}><Text style={home.tableHeading}>Change ↕</Text></PressableScale>
   </View>
   {category==='Stocks'||category==='Commodities'?<View style={home.emptyState}><Text style={home.emptyTitle}>{category} market data</Text><Text style={home.emptyText}>The home layout is ready. A verified {category.toLowerCase()} market-data provider will be connected in the next phase.</Text></View>
   :category==='Spot'?<View style={home.emptyState}><Text style={home.emptyTitle}>Spot markets</Text><Text style={home.emptyText}>No Bitget spot catalogue is connected yet. Perpetual futures remain available under Futures.</Text></View>
@@ -145,7 +140,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
  </>;
 }
 
-function marketWatchPairs(pairs:WatchPair[],ticks:unknown[]):WatchPair[]{return pairs.filter(p=>p.symbol.endsWith('USDT'));}
+function marketWatchPairs(pairs:WatchPair[],_ticks:unknown[]):WatchPair[]{return pairs.filter(p=>p.symbol.endsWith('USDT'));}
 
 const home={
  topBar:{flexDirection:'row' as const,alignItems:'center' as const,gap:9,marginBottom:26},
