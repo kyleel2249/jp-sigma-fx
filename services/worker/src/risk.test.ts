@@ -46,3 +46,10 @@ test("zero stop distance is rejected", () => denied({ ...base, stopPriceI: base.
 test("per-trade risk limit is enforced", () => denied({ ...base, quantityI: 20 * unit }, "TRADE_RISK_LIMIT"));
 test("gross exposure limit is enforced", () => denied({ ...base, currentExposureI: 20_000 * unit }, "EXPOSURE_LIMIT"));
 test("unsafe numeric values are rejected", () => denied({ ...base, entryPriceI: Number.MAX_SAFE_INTEGER + 1 }, "INVALID_INPUT"));
+
+
+test("per-trade allocation caps notional in the server risk engine", () => {
+  denied({ ...base, maxTradeNotionalI: 50 * unit }, "TRADE_ALLOCATION_LIMIT");
+  const approved = evaluateRisk({ ...base, maxTradeNotionalI: 100 * unit });
+  assert.equal(approved.approved, true);
+});
