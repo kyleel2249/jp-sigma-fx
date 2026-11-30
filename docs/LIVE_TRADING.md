@@ -4,7 +4,7 @@ The application is being extended to support separate Demo and Live account mode
 
 ## Current release boundary
 
-This foundation provides server-side, read-only exchange account verification for Binance USDⓈ-M Futures and Bitget USDT-M Futures. It does **not** submit, amend, or cancel orders. Live order execution remains unavailable until the separate execution adapter, order reconciliation, protective-order handling, testnet verification, and release checks are complete.
+This foundation provides server-side, read-only exchange account verification for Bitget USDT-M Futures only. It does **not** submit, amend, or cancel orders. Live order execution remains unavailable until the separate execution adapter, order reconciliation, protective-order handling, testnet verification, and release checks are complete.
 
 ## Worker secrets
 
@@ -12,7 +12,6 @@ Never put these values in the Android app, GitHub source, chat, or D1:
 
 - `LIVE_TRADING_UID`: the Firebase UID authorized to use this single-owner exchange integration.
 - `LIVE_EXCHANGE_ENVIRONMENT`: set to `TESTNET` for initial verification. Production is intentionally not the default.
-- `BINANCE_FUTURES_API_KEY` and `BINANCE_FUTURES_API_SECRET`.
 - `BITGET_FUTURES_API_KEY`, `BITGET_FUTURES_API_SECRET`, and `BITGET_FUTURES_PASSPHRASE`.
 
 For initial connectivity checks, use testnet/demo credentials with read/account permission only. Never grant withdrawal permission. Keep the owner UID allowlist configured; without it, all live account routes fail closed.
@@ -20,7 +19,7 @@ For initial connectivity checks, use testnet/demo credentials with read/account 
 ## Endpoints
 
 - `GET /v1/live/status`: returns configuration and verification state without revealing secrets or balances.
-- `POST /v1/live/connect` with `{"venue":"BINANCE"}` or `{"venue":"BITGET"}`: verifies the exchange account read-only and records a successful check.
+- `POST /v1/live/connect` with `{"venue":"BITGET"}`: verifies the exchange account read-only and records a successful check.
 - `POST /v1/live/disconnect`: marks the app-side connection inactive; it does not revoke exchange keys.
 
 Live account verification is not an authorization to trade. The future order path must require a separate, deliberate live activation and enforce risk limits server-side.
@@ -38,7 +37,7 @@ A separate owner-only endpoint can create a short-lived (30-minute) testnet exec
 
 Endpoints:
 
-- `POST /v1/live/authorize-testnet` with `{"venue":"BINANCE","confirmation":"ENABLE TESTNET EXECUTION"}` or Bitget.
+- `POST /v1/live/authorize-testnet` with `{"venue":"BITGET","confirmation":"ENABLE TESTNET EXECUTION"}`.
 - `POST /v1/live/revoke-testnet` with the selected venue.
 - `GET /v1/live/status` reports whether the short-lived authorization remains valid.
 
@@ -50,10 +49,10 @@ This is only a safety gate for a future testnet order adapter. It does not place
 The next stage adds:
 
 - A fail-closed execution gate requiring the owner allowlist, TESTNET environment, configured credentials, verified connection, unexpired and unrevoked per-exchange authorization, global activation, no emergency stop, and the app remaining in DEMO account mode.
-- A preflight endpoint: `GET /v1/live/execution/readiness?venue=BINANCE&symbol=BTCUSDT` (or `BITGET`; supported symbols are XAUTUSDT, BTCUSDT, SOPHUSDT).
+- A preflight endpoint: `GET /v1/live/execution/readiness?venue=BITGET&symbol=BTCUSDT` (supported symbols are XAUTUSDT, BTCUSDT, SOPHUSDT).
 - A durable D1 intent schema with explicit states. An uncertain network result is intended to become `UNKNOWN` and must be reconciled before any retry; blind resubmission is prohibited.
-- Read-only retrieval of Binance testnet `exchangeInfo` and Bitget USDT-futures contract configuration for the allowlisted symbols.
-- Exact decimal validation of market-order quantity increments, minimum/maximum quantity, price ticks, and minimum notional. Binance market orders use the `MARKET_LOT_SIZE` filter when present; no floating-point rounding or guessed precision is used.
+- Read-only retrieval of Bitget USDT-futures contract configuration for the allowlisted symbols.
+- Exact decimal validation of market-order quantity increments, minimum/maximum quantity, price ticks, and minimum notional. Bitget quantity increments and price ticks are validated exactly; no floating-point rounding or guessed precision is used.
 - Unit-tested HMAC helpers, exchange client-order ID sanitization, and contract-metadata parsing/precision validation.
 
 **Important:** this stage is still foundation/preflight only. The readiness endpoint never places orders. Position-mode verification, the testnet order adapter, protective stop and take-profit confirmation, position/order reconciliation, and emergency-close behavior must still be implemented and tested before any testnet order endpoint is enabled. Production endpoints remain forbidden.
@@ -82,7 +81,7 @@ These checks reduce risk; they cannot guarantee capital preservation or future p
 ## Full perpetual-market discovery and sync
 
 The market catalogue is sourced independently from each exchange's public contract metadata:
-- Binance USDⓈ-M: active USDT-quoted, USDT-margined `PERPETUAL` contracts from `/fapi/v1/exchangeInfo`.
+- Binance has been removed. Bitget is the only supported exchange provider.
 - Bitget: USDT-margined `perpetual` contracts from `/api/v2/mix/market/contracts?productType=USDT-FUTURES`.
 
 The catalogue is stored in D1 and refreshed at least every six hours. Each venue has its own instrument status and exact contract quantity/price increments. Inactive or delisted symbols are excluded from the tradable selector.
