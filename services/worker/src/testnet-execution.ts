@@ -57,9 +57,8 @@ export function isExecutionSymbol(value: string): value is typeof EXECUTION_SYMB
   return (EXECUTION_SYMBOLS as readonly string[]).includes(value);
 }
 
-export function testnetBaseUrl(venue: ExchangeVenue, environment: ExchangeEnvironment): string {
+export function testnetBaseUrl(_venue: ExchangeVenue, environment: ExchangeEnvironment): string {
   if (environment !== "TESTNET") throw new Error("PRODUCTION_LOCKED");
-  if (venue !== "BITGET") throw new Error("UNSUPPORTED_EXCHANGE");
   return TESTNET_BASE_URLS.BITGET;
 }
 
