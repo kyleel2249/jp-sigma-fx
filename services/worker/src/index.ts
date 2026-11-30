@@ -160,7 +160,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as Record<string, unknown>; } catch { return json({ error: "invalid_json" }, 400); }
     try {
       const startingEquityI = parseScaled(body.startingEquity, "startingEquity");
-      if (startingEquityI < 10_000_000_000 || startingEquityI > 10_000_000_000_000_000) return json({ error: "starting_equity_out_of_range", minimum: "1", maximum: "1000000" }, 422);
+      if (startingEquityI < 10_000_000_000 || startingEquityI > 9_000_000_000_000_000) return json({ error: "starting_equity_out_of_range", minimum: "1", maximum: "900000" }, 422);
       const account = await env.DB.prepare("SELECT mode FROM account_state WHERE uid=?").bind(uid).first<{mode:string}>();
       if (!account || account.mode !== "DEMO") return json({ error: "DEMO_ACCOUNT_ONLY", reason: "Only simulated demo equity can be changed. Broker equity is read-only." }, 403);
       const updated = await env.DB.prepare("UPDATE account_state SET demo_starting_equity_i=?,demo_balance_i=?,demo_equity_i=?,peak_equity_i=?,daily_realized_pnl_i=0,daily_pnl_date=date('now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND mode='DEMO' AND NOT EXISTS(SELECT 1 FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN') RETURNING demo_starting_equity_i,demo_balance_i,demo_equity_i,peak_equity_i").bind(startingEquityI,startingEquityI,startingEquityI,startingEquityI,uid,uid).first<Record<string,number>>();
