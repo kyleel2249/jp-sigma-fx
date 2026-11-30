@@ -4,7 +4,7 @@ import Svg,{Circle,Line,Path,Rect,Text as SvgText} from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {C} from './theme';
 import {PressableScale} from './ui';
-import {DEFAULT_VISIBLE,INTERVALS,changePercent,clampWindow,formatClock,formatPrice,formatVolume,gridPrices,nearestLevel,priceScale,priceToY,sma,yToPrice,type IntervalId,type Venue} from './chartMath';
+import {DEFAULT_VISIBLE,INTERVALS,changePercent,clampWindow,formatClock,formatPrice,formatVolume,gridPrices,nearestLevel,priceScale,priceToY,sma,yToPrice,type ChartVenue,type IntervalId} from './chartMath';
 import {bollinger,emaCloses,macd,rsi,seriesRange,vwap,type Series} from './indicators';
 import {bandPath,rectsPath,seriesPath} from './spark';
 import {ageLabel} from './cache';
@@ -12,7 +12,7 @@ import type {ChartLevel} from './levels';
 import {useLiveCandles,type FeedState} from './useLiveCandles';
 
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
-type Props={api:Api;venue:Venue;symbol:string;interval:IntervalId;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void;
+type Props={api:Api;venue:ChartVenue;symbol:string;interval:IntervalId;onIntervalChange?:(i:IntervalId)=>void;compact?:boolean;onOpen?:()=>void;
   levels?:ChartLevel[];onLevelChange?:((key:'stop'|'tp',price:number)=>void)|undefined};
 type IndicatorId='ma'|'ema'|'bb'|'vwap'|'rsi'|'macd';
 
@@ -25,6 +25,7 @@ const DEFAULT_ON:IndicatorId[]=['ma'];
 const STATE_META:Record<FeedState,{label:string;color:string}>={
   live:{label:'LIVE · STREAMING',color:C.green},
   polling:{label:'DELAYED · REFRESH EVERY 15s',color:C.amber},
+  idle:{label:'NO NEW TICKS · MARKET CLOSED OR PAUSED',color:C.amber},
   connecting:{label:'CONNECTING…',color:C.muted},
   error:{label:'FEED UNAVAILABLE',color:C.red},
 };
@@ -32,7 +33,9 @@ const LEVEL_META:Record<ChartLevel['key'],{tag:string;color:string}>={entry:{tag
 const SUB_H=56,GAP=6,AXIS=62;
 
 export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=false,onOpen,levels=[],onLevelChange}:Props){
-  const{candles,state,error,updatedAt,refresh,cachedAt}=useLiveCandles(api,venue,symbol,interval,true);
+  const{candles,state,error,updatedAt,refresh,cachedAt,quote}=useLiveCandles(api,venue,symbol,interval,true);
+  const mt5=venue==='MT5';
+  const fmt=(v:number)=>formatPrice(v,mt5?quote?.digits:undefined);
   const[width,setWidth]=useState(0);
   const[cursor,setCursor]=useState<number|null>(null);
   const[flashUp,setFlashUp]=useState(true);
@@ -80,7 +83,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
   const maxVol=useMemo(()=>view.reduce((m,c)=>Math.max(m,c.volume),0),[view]);
   const shown=cursor!==null&&view[cursor]?view[cursor]!:last;
   const change=changePercent(candles);
-  const meta=cachedAt!==null?{label:'OFFLINE · SAVED CANDLES · '+ageLabel(Date.now()-cachedAt).toUpperCase(),color:C.amber}:STATE_META[state];
+  const meta=cachedAt!==null?{label:'OFFLINE · SAVED CANDLES · '+ageLabel(Date.now()-cachedAt).toUpperCase(),color:C.amber}:mt5&&state==='live'?{label:'LIVE · MT5 · 2s',color:C.green}:STATE_META[state];
 
   useEffect(()=>{
     const loop=Animated.loop(Animated.sequence([
@@ -158,27 +161,28 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
   const yTop=(i:number)=>PRICE_H+VOL_H+GAP+i*(SUB_H+GAP);
 
   const card=(
-    <View style={st.card} accessibilityLabel={'Live candlestick chart '+symbol+' '+(last?formatPrice(last.close):'loading')}>
+    <View style={st.card} accessibilityLabel={'Live candlestick chart '+symbol+' '+(last?fmt(last.close):'loading')}>
       <View style={st.head}>
         <View style={{flex:1,minWidth:0}}>
           <View style={st.titleRow}>
             <Animated.View style={[st.dot,{backgroundColor:meta.color,opacity:state==='live'&&cachedAt===null?pulse:1}]}/>
-            <Text style={st.pair} numberOfLines={1}>{symbol.replace('USDT','')}<Text style={st.quote}> / USDT PERP · {venue}</Text></Text>
+            <Text style={st.pair} numberOfLines={1}>{mt5?symbol:symbol.replace('USDT','')}<Text style={st.quote}>{mt5?' · METATRADER 5':' / USDT PERP · '+venue}</Text></Text>
           </View>
           <Text style={[st.state,{color:meta.color}]}>{meta.label}</Text>
         </View>
         <View style={{alignItems:'flex-end'}}>
-          <Animated.Text style={[st.price,{color:flashColor}]}>{shown?formatPrice(shown.close):'—'}</Animated.Text>
+          <Animated.Text style={[st.price,{color:flashColor}]}>{shown?fmt(shown.close):'—'}</Animated.Text>
           {change!==null?<Text style={[st.change,{color:change>=0?C.green:C.red}]}>{change>=0?'▲':'▼'} {Math.abs(change).toFixed(2)}%</Text>:null}
         </View>
       </View>
-      {!compact&&shown?<Text style={st.ohlc}>O {formatPrice(shown.open)}  H {formatPrice(shown.high)}  L {formatPrice(shown.low)}  C {formatPrice(shown.close)}  ·  VOL {formatVolume(shown.volume)}  ·  {formatClock(shown.time,interval)}</Text>:null}
+      {!compact&&shown?<Text style={st.ohlc}>O {fmt(shown.open)}  H {fmt(shown.high)}  L {fmt(shown.low)}  C {fmt(shown.close)}  ·  VOL {formatVolume(shown.volume)}  ·  {formatClock(shown.time,interval)}</Text>:null}
+      {!compact&&mt5&&quote?.bid&&quote.ask?<Text style={st.ohlc}>BID {fmt(quote.bid)}  ·  ASK {fmt(quote.ask)}</Text>:null}
       <View onLayout={(e:LayoutChangeEvent)=>setWidth(e.nativeEvent.layout.width)} style={{height:totalH,marginTop:8}} {...responder}>
         {width>0&&n>0?<View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Svg width={width} height={totalH}>
             {gridPrices(scale,compact?2:3).map(p=><React.Fragment key={'g'+p}>
               <Line x1={0} x2={plotW} y1={yP(p)} y2={yP(p)} stroke={C.border} strokeWidth={0.5}/>
-              {!compact?<SvgText x={plotW+6} y={yP(p)+3} fill={C.muted} fontSize={8} fontWeight="700">{formatPrice(p)}</SvgText>:null}
+              {!compact?<SvgText x={plotW+6} y={yP(p)+3} fill={C.muted} fontSize={8} fontWeight="700">{fmt(p)}</SvgText>:null}
             </React.Fragment>)}
             {on('bb')?<>
               <Path d={bandPath(slice(ind.bb.upper),slice(ind.bb.lower),xAt,yP)} fill="#B28DFF" fillOpacity={0.1}/>
@@ -195,13 +199,13 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
               const m=LEVEL_META[l.key],y=Math.max(2,Math.min(PRICE_H-2,yP(l.price))),dragging=drag?.key===l.key,editable=!!onLevelChange&&(l.key==='stop'||l.key==='tp');
               return <React.Fragment key={l.key}>
                 <Line x1={0} x2={plotW} y1={y} y2={y} stroke={m.color} strokeWidth={dragging?2:1.2} strokeDasharray={l.key==='entry'?'2 3':l.key==='bidWall'||l.key==='askWall'?'12 5':'7 4'} strokeOpacity={l.key==='bidWall'||l.key==='askWall'?0.75:1}/>
-                <SvgText x={4} y={y-4} fill={m.color} fontSize={9} fontWeight="900">{(l.label??m.tag)+' '+formatPrice(l.price)+(editable&&!dragging?'  ↕':'')}</SvgText>
+                <SvgText x={4} y={y-4} fill={m.color} fontSize={9} fontWeight="900">{(l.label??m.tag)+' '+fmt(l.price)+(editable&&!dragging?'  ↕':'')}</SvgText>
                 {editable?<Circle cx={plotW-10} cy={y} r={dragging?8:6} fill={m.color} fillOpacity={dragging?0.9:0.55}/>:null}
               </React.Fragment>;
             }):null}
             {last?<>
               <Line x1={0} x2={plotW} y1={yLast} y2={yLast} stroke={lastColor} strokeOpacity={0.55} strokeWidth={1}/>
-              {!compact?<><Rect x={plotW+2} y={yLast-9} width={58} height={18} rx={4} fill={lastColor}/><SvgText x={plotW+31} y={yLast+3} fill="#06101C" fontSize={8} fontWeight="900" textAnchor="middle">{formatPrice(last.close)}</SvgText></>:null}
+              {!compact?<><Rect x={plotW+2} y={yLast-9} width={58} height={18} rx={4} fill={lastColor}/><SvgText x={plotW+31} y={yLast+3} fill="#06101C" fontSize={8} fontWeight="900" textAnchor="middle">{fmt(last.close)}</SvgText></>:null}
             </>:null}
             {!compact?<><Path d={rectsPath(upV)} fill={C.green} fillOpacity={0.45}/><Path d={rectsPath(dnV)} fill={C.red} fillOpacity={0.45}/></>:null}
             {panes.map((p,k)=>{
@@ -249,7 +253,7 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
           {zoomed?<PressableScale accessibilityRole="button" onPress={()=>{setVisibleN(DEFAULT_VISIBLE);setPanBack(0)}} style={[st.chip,{minWidth:'30%'}]}><Text style={st.chipText}>RESET VIEW</Text></PressableScale>:null}</View>
         <Text style={st.hint}>Pinch to zoom · two fingers to pan{onLevelChange?' · drag SL / TP lines to edit':''}</Text>
         <View style={st.foot}>
-          <Text style={st.footText}>{updatedAt?'Updated '+new Date(updatedAt).toLocaleTimeString():cachedAt!==null?'Saved '+ageLabel(Date.now()-cachedAt):'Waiting for data'} · public exchange data, read-only</Text>
+          <Text style={st.footText}>{updatedAt?'Updated '+new Date(updatedAt).toLocaleTimeString():cachedAt!==null?'Saved '+ageLabel(Date.now()-cachedAt):'Waiting for data'} · {mt5?'your MetaTrader 5 broker feed':'public exchange data, read-only'}</Text>
           {state==='error'||error?<PressableScale onPress={refresh} style={st.retry}><Text style={st.retryText}>RETRY</Text></PressableScale>:null}
         </View>
         {error&&state!=='live'&&n>0?<Text style={st.err}>{error}</Text>:null}

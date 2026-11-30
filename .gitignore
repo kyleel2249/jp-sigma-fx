@@ -13,3 +13,9 @@ GoogleService-Info.plist
 .firebase/
 .DS_Store
 *.log
+
+# MT5 bridge local files
+services/mt5-bridge/.env
+services/mt5-bridge/.venv/
+*.sqlite3
+__pycache__/

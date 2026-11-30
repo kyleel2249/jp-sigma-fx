@@ -20,11 +20,14 @@ import { validateLevels } from "./position-levels.js";
 import { enforceDemoExits } from "./exits.js";
 import { tagsFromColumn, tagsToColumn, validateJournal } from "./journal.js";
 import { describeKeys, encryptionConfigured, findDef, listRows, removeValue, saveValue, validateValue, withStoredSecrets, type SecretStoreEnv } from "./secret-store.js";
+import { handleMt5 } from "./mt5-routes.js";
+import { scheduledMt5 } from "./mt5-trading.js";
+import type { Mt5Env } from "./mt5-client.js";
 export { MarketFeedCoordinator };
 
 const ALLOWED_VENUES = new Set(["BINANCE", "BITGET"]);
 
-interface Env extends LlmEnv, DataEnv, LiveExchangeEnv, SecretStoreEnv {
+interface Env extends LlmEnv, DataEnv, LiveExchangeEnv, SecretStoreEnv, Mt5Env {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
   MARKET_FEED: DurableObjectNamespace;
@@ -116,7 +119,12 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
   const url = new URL(request.url);
   const uid = principal.uid;
 
+  // Chart candles are polled every few seconds, so they skip the account bootstrap writes.
+  if (url.pathname === "/v1/mt5/candles") return handleMt5(request, env, uid);
+
   await ensureAccount(env.DB, principal);
+
+  if (url.pathname.startsWith("/v1/mt5/")) return handleMt5(request, env, uid);
 
   if (url.pathname === "/v1/me" && request.method === "GET") {
     return json({ uid, email: principal.email ?? null, mode: "DEMO" });
@@ -1093,6 +1101,8 @@ export default {
       const id = env.MARKET_FEED.idFromName("primary");
       await env.MARKET_FEED.get(id).fetch("https://market-feed.internal/ensure");
       await enforceDemoExits(env.DB, null).catch(() => []);
+      const configured = await withStoredSecrets(env);
+      await scheduledMt5(configured, configured.LIVE_TRADING_UID).catch((error) => console.error("mt5_autotrade_failed", error instanceof Error ? error.message : "unknown"));
     })());
   },
   async fetch(request: Request, env: Env): Promise<Response> {

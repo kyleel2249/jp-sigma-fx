@@ -9,6 +9,7 @@ import {findPosition,levelsForPosition,checkMove,priceString} from '../levels';
 import {formatPrice} from '../chartMath';
 import {OrderFlowPanel} from '../OrderFlowPanel';
 import {wallLevels,type FlowResponse} from '../flow';
+import {Mt5Panel} from '../Mt5Panel';
 import type {AppCtx} from '../types';
 
 export function MarketsScreen({ctx}:{ctx:AppCtx}){
@@ -25,6 +26,7 @@ export function MarketsScreen({ctx}:{ctx:AppCtx}){
  <SectionTitle>LIVE CHART</SectionTitle>
  <View style={s.chartWrap}><View style={s.chipRow}>{chartPairs.map(pr=>{const on=pr.venue===chartVenue&&pr.symbol===chartSymbol;return <PressableScale key={pr.venue+'-'+pr.symbol} accessibilityRole="button" accessibilityState={{selected:on}} onPress={()=>{setChartVenue(pr.venue);setChartSymbol(pr.symbol)}} style={[s.pairChip,on&&s.pairChipActive]}><Text style={[s.pairChipText,on&&{color:C.accent}]}>{pr.symbol.replace('USDT','')} · {pr.venue.slice(0,3)}</Text></PressableScale>})}</View><LiveChart levels={[...levelsForPosition(pos),...wallLevels(flow,chartVenue,chartSymbol)]} onLevelChange={pos?moveLevel:undefined} api={api} venue={chartVenue} symbol={chartSymbol} interval={chartInterval} onIntervalChange={setChartInterval}/></View>
  <OrderFlowPanel ctx={ctx} onData={setFlow}/>
+ <Mt5Panel api={api} interval={chartInterval} onIntervalChange={setChartInterval}/>
  <SectionTitle>MARKET DATA & SERVICES</SectionTitle><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
  <SectionTitle>ALL PERPETUAL FUTURES MARKETS</SectionTitle><View style={s.panel}>
   <Text style={s.muted}>Synced active USDT-margined perpetual contracts from both exchanges. Search and select any pair, then add it to your market-data watchlist.</Text>

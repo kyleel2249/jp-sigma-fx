@@ -7,7 +7,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/chartMath.test.ts src/apiClient.test.ts src/validation.test.ts src/keys.test.ts src/indicators.test.ts src/cache.test.ts src/levels.test.ts src/updates.test.ts src/spark.test.ts src/stats.test.ts src/orderMath.test.ts src/backtestParams.test.ts src/journalMath.test.ts src/text.test.ts src/pnl.test.ts src/flow.test.ts"
+    "test": "tsx --test src/chartMath.test.ts src/apiClient.test.ts src/validation.test.ts src/keys.test.ts src/indicators.test.ts src/cache.test.ts src/levels.test.ts src/updates.test.ts src/spark.test.ts src/stats.test.ts src/orderMath.test.ts src/backtestParams.test.ts src/journalMath.test.ts src/text.test.ts src/pnl.test.ts src/flow.test.ts src/mt5.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

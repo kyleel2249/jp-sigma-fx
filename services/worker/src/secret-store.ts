@@ -1,3 +1,4 @@
+import { bridgeOrigin, MIN_BRIDGE_SECRET } from "./mt5-client.js";
 // Owner-managed API keys entered from the app. Secrets are encrypted at rest; values are never returned to clients.
 export type DefKind = "secret" | "setting";
 export interface SecretDef { name: string; label: string; group: string; kind: DefKind; options?: string[] }
@@ -28,6 +29,8 @@ export const SECRET_DEFS: SecretDef[] = [
   secret("BITGET_FUTURES_API_KEY", "Bitget futures key", "Exchanges (testnet)"),
   secret("BITGET_FUTURES_API_SECRET", "Bitget futures secret", "Exchanges (testnet)"),
   secret("BITGET_FUTURES_PASSPHRASE", "Bitget passphrase", "Exchanges (testnet)"),
+  setting("MT5_BRIDGE_URL", "MT5 bridge URL (https)", "MetaTrader 5"),
+  secret("MT5_BRIDGE_SECRET", "MT5 bridge shared secret", "MetaTrader 5"),
   setting("LLM_ENABLED", "AI analysis enabled", "AI settings", ["true", "false"]),
   setting("LLM_PRIMARY_PROVIDER", "Primary AI provider", "AI settings", ["OPENAI", "GEMINI", "CLAUDE", "GROK"]),
   setting("LLM_DAILY_REQUEST_LIMIT", "Daily AI request limit (1-50)", "AI settings"),
@@ -48,7 +51,12 @@ export function validateValue(def: SecretDef, raw: unknown): { ok: true; value: 
   if (def.kind === "secret") {
     if (value.length < 8 || value.length > 512) return { ok: false, reason: "Key must be 8 to 512 characters." };
     if (!/^[\x20-\x7E]+$/.test(value)) return { ok: false, reason: "Key contains unsupported characters." };
+    if (def.name === "MT5_BRIDGE_SECRET" && value.length < MIN_BRIDGE_SECRET) return { ok: false, reason: "Use at least " + MIN_BRIDGE_SECRET + " characters, matching the bridge's .env file." };
     return { ok: true, value };
+  }
+  if (def.name === "MT5_BRIDGE_URL") {
+    const origin = bridgeOrigin(value);
+    return origin ? { ok: true, value: origin } : { ok: false, reason: "Enter an https:// address with no path, for example https://mt5.example.com" };
   }
   if (def.options) return def.options.includes(value) ? { ok: true, value } : { ok: false, reason: "Choose one of: " + def.options.join(", ") };
   if (def.name === "LLM_DAILY_REQUEST_LIMIT") {

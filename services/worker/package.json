@@ -9,7 +9,7 @@
     "deploy": "wrangler deploy",
     "db:local": "wrangler d1 migrations apply jp-sigma-fx-ledger --local",
     "db:remote": "wrangler d1 migrations apply jp-sigma-fx-ledger --remote",
-    "test": "tsx --test src/agents.test.ts src/risk.test.ts src/demo.test.ts src/market-feed.test.ts src/market-instruments.test.ts src/llm.test.ts src/data-connectors.test.ts src/auth.test.ts src/live-exchange.test.ts src/live-authorization.test.ts src/secret-store.test.ts src/trading-tools.test.ts src/protections.test.ts src/backtest-ema.test.ts src/journal.test.ts src/orderflow.test.ts src/orderflow-data.test.ts src/orderflow-signal.test.ts src/orderflow-backtest.test.ts src/agents-orderflow.test.ts src/testnet-execution.test.ts src/testnet-contracts.test.ts src/testnet-exchange-adapters.test.ts src/live-qualification.test.ts src/advanced-risk.test.ts src/candle-intervals.test.ts"
+    "test": "tsx --test src/agents.test.ts src/risk.test.ts src/demo.test.ts src/market-feed.test.ts src/market-instruments.test.ts src/llm.test.ts src/data-connectors.test.ts src/auth.test.ts src/live-exchange.test.ts src/live-authorization.test.ts src/secret-store.test.ts src/trading-tools.test.ts src/protections.test.ts src/backtest-ema.test.ts src/journal.test.ts src/orderflow.test.ts src/orderflow-data.test.ts src/orderflow-signal.test.ts src/orderflow-backtest.test.ts src/agents-orderflow.test.ts src/testnet-execution.test.ts src/testnet-contracts.test.ts src/testnet-exchange-adapters.test.ts src/live-qualification.test.ts src/advanced-risk.test.ts src/candle-intervals.test.ts src/mt5-risk.test.ts src/mt5-integration.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261127.1",

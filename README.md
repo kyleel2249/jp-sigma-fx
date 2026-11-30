@@ -11,6 +11,7 @@ Android-first, **demo-first** AI-assisted scalping platform. Live (real-money) e
 | Mobile app | `apps/mobile` | Expo / React Native (Android package `com.jpsigmafx.app`), Firebase sign-in, SVG live chart |
 | API (production) | `services/worker` | Cloudflare Worker + **D1** database + Durable Object market feed (Binance and Bitget public WebSockets) |
 | Legacy API | `services/api` | Earlier Fastify / PostgreSQL implementation, kept for reference and its tests |
+| MT5 bridge | `services/mt5-bridge` | Python service that runs on Windows beside the MetaTrader 5 terminal; signed HTTP API used by the Worker |
 | Shared contracts | `packages/contracts` | Types shared between app and API |
 | Archived scaffold | `reference/no-d1-v2` | Not built or deployed; see its README for what was merged |
 
@@ -29,6 +30,11 @@ Auth: Firebase ID tokens are verified by the Worker. Money is stored as scaled i
 - **Order flow analysis** panel on the Markets tab: composite score, signal gates, per-component breakdown, liquidity walls drawn on the chart, cumulative delta, and a risk-sized plan that is dry-run through the risk engine before you can place it.
 - **Backtesting** of all strategies plus a configurable **EMA cross** (long and short, SL/TP %), mark-to-market drawdown, fees and slippage. Up to 20 runs per hour.
 - **Performance** analytics from the real Demo ledger and a **trade journal** (notes, lessons, rating, tags per closed trade).
+
+**MetaTrader 5** (owner only, see `docs/MT5.md`)
+- Live chart fed by your MT5 terminal, with your positions' entry / SL / TP lines and drag-to-edit.
+- Risk-checked market orders, close and tighten on a broker **demo** account; real accounts are read-only.
+- Auto-trader that runs the candle-based agents on up to five MT5 symbols.
 
 **Platform**
 - Owner-only, encrypted in-app **API key manager** (keys are write-only and never stored on the phone).
@@ -53,11 +59,13 @@ npm run typecheck           # api, mobile, worker
 npm test                    # api, mobile and worker suites
 ```
 
+MT5 bridge tests (no terminal needed): `python -m unittest discover -s services/mt5-bridge/tests`
+
 Worker locally: `cd services/worker && npx wrangler dev` (needs a local D1; see `package.json` scripts).
 
 ## Safety notes
 
-- Demo only. Past simulated or backtested results do not predict real performance.
+- Demo only (the built-in simulator, and MetaTrader 5 **broker demo** accounts). Past simulated or backtested results do not predict real performance.
 - Exchange keys entered in the app are for **testnet**; use trade-only, no-withdrawal, IP-restricted keys.
 - Live trading remains locked behind several independent gates (see `docs/LIVE_TRADING.md` and `docs/RELEASE_GATES.md`).
 

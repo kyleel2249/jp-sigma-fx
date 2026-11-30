@@ -1,5 +1,7 @@
 // Pure chart logic (no React Native imports) so it can be unit-tested with `npm test`.
 export type Venue='BINANCE'|'BITGET';
+/** Chart data sources: the two crypto exchanges, or the owner's MetaTrader 5 terminal. */
+export type ChartVenue=Venue|'MT5';
 export type IntervalId='1m'|'5m'|'15m'|'1h'|'4h';
 export const INTERVALS:IntervalId[]=['1m','5m','15m','1h','4h'];
 export const MAX_CANDLES=100;
@@ -46,8 +48,10 @@ export function gridPrices(scale:PriceScale,count=3):number[]{
   const step=(scale.max-scale.min)/(count+1);
   return Array.from({length:count},(_,i)=>scale.min+step*(i+1));
 }
-export function formatPrice(v:number):string{
+/** `digits` fixes the precision (MT5 symbols define their own); otherwise it follows the price size. */
+export function formatPrice(v:number,digits?:number):string{
   if(!Number.isFinite(v))return '—';
+  if(digits!==undefined&&Number.isInteger(digits)&&digits>=0&&digits<=10)return v.toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});
   const a=Math.abs(v);
   const d=a>=1000?2:a>=100?3:a>=1?4:a>=0.1?5:a>=0.01?6:8;
   return v.toLocaleString('en-US',{minimumFractionDigits:Math.min(d,2),maximumFractionDigits:d});

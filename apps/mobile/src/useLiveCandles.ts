@@ -1,37 +1,78 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {AppState} from 'react-native';
+import {applyMt5Update,isValidMt5Symbol,MT5_STALE_MS} from './mt5';
 import {candleCacheKey,isCandleArray} from './cache';
 import {readCache,writeCache} from './storage';
-import {BITGET_WS_URL,MAX_CANDLES,binanceStreamUrl,bitgetSubscribeMessage,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,toCandle,type ApiCandle,type Candle,type IntervalId,type Venue} from './chartMath';
+import {BITGET_WS_URL,MAX_CANDLES,binanceStreamUrl,bitgetSubscribeMessage,intervalMs,isValidSymbol,mergeCandle,parseBinanceKline,parseBitgetMessage,toCandle,type ApiCandle,type Candle,type ChartVenue,type IntervalId} from './chartMath';
 
-export type FeedState='connecting'|'live'|'polling'|'error';
+export type FeedState='connecting'|'live'|'polling'|'idle'|'error';
+export interface Mt5Quote{digits:number;bid:number|null;ask:number|null}
 type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
+const MT5_POLL_MS=2_000,MT5_IDLE_MS=10_000;
 const POLL_MS=15_000,WATCHDOG_MS=8_000,PING_MS=25_000;
 
 /**
  * Candles = authenticated REST baseline (Worker) + direct public exchange WebSocket for the forming candle.
  * If the socket cannot deliver data (blocked region, outage) it falls back to REST polling and keeps retrying.
+ * MT5 candles come from the owner's terminal through the Worker, polled every 2s while the app is in the foreground.
  */
-export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:IntervalId,enabled=true){
+export function useLiveCandles(api:Api,venue:ChartVenue,symbol:string,interval:IntervalId,enabled=true){
   const[candles,setCandles]=useState<Candle[]>([]);
   const[state,setState]=useState<FeedState>('connecting');
   const[error,setError]=useState('');
   const[updatedAt,setUpdatedAt]=useState<number|null>(null);
   const[nonce,setNonce]=useState(0);
   const[cachedAt,setCachedAt]=useState<number|null>(null);
+  const[quote,setQuote]=useState<Mt5Quote|null>(null);
   const lastSave=useRef(0);
   const apiRef=useRef(api);apiRef.current=api;
   const refresh=useCallback(()=>setNonce(n=>n+1),[]);
 
   useEffect(()=>{
-    if(!enabled||!isValidSymbol(symbol))return;
+    if(!enabled||!(venue==='MT5'?isValidMt5Symbol(symbol):isValidSymbol(symbol)))return;
     let cancelled=false,retries=0;
     let socket:WebSocket|null=null;
     let pollTimer:ReturnType<typeof setInterval>|null=null,pingTimer:ReturnType<typeof setInterval>|null=null;
     let retryTimer:ReturnType<typeof setTimeout>|null=null,watchdog:ReturnType<typeof setTimeout>|null=null;
-    setCandles([]);setState('connecting');setError('');setCachedAt(null);
+    setCandles([]);setState('connecting');setError('');setCachedAt(null);setQuote(null);
     let fresh=false;
     // Show the last saved candles instantly (and when offline) until live data arrives.
     void readCache(candleCacheKey(venue,symbol,interval),isCandleArray).then(entry=>{if(entry&&!cancelled&&!fresh){setCandles(entry.data);setCachedAt(entry.savedAt)}});
+
+    if(venue==='MT5'){
+      let series:Candle[]=[],failures=0,calibrated:boolean|null=null;
+      let timer:ReturnType<typeof setTimeout>|null=null;
+      const tick=async()=>{
+        if(cancelled)return;
+        let wait=MT5_POLL_MS;
+        if(AppState.currentState!=='background'){
+          try{
+            const limit=series.length?3:MAX_CANDLES;
+            const res=await apiRef.current('/v1/mt5/candles?symbol='+encodeURIComponent(symbol)+'&interval='+interval+'&limit='+limit) as {candles?:ApiCandle[];digits:number;bid:number|null;ask:number|null;tickAgeMs:number|null;timeCalibrated:boolean};
+            if(cancelled)return;
+            const parsed=(res.candles??[]).map(toCandle).filter((c):c is Candle=>c!==null);
+            if(!parsed.length)throw new Error('No candle data returned');
+            const rebased=calibrated!==null&&calibrated!==res.timeCalibrated;
+            calibrated=res.timeCalibrated;
+            const next=limit===MAX_CANDLES?{candles:parsed,reload:false}:applyMt5Update(series,parsed,intervalMs(interval));
+            if(next.reload||(rebased&&limit!==MAX_CANDLES)){series=[];wait=0}
+            else{
+              series=next.candles;failures=0;fresh=true;
+              const stale=res.tickAgeMs===null||res.tickAgeMs>MT5_STALE_MS;
+              if(stale)wait=MT5_IDLE_MS;
+              setCandles(series);setQuote({digits:res.digits,bid:res.bid,ask:res.ask});setCachedAt(null);setUpdatedAt(Date.now());setError('');setState(stale?'idle':'live');
+            }
+          }catch(e){
+            if(cancelled)return;
+            failures+=1;wait=Math.min(30_000,MT5_POLL_MS*2**Math.min(failures,4));
+            setError(e instanceof Error?e.message:'MT5 feed unavailable');setState('error');
+          }
+        }
+        timer=setTimeout(()=>void tick(),wait);
+      };
+      void tick();
+      return()=>{cancelled=true;if(timer)clearTimeout(timer)};
+    }
 
     const loadRest=async():Promise<boolean>=>{
       try{
@@ -104,5 +145,5 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
     void writeCache(candleCacheKey(venue,symbol,interval),candles);
   },[candles,cachedAt,venue,symbol,interval]);
 
-  return{candles,state,error,updatedAt,refresh,cachedAt};
+  return{candles,state,error,updatedAt,refresh,cachedAt,quote};
 }

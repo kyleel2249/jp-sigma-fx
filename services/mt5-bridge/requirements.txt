@@ -1,0 +1,2 @@
+# Official MetaQuotes package. Windows only; it talks to the locally installed MetaTrader 5 terminal.
+MetaTrader5>=5.0.45
