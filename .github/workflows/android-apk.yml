@@ -105,7 +105,7 @@ jobs:
           done
           unzip -p "$APK" assets/index.android.bundle > /tmp/bundle.bin
           # One marker per feature area: auth, reset, verification, trading, emergency stop, markets, AI, agents, safety, networking, backtest, analytics, chart tools, updates, level editing.
-          for m in "RESET PASSWORD" "VERIFY YOUR EMAIL" "Emergency stop active" "DEMO AGENT ORCHESTRATION" "BITGET PERPETUAL FUTURES MARKETS" "LLM ANALYSIS ASSISTANT" "MARKET INTELLIGENCE PROVIDERS" "CAPITAL PROTECTION & SAFETY" "Favorites" "Request timed out" "RUN BACKTEST" "UPDATE AVAILABLE" "RESET VIEW" "EMA20" "No closed Demo trades yet" "Take-profit must be on the profit side" "PLACE DEMO ORDER" "TRADE JOURNAL" "EMA CROSS" "MANUAL DEMO ORDER" "PERFORMANCE · DEMO LEDGER" "Activate Emergency Stop" "ORDER FLOW ANALYSIS" "Analyze Order Flow" "ORDER FLOW (HISTORY)"; do
+          for m in "RESET PASSWORD" "VERIFY YOUR EMAIL" "Emergency stop active" "DEMO AGENT ORCHESTRATION" "BITGET PERPETUAL FUTURES MARKETS" "LLM ANALYSIS ASSISTANT" "MARKET INTELLIGENCE PROVIDERS" "CAPITAL PROTECTION & SAFETY" "Favorites" "Request timed out" "RUN BACKTEST" "UPDATE AVAILABLE" "RESET VIEW" "EMA20" "No closed Demo trades yet" "Take-profit must be on the profit side" "PLACE DEMO ORDER" "TRADE JOURNAL" "EMA CROSS" "MANUAL DEMO ORDER" "NET P&L (after fees)" "Activate Emergency Stop" "ORDER FLOW ANALYSIS" "Analyze Order Flow" "ORDER FLOW (HISTORY)"; do
             grep -aq "$m" /tmp/bundle.bin || { echo "Feature missing from bundle: $m" >&2; exit 1; }
           done
           echo "APK verified: $SIZE bytes, all ABIs and feature markers present."
