@@ -32,14 +32,14 @@ Composite = weighted sum x 100, range -100 to +100.
 
 ## API
 
-`GET /v1/orderflow?venue=BINANCE|BITGET&symbol=BTCUSDT` returns the analysis, a risk-sized order, the risk-engine dry-run result and any data errors. Up to 300 requests per hour per user; results are cached for 4 seconds.
+`GET /v1/orderflow?venue=BITGET&symbol=BTCUSDT` returns the analysis, a risk-sized order, the risk-engine dry-run result and any data errors. Up to 300 requests per hour per user; results are cached for 4 seconds.
 
-The backtest (`strategy=order_flow_lite`) covers what has history: taker volume delta, rejection wicks and multi-timeframe trend (Binance only).
+The backtest (`strategy=order_flow_lite`) covers what has history: taker volume delta, rejection wicks and multi-timeframe trend.
 
 ## Limits worth knowing
 
 - Depth is a REST snapshot per request, not a continuous stream, so persistence of walls over time (spoofing detection) is not measured. Large resting orders can be pulled before they trade.
 - Exchanges do not publish historical order books, so imbalance and walls cannot be backtested. Only the "lite" parts can.
-- Bitget returns only the latest 100 fills, so its delta window is short and noisier than Binance's.
+- Bitget returns only the latest 100 fills, so its delta window is short and can be noisy.
 - Signals are decision support, not a profit guarantee. Validate on the Demo account first.
 - The exchange response parsers follow the documented public formats and are tested with fixtures; they have not been run against the live endpoints from the build environment.
