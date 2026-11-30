@@ -1,6 +1,6 @@
 import React,{useState} from 'react';
 import {Pressable,Text,TextInput,View} from 'react-native';
-import {createUserWithEmailAndPassword,sendEmailVerification,sendPasswordResetEmail,signInWithEmailAndPassword,type Auth} from 'firebase/auth';
+import {createUserWithEmailAndPassword,sendPasswordResetEmail,signInWithEmailAndPassword,type Auth} from 'firebase/auth';
 import {C} from './theme';
 import {s} from './styles';
 import {Button,SectionTitle} from './components';
@@ -26,7 +26,7 @@ export function AuthScreen({auth}:{auth:Auth}){
         setInfo('If an account exists for that address, a password reset link is on its way. Check your inbox and spam folder.');
       }else if(mode==='register'){
         const cred=await createUserWithEmailAndPassword(auth,email.trim(),password);
-        await sendEmailVerification(cred.user).catch(()=>undefined);
+        // Registration is complete immediately; no email confirmation is required.
       }else await signInWithEmailAndPassword(auth,email.trim(),password);
     }catch(e){
       if(mode==='reset'&&(e as {code?:string}).code!=='auth/too-many-requests'&&(e as {code?:string}).code!=='auth/network-request-failed')
