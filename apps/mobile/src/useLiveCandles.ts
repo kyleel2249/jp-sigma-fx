@@ -33,7 +33,10 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
     setCandles([]);setState('connecting');setError('');setCachedAt(null);
     let fresh=false;
     if(source==='mt5'){
+      let brokerRequestActive=false;
       const loadBrokerCandles=async():Promise<boolean>=>{
+        if(brokerRequestActive)return false;
+        brokerRequestActive=true;
         try{
           const query='symbol='+encodeURIComponent(mt5Symbol)+'&timeframe='+encodeURIComponent(interval)+'&limit='+MAX_CANDLES+'&provider='+mt5Provider;
           const res=await apiRef.current('/v1/mt5/candles?'+query) as {candles?:Array<ApiCandle & {tickVolume?:number;volume?:number}>};
@@ -42,6 +45,7 @@ export function useLiveCandles(api:Api,venue:Venue,symbol:string,interval:Interv
           if(parsed.length<2)throw new Error('MT5 returned fewer than two valid candles');
           fresh=true;setCachedAt(null);setCandles(parsed);setUpdatedAt(Date.now());setError('');setState('polling');return true;
         }catch(e){if(!cancelled){setError(e instanceof Error?e.message:'MT5 candle feed unavailable');setState('error')}return false}
+        finally{brokerRequestActive=false}
       };
       void loadBrokerCandles();
       pollTimer=setInterval(()=>{void loadBrokerCandles()},2_000);
