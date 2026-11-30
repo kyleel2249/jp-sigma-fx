@@ -4,10 +4,11 @@ import { isLiveOwner, type LiveExchangeEnv } from "./live-exchange.js";
 import {
   Mt5Error, closePosition, getAccountInformation, getPositions, getSymbolPrice, getSymbolSpecification, isValidMt5Symbol,
   makeMt5ClientId, mt5Configured, mt5MaxLots, mt5MaxSpreadBps, placeMarketOrder, spreadBps, validateProtection, validateVolume,
-  type Mt5Env, type Mt5TradeOutcome,
+  type Mt5TradeOutcome,
 } from "./mt5.js";
+import { getCandles, isMt5Interval, type Mt5MarketEnv } from "./mt5-market.js";
 
-export interface Mt5RouteEnv extends Mt5Env, LiveExchangeEnv {
+export interface Mt5RouteEnv extends Mt5MarketEnv, LiveExchangeEnv {
   DB: D1Database;
   FIREBASE_PROJECT_ID: string;
 }
@@ -109,6 +110,19 @@ export async function handleMt5(request: Request, env: Mt5RouteEnv, url: URL): P
       if (!isValidMt5Symbol(symbol)) return json({ error: "invalid_symbol" }, 400);
       const price = await getSymbolPrice(env, symbol);
       return json({ ...price, spreadBps: spreadBps(price.bid, price.ask), stale: price.ageMs === null || price.ageMs > MAX_QUOTE_AGE_MS });
+    }
+
+    if (path === "/v1/mt5/candles" && request.method === "GET") {
+      const symbol = url.searchParams.get("symbol") ?? "";
+      const interval = url.searchParams.get("interval") ?? "5m";
+      const limit = Number.parseInt(url.searchParams.get("limit") ?? "60", 10) || 60;
+      if (!isValidMt5Symbol(symbol) || !isMt5Interval(interval)) return json({ error: "invalid_candle_request" }, 400);
+      const candles = await getCandles(env, symbol, interval, limit);
+      const last = candles[candles.length - 1]!;
+      return json({
+        venue: "MT5", symbol, interval, candles, source: "MT5_METAAPI_HISTORICAL",
+        fetchedAt: new Date().toISOString(), lastCandleAgeMs: Date.now() - last.time,
+      });
     }
 
     if (path === "/v1/mt5/positions" && request.method === "GET") {
