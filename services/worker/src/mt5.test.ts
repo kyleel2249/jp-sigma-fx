@@ -180,4 +180,6 @@ test("self-hosted bridge uses its own base URL for historical, current candle an
   assert.equal(urls.length, 3);
   assert.ok(urls.every(url => url.startsWith("https://bridge.example.com/")));
   assert.ok(urls[0]?.includes("/historical-market-data/symbols/XAUUSD.a/timeframes/1m/candles"));
+  assert.ok(urls[1]?.includes("/current-candles/1m?keepSubscription=true"));
+  assert.ok(urls[2]?.endsWith("/users/current/accounts/12345/symbols"));
 });
