@@ -25,7 +25,7 @@ export interface AppCtx{
   setActiveTab:(t:Tab)=>void;signOut:()=>void;
   api:Api;action:(fn:()=>Promise<unknown>)=>Promise<void>;
   controls:Controls|null;positions:Position[];liveStatus:LiveStatus|null;market:MarketSnapshot|null;
-  marketInstruments:MarketInstrument[];watchlist:MarketInstrument[];
+  marketInstruments:MarketInstrument[];
   marketVenue:Venue;setMarketVenue:Set<Venue>;marketSearch:string;setMarketSearch:Set<string>;
   marketSelected:MarketInstrument|null;setMarketSelected:Set<MarketInstrument|null>;
   chartVenue:Venue;setChartVenue:Set<Venue>;chartSymbol:string;setChartSymbol:Set<string>;
