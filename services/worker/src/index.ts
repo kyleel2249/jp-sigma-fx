@@ -1090,7 +1090,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil((async () => {
-      for (const venue of ["BINANCE", "BITGET"] as const) {
+      for (const venue of ["BITGET"] as const) {
         const last = await env.DB.prepare("SELECT synced_at FROM market_catalog_sync WHERE venue=?").bind(venue).first<{synced_at:string}>();
         const age = last ? Date.now() - Date.parse(last.synced_at) : Number.POSITIVE_INFINITY;
         if (!last || !Number.isFinite(age) || age > 6 * 60 * 60 * 1000) {
