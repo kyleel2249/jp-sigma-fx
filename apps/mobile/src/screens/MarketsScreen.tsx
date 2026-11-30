@@ -12,7 +12,7 @@ import {wallLevels,type FlowResponse} from '../flow';
 import type {AppCtx} from '../types';
 
 export function MarketsScreen({ctx}:{ctx:AppCtx}){
- const{action,api,busy,chartInterval,chartPairs,chartSymbol,chartVenue,market,marketInstruments,marketSearch,marketSelected,marketVenue,positions,scrollRef,setChartInterval,setChartSymbol,setChartVenue,setMarketSearch,setMarketSelected,setMarketVenue,visibleMarkets,watchlist}=ctx;
+ const{action,api,busy,chartInterval,chartPairs,chartSymbol,chartVenue,market,marketInstruments,marketSearch,marketSelected,marketVenue,positions,scrollRef,setChartInterval,setChartSymbol,setChartVenue,setMarketSearch,setMarketSelected,setMarketVenue,visibleMarkets}=ctx;
  const[flow,setFlow]=useState<FlowResponse|null>(null);
  const[mt5Mode,setMt5Mode]=useState(false);
  const[mt5Provider,setMt5Provider]=useState<'METAAPI'|'SELF_HOSTED'>('METAAPI');
@@ -56,19 +56,16 @@ export function MarketsScreen({ctx}:{ctx:AppCtx}){
  {!mt5Mode?<OrderFlowPanel ctx={ctx} onData={setFlow}/>:null}
  <SectionTitle>MARKET DATA & SERVICES</SectionTitle><View style={s.panel}><View style={s.row}><Text style={s.label}>Market provider</Text><Text style={s.status}>{market?.connected?'CONNECTED':market?.provider==='not_configured'?'NOT CONFIGURED':'STALE / OFFLINE'}</Text></View>{market?.feeds?.map(f=><View style={s.row} key={f.venue+'-'+f.symbol}><Text style={s.label}>{f.venue} · {f.symbol} PERPETUAL</Text><Text style={[s.status,f.status!=='FRESH'&&{color:C.red}]}>{f.status}</Text></View>)}<View style={s.row}><Text style={s.label}>Latest market snapshots</Text><Text style={s.status}>{String(market?.ticks?.length??0)}</Text></View><View style={s.row}><Text style={s.label}>API connection</Text><Text style={s.status}>AUTHENTICATED</Text></View></View>
  <SectionTitle>BITGET PERPETUAL FUTURES MARKETS</SectionTitle><View style={s.panel}>
-  <Text style={s.muted}>Synced active USDT-margined perpetual contracts from Bitget. Search and select any pair, then add it to your market-data watchlist.</Text>
+  <Text style={s.muted}>Synced active USDT-margined perpetual contracts from Bitget. Search and select any pair, then open its live chart.</Text>
   <View style={{flexDirection:'row',gap:8,marginVertical:10}}><View style={{padding:11,borderRadius:8,borderWidth:1,borderColor:C.primary,backgroundColor:C.selBg}}><Text style={{color:C.accent,textAlign:"center",fontSize:11,fontWeight:"700"}}>BITGET</Text></View></View>
   <TextInput value={marketSearch} onChangeText={setMarketSearch} placeholder="Search symbol or asset (e.g. ETH, SOL, XRP)" placeholderTextColor={C.muted} autoCapitalize="characters" style={s.input}/>
   <Text style={s.muted}>{marketInstruments.filter(i=>i.venue===marketVenue).length} contracts loaded · {marketInstruments.filter(i=>i.venue==='BITGET'&&i.status==='normal').length} currently tradable</Text>
   {visibleMarkets.map(item=><Pressable key={item.venue+'-'+item.symbol} onPress={()=>{setMarketSelected(item);setChartVenue(item.venue);setChartSymbol(item.symbol);scrollRef.current?.scrollTo({y:0,animated:true})}} style={{paddingVertical:10,borderTopWidth:1,borderTopColor:C.border,flexDirection:'row',justifyContent:'space-between',alignItems:'center',backgroundColor:marketSelected?.venue===item.venue&&marketSelected?.symbol===item.symbol?C.panel:'transparent'}}>
-   <View style={{flex:1}}><Text style={s.label}>{item.symbol}{watchlist.some(w=>w.venue===item.venue&&w.symbol===item.symbol)?' · WATCHING':''}</Text><Text style={s.muted}>{item.baseAsset}/USDT · step {item.quantityStep??'—'} · tick {item.priceTick??'—'}</Text></View><Text style={[s.status,item.status!=='normal'&&{color:C.amber}]}>{item.status.toUpperCase()}</Text>
+   <View style={{flex:1}}><Text style={s.label}>{item.symbol}</Text><Text style={s.muted}>{item.baseAsset}/USDT · step {item.quantityStep??'—'} · tick {item.priceTick??'—'}</Text></View><Text style={[s.status,item.status!=='normal'&&{color:C.amber}]}>{item.status.toUpperCase()}</Text>
   </Pressable>)}
   {visibleMarkets.length===0?<Text style={s.muted}>No matching contracts. Try another search.</Text>:null}
-  {marketSelected?<View style={{borderTopWidth:1,borderTopColor:C.border,paddingTop:10,marginTop:8}}><Text style={s.label}>SELECTED: {marketSelected.venue} · {marketSelected.symbol}</Text><Button title={busy?'SYNCING…':'ADD SELECTED PAIR TO WATCHLIST'} onPress={()=>void action(()=>api('/v1/market/watchlist','POST',{venue:marketSelected.venue,symbol:marketSelected.symbol,enabled:true}))} disabled={busy||watchlist.some(w=>w.venue===marketSelected.venue&&w.symbol===marketSelected.symbol)||watchlist.length>=3||marketSelected.status!=='normal'}/></View>:null}
-  <Text style={[s.label,{marginTop:14}]}>ACTIVE WATCHLIST · {watchlist.length}/3</Text>
-  {watchlist.map(item=><View key={item.venue+'-'+item.symbol} style={s.row}><View style={{flex:1}}><Text style={s.label}>{item.venue} · {item.symbol}</Text><Text style={s.muted}>Selected market feed</Text></View><Button title="REMOVE" danger disabled={busy} onPress={()=>void action(()=>api('/v1/market/watchlist','POST',{venue:item.venue,symbol:item.symbol,enabled:false}))}/></View>)}
-  {watchlist.length===0?<Text style={s.muted}>No custom pairs selected. The original BTC, SOPH and XAUT feeds remain as defaults.</Text>:null}
-  <Text style={s.muted}>Catalogue syncs automatically every six hours. Selected quote feeds update about every 30 seconds to protect the free-tier database. Selection does not place orders.</Text>
+  {marketSelected?<View style={{borderTopWidth:1,borderTopColor:C.border,paddingTop:10,marginTop:8}}><Text style={s.label}>SELECTED: {marketSelected.venue} · {marketSelected.symbol}</Text><Button title="OPEN SELECTED MARKET" onPress={()=>{setChartVenue(marketSelected.venue);setChartSymbol(marketSelected.symbol);scrollRef.current?.scrollTo({y:0,animated:true})}} disabled={marketSelected.status!=='normal'}/></View>:null}
+  <Text style={s.muted}>Catalogue syncs automatically every six hours. Core market feeds are selected automatically; choosing a contract only opens its chart and never places an order.</Text>
   </View>
  
  </>;

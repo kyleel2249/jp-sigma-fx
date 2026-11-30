@@ -37,7 +37,7 @@ All /v1/mt5/* endpoints retain Firebase ID-token authentication and the owner al
 - GET /v1/mt5/positions (default execution provider)
 - Existing /v1/mt5/orders and position-close endpoints remain on the default execution provider.
 
-The mobile Markets screen now has an Exchange feeds / MT5 broker switch. In MT5 mode, enter the broker's exact symbol (including suffixes such as .a or #) and choose MetaApi or Self-hosted. The existing candlestick renderer and indicators are reused. Broker candles are refreshed every two seconds through authenticated Worker requests; this is near-real-time polling, not a tick-by-tick WebSocket subscription. A disconnected or stale provider is surfaced as an error instead of silently substituting Binance/Bitget data.
+The mobile Markets screen now has an Exchange feeds / MT5 broker switch. In MT5 mode, enter the broker's exact symbol (including suffixes such as .a or #) and choose MetaApi or Self-hosted. The existing candlestick renderer and indicators are reused. Broker candles are refreshed every two seconds through authenticated Worker requests; this is near-real-time polling, not a tick-by-tick WebSocket subscription. A disconnected or stale provider is surfaced as an error instead of silently substituting another provider's data.
 
 The current chart timeframes exposed by the mobile chart are M1, M5, M15, H1 and H4. The server/bridge data adapter additionally accepts M30, D1, W1 and MN1 for future chart controls.
 

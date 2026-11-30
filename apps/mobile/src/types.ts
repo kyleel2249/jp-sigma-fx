@@ -10,7 +10,7 @@ export type ProviderStatus={provider:string;label:string;status:string;configure
 export type IntelligenceSource={provider:string;category:string;status:string;reason?:string;data?:unknown};
 export type MarketTick={provider:string;symbol:string;price_i:number;bid_i:number|null;ask_i:number|null;event_time:string;received_at:string;ageMs:number};
 export type IntelligenceOverview={symbol:string;generatedAt:string;marketTicks:Array<{venue:string;symbol:string;price_i:number;bid_i:number|null;ask_i:number|null;event_time:string}>;sources:IntelligenceSource[];note:string};
-export type Tab='home'|'markets'|'trade'|'ai'|'safety';
+export type Tab='home'|'markets'|'trade'|'ai'|'safety'|'tradfi'|'assets';
 export type Api=(path:string,method?:string,body?:unknown)=>Promise<any>;
 type Set<T>=React.Dispatch<React.SetStateAction<T>>;
 export type MarketSnapshot={provider:string;connected:boolean;feeds?:Array<{venue:string;symbol:string;status:string;ageMs:number|null}>;ticks:MarketTick[]};
@@ -25,7 +25,7 @@ export interface AppCtx{
   setActiveTab:(t:Tab)=>void;signOut:()=>void;
   api:Api;action:(fn:()=>Promise<unknown>)=>Promise<void>;
   controls:Controls|null;positions:Position[];liveStatus:LiveStatus|null;market:MarketSnapshot|null;
-  marketInstruments:MarketInstrument[];watchlist:MarketInstrument[];
+  marketInstruments:MarketInstrument[];
   marketVenue:Venue;setMarketVenue:Set<Venue>;marketSearch:string;setMarketSearch:Set<string>;
   marketSelected:MarketInstrument|null;setMarketSelected:Set<MarketInstrument|null>;
   chartVenue:Venue;setChartVenue:Set<Venue>;chartSymbol:string;setChartSymbol:Set<string>;
@@ -36,5 +36,5 @@ export interface AppCtx{
   aiQuestion:string;setAiQuestion:Set<string>;aiResult:AiResult|null;setAiResult:Set<AiResult|null>;
   agentCycle:AgentCycle|null;setAgentCycle:Set<AgentCycle|null>;
   global:Controls['global'];enabledStrategies:number;visibleMarkets:MarketInstrument[];
-  homeWatchPairs:WatchPair[];chartPairs:WatchPair[];
+  coreMarketPairs:WatchPair[];chartPairs:WatchPair[];
 }

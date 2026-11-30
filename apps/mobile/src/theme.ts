@@ -1,7 +1,7 @@
-// "Command" design: calm slate surfaces, flat cards, blue primary actions. Green/red are reserved for profit/loss and status.
+// JP SIGMA FX dark exchange palette: near-black surfaces with cyan gains and magenta losses.
 export const C={
-  bg:'#0b0f17',panel:'#131b2e',panelAlt:'#0b0f17',border:'#334155',
-  text:'#f8fafc',text2:'#cbd5e1',muted:'#94a3b8',
-  primary:'#2563eb',accent:'#60a5fa',selBg:'#172554',neutral:'#334155',disabled:'#475569',danger:'#dc2626',
-  green:'#22c55e',amber:'#f59e0b',red:'#ef4444',
+  bg:'#070809',panel:'#17191c',panelAlt:'#101214',border:'#2b2e33',
+  text:'#f7f8fa',text2:'#d4d7dc',muted:'#858a92',
+  primary:'#ffffff',accent:'#25bfd0',selBg:'#12272b',neutral:'#26292e',disabled:'#484c52',danger:'#e73578',
+  green:'#22bfd0',amber:'#f4b74b',red:'#ef3d83',cyan:'#22bfd0',pink:'#ef3d83',
 };

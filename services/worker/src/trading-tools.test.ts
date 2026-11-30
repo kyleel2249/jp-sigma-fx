@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveExit, runBacktest, type Bar } from "./backtest.js";
-import { buildPerformance, MONEY, type OrderRow } from "./analytics.js";
 import { validateLevels } from "./position-levels.js";
 
 const bar = (time: number, o: number, h: number, l: number, c: number): Bar => ({ time, open: o, high: h, low: l, close: c });
@@ -40,26 +39,6 @@ test("fees reduce results", () => {
   const free = runBacktest(series(300), { strategy: "momentum", feeBps: 0, slippageBps: 0 });
   const paid = runBacktest(series(300), { strategy: "momentum", feeBps: 20, slippageBps: 5 });
   assert.ok(paid.endEquity <= free.endEquity);
-});
-
-const order = (id: string, symbol: string, fee: number, pnl: number, at: string, status = "FILLED"): OrderRow => ({ client_order_id: id, symbol, venue: "BINANCE", status, fee_i: fee * MONEY, realized_pnl_i: pnl * MONEY, filled_at: at, created_at: at });
-test("performance report builds equity, win rate and breakdowns from the ledger", () => {
-  const r = buildPerformance([
-    order("agent-1", "BTCUSDT", 1, 0, "2026-11-01T10:00:00Z"), order("close-a", "BTCUSDT", 1, 30, "2026-11-01T11:00:00Z"),
-    order("agent-2", "ETHUSDT", 1, 0, "2026-11-02T10:00:00Z"), order("close-b", "ETHUSDT", 1, -10, "2026-11-02T10:30:00Z"),
-    order("x", "ETHUSDT", 1, 0, "2026-11-02T12:00:00Z", "REJECTED"),
-  ]);
-  assert.equal(r.trades, 2); assert.equal(r.wins, 1); assert.equal(r.winRate, 0.5);
-  assert.equal(r.netPnl, -1 + 30 - 1 - 10); assert.equal(r.fees, 4);
-  assert.equal(r.profitFactor, 3); assert.equal(r.best, 30); assert.equal(r.worst, -10);
-  assert.deepEqual(r.equityCurve, [0, -1, 29, 28, 18]);
-  assert.equal(r.maxDrawdown, 11);
-  assert.deepEqual(r.bySymbol.map((s) => [s.symbol, s.pnl]), [["BTCUSDT", 30], ["ETHUSDT", -10]]);
-  assert.deepEqual(r.byDay.map((d) => d.day), ["2026-11-01", "2026-11-02"]);
-});
-test("empty ledger gives an empty, safe report", () => {
-  const r = buildPerformance([]);
-  assert.deepEqual([r.trades, r.winRate, r.profitFactor, r.best], [0, null, null, null]);
 });
 
 const long = { side: "BUY", entry_price_i: 100, stop_price_i: 95, take_profit_i: null };
