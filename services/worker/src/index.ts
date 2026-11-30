@@ -265,7 +265,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
     const side = body.side === "BUY" || body.side === "SELL" ? body.side : null;
     const clientOrderId = typeof body.clientOrderId === "string" ? body.clientOrderId : "";
-    if ((!ALLOWED_VENUES.has(venueValue)) ||
+    if ((!isAllowedVenue(venueValue)) ||
         !isExecutionSymbol(symbol) || !side ||
         !/^[A-Za-z0-9_-]{8,36}$/.test(clientOrderId)) {
       return json({ error: "invalid_testnet_intent" }, 400);
@@ -445,7 +445,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
+    if (!isAllowedVenue(venue)) return json({ error: "unsupported_exchange" }, 400);
     const connection = await env.DB.prepare(
       "SELECT connected,environment FROM live_exchange_connections WHERE uid=? AND venue=?",
     ).bind(uid, venue).first<{ connected: number; environment: string }>();
@@ -475,7 +475,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
+    if (!isAllowedVenue(venue)) return json({ error: "unsupported_exchange" }, 400);
     await env.DB.prepare(
       "UPDATE live_trading_authorizations SET authorized=0,revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=? AND environment='TESTNET'",
     ).bind(uid, venue).run();
@@ -491,7 +491,7 @@ async function handleAuthenticated(request: Request, env: Env, principal: Princi
     try { body = await request.json() as typeof body; }
     catch { return json({ error: "invalid_json" }, 400); }
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
-    if (!ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
+    if (!isAllowedVenue(venue)) return json({ error: "unsupported_exchange" }, 400);
     await env.DB.prepare(
       "UPDATE live_exchange_connections SET connected=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND venue=?",
     ).bind(uid, venue).run();
@@ -605,7 +605,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
     const question = typeof body.question === "string" ? body.question.trim().slice(0, 1200) : undefined;
     if (!["MARKET_REVIEW", "STRATEGY_REVIEW", "RISK_REVIEW"].includes(String(task)) ||
-        !ALLOWED_VENUES.has(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) {
+        !isAllowedVenue(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) {
       return json({ error: "invalid_analysis_request" }, 400);
     }
     const listedInstrument = await env.DB.prepare(
@@ -780,14 +780,14 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
   if (url.pathname === "/v1/orderflow" && request.method === "GET") {
     const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
-    if ((!ALLOWED_VENUES.has(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error: "invalid_orderflow_request" }, 400);
+    if ((!isAllowedVenue(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error: "invalid_orderflow_request" }, 400);
     const allowed = await env.DB.prepare(
       "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='ORDERFLOW_ANALYSIS' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 300 RETURNING id",
     ).bind(uid, uid, "ORDERFLOW_ANALYSIS", JSON.stringify({ venue, symbol }), uid).first();
     if (!allowed) return json({ error: "orderflow_rate_limited", reason: "Up to 300 order-flow analyses per hour." }, 429);
     const instrument = await env.DB.prepare("SELECT status FROM market_instruments WHERE venue=? AND symbol=?").bind(venue, symbol).first<{ status: string }>();
     if (!instrument || instrument.status !== "normal") return json({ error: "instrument_not_tradable" }, 422);
-    const result = await analyzeLive(venue, symbol);
+    const result = await analyzeLive(venue as "BITGET", symbol);
     const a = result.analysis;
     let order: Record<string, unknown> | null = null, riskPreview: Record<string, unknown> | null = null;
     if (a.plan?.valid) {
@@ -822,7 +822,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
     const interval = url.searchParams.get("interval") ?? "5m";
     const strategy = url.searchParams.get("strategy") ?? "";
-    if ((!ALLOWED_VENUES.has(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !(BACKTEST_STRATEGIES as string[]).includes(strategy)) {
+    if ((!isAllowedVenue(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !["1m","5m","15m","1h","4h"].includes(interval) || !(BACKTEST_STRATEGIES as string[]).includes(strategy)) {
       return json({ error: "invalid_backtest_request" }, 400);
     }
     const num = (name: string, lo: number, hi: number, whole = false): number | undefined | null => {
@@ -842,7 +842,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const instrument = await env.DB.prepare("SELECT status FROM market_instruments WHERE venue=? AND symbol=?").bind(venue, symbol).first<{ status: string }>();
     if (!instrument || instrument.status !== "normal") return json({ error: "instrument_not_tradable" }, 422);
     try {
-      const bars = await fetchCandleHistory(venue, symbol, interval, 500);
+      const bars = await fetchCandleHistory(venue as "BITGET", symbol, interval, 500);
       if (bars.length < MIN_BARS) return json({ error: "insufficient_history", reason: "Not enough candles to backtest.", bars: bars.length }, 422);
       return json({ venue, symbol, interval, result: runBacktest(bars, { strategy: strategy as BacktestStrategy, ...(emaFast != null ? { emaFast } : {}), ...(emaSlow != null ? { emaSlow } : {}), ...(stopLossPct != null ? { stopLossPct } : {}), ...(takeProfitPct != null ? { takeProfitPct } : {}) }), note: "Simulation on public candle history with assumed fees and slippage. Past simulated results do not predict future performance." });
     } catch (error) {
@@ -940,7 +940,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       }
     }
     const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
-    if (venue && !ALLOWED_VENUES.has(venue)) return json({ error: "unsupported_exchange" }, 400);
+    if (venue && !isAllowedVenue(venue)) return json({ error: "unsupported_exchange" }, 400);
     const search = (url.searchParams.get("search") ?? "").trim().toUpperCase().slice(0,32);
     const status = (url.searchParams.get("status") ?? "TRADABLE").toUpperCase();
     const limit = Math.max(1, Math.min(500, Number.parseInt(url.searchParams.get("limit") ?? "500",10) || 500));
@@ -977,7 +977,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const venue = typeof body.venue === "string" ? body.venue.toUpperCase() : "";
     const symbol = typeof body.symbol === "string" ? body.symbol.toUpperCase() : "";
     const enabled = body.enabled !== false;
-    if (!ALLOWED_VENUES.has(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error:"invalid_market_selection" },400);
+    if (!isAllowedVenue(venue) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error:"invalid_market_selection" },400);
     if (enabled) {
       const instrument = await env.DB.prepare(
         "SELECT status FROM market_instruments WHERE venue=? AND symbol=?",
@@ -1038,7 +1038,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     const interval = url.searchParams.get("interval") ?? "1m";
     const allowedIntervals = new Set(["1m","5m","15m","1h","4h"]);
     const limit = Math.min(100, Math.max(20, Number(url.searchParams.get("limit") ?? 60) || 60));
-    if ((!ALLOWED_VENUES.has(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !allowedIntervals.has(interval)) {
+    if ((!isAllowedVenue(venue)) || !/^[A-Z0-9]{2,40}USDT$/.test(symbol) || !allowedIntervals.has(interval)) {
       return json({ error: "invalid_candle_request" }, 400);
     }
     const instrument = await env.DB.prepare(
