@@ -19,13 +19,14 @@ Auth: Firebase ID tokens are verified by the Worker. Money is stored as scaled i
 ## Features
 
 **Trading (Demo)**
-- Four deterministic agents (trend, momentum, volatility, scalping) and a manual **order ticket** with risk-based sizing and live reward/risk.
+- Four deterministic agents (trend, momentum, volatility, scalping), an **order flow** agent (book imbalance, liquidity walls, volume delta, absorption/rejection, multi-timeframe trend; see `docs/ORDER_FLOW.md`) and a manual **order ticket** with risk-based sizing and live reward/risk.
 - Server-side risk engine: daily loss, drawdown, position and exposure limits, stale-data and bad-quote rejection, **spread cap**, **loss-streak lockout** (4 losses in a row pauses new orders for up to 6 h), global switch and latched emergency stop.
 - **Stop-loss / take-profit enforcement**: a scheduled check (every minute) and an on-demand check when positions are listed close positions whose level was hit, through the same simulated close as a manual close.
 - Idempotent orders, simulated spread, slippage and fees, full ledger and audit trail.
 
 **Analysis**
 - Live candlestick chart (react-native-svg): MA20, EMA20, Bollinger Bands, VWAP, RSI, MACD; pinch zoom and pan; entry / SL / TP lines with drag-to-edit (stop can only be tightened).
+- **Order flow analysis** panel on the Markets tab: composite score, signal gates, per-component breakdown, liquidity walls drawn on the chart, cumulative delta, and a risk-sized plan that is dry-run through the risk engine before you can place it.
 - **Backtesting** of all strategies plus a configurable **EMA cross** (long and short, SL/TP %), mark-to-market drawdown, fees and slippage. Up to 20 runs per hour.
 - **Performance** analytics from the real Demo ledger and a **trade journal** (notes, lessons, rating, tags per closed trade).
 

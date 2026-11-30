@@ -1,7 +1,7 @@
 import type {Position} from './types';
 const SCALE=1e10;
-export type LevelKey='entry'|'stop'|'tp';
-export interface ChartLevel{key:LevelKey;price:number}
+export type LevelKey='entry'|'stop'|'tp'|'bidWall'|'askWall';
+export interface ChartLevel{key:LevelKey;price:number;label?:string}
 
 export const findPosition=(positions:Position[],venue:string,symbol:string):Position|undefined=>
   positions.find(p=>p.symbol===symbol&&(!p.venue||p.venue===venue));

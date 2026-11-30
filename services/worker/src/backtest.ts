@@ -1,8 +1,10 @@
 import { evaluateAgent, type AgentId } from "./agents.js";
 
-export interface Bar { time: number; open: number; high: number; low: number; close: number }
-export type BacktestStrategy = AgentId | "ema_cross";
-export const BACKTEST_STRATEGIES: BacktestStrategy[] = ["trend", "momentum", "volatility", "scalping", "ema_cross"];
+import { ema, type Bar } from "./ta.js";
+import { flowLiteSignal } from "./orderflow-backtest.js";
+export { ema, type Bar };
+export type BacktestStrategy = AgentId | "ema_cross" | "order_flow_lite";
+export const BACKTEST_STRATEGIES: BacktestStrategy[] = ["trend", "momentum", "volatility", "scalping", "ema_cross", "order_flow_lite"];
 export interface BacktestOptions {
   strategy: BacktestStrategy; startEquity?: number; riskPct?: number; feeBps?: number; slippageBps?: number; maxHoldBars?: number; maxLeverage?: number;
   /** ema_cross only */ emaFast?: number; emaSlow?: number; stopLossPct?: number; takeProfitPct?: number;
@@ -11,24 +13,13 @@ export interface BacktestTrade { side: "BUY" | "SELL"; entryTime: number; exitTi
 export interface BacktestResult {
   strategy: BacktestStrategy; bars: number; trades: number; wins: number; winRate: number | null; profitFactor: number | null;
   returnPct: number; buyHoldPct: number; maxDrawdownPct: number; avgR: number | null; startEquity: number; endEquity: number;
-  exposurePct: number; longestLosingStreak: number;
+  exposurePct: number; longestLosingStreak: number; notes: string[];
   equityCurve: number[]; recent: BacktestTrade[];
   params: { emaFast?: number; emaSlow?: number; stopLossPct?: number; takeProfitPct?: number };
   assumptions: { riskPct: number; feeBpsPerSide: number; slippageBps: number; maxHoldBars: number; entry: string; intrabar: string; drawdown: string };
 }
 export const MIN_BARS = 60;
 const WINDOW = 30;
-
-/** Exponential moving average seeded with the SMA of the first `period` values; warm-up entries are null. */
-export function ema(values: number[], period: number): Array<number | null> {
-  const out: Array<number | null> = values.map(() => null);
-  if (!Number.isInteger(period) || period < 1 || values.length < period) return out;
-  const k = 2 / (period + 1);
-  let prev = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
-  out[period - 1] = prev;
-  for (let i = period; i < values.length; i++) { prev = values[i]! * k + prev * (1 - k); out[i] = prev; }
-  return out;
-}
 
 /** Stop wins when a single bar touches both levels: the conservative assumption for intrabar ordering. */
 export function resolveExit(side: "BUY" | "SELL", stop: number, target: number, bars: Bar[]): { index: number; price: number; reason: BacktestTrade["reason"] } {
@@ -57,7 +48,12 @@ export function emaCrossSignal(fast: Array<number | null>, slow: Array<number | 
 export function runBacktest(candles: Bar[], options: BacktestOptions): BacktestResult {
   const startEquity = options.startEquity ?? 10_000, riskPct = options.riskPct ?? 1, feeBps = options.feeBps ?? 4, slipBps = options.slippageBps ?? 1;
   const maxHold = options.maxHoldBars ?? 48, maxLev = options.maxLeverage ?? 5;
-  const isCross = options.strategy === "ema_cross";
+  const isCross = options.strategy === "ema_cross", isFlow = options.strategy === "order_flow_lite";
+  const notes: string[] = [];
+  if (isFlow) {
+    notes.push("Order book imbalance and liquidity walls cannot be backtested: exchanges do not publish historical depth. This test covers taker volume delta, rejection wicks and multi-timeframe trend only.");
+    if (!candles.some((c) => c.takerBuy !== undefined)) notes.push("These candles carry no taker-buy volume (Bitget). Run this strategy on a Binance pair.");
+  }
   const emaFast = options.emaFast ?? 9, emaSlow = options.emaSlow ?? 21, slPct = options.stopLossPct ?? 0.5, tpPct = options.takeProfitPct ?? 1;
   const closes = candles.map((c) => c.close);
   const fast = isCross ? ema(closes, emaFast) : [], slow = isCross ? ema(closes, emaSlow) : [];
@@ -78,6 +74,9 @@ export function runBacktest(candles: Bar[], options: BacktestOptions): BacktestR
         stop = entryRaw * (side === "BUY" ? 1 - slPct / 100 : 1 + slPct / 100);
         target = entryRaw * (side === "BUY" ? 1 + tpPct / 100 : 1 - tpPct / 100);
       }
+    } else if (isFlow) {
+      const sig = flowLiteSignal(candles, i);
+      if (sig) { side = sig.side; entryRaw = candles[i]!.close; stop = sig.stop; target = sig.target; }
     } else {
       const sig = evaluateAgent(options.strategy as AgentId, "BT", "BINANCE", candles.slice(i - WINDOW + 1, i + 1).map((c) => Math.round(c.close * PS)));
       if (sig) { side = sig.side; entryRaw = candles[i]!.close; stop = sig.stopI / PS; target = sig.takeProfitI / PS; }
@@ -118,7 +117,7 @@ export function runBacktest(candles: Bar[], options: BacktestOptions): BacktestR
     profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
     returnPct: ((equity - startEquity) / startEquity) * 100, buyHoldPct: ((last - first) / first) * 100,
     maxDrawdownPct: maxDd * 100, avgR: trades.length ? rSum / trades.length : null, startEquity, endEquity: equity,
-    exposurePct: (barsHeld / candles.length) * 100, longestLosingStreak: worstStreak,
+    exposurePct: (barsHeld / candles.length) * 100, longestLosingStreak: worstStreak, notes,
     equityCurve: curve, recent: trades.slice(-20),
     params: isCross ? { emaFast, emaSlow, stopLossPct: slPct, takeProfitPct: tpPct } : {},
     assumptions: {

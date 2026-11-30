@@ -42,11 +42,21 @@ export function parseScaled(value: unknown, field: string): number {
   return safeInteger(scaled, field);
 }
 
-export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOrderInput) {
+export interface DryRunResult { dryRun: true; approved: true; fillI: number; feeI: number; riskAmountI: number; spreadBps: number; monetaryScale: number }
+
+/** Runs the complete risk and validation pipeline WITHOUT writing anything. Throws the same DemoOrderError a real order would. */
+export function previewDemoOrder(db: D1Database, uid: string, input: DemoOrderInput): Promise<DryRunResult> {
+  return submitDemoOrderCore(db, uid, input, true) as unknown as Promise<DryRunResult>;
+}
+export function submitDemoOrder(db: D1Database, uid: string, input: DemoOrderInput) {
+  return submitDemoOrderCore(db, uid, input, false) as Promise<Exclude<Awaited<ReturnType<typeof submitDemoOrderCore>>, DryRunResult>>;
+}
+
+async function submitDemoOrderCore(db: D1Database, uid: string, input: DemoOrderInput, dryRun: boolean) {
   const prior = await db.prepare(
     "SELECT * FROM orders WHERE uid=? AND client_order_id=? AND mode='DEMO'",
   ).bind(uid, input.clientOrderId).first();
-  if (prior) return { order: prior, idempotent: true, monetaryScale: Number(MONEY_SCALE) };
+  if (prior && !dryRun) return { order: prior, idempotent: true, monetaryScale: Number(MONEY_SCALE) };
 
   const [controls, account, limits, tick, openPositions, recentCloses] = await Promise.all([
     db.prepare("SELECT enabled,emergency_stop FROM global_controls WHERE uid=?").bind(uid).first<{ enabled: number; emergency_stop: number }>(),
@@ -156,6 +166,7 @@ export async function submitDemoOrder(db: D1Database, uid: string, input: DemoOr
     throw new DemoOrderError("TRADE_RISK_LIMIT", "Trade risk including fees exceeds the per-trade limit", 422);
   }
   const fillI = safeInteger(fill, "fill price");
+  if (dryRun) return { dryRun: true as const, approved: true as const, fillI, feeI: fee, riskAmountI: risk.riskAmountI, spreadBps: spreadBps(tick.bid_i, tick.ask_i), monetaryScale: Number(MONEY_SCALE) };
   const slippageI = safeInteger(slippage, "slippage");
   const orderId = crypto.randomUUID();
   const positionId = crypto.randomUUID();

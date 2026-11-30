@@ -1,4 +1,6 @@
 import { submitDemoOrder, DemoOrderError } from "./demo.js";
+import { analyzeLive } from "./orderflow-data.js";
+import { flowSignal } from "./orderflow-signal.js";
 const SCALE=10_000_000_000n;
 export type AgentId="trend"|"momentum"|"volatility"|"scalping";
 const IDS:AgentId[]=["trend","momentum","volatility","scalping"];
@@ -35,13 +37,24 @@ export async function runDemoAgentCycle(db:D1Database,uid:string){
  if(!g.enabled||g.emergency_stop)return {status:"paused",reason:g.emergency_stop?"Emergency stop active":"Global trading disabled",signals:[],orders:[]};
  const enabled=await db.prepare("SELECT strategy_id FROM strategy_controls WHERE uid=? AND enabled=1").bind(uid).all<{strategy_id:string}>();
  const active=enabled.results.map(x=>x.strategy_id).filter((x):x is AgentId=>IDS.includes(x as AgentId));
- if(!active.length)return {status:"idle",reason:"No implemented agents enabled",signals:[],orders:[]};
+ const flowOn=enabled.results.some(x=>x.strategy_id==="order-flow");
+ if(!active.length&&!flowOn)return {status:"idle",reason:"No implemented agents enabled",signals:[],orders:[]};
  const instruments=w.results.length?w.results:["BTCUSDT","SOPHUSDT","XAUTUSDT"].flatMap(symbol=>[{venue:"BINANCE",symbol},{venue:"BITGET",symbol}]);
- const signals:any[]=[];
+ const signals:any[]=[],flow:any[]=[];
+ let flowBudget=5; // each analysis makes 7 exchange requests; stay far below the Worker subrequest limit
  for(const item of instruments){if(item.venue!=="BINANCE"&&item.venue!=="BITGET")continue;
   const ticks=await db.prepare("SELECT price_i FROM market_ticks WHERE provider=? AND symbol=? AND julianday(event_time)>=julianday('now','-60 seconds') ORDER BY event_time DESC,id DESC LIMIT 60").bind(item.venue,item.symbol).all<{price_i:number}>();
   const prices=ticks.results.reverse().map(x=>Number(x.price_i));
   for(const id of active){const s=evaluateAgent(id,item.symbol,item.venue,prices);if(s)signals.push(s)}
+  if(flowOn&&flowBudget>0){
+   flowBudget--;
+   try{
+    const r=await analyzeLive(item.venue,item.symbol);
+    const fs=flowSignal(r.analysis,item.venue,item.symbol);
+    if(fs)signals.push(fs);
+    flow.push({venue:item.venue,symbol:item.symbol,composite:r.analysis.composite,grade:r.analysis.grade,signal:Boolean(fs),blockedBy:r.analysis.gates.filter(g=>!g.ok).map(g=>g.name+": "+g.detail),errors:r.errors});
+   }catch(e){flow.push({venue:item.venue,symbol:item.symbol,signal:false,blockedBy:["analysis failed"],errors:[e instanceof Error?e.message:"error"]})}
+  }
  }
  const chosen=new Map<string,any>();
  for(const s of signals){const k=s.venue+":"+s.symbol,old=chosen.get(k);if(!old||s.confidence>old.confidence)chosen.set(k,s)}
@@ -56,5 +69,5 @@ export async function runDemoAgentCycle(db:D1Database,uid:string){
   try{const result=await submitDemoOrder(db,uid,{clientOrderId,symbol:s.symbol,side:s.side,quantityI,stopPriceI:s.stopI,takeProfitI:s.takeProfitI,venue:s.venue});orders.push({status:"demo_order",strategy:s.strategy,symbol:s.symbol,venue:s.venue,side:s.side,quantityI,order:result.order,idempotent:result.idempotent})}
   catch(e){orders.push({status:"rejected",strategy:s.strategy,symbol:s.symbol,venue:s.venue,code:e instanceof DemoOrderError?e.code:"AGENT_EXECUTION_ERROR",reason:e instanceof Error?e.message:"Unknown error"})}
  }
- return {status:"evaluated",activeStrategies:active,signals,selectedSignals:[...chosen.values()],orders,monetaryScale:Number(SCALE),note:"Highest-confidence agent selected per exchange and symbol. Every order passes the existing demo risk engine. No testnet or live orders are sent."};
+ return {status:"evaluated",activeStrategies:flowOn?[...active,"order-flow"]:active,flow,signals,selectedSignals:[...chosen.values()],orders,monetaryScale:Number(SCALE),note:"Highest-confidence agent selected per exchange and symbol. Every order passes the existing demo risk engine. No testnet or live orders are sent."};
 }

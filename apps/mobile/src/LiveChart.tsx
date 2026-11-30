@@ -28,7 +28,7 @@ const STATE_META:Record<FeedState,{label:string;color:string}>={
   connecting:{label:'CONNECTING…',color:C.muted},
   error:{label:'FEED UNAVAILABLE',color:C.red},
 };
-const LEVEL_META:Record<ChartLevel['key'],{tag:string;color:string}>={entry:{tag:'ENTRY',color:C.muted},stop:{tag:'SL',color:C.red},tp:{tag:'TP',color:C.green}};
+const LEVEL_META:Record<ChartLevel['key'],{tag:string;color:string}>={entry:{tag:'ENTRY',color:C.muted},stop:{tag:'SL',color:C.red},tp:{tag:'TP',color:C.green},bidWall:{tag:'BID WALL',color:C.green},askWall:{tag:'ASK WALL',color:C.red}};
 const SUB_H=56,GAP=6,AXIS=62;
 
 export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=false,onOpen,levels=[],onLevelChange}:Props){
@@ -192,10 +192,10 @@ export function LiveChart({api,venue,symbol,interval,onIntervalChange,compact=fa
             {on('ema')?<Path d={seriesPath(slice(ind.ema),xAt,yP)} stroke="#4DA3FF" strokeWidth={1.5} fill="none"/>:null}
             {on('vwap')?<Path d={seriesPath(slice(ind.vwap),xAt,yP)} stroke="#FF8AD8" strokeWidth={1.4} strokeDasharray="6 3" fill="none"/>:null}
             {!compact?levelsEff.map(l=>{
-              const m=LEVEL_META[l.key],y=Math.max(2,Math.min(PRICE_H-2,yP(l.price))),dragging=drag?.key===l.key,editable=!!onLevelChange&&l.key!=='entry';
+              const m=LEVEL_META[l.key],y=Math.max(2,Math.min(PRICE_H-2,yP(l.price))),dragging=drag?.key===l.key,editable=!!onLevelChange&&(l.key==='stop'||l.key==='tp');
               return <React.Fragment key={l.key}>
-                <Line x1={0} x2={plotW} y1={y} y2={y} stroke={m.color} strokeWidth={dragging?2:1.2} strokeDasharray={l.key==='entry'?'2 3':'7 4'}/>
-                <SvgText x={4} y={y-4} fill={m.color} fontSize={9} fontWeight="900">{m.tag+' '+formatPrice(l.price)+(editable&&!dragging?'  ↕':'')}</SvgText>
+                <Line x1={0} x2={plotW} y1={y} y2={y} stroke={m.color} strokeWidth={dragging?2:1.2} strokeDasharray={l.key==='entry'?'2 3':l.key==='bidWall'||l.key==='askWall'?'12 5':'7 4'} strokeOpacity={l.key==='bidWall'||l.key==='askWall'?0.75:1}/>
+                <SvgText x={4} y={y-4} fill={m.color} fontSize={9} fontWeight="900">{(l.label??m.tag)+' '+formatPrice(l.price)+(editable&&!dragging?'  ↕':'')}</SvgText>
                 {editable?<Circle cx={plotW-10} cy={y} r={dragging?8:6} fill={m.color} fillOpacity={dragging?0.9:0.55}/>:null}
               </React.Fragment>;
             }):null}

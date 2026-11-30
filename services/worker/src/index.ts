@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-import { closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
+import { previewDemoOrder, closeDemoPosition, DemoOrderError, parseScaled, submitDemoOrder } from "./demo.js";
 import { MarketFeedCoordinator, DEFAULT_PERPETUAL_SYMBOLS } from "./market-feed.js";
 import { syncInstrumentCatalog } from "./market-instruments.js";
 import { analyzeWithLlm, configuredProviders, type LlmEnv, type LlmInput, type LlmTask } from "./llm.js";
@@ -11,9 +11,10 @@ import { validateOrderPrecision } from "./testnet-contracts.js";
 import { makeClientOrderId } from "./testnet-execution.js";
 import { isExecutionSymbol, validateTestnetExecutionGate } from "./testnet-execution.js";
 import { loadTestnetContractRules } from "./testnet-contracts.js";
-import { runDemoAgentCycle } from "./agents.js";
+import { runDemoAgentCycle, sizeAgentOrder } from "./agents.js";
+import { analyzeLive } from "./orderflow-data.js";
 import { BACKTEST_STRATEGIES, MIN_BARS, runBacktest, type BacktestStrategy } from "./backtest.js";
-import { fetchCandleHistory } from "./candle-history.js";
+import { BITGET_GRANULARITY, fetchCandleHistory } from "./candle-history.js";
 import { buildPerformance } from "./analytics.js";
 import { validateLevels } from "./position-levels.js";
 import { enforceDemoExits } from "./exits.js";
@@ -36,7 +37,7 @@ interface Principal {
 }
 
 const STRATEGIES = ["trend", "momentum", "volatility", "smc", "fvg", "order-flow", "vwap", "reversal", "scalping"] as const;
-const IMPLEMENTED = new Set(["trend", "momentum", "volatility", "scalping"]);
+const IMPLEMENTED = new Set(["trend", "momentum", "volatility", "scalping", "order-flow"]);
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
@@ -664,7 +665,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       env.DB.prepare(
         "UPDATE global_controls SET enabled=?,reason=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND (emergency_stop=0 OR ?=0) RETURNING *",
       ).bind(body.enabled ? 1 : 0, reason, uid, body.enabled ? 1 : 0),
-      env.DB.prepare("UPDATE strategy_controls SET enabled=CASE WHEN ?=1 AND strategy_id IN ('trend','momentum','volatility','scalping') THEN 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=0 AND enabled=?)")
+      env.DB.prepare("UPDATE strategy_controls SET enabled=CASE WHEN ?=1 AND strategy_id IN ('trend','momentum','volatility','scalping','order-flow') THEN 1 ELSE 0 END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE uid=? AND EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=0 AND enabled=?)")
         .bind(body.enabled ? 1 : 0, uid, uid, body.enabled ? 1 : 0),
       env.DB.prepare("INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM global_controls WHERE uid=? AND emergency_stop=0 AND enabled=?)")
         .bind(uid, uid, body.enabled ? "GLOBAL_ACTIVATED" : "GLOBAL_DEACTIVATED", JSON.stringify({ reason }), uid, body.enabled ? 1 : 0),
@@ -754,6 +755,46 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
       "SELECT * FROM orders WHERE uid=? AND mode='DEMO' ORDER BY created_at DESC LIMIT 100",
     ).bind(uid).all();
     return json({ orders: result.results, monetaryScale: 10_000_000_000 });
+  }
+
+  if (url.pathname === "/v1/orderflow" && request.method === "GET") {
+    const venue = (url.searchParams.get("venue") ?? "").toUpperCase();
+    const symbol = (url.searchParams.get("symbol") ?? "").toUpperCase();
+    if ((venue !== "BINANCE" && venue !== "BITGET") || !/^[A-Z0-9]{2,40}USDT$/.test(symbol)) return json({ error: "invalid_orderflow_request" }, 400);
+    const allowed = await env.DB.prepare(
+      "INSERT INTO audit_events(uid,actor_uid,event_type,details_json) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM audit_events WHERE uid=? AND event_type='ORDERFLOW_ANALYSIS' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')) < 300 RETURNING id",
+    ).bind(uid, uid, "ORDERFLOW_ANALYSIS", JSON.stringify({ venue, symbol }), uid).first();
+    if (!allowed) return json({ error: "orderflow_rate_limited", reason: "Up to 300 order-flow analyses per hour." }, 429);
+    const instrument = await env.DB.prepare("SELECT status FROM market_instruments WHERE venue=? AND symbol=?").bind(venue, symbol).first<{ status: string }>();
+    if (!instrument || (venue === "BINANCE" ? instrument.status !== "TRADING" : instrument.status !== "normal")) return json({ error: "instrument_not_tradable" }, 422);
+    const result = await analyzeLive(venue, symbol);
+    const a = result.analysis;
+    let order: Record<string, unknown> | null = null, riskPreview: Record<string, unknown> | null = null;
+    if (a.plan?.valid) {
+      const [acct, lim, open] = await Promise.all([
+        env.DB.prepare("SELECT demo_equity_i FROM account_state WHERE uid=?").bind(uid).first<{ demo_equity_i: number }>(),
+        env.DB.prepare("SELECT max_risk_per_trade_bps,max_notional_exposure_bps FROM risk_limits WHERE uid=?").bind(uid).first<{ max_risk_per_trade_bps: number; max_notional_exposure_bps: number }>(),
+        env.DB.prepare("SELECT entry_price_i,quantity_i FROM positions WHERE uid=? AND mode='DEMO' AND status='OPEN'").bind(uid).all<{ entry_price_i: number; quantity_i: number }>(),
+      ]);
+      if (acct && lim) {
+        const SCALE = 10_000_000_000;
+        const exposureI = Number((open.results ?? []).reduce((s, p) => s + (BigInt(p.entry_price_i) * BigInt(p.quantity_i)) / 10_000_000_000n, 0n));
+        const entryI = Math.round(a.plan.entry * SCALE), stopI = Math.round(a.plan.stop * SCALE), takeProfitI = Math.round(a.plan.takeProfit * SCALE);
+        const quantityI = Number.isSafeInteger(entryI) && Number.isSafeInteger(stopI) && Number.isSafeInteger(takeProfitI)
+          ? sizeAgentOrder(acct.demo_equity_i, lim.max_risk_per_trade_bps, lim.max_notional_exposure_bps, exposureI, entryI, stopI) : 0;
+        if (quantityI) {
+          order = { side: a.plan.side, quantityI, quantity: quantityI / SCALE, stopPriceI: stopI, takeProfitI, riskAmount: (Math.abs(entryI - stopI) * quantityI) / (SCALE * SCALE) };
+          try {
+            const pv = await previewDemoOrder(env.DB, uid, { clientOrderId: "preview-" + crypto.randomUUID(), symbol, side: a.plan.side, quantityI, stopPriceI: stopI, takeProfitI, venue });
+            riskPreview = { approved: true, riskAmountI: pv.riskAmountI, feeI: pv.feeI, spreadBps: pv.spreadBps };
+          } catch (error) {
+            riskPreview = error instanceof DemoOrderError ? { approved: false, code: error.code, reason: error.message } : { approved: false, code: "PREVIEW_FAILED", reason: "The risk engine could not evaluate this trade" };
+          }
+        } else riskPreview = { approved: false, code: "SIZE_ZERO", reason: "Risk limits leave no room for this trade" };
+      }
+    }
+    return json({ venue, symbol, fetchedAt: result.fetchedAt, errors: result.errors, analysis: a, order, riskPreview, monetaryScale: 10_000_000_000,
+      note: "Order-flow analysis uses public exchange depth, trades and candles. It is decision support for the Demo account; every order still passes the full risk engine." });
   }
 
   if (url.pathname === "/v1/backtest" && request.method === "GET") {
@@ -988,7 +1029,7 @@ const dataMatch = url.pathname.match(/^\/v1\/data\/([A-Za-z0-9_-]+)\/([A-Za-z0-9
     try {
       const endpoint = venue === "BINANCE"
         ? "https://fapi.binance.com/fapi/v1/klines?symbol="+encodeURIComponent(symbol)+"&interval="+interval+"&limit="+limit
-        : "https://api.bitget.com/api/v2/mix/market/candles?symbol="+encodeURIComponent(symbol)+"&granularity="+interval+"&productType=USDT-FUTURES&limit="+limit;
+        : "https://api.bitget.com/api/v2/mix/market/candles?symbol="+encodeURIComponent(symbol)+"&granularity="+(BITGET_GRANULARITY[interval] ?? interval)+"&productType=USDT-FUTURES&limit="+limit;
       const response = await fetch(endpoint, { headers: { accept: "application/json" } });
       if (!response.ok) return json({ error: "market_candles_upstream_unavailable", venue, upstreamStatus: response.status }, 502);
       const payload = await response.json() as { code?: string; data?: unknown; msg?: string } | unknown[];

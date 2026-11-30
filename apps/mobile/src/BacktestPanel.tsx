@@ -11,9 +11,9 @@ import {DEFAULT_EMA,paramQuery,paramsValid,step,type EmaParams} from './backtest
 import type {Api} from './types';
 import type {IntervalId,Venue} from './chartMath';
 
-const STRATEGIES=['trend','momentum','volatility','scalping','ema_cross'] as const;
-const LABEL:Record<typeof STRATEGIES[number],string>={trend:'TREND',momentum:'MOMENTUM',volatility:'VOLATILITY',scalping:'SCALPING',ema_cross:'EMA CROSS'};
-interface Result{strategy:string;bars:number;trades:number;winRate:number|null;profitFactor:number|null;returnPct:number;buyHoldPct:number;maxDrawdownPct:number;avgR:number|null;startEquity:number;endEquity:number;exposurePct:number;longestLosingStreak:number;equityCurve:number[];
+const STRATEGIES=['trend','momentum','volatility','scalping','ema_cross','order_flow_lite'] as const;
+const LABEL:Record<typeof STRATEGIES[number],string>={trend:'TREND',momentum:'MOMENTUM',volatility:'VOLATILITY',scalping:'SCALPING',ema_cross:'EMA CROSS',order_flow_lite:'ORDER FLOW (HISTORY)'};
+interface Result{strategy:string;bars:number;trades:number;winRate:number|null;profitFactor:number|null;returnPct:number;buyHoldPct:number;maxDrawdownPct:number;avgR:number|null;startEquity:number;endEquity:number;exposurePct:number;longestLosingStreak:number;notes?:string[];equityCurve:number[];
   assumptions:{riskPct:number;feeBpsPerSide:number;slippageBps:number;maxHoldBars:number;entry:string;intrabar:string}}
 
 export function BacktestPanel({api,venue,symbol,interval}:{api:Api;venue:Venue;symbol:string;interval:IntervalId}){
@@ -45,6 +45,7 @@ export function BacktestPanel({api,venue,symbol,interval}:{api:Api;venue:Venue;s
         </View>)}
         <Text style={[s.muted,{marginTop:6}]}>Trades both directions: a fast cross above the slow EMA is a long, below is a short. Entry is the next candle open.</Text>
       </View>:null}
+      {strategy==='order_flow_lite'?<Text style={[s.muted,{marginBottom:10}]}>Tests the parts of order flow that have history: taker buy/sell volume delta, rejection wicks and multi-timeframe trend. Needs a Binance pair (Bitget candles have no taker volume). Order book imbalance and walls cannot be backtested.</Text>:null}
       <Button title={busy?'RUNNING…':'RUN BACKTEST'} onPress={()=>void run()} disabled={busy||(strategy==='ema_cross'&&!paramsValid(ema))}/>
       {error?<Text style={s.error}>{error}</Text>:null}
       {res?<View style={{marginTop:12}}>
@@ -63,6 +64,7 @@ export function BacktestPanel({api,venue,symbol,interval}:{api:Api;venue:Venue;s
           {tile('END',fmtMoney(res.endEquity),signColor(res.endEquity-res.startEquity,C.green,C.red,C.text))}
         </View>
         {res.trades===0?<Text style={[s.muted,{marginTop:10}]}>This strategy produced no signals on this history.</Text>:null}
+        {res.notes?.map(n=><Text key={n} style={[s.muted,{marginTop:8,color:C.amber}]}>{n}</Text>)}
         <Text style={[s.muted,{marginTop:12}]}>Assumes {res.assumptions.riskPct}% risk per trade, {res.assumptions.feeBpsPerSide} bps fee per side, {res.assumptions.slippageBps} bp slippage, max hold {res.assumptions.maxHoldBars} candles. {res.assumptions.intrabar}. Drawdown is marked to market on every candle held. Simulated results do not predict future performance.</Text>
       </View>:null}
     </View>
