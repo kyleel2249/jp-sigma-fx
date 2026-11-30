@@ -80,6 +80,7 @@ export function HomeScreen({ctx}:{ctx:AppCtx}){
    <PressableScale onPress={()=>setActiveTab('tradfi')} style={home.stockButton}><Text style={home.stockGlyph}>▥</Text><Text style={home.stockText}>Stock+</Text></PressableScale>
    <PressableScale onPress={()=>Alert.alert('Notifications','You are all caught up.')} style={home.bell}><Text style={home.bellGlyph}>♟</Text></PressableScale>
   </View>
+  {global?.emergency_stop?<PressableScale onPress={()=>setActiveTab('safety')} style={home.stopNotice}><Text style={home.stopTitle}>EMERGENCY STOP ACTIVE</Text><Text style={home.stopText}>New entries are blocked. Open Safety for protection controls.</Text></PressableScale>:null}
 
   <View style={home.balanceBlock}>
    <View style={home.balanceLabelRow}><Text style={home.mutedTitle}>Total asset value</Text><PressableScale onPress={()=>setHidden(v=>!v)}><Text style={home.eye}>{hidden?'◉':'◉̸'}</Text></PressableScale></View>
@@ -144,6 +145,9 @@ function marketWatchPairs(pairs:WatchPair[],_ticks:unknown[]):WatchPair[]{return
 
 const home={
  topBar:{flexDirection:'row' as const,alignItems:'center' as const,gap:9,marginBottom:26},
+ stopNotice:{backgroundColor:'#32131f',borderWidth:1,borderColor:'#8e214b',borderRadius:12,padding:11,marginBottom:15},
+ stopTitle:{color:'#ff6b9f',fontSize:12,fontWeight:'800' as const},
+ stopText:{color:'#f5c3d4',fontSize:11,marginTop:3},
  profile:{width:42,height:42,borderRadius:13,backgroundColor:'#f8fafc',alignItems:'center' as const,justifyContent:'center' as const},
  profileGlyph:{color:'#08090b',fontSize:20,fontWeight:'900' as const},
  searchBox:{flex:1,minWidth:0,height:44,backgroundColor:'#1b1c20',borderRadius:13,flexDirection:'row' as const,alignItems:'center' as const,paddingHorizontal:12},
