@@ -11,7 +11,7 @@ const denialCode = (input: Parameters<typeof validateTestnetExecutionGate>[0]) =
 };
 
 const good = {
-  ownerAllowed: true, environment: "TESTNET" as const, venue: "BINANCE" as const,
+  ownerAllowed: true, environment: "TESTNET" as const, venue: "BITGET" as const,
   credentialsConfigured: true, exchangeConnected: true,
   authorization: { authorized: true, environment: "TESTNET", expiresAt: "2026-11-28T13:00:00.000Z", revokedAt: null },
   tradingEnabled: true, emergencyStop: false, accountMode: "DEMO", nowMs: Date.parse("2026-11-28T12:00:00.000Z"),
@@ -34,9 +34,10 @@ test("only configured perpetual symbols pass the execution allowlist", () => {
 });
 
 test("testnet URLs cannot resolve to production endpoints", () => {
-  assert.equal(testnetBaseUrl("BINANCE", "TESTNET"), "https://testnet.binancefuture.com");
   assert.equal(testnetBaseUrl("BITGET", "TESTNET"), "https://api.bitget.com");
-  assert.throws(() => testnetBaseUrl("BINANCE", "PRODUCTION"), /PRODUCTION_LOCKED/);
+  assert.throws(() => testnetBaseUrl("BINANCE", "TESTNET"), /UNSUPPORTED_EXCHANGE/);
+  assert.equal(testnetBaseUrl("BITGET", "TESTNET"), "https://api.bitget.com");
+  assert.throws(() => testnetBaseUrl("BITGET", "PRODUCTION"), /PRODUCTION_LOCKED/);
 });
 
 test("exchange signing helpers produce deterministic HMAC values", async () => {
@@ -45,7 +46,7 @@ test("exchange signing helpers produce deterministic HMAC values", async () => {
 });
 
 test("client order IDs are bounded and sanitized", () => {
-  const id = makeClientOrderId("uid:owner-123456789", "BINANCE", "my-order-000001");
+  const id = makeClientOrderId("uid:owner-123456789", "BITGET", "my-order-000001");
   assert.match(id, /^[A-Za-z0-9_-]{1,36}$/);
   assert.ok(id.length <= 36);
   assert.throws(() => makeClientOrderId("u", "BITGET", "short"), /INVALID_CLIENT_ORDER_ID/);
