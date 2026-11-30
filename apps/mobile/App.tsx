@@ -46,8 +46,8 @@ function Root(){
  const[liveStatus,setLiveStatus]=useState<LiveStatus|null>(null);
  const[market,setMarket]=useState<MarketSnapshot|null>(null);
  const[marketInstruments,setMarketInstruments]=useState<MarketInstrument[]>([]),[watchlist,setWatchlist]=useState<MarketInstrument[]>([]);
- const[marketVenue,setMarketVenue]=useState<"BINANCE"|"BITGET">("BINANCE"),[marketSearch,setMarketSearch]=useState(""),[marketSelected,setMarketSelected]=useState<MarketInstrument|null>(null);
- const[chartVenue,setChartVenue]=useState<Venue>("BINANCE"),[chartSymbol,setChartSymbol]=useState("BTCUSDT"),[chartInterval,setChartInterval]=useState<IntervalId>("1m");
+ const[marketVenue,setMarketVenue]=useState<"BITGET">("BITGET"),[marketSearch,setMarketSearch]=useState(""),[marketSelected,setMarketSelected]=useState<MarketInstrument|null>(null);
+ const[chartVenue,setChartVenue]=useState<Venue>("BITGET"),[chartSymbol,setChartSymbol]=useState("BTCUSDT"),[chartInterval,setChartInterval]=useState<IntervalId>("1m");
  const scrollRef=useRef<ScrollView>(null);
  const[aiStatus,setAiStatus]=useState<AiStatus|null>(null);
  const[dataProviders,setDataProviders]=useState<ProviderStatus[]>([]);
@@ -64,9 +64,9 @@ function Root(){
  },[user]);
  const refresh=useCallback(async()=>{
   if(!user)return;
-  const settled=await Promise.allSettled([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status'),api('/v1/market/instruments?venue=BINANCE&limit=500&status=TRADABLE'),api('/v1/market/instruments?venue=BITGET&limit=500&status=TRADABLE'),api('/v1/market/watchlist')]);
+  const settled=await Promise.allSettled([api('/v1/controls'),api('/v1/demo/positions'),api('/v1/market/snapshot'),api('/v1/ai/status'),api('/v1/data/status'),api('/v1/live/status'),api('/v1/market/instruments?venue=BITGET&limit=500&status=TRADABLE'),api('/v1/market/watchlist')]);
   const got=(i:number):any=>{const r=settled[i];return r&&r.status==='fulfilled'?r.value:null};
-  const [c,p,m,a,d,l,binanceCatalog,bitgetCatalog,w]=[0,1,2,3,4,5,6,7,8].map(got);
+  const [c,p,m,a,d,l,bitgetCatalog,w]=[0,1,2,3,4,5,6,7].map(got);
   const failed=settled.find((r):r is PromiseRejectedResult=>r.status==='rejected');
   if(failed)setError(failed.reason instanceof Error?failed.reason.message:'Some dashboard data failed to load');
   const allDown=settled.every(r=>r.status==='rejected');
@@ -76,7 +76,7 @@ function Root(){
     void writeCache(snapshotCacheKey(user.uid),{controls:c,positions:p?.positions??null,liveStatus:l,market:m,aiStatus:a,watchlist:w?.watchlist??null});
   }
   if(c)setControls(c);if(p)setPositions(p.positions??[]);if(m)setMarket(m);if(a)setAiStatus(a);if(d)setDataProviders(d.providers??[]);if(l)setLiveStatus(l);
-  if(binanceCatalog||bitgetCatalog)setMarketInstruments([...(binanceCatalog?.instruments??[]),...(bitgetCatalog?.instruments??[])]);if(w)setWatchlist(w.watchlist??[]);
+  if(bitgetCatalog)setMarketInstruments(bitgetCatalog.instruments??[]);if(w)setWatchlist(w.watchlist??[]);
  },[api,user]);
  useEffect(()=>{if(!auth){setAuthReady(true);return}return onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)})},[]);
  useEffect(()=>{
@@ -98,7 +98,7 @@ function Root(){
  if(!user)return <SafeAreaView style={s.safe} edges={EDGES}><StatusBar barStyle="light-content"/><ExpoStatusBar style="light"/><AuthScreen auth={auth}/></SafeAreaView>;
  const global=controls?.global,enabledStrategies=controls?.strategies?.filter(x=>x.enabled&&x.implemented).length??0;
  const visibleMarkets=marketInstruments.filter(item=>item.venue===marketVenue&&(marketSearch.trim()===""||item.symbol.includes(marketSearch.trim().toUpperCase())||item.baseAsset.includes(marketSearch.trim().toUpperCase()))).slice(0,40);
- const homeWatchPairs=[...watchlist,...(['BTCUSDT','SOPHUSDT','XAUTUSDT'].filter(symbol=>!watchlist.some(item=>item.symbol===symbol)).map(symbol=>({venue:'BINANCE' as const,symbol})))].slice(0,3);
+ const homeWatchPairs=[...watchlist,...(['BTCUSDT','SOPHUSDT','XAUTUSDT'].filter(symbol=>!watchlist.some(item=>item.symbol===symbol)).map(symbol=>({venue:'BITGET' as const,symbol})))].slice(0,3);
  const chartPairs:WatchPair[]=homeWatchPairs.map(p=>({venue:p.venue as Venue,symbol:p.symbol}));
  if(!chartPairs.some(p=>p.venue===chartVenue&&p.symbol===chartSymbol))chartPairs.unshift({venue:chartVenue,symbol:chartSymbol});
  const ctx:AppCtx={user,busy,error,pulse,setActiveTab,signOut:()=>{void clearCache().finally(()=>{if(auth)void signOut(auth)})},api,action,controls,positions,liveStatus,market,marketInstruments,watchlist,marketVenue,setMarketVenue,marketSearch,setMarketSearch,marketSelected,setMarketSelected,chartVenue,setChartVenue,chartSymbol,setChartSymbol,chartInterval,setChartInterval,scrollRef,aiStatus,dataProviders,intelSymbol,setIntelSymbol,intelligence,setIntelligence,aiQuestion,setAiQuestion,aiResult,setAiResult,agentCycle,setAgentCycle,global,enabledStrategies,visibleMarkets,homeWatchPairs,chartPairs};
