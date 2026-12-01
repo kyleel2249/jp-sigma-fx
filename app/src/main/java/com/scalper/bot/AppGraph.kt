@@ -15,10 +15,12 @@ import java.io.File
 object AppGraph {
     @Volatile var secureStore: SecureStore? = null
         private set
-    val riskGuard: RiskGuard = RiskGuard()
+    val riskGuard: RiskGuard = RiskGuard() // Demo account risk ledger
+    val liveRiskGuard: RiskGuard = RiskGuard() // Independent Live account risk ledger
+    fun riskGuardFor(mode: String): RiskGuard = if (mode == TradingModeStore.LIVE) liveRiskGuard else riskGuard
     val strategyBook: StrategyBook = StrategyBook()
     val ledger: HypothesisLedger = HypothesisLedger()
-    val hub: AgentsHub = AgentsHub(strategyBook, ledger, riskGuard)
+    val hub: AgentsHub = AgentsHub(strategyBook, ledger, riskGuard, liveRiskGuard)
 
     @Volatile private var storeAttached = false
 

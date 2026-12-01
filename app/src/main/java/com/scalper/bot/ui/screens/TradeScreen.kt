@@ -29,6 +29,7 @@ import com.scalper.bot.engine.*
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.max
 import kotlin.random.Random
@@ -44,6 +45,9 @@ fun TradeScreen(
 
     var topMode by remember { mutableStateOf("Perps") }
     var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
+    val orderScope = rememberCoroutineScope()
+    var submittingManual by remember { mutableStateOf(false) }
+    var liveOrderNotice by remember { mutableStateOf(TradingModeStore.pendingLiveOrder().orEmpty()) }
     var isAutoRunning by remember { mutableStateOf(false) }
     var capitalInput by remember { mutableStateOf("1") }
     val selectedCapital = remember(capitalInput) {
@@ -79,6 +83,49 @@ fun TradeScreen(
     var activeCycle by remember { mutableStateOf<CycleReport?>(null) }
     var activeTpSl by remember { mutableStateOf<Pair<Double, Double>?>(null) }
 
+    fun submitManualOrder(side: String) {
+        if (activePosition != null) { logs.add(0, "[ORDER BLOCKED] Close the existing Demo position first."); return }
+        if (submittingManual) return
+        if (executionMode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) {
+            logs.add(0, "[LIVE SAFETY] Reconcile the previous Live order in the broker terminal before submitting another.")
+            return
+        }
+        orderScope.launch {
+            submittingManual = true
+            try {
+                val price = MarketRepository.lastPrice(activePair, activeBroker)
+                if (price == null || !price.isFinite() || price <= 0.0) {
+                    logs.add(0, "[ORDER BLOCKED] No fresh broker price for $activePair ($activeBroker). No order was submitted.")
+                    return@launch
+                }
+                val tp = tpPct.toDoubleOrNull() ?: 0.45
+                val sl = slPct.toDoubleOrNull() ?: 0.20
+                val intent = OrderIntent(activePair, activeBroker, side, selectedCapital, leverage, tp, sl)
+                if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
+                    logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+                    return@launch
+                }
+                val verdict = AppGraph.riskGuardFor(executionMode).evaluate(intent)
+                if (!verdict.allowed) { logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
+                val result = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
+                if (!result.accepted) { logs.add(0, "[ORDER REJECTED] ${result.message}"); return@launch }
+                if (executionMode == TradingModeStore.DEMO) {
+                    val candidate = TradableCandidate(activePair, activeBroker, "Perp", price, true, true, if (side == "LONG") TradeSignalType.BUY else TradeSignalType.SELL, 88, "Live broker quote")
+                    val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = protectCapital, activeBot = selectedBot)
+                    activeTpSl = tp to sl
+                    activePosition = AutonomousTradeEngine.openScalpPosition(state, candidate, side)
+                    logs.add(0, "[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
+                } else {
+                    val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
+                    TradingModeStore.setPendingLiveOrder(summary)
+                    liveOrderNotice = summary
+                    isAutoRunning = false
+                    logs.add(0, "[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; no local simulated position or synthetic close will be reported.")
+                }
+            } catch (e: Exception) { logs.add(0, "[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
+            finally { submittingManual = false }
+        }
+    }
     val candidates = remember {
         listOf(
             TradableCandidate("BTCUSDT", "Bybit", "Perp", 94357.0, true, true, TradeSignalType.ALPHA_BUY, 89, "-0.012% / 4h"),
@@ -90,8 +137,9 @@ fun TradeScreen(
         )
     }
 
-    LaunchedEffect(isAutoRunning, activePosition, selectedCapital) {
+    LaunchedEffect(isAutoRunning, activePosition, selectedCapital, executionMode) {
         while (isAutoRunning) {
+            if (executionMode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) { isAutoRunning = false; logs.add(0, "[LIVE SAFETY] Auto trading paused pending broker reconciliation."); break }
             delay(3000L)
             if (AutonomousTradeEngine.isWeekend()) {
                 isAutoRunning = false
@@ -159,6 +207,11 @@ fun TradeScreen(
                         tpPercent = activeTpSl?.first ?: (tpPct.toDoubleOrNull() ?: 0.45),
                         slPercent = activeTpSl?.second ?: (slPct.toDoubleOrNull() ?: 0.20)
                     )
+                    if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
+                        logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+                        isAutoRunning = false
+                        continue
+                    }
                     val verdict = AppGraph.riskGuard.evaluate(intent)
                     if (!verdict.allowed) {
                         logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
@@ -173,14 +226,17 @@ fun TradeScreen(
                             activeStrategyId = null
                             activeTpSl = null
                             activeCycle = null
+                        } else if (executionMode == TradingModeStore.DEMO) {
+                            logs.add(0, "[ORDER DEMO] ${exec.message}")
+                            val opened = AutonomousTradeEngine.openScalpPosition(tradeState, picked, side)
+                            activePosition = opened
+                            logs.add(0, "[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format("%.2f", opened.allocatedCapitalUsd)}")
                         } else {
-                            logs.add(0, "[ORDER ${exec.mode.uppercase()}] ${exec.message}")
-                        val opened = AutonomousTradeEngine.openScalpPosition(tradeState, picked, side)
-                        activePosition = opened
-                        logs.add(
-                            0,
-                            "[AUTO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with $${String.format("%.2f", opened.allocatedCapitalUsd)}"
-                        )
+                            val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
+                            TradingModeStore.setPendingLiveOrder(summary)
+                            liveOrderNotice = summary
+                            isAutoRunning = false
+                            logs.add(0, "[LIVE ORDER ACCEPTED] $summary. Bot paused pending broker reconciliation; no synthetic position/PnL will be generated.")
                         }
                     }
                     }
@@ -209,7 +265,8 @@ fun TradeScreen(
                         0,
                         "[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format("%+.4f", pnlUsd)} USDT"
                     )
-                    AppGraph.riskGuard.recordRealized(pnlUsd)
+                    AppGraph.riskGuardFor(executionMode).recordRealized(pnlUsd)
+                    if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
                     val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, executionMode)
                     logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
                     activeCycle = null
@@ -259,12 +316,21 @@ fun TradeScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • isolated demo balance" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo equity ${String.format("%.2f", TradingModeStore.demoBalanceUsd())}" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        if (liveOrderNotice.isNotBlank()) {
+                            Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
+                            Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
+                            Text("Acknowledge broker check", color = BullCyan, fontSize = 10.sp, modifier = Modifier.clickable {
+                                TradingModeStore.clearPendingLiveOrder(); liveOrderNotice = ""
+                                logs.add(0, "[LIVE SAFETY] Broker reconciliation acknowledged; new orders may be submitted.")
+                            })
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(TradingModeStore.DEMO, TradingModeStore.LIVE).forEach { mode ->
                             val selected = executionMode == mode
-                            Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable {
+                            val canSwitch = activePosition == null && liveOrderNotice.isBlank() && !submittingManual && !isAutoRunning
+                            Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
                                 executionMode = mode
                                 TradingModeStore.set(mode)
                                 logs.add(0, "[ACCOUNT] Switched to ${mode.uppercase()} mode. Existing Live server settings were not changed.")
@@ -580,20 +646,8 @@ fun TradeScreen(
                     }
 
                     Button(
-                        onClick = {
-                            val px = limitPrice.toDoubleOrNull() ?: 94357.0
-                            val cand = TradableCandidate(activePair, activeBroker, "Perp", px, true, true, TradeSignalType.BUY, 88, "")
-                            val st = AutonomousTradeState(
-                                selectedCapitalUsd = selectedCapital,
-                                leverage = leverage,
-                                tpPercent = tpPct.toDoubleOrNull() ?: 0.45,
-                                slPercent = slPct.toDoubleOrNull() ?: 0.20,
-                                protectCapitalMode = protectCapital,
-                                activeBot = selectedBot
-                            )
-                            activePosition = AutonomousTradeEngine.openScalpPosition(st, cand, "LONG")
-                            logs.add(0, "[MANUAL LONG] Opened $activePair ($activeBroker) with $${String.format("%.2f", selectedCapital)}")
-                        },
+                        onClick = { submitManualOrder("LONG") },
+                        enabled = !submittingManual && activePosition == null && !(executionMode == TradingModeStore.LIVE && liveOrderNotice.isNotBlank()),
                         colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -602,20 +656,8 @@ fun TradeScreen(
                     }
 
                     Button(
-                        onClick = {
-                            val px = limitPrice.toDoubleOrNull() ?: 94357.0
-                            val cand = TradableCandidate(activePair, activeBroker, "Perp", px, true, true, TradeSignalType.SELL, 88, "")
-                            val st = AutonomousTradeState(
-                                selectedCapitalUsd = selectedCapital,
-                                leverage = leverage,
-                                tpPercent = tpPct.toDoubleOrNull() ?: 0.45,
-                                slPercent = slPct.toDoubleOrNull() ?: 0.20,
-                                protectCapitalMode = protectCapital,
-                                activeBot = selectedBot
-                            )
-                            activePosition = AutonomousTradeEngine.openScalpPosition(st, cand, "SHORT")
-                            logs.add(0, "[MANUAL SHORT] Opened $activePair ($activeBroker) with $${String.format("%.2f", selectedCapital)}")
-                        },
+                        onClick = { submitManualOrder("SHORT") },
+                        enabled = !submittingManual && activePosition == null && !(executionMode == TradingModeStore.LIVE && liveOrderNotice.isNotBlank()),
                         colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = Color.White),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -707,9 +749,10 @@ fun TradeScreen(
                             val dir = if (p.side == "SHORT") -1.0 else 1.0
                             val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
                             logs.add(0, "[MANUAL CLOSE] Closed ${p.symbol}")
-                            val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId)
+                            val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId, executionMode)
                             logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
-                            AppGraph.riskGuard.recordRealized(p.unrealizedPnlUsd)
+                            AppGraph.riskGuardFor(executionMode).recordRealized(p.unrealizedPnlUsd)
+                            if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(p.unrealizedPnlUsd)
                             activeStrategyId = null
                             activeTpSl = null
                             activeCycle = null

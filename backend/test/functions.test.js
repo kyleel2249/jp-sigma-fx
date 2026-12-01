@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as health } from '../functions/api/health.js';
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
-import { onRequestPost as orders, tradingMode, placeBybitLiveOrder } from '../functions/api/orders.js';
+import { onRequestPost as orders, tradingMode, placeBybitLiveOrder, resolveBybitBaseUrl } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
 const req = (url, init) => new Request(url, init);
@@ -36,13 +36,15 @@ test('orders require a bearer token and valid JSON', async () => {
 
 test('live order fails closed without credentials and signs when present', async () => {
   const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
-  const noCreds = await placeBybitLiveOrder(order, {}, fetch, 100);
+  const noEndpoint = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' }, fetch, 100);
+  assert.equal(noEndpoint.error, 'bybit_base_url_not_configured');
+  const noCreds = await placeBybitLiveOrder(order, { BYBIT_BASE_URL: 'https://api-testnet.bybit.com' }, fetch, 100);
   assert.equal(noCreds.ok, false);
   let seen;
   const fake = async (url, init) => { seen = { url, init }; return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 }); };
-  const ok = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' }, fake, 100);
+  const ok = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com' }, fake, 100);
   assert.equal(ok.exchangeOrderId, 'ex-1');
-  assert.ok(seen.url.startsWith('https://api-testnet.bybit.com'), 'defaults to testnet');
+  assert.ok(seen.url.startsWith('https://api-testnet.bybit.com'), 'uses explicitly configured testnet endpoint');
   const sent = JSON.parse(seen.init.body);
   assert.equal(sent.orderLinkId, order.clientOrderId);
   assert.equal(sent.qty, '1.0000'); // 10 USD * 10x / price 100
@@ -56,4 +58,19 @@ test('rate limiter blocks after limit and recovers after window', () => {
   assert.equal(rateLimit(k, 2, 1000, 1), true);
   assert.equal(rateLimit(k, 2, 1000, 2), false);
   assert.equal(rateLimit(k, 2, 1000, 2000), true);
+});
+
+
+test('Live endpoint rejects untrusted Bybit base URLs', async () => {
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
+  const result = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'http://127.0.0.1' }, fetch, 100);
+  assert.equal(result.error, 'untrusted_bybit_base_url');
+});
+
+test('Bybit endpoint resolver rejects missing, invalid and untrusted endpoints', () => {
+  assert.equal(resolveBybitBaseUrl('').error, 'bybit_base_url_not_configured');
+  assert.equal(resolveBybitBaseUrl('not a url').error, 'invalid_bybit_base_url');
+  assert.equal(resolveBybitBaseUrl('http://api.bybit.com').error, 'untrusted_bybit_base_url');
+  assert.equal(resolveBybitBaseUrl('https://evil.example').error, 'untrusted_bybit_base_url');
+  assert.equal(resolveBybitBaseUrl('https://api.bybit.com').base, 'https://api.bybit.com');
 });
