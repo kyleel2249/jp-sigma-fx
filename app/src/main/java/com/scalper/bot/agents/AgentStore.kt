@@ -69,7 +69,7 @@ class AgentStore(private val file: File) {
         .put("id", r.id).put("at", r.atMs).put("sym", r.symbol).put("brk", r.broker).put("side", r.side)
         .put("sid", r.strategyId ?: JSONObject.NULL).put("entry", r.entryPrice).put("exit", r.exitPrice)
         .put("pct", r.pnlPct).put("usd", r.pnlUsd).put("why", r.exitReason).put("mode", r.dataMode)
-        .put("panel", JSONArray(r.panel)).put("pf", r.expectedPf ?: JSONObject.NULL).put("notes", JSONArray(r.notes))
+        .put("panel", JSONArray(r.panel)).put("pf", r.expectedPf ?: JSONObject.NULL).put("notes", JSONArray(r.notes)).put("executionMode", r.executionMode)
 
     private fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
 
@@ -77,6 +77,6 @@ class AgentStore(private val file: File) {
         o.getString("id"), o.getLong("at"), o.getString("sym"), o.getString("brk"), o.getString("side"),
         if (o.isNull("sid")) null else o.getString("sid"), o.getDouble("entry"), o.getDouble("exit"),
         o.getDouble("pct"), o.getDouble("usd"), o.getString("why"), o.getString("mode"),
-        strings(o.getJSONArray("panel")), if (o.isNull("pf")) null else o.getDouble("pf"), strings(o.getJSONArray("notes"))
+        strings(o.getJSONArray("panel")), if (o.isNull("pf")) null else o.getDouble("pf"), strings(o.getJSONArray("notes")), o.optString("executionMode", "DEMO")
     )
 }
