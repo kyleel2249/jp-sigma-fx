@@ -49,24 +49,27 @@ test('Demo remains independent while Live requires BOTH server flags', () => {
   assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }), 'live');
 });
 
-test('Live is never inferred: it needs an explicit request, both server flags and an allow-listed user', () => {
-  const liveEnv = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'owner-1, owner-2' };
-  assert.deepEqual(liveTradingUids(liveEnv), ['owner-1', 'owner-2']);
-  assert.deepEqual(resolveExecution(liveEnv, undefined, 'owner-1'), { mode: 'paper' });
-  assert.deepEqual(resolveExecution(liveEnv, 'demo', 'anyone'), { mode: 'demo' });
-  assert.deepEqual(resolveExecution(liveEnv, 'live', 'owner-2'), { mode: 'live' });
-
-  const stranger = resolveExecution(liveEnv, 'live', 'stranger');
-  assert.equal(stranger.denied, 'live_not_authorized_for_user');
-  assert.equal(stranger.status, 403);
-
-  const noList = resolveExecution({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'live', 'owner-1');
-  assert.equal(noList.denied, 'live_not_authorized_for_user');
-  assert.ok(noList.message.includes('LIVE_TRADING_UIDS'));
-
-  const off = resolveExecution({ TRADING_MODE: 'paper', LIVE_TRADING_UIDS: 'owner-1' }, 'live', 'owner-1');
+test('Live is never inferred: it needs an explicit request and both server flags', () => {
+  const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
+  assert.deepEqual(resolveExecution(base, undefined, 'anyone'), { mode: 'paper' });
+  assert.deepEqual(resolveExecution(base, 'demo', 'anyone'), { mode: 'demo' });
+  const off = resolveExecution({ TRADING_MODE: 'paper' }, 'live', 'anyone');
   assert.equal(off.denied, 'live_execution_not_enabled');
   assert.equal(off.status, 403);
+});
+
+test('Live is open to any signed-in user unless LIVE_TRADING_UIDS restricts it', () => {
+  const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
+  assert.deepEqual(resolveExecution(base, 'live', 'anyone'), { mode: 'live' });
+  assert.deepEqual(resolveExecution({ ...base, LIVE_TRADING_UIDS: '*' }, 'live', 'anyone'), { mode: 'live' });
+  assert.deepEqual(resolveExecution({ ...base, LIVE_TRADING_UIDS: ' ,, ' }, 'live', 'anyone'), { mode: 'live' });
+
+  const restricted = { ...base, LIVE_TRADING_UIDS: 'owner-1, owner-2' };
+  assert.deepEqual(liveTradingUids(restricted), ['owner-1', 'owner-2']);
+  assert.deepEqual(resolveExecution(restricted, 'live', 'owner-2'), { mode: 'live' });
+  const stranger = resolveExecution(restricted, 'live', 'stranger');
+  assert.equal(stranger.denied, 'live_not_authorized_for_user');
+  assert.equal(stranger.status, 403);
 });
 
 test('klines validates input before any upstream call', async () => {

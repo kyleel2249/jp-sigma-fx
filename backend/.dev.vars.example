@@ -9,5 +9,5 @@ BITGET_API_PASSPHRASE=
 # Required for Live Bybit execution; choose ONE explicitly. Testnet example:
 BYBIT_BASE_URL=https://api-testnet.bybit.com
 
-# Live orders are accepted only from these Firebase UIDs (comma-separated). Empty = every Live order is rejected.
+# Empty or * = any signed-in user may place Live orders. Set comma-separated Firebase UIDs to restrict Live trading.
 LIVE_TRADING_UIDS=

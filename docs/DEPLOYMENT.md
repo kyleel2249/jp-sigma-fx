@@ -13,14 +13,14 @@ The `deploy-backend` CI job deploys from `main` after the backend tests pass. Ma
 2. Variables live in `backend/wrangler.toml` (CI rewrites them from GitHub repository variables). Secrets are uploaded with `wrangler pages secret put NAME`.
 3. Verify: `curl https://<domain>/api/health` (reports `tradingMode` and `authConfigured`). When the `BACKEND_BASE_URL` repository variable is set, CI performs this check after every deploy.
 
-## 3. Live-trading gate (all four must hold)
+## 3. Live-trading gate
 A Live order is placed only when **all** of these are true; anything else is simulated or rejected:
 1. The client explicitly sends `requestedMode: "live"` (a request without a mode is treated as paper, never Live).
 2. `TRADING_MODE=live` **and** `LIVE_TRADING_ENABLED=true`.
-3. The signed-in Firebase UID is listed in `LIVE_TRADING_UIDS` (comma-separated). If the list is empty, every Live order is rejected.
+3. The caller is signed in with a valid Firebase ID token for `FIREBASE_PROJECT_ID`.
 4. The order passes the server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, reward-to-risk, weekend guard) and the exchange contract rules (quantity step, tick size, minimums, leverage cap).
 
-Find your Firebase UID in the Firebase console under Authentication → Users, then set the GitHub repository variable `LIVE_TRADING_UIDS`.
+**Who may place Live orders:** by default (`LIVE_TRADING_UIDS` empty or `*`) **any signed-in user**, and every such order is placed with the exchange API keys held by the backend. To restrict Live trading, set `LIVE_TRADING_UIDS` to a comma-separated list of Firebase UIDs (Firebase console → Authentication → Users); everyone else then gets `live_not_authorized_for_user`. Keep new-account registration under control (or add the restriction) if the exchange account should not be reachable by arbitrary users.
 
 Use exchange keys with **trade-only permission, no withdrawals**, and an IP allow-list where supported. Bybit also needs an explicit `BYBIT_BASE_URL` (`https://api-testnet.bybit.com` or `https://api.bybit.com`).
 
@@ -28,7 +28,7 @@ Use exchange keys with **trade-only permission, no withdrawals**, and an IP allo
 | Kind | Names |
 |---|---|
 | Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit), `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
-| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS`, `BYBIT_BASE_URL`, `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
+| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (optional), `BYBIT_BASE_URL`, `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
 
 ## 5. Android
 `./gradlew assembleDebug -PBACKEND_BASE_URL=https://<domain>`. CI builds debug and release APKs on every run. A release is published for the in-app **Update App** button only when all four signing secrets are valid; otherwise the APK is signed with a throw-away key and is not published, because it could not update an installed app.

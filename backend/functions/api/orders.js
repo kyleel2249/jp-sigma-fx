@@ -10,15 +10,15 @@ export function tradingMode(env, requestedMode) {
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
 
-/** Firebase UIDs permitted to place Live orders (comma-separated LIVE_TRADING_UIDS). */
+/** Optional Firebase UID restriction for Live orders (comma-separated LIVE_TRADING_UIDS). */
 export function liveTradingUids(env) {
   return String(env.LIVE_TRADING_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 /**
- * Decides how an order is executed. Live is never inferred: it must be requested explicitly, both server
- * flags must be set, AND the authenticated user must be on the owner allowlist (fail closed when empty).
- * Any other authenticated user could otherwise trade with the server-held exchange keys.
+ * Decides how an order is executed. Live is never inferred: it must be requested explicitly and both server
+ * flags must be set. By default (LIVE_TRADING_UIDS empty or "*") any signed-in user may place Live orders;
+ * a list of UIDs restricts Live trading to those users.
  */
 export function resolveExecution(env, requestedMode, uid) {
   if (requestedMode === 'demo') return { mode: 'demo' };
@@ -27,13 +27,9 @@ export function resolveExecution(env, requestedMode, uid) {
     return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server. Demo remains available.' };
   }
   const allowed = liveTradingUids(env);
-  if (!allowed.includes(uid)) {
-    return {
-      mode: 'live', denied: 'live_not_authorized_for_user', status: 403,
-      message: allowed.length
-        ? 'This account is not authorized for Live trading.'
-        : 'Live trading owner allowlist (LIVE_TRADING_UIDS) is not configured, so Live orders are rejected.',
-    };
+  const open = allowed.length === 0 || allowed.includes('*');
+  if (!open && !allowed.includes(uid)) {
+    return { mode: 'live', denied: 'live_not_authorized_for_user', status: 403, message: 'This account is not authorized for Live trading.' };
   }
   return { mode: 'live' };
 }
