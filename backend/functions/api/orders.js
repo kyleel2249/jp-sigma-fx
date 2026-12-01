@@ -4,7 +4,9 @@ import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { bybitHeaders } from '../_lib/sign.js';
 
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
-export function tradingMode(env) {
+export function tradingMode(env, requestedMode) {
+  if (requestedMode === 'demo') return 'demo';
+  if (requestedMode === 'live') return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
 
@@ -57,12 +59,13 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: tradingMode(env), error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
   }
 
-  const mode = tradingMode(env);
-  if (mode === 'paper') {
+  const requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : undefined;
+  const mode = tradingMode(env, requestedMode);
+  if (mode === 'demo' || mode === 'paper') {
     log('order_paper', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side });
     return json({
-      ok: true, mode: 'paper', exchangeOrderId: null,
-      message: 'Paper mode: order validated and simulated; nothing was sent to an exchange.',
+      ok: true, mode, exchangeOrderId: null,
+      message: mode === 'demo' ? 'Demo mode: order simulated; nothing was sent to an exchange.' : 'Paper mode: order validated and simulated; nothing was sent to an exchange.',
     }, 200, cors);
   }
 
