@@ -105,7 +105,7 @@ fun TradeScreen(
                     logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
                     return@launch
                 }
-                val verdict = AppGraph.riskGuard.evaluate(intent)
+                val verdict = AppGraph.riskGuardFor(executionMode).evaluate(intent)
                 if (!verdict.allowed) { logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
                 val result = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
                 if (!result.accepted) { logs.add(0, "[ORDER REJECTED] ${result.message}"); return@launch }
@@ -265,7 +265,7 @@ fun TradeScreen(
                         0,
                         "[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format("%+.4f", pnlUsd)} USDT"
                     )
-                    AppGraph.riskGuard.recordRealized(pnlUsd)
+                    AppGraph.riskGuardFor(executionMode).recordRealized(pnlUsd)
                     if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
                     val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, executionMode)
                     logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
@@ -751,7 +751,7 @@ fun TradeScreen(
                             logs.add(0, "[MANUAL CLOSE] Closed ${p.symbol}")
                             val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId, executionMode)
                             logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
-                            AppGraph.riskGuard.recordRealized(p.unrealizedPnlUsd)
+                            AppGraph.riskGuardFor(executionMode).recordRealized(p.unrealizedPnlUsd)
                             if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(p.unrealizedPnlUsd)
                             activeStrategyId = null
                             activeTpSl = null
