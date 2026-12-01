@@ -158,8 +158,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'com-scalper-bot' }}
-      TRADING_MODE: ${{ vars.TRADING_MODE }}
-      LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED }}
+      TRADING_MODE: ${{ vars.TRADING_MODE || 'live' }}
+      LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED || 'true' }}
       BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
       BYBIT_PUBLIC_BASE_URL: ${{ vars.BYBIT_PUBLIC_BASE_URL }}
       MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
@@ -220,8 +220,8 @@ jobs:
           let config = fs.readFileSync(file, 'utf8');
           const values = {
             FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'com-scalper-bot',
-            TRADING_MODE: process.env.TRADING_MODE || 'paper',
-            LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'false',
+            TRADING_MODE: process.env.TRADING_MODE || 'live',
+            LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
             BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
             BYBIT_PUBLIC_BASE_URL: process.env.BYBIT_PUBLIC_BASE_URL || '',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
