@@ -265,6 +265,26 @@ jobs:
             exit 0
           fi
           echo "can_deploy=true" >> "$GITHUB_OUTPUT"
+      - name: Ensure Cloudflare Pages project exists
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        id: ensure-pages-project
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          projects="$(npx wrangler pages project list 2>&1)"
+          if printf '%s\\n' "$projects" | grep -Fq 'jp-bots'; then
+            echo "Cloudflare Pages project jp-bots already exists."
+          else
+            echo "Cloudflare Pages project jp-bots is missing; creating it."
+            npx wrangler pages project create jp-bots --production-branch main
+          fi
+          # Confirm the project is visible before attempting secret uploads.
+          confirmed="$(npx wrangler pages project list 2>&1)"
+          if ! printf '%s\\n' "$confirmed" | grep -Fq 'jp-bots'; then
+            echo "::error::Cloudflare Pages project jp-bots was not visible after creation."
+            exit 1
+          fi
       - name: Configure backend secrets in Cloudflare Pages
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
