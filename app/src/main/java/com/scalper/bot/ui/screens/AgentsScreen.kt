@@ -183,7 +183,7 @@ fun AgentsScreen() {
                 if (hub.tradeReports.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)
                 hub.tradeReports.take(30).forEach { r ->
                     val c = if (r.pnlUsd > 0) BullCyan else BearRed
-                    Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.dataMode}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.executionMode} • ${r.dataMode}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("PnL ${String.format(Locale.US, "%+.4f", r.pnlUsd)} USDT (${String.format(Locale.US, "%+.3f", r.pnlPct)}%) • ${r.strategyId ?: "no strategy"}", color = TextPrimary, fontSize = 11.sp)
                     r.notes.forEach { Text("• $it", color = TextSecondary, fontSize = 11.sp) }
                     r.panel.forEach { Text("▫ $it", color = TextSecondary, fontSize = 10.sp) }
