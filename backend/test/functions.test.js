@@ -107,7 +107,7 @@ test('Bitget live order sets leverage then submits market order with exchange TP
   assert.equal(body.orderType, 'market');
   assert.equal(body.clientOid, order.clientOrderId);
   assert.equal(body.size, '0.500');
-  assert.ok(Number(body.presetTakeProfitPrice) < 100);
+  assert.ok(Number(body.presetStopSurplusPrice) < 100);
   assert.ok(Number(body.presetStopLossPrice) > 100);
   assert.ok(calls[2].init.headers['ACCESS-SIGN']);
 });
