@@ -34,6 +34,8 @@ jobs:
       ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -41,10 +43,16 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+      - name: Configure app Firebase client (optional)
+        if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
+        shell: bash
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          node -e "const fs=require('fs'); const j=JSON.parse(fs.readFileSync('app/google-services.json','utf8')); if(!j.project_info?.project_id || !Array.isArray(j.client) || !j.client.length) process.exit(1);"
       - name: Android unit tests
-        run: ./gradlew --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
       - name: Build debug APK
-        run: ./gradlew --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
       - name: Prepare persistent release signing key
         if: env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_STORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != ''
         shell: bash
@@ -56,7 +64,7 @@ jobs:
       - name: Build minified release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jp-sigma-release.jks
-        run: ./gradlew --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
       - name: Verify APK outputs and generate checksums
         shell: bash
         run: |
@@ -98,3 +106,63 @@ jobs:
           prerelease: true
           overwrite_files: true
           files: app/build/outputs/apk/release/*.apk
+
+  deploy-backend:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      TRADING_MODE: ${{ vars.TRADING_MODE }}
+      LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED }}
+      BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
+      MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
+      MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
+      MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
+      ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
+      BYBIT_API_KEY: ${{ secrets.BYBIT_API_KEY }}
+      BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Apply GitHub repository variables to Cloudflare Pages config
+        working-directory: backend
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const file = 'wrangler.toml';
+          let config = fs.readFileSync(file, 'utf8');
+          const values = {
+            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || '',
+            TRADING_MODE: process.env.TRADING_MODE || 'paper',
+            LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'false',
+            BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
+            MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
+            MAX_LEVERAGE: process.env.MAX_LEVERAGE || '20',
+            MAX_SL_PERCENT: process.env.MAX_SL_PERCENT || '2',
+            ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || ''
+          };
+          for (const [key, value] of Object.entries(values)) {
+            const line = new RegExp('^' + key + '\\s*=.*$', 'm');
+            if (!line.test(config)) throw new Error('Missing wrangler.toml variable: ' + key);
+            config = config.replace(line, key + ' = ' + JSON.stringify(value));
+          }
+          fs.writeFileSync(file, config);
+          if (!values.FIREBASE_PROJECT_ID) throw new Error('Set GitHub variable FIREBASE_PROJECT_ID before deploying the backend.');
+          NODE
+      - name: Configure backend secrets in Cloudflare Pages
+        working-directory: backend
+        shell: bash
+        run: |
+          if [ -n "$BYBIT_API_KEY" ]; then printf '%s' "$BYBIT_API_KEY" | npx wrangler pages secret put BYBIT_API_KEY --project-name=jp-bots; fi
+          if [ -n "$BYBIT_API_SECRET" ]; then printf '%s' "$BYBIT_API_SECRET" | npx wrangler pages secret put BYBIT_API_SECRET --project-name=jp-bots; fi
+      - name: Deploy backend to Cloudflare Pages
+        working-directory: backend
+        run: npx wrangler pages deploy ./public --project-name=jp-bots --branch=main
