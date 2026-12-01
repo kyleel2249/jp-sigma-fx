@@ -10,15 +10,21 @@ export function tradingMode(env, requestedMode) {
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
 
+export function resolveBybitBaseUrl(value) {
+  if (!value) return { ok: false, error: 'bybit_base_url_not_configured' };
+  let parsed;
+  try { parsed = new URL(value); } catch { return { ok: false, error: 'invalid_bybit_base_url' }; }
+  if (parsed.protocol !== 'https:' || !['api.bybit.com', 'api-testnet.bybit.com'].includes(parsed.hostname)) {
+    return { ok: false, error: 'untrusted_bybit_base_url' };
+  }
+  return { ok: true, base: parsed.origin };
+}
+
 export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return { ok: false, status: 503, error: 'bybit_credentials_not_configured' };
-  if (!env.BYBIT_BASE_URL) return { ok: false, status: 503, error: 'bybit_base_url_not_configured' };
-  let parsedBase;
-  try { parsedBase = new URL(env.BYBIT_BASE_URL); } catch { return { ok: false, status: 503, error: 'invalid_bybit_base_url' }; }
-  if (parsedBase.protocol !== 'https:' || !['api.bybit.com', 'api-testnet.bybit.com'].includes(parsedBase.hostname)) {
-    return { ok: false, status: 503, error: 'untrusted_bybit_base_url' };
-  }
-  const base = parsedBase.origin;
+  const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
+  if (!endpoint.ok) return { ok: false, status: 503, error: endpoint.error };
+  const base = endpoint.base;
   // Market order sized from capital*leverage notional / last price; TP/SL attached as price triggers.
   if (!(price > 0)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
   const qty = ((order.capitalUsd * order.leverage) / price).toFixed(4);
@@ -83,8 +89,9 @@ export async function onRequestPost({ request, env }) {
   }
 
   try {
-    if (!env.BYBIT_BASE_URL) return json({ ok: false, mode, error: 'bybit_base_url_not_configured', message: 'Live execution requires an explicit Bybit production or testnet endpoint.' }, 503, cors);
-    const base = env.BYBIT_BASE_URL;
+    const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
+    if (!endpoint.ok) return json({ ok: false, mode, error: endpoint.error, message: 'Live execution requires an explicit trusted HTTPS Bybit production or testnet endpoint.' }, 503, cors);
+    const base = endpoint.base;
     const tRes = await fetch(`${base}/v5/market/tickers?category=linear&symbol=${v.order.symbol}`);
     const tBody = await tRes.json();
     const price = Number(tBody && tBody.result && tBody.result.list && tBody.result.list[0] && tBody.result.list[0].lastPrice);
