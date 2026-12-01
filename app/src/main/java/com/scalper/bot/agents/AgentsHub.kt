@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.strategy.Series
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +78,7 @@ class AgentsHub(
                 status = "No real candles for $symbol; cycle skipped."
                 return null
             }
-            val requireProven = ExecutionRepository.backendMode() == "live"
+            val requireProven = TradingModeStore.current() == TradingModeStore.LIVE
             val ctx = CycleContext(symbol, broker, capitalUsd, leverage, leadAgent, book, ledger, risk, requireProven, market, label)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }
             lastReport = report
