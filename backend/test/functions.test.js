@@ -2,10 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as health } from '../functions/api/health.js';
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
-import { onRequestPost as orders, tradingMode, placeBybitLiveOrder, placeBitgetLiveOrder, resolveBybitBaseUrl, resolveBitgetBaseUrl } from '../functions/api/orders.js';
+import {
+  onRequestPost as orders, tradingMode, placeBybitLiveOrder, placeBitgetLiveOrder, resolveBybitBaseUrl, resolveBitgetBaseUrl,
+  resolveExecution, liveTradingUids, floorToStep, roundToTick,
+} from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
 const req = (url, init) => new Request(url, init);
+
+const bybitInstrument = (overrides = {}) => ({
+  retCode: 0,
+  result: {
+    list: [{
+      symbol: 'BTCUSDT', status: 'Trading',
+      priceFilter: { tickSize: '0.10' },
+      lotSizeFilter: { minOrderQty: '0.001', maxMktOrderQty: '500', qtyStep: '0.001', minNotionalValue: '5', ...(overrides.lotSizeFilter || {}) },
+      leverageFilter: { maxLeverage: '100.00', ...(overrides.leverageFilter || {}) },
+      ...(overrides.status ? { status: overrides.status } : {}),
+    }],
+  },
+});
+
+/** Routes fake Bybit calls by URL and records them in order. */
+const bybitRouter = (calls, { instrument = bybitInstrument(), leverage = { retCode: 0, result: {} } } = {}) => async (url, init) => {
+  calls.push({ url, init });
+  if (url.includes('/v5/market/instruments-info')) return new Response(JSON.stringify(instrument), { status: 200 });
+  if (url.endsWith('/v5/position/set-leverage')) return new Response(JSON.stringify(leverage), { status: 200 });
+  return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 });
+};
+
+const bybitOrder = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
+const bybitEnv = { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com' };
 
 test('health reports paper mode by default and never leaks secrets', async () => {
   const r = await health({ env: { BYBIT_API_SECRET: 'topsecret', FIREBASE_PROJECT_ID: 'p' } });
@@ -22,6 +49,29 @@ test('Demo remains independent while Live requires BOTH server flags', () => {
   assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }), 'live');
 });
 
+test('Live is never inferred: it needs an explicit request and both server flags', () => {
+  const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
+  assert.deepEqual(resolveExecution(base, undefined, 'anyone'), { mode: 'paper' });
+  assert.deepEqual(resolveExecution(base, 'demo', 'anyone'), { mode: 'demo' });
+  const off = resolveExecution({ TRADING_MODE: 'paper' }, 'live', 'anyone');
+  assert.equal(off.denied, 'live_execution_not_enabled');
+  assert.equal(off.status, 403);
+});
+
+test('Live is open to any signed-in user unless LIVE_TRADING_UIDS restricts it', () => {
+  const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
+  assert.deepEqual(resolveExecution(base, 'live', 'anyone'), { mode: 'live' });
+  assert.deepEqual(resolveExecution({ ...base, LIVE_TRADING_UIDS: '*' }, 'live', 'anyone'), { mode: 'live' });
+  assert.deepEqual(resolveExecution({ ...base, LIVE_TRADING_UIDS: ' ,, ' }, 'live', 'anyone'), { mode: 'live' });
+
+  const restricted = { ...base, LIVE_TRADING_UIDS: 'owner-1, owner-2' };
+  assert.deepEqual(liveTradingUids(restricted), ['owner-1', 'owner-2']);
+  assert.deepEqual(resolveExecution(restricted, 'live', 'owner-2'), { mode: 'live' });
+  const stranger = resolveExecution(restricted, 'live', 'stranger');
+  assert.equal(stranger.denied, 'live_not_authorized_for_user');
+  assert.equal(stranger.status, 403);
+});
+
 test('klines validates input before any upstream call', async () => {
   const bad = await klines({ request: req('https://x/api/market/klines?exchange=bybit&symbol=BTC%26x'), env: {} });
   assert.equal(bad.status, 400);
@@ -34,22 +84,62 @@ test('orders require a bearer token and valid JSON', async () => {
   assert.equal(r.status, 401);
 });
 
+test('step and tick helpers round safely', () => {
+  assert.equal(floorToStep(1.0, 0.001), 1);
+  assert.equal(floorToStep(0.0129999, 0.001), 0.012);
+  assert.equal(floorToStep(0.0004, 0.001), 0);
+  assert.equal(floorToStep(-1, 0.001), 0);
+  assert.equal(roundToTick(100.4, 0.1), 100.4);
+  assert.equal(roundToTick(0.00001234, 0.00000001), 0.00001234);
+  assert.equal(roundToTick(0, 0.1), 0);
+});
+
 test('live order fails closed without credentials and signs when present', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
-  const noEndpoint = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' }, fetch, 100);
+  const noEndpoint = await placeBybitLiveOrder(bybitOrder, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' }, fetch, 100);
   assert.equal(noEndpoint.error, 'bybit_base_url_not_configured');
-  const noCreds = await placeBybitLiveOrder(order, { BYBIT_BASE_URL: 'https://api-testnet.bybit.com' }, fetch, 100);
+  const noCreds = await placeBybitLiveOrder(bybitOrder, { BYBIT_BASE_URL: 'https://api-testnet.bybit.com' }, fetch, 100);
   assert.equal(noCreds.ok, false);
-  let seen;
-  const fake = async (url, init) => { seen = { url, init }; return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 }); };
-  const ok = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com' }, fake, 100);
+
+  const calls = [];
+  const ok = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter(calls), 100);
+  assert.equal(ok.ok, true);
   assert.equal(ok.exchangeOrderId, 'ex-1');
-  assert.ok(seen.url.startsWith('https://api-testnet.bybit.com'), 'uses explicitly configured testnet endpoint');
-  const sent = JSON.parse(seen.init.body);
-  assert.equal(sent.orderLinkId, order.clientOrderId);
-  assert.equal(sent.qty, '1.0000'); // 10 USD * 10x / price 100
-  assert.ok(Number(sent.stopLoss) < 100 && Number(sent.takeProfit) > 100);
-  assert.ok(seen.init.headers['X-BAPI-SIGN']);
+  assert.equal(calls.length, 3);
+  assert.ok(calls[0].url.startsWith('https://api-testnet.bybit.com/v5/market/instruments-info'), 'reads contract rules first');
+  assert.ok(calls[1].url.endsWith('/v5/position/set-leverage'), 'sets leverage before ordering');
+  assert.ok(calls[2].url.startsWith('https://api-testnet.bybit.com'), 'uses explicitly configured testnet endpoint');
+  const leverageBody = JSON.parse(calls[1].init.body);
+  assert.equal(leverageBody.buyLeverage, '10');
+  assert.equal(leverageBody.sellLeverage, '10');
+  const sent = JSON.parse(calls[2].init.body);
+  assert.equal(sent.orderLinkId, bybitOrder.clientOrderId);
+  assert.equal(sent.qty, '1.000'); // 10 USD * 10x / price 100, on a 0.001 quantity step
+  assert.equal(sent.takeProfit, '100.4');
+  assert.equal(sent.stopLoss, '99.8');
+  assert.ok(calls[2].init.headers['X-BAPI-SIGN']);
+});
+
+test('Bybit treats an unchanged leverage (110043) as success but stops on other leverage errors', async () => {
+  const unchanged = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { leverage: { retCode: 110043 } }), 100);
+  assert.equal(unchanged.ok, true);
+  const rejected = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { leverage: { retCode: 10001 } }), 100);
+  assert.equal(rejected.error, 'bybit_leverage_rejected:10001');
+});
+
+test('Bybit refuses orders that violate the contract rules before any signed request', async () => {
+  const tooSmallCalls = [];
+  const tooSmall = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter(tooSmallCalls, { instrument: bybitInstrument({ lotSizeFilter: { minOrderQty: '5' } }) }), 100);
+  assert.equal(tooSmall.error, 'bybit_order_size_outside_contract_limits');
+  assert.equal(tooSmallCalls.length, 1, 'only the public contract lookup was made');
+
+  const highLeverage = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { instrument: bybitInstrument({ leverageFilter: { maxLeverage: '5.00' } }) }), 100);
+  assert.equal(highLeverage.error, 'bybit_contract_leverage_limit_exceeded');
+
+  const closed = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { instrument: bybitInstrument({ status: 'Closed' }) }), 100);
+  assert.equal(closed.error, 'bybit_contract_unavailable_or_not_trading');
+
+  const badPrice = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([]), 0);
+  assert.equal(badPrice.error, 'no_price_for_sizing');
 });
 
 test('rate limiter blocks after limit and recovers after window', () => {
@@ -62,8 +152,7 @@ test('rate limiter blocks after limit and recovers after window', () => {
 
 
 test('Live endpoint rejects untrusted Bybit base URLs', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
-  const result = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'http://127.0.0.1' }, fetch, 100);
+  const result = await placeBybitLiveOrder(bybitOrder, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'http://127.0.0.1' }, fetch, 100);
   assert.equal(result.error, 'untrusted_bybit_base_url');
 });
 

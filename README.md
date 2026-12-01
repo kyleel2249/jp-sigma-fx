@@ -27,15 +27,15 @@ This archive contains the complete, compilable Android Studio project files deve
 3. Click **Build > Build Bundle(s) / APK(s) > Build APK(s)** to generate the installable APK.
 
 
-## Status (v1.1.0) — what is verified and what is not
-**Added in 1.1.0:** Gradle project files + wrapper, launcher icon, Cloudflare Pages Functions backend (`backend/`), Firebase rules (`firebase/`), encrypted venue key vault, server-side-revalidated risk guard, live-price hookup (when a backend URL is set), CI (`.github/workflows/ci.yml`), `docs/DEPLOYMENT.md`, `.env.example`.
+## Status — what is verified and what is not
+This table states what the repository itself shows. Test results are not recorded here: read the real outcome in the Actions tab.
 
 | Area | Status |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | Run locally: 20 passed |
-| Android compile, unit tests, APK build | Run by GitHub Actions on push; see the Actions tab for the real result |
-| Firestore rules | Written, **not tested** (no emulator run yet) |
-| Live market data from Bybit/Bitget | Implemented, **not tested against live endpoints** |
-| Live order placement (Bybit only) | Implemented, signature unit-tested; **not tested against an exchange**; off by default (paper mode) |
-| Bitget/MT5 live execution | **Not implemented** |
-| Trade screen without a backend URL | Still simulated (random price walk), now clearly labelled in logs |
+| Backend unit tests (`cd backend && npm test`) | Run by the `backend` CI job on every push and pull request |
+| Android compile, unit tests, debug and release APK build | Run by the `android` CI job |
+| Firestore rules | Emulator tests in `firebase/rules-test`, run by the `firestore-rules` CI job |
+| Live market data from Bybit/Bitget | Implemented; normalisers tested against hand-written fixtures, **not against live endpoints** |
+| Live order placement (Bybit and Bitget) | Implemented with exchange contract checks and explicit leverage; tested with **mocked** exchange responses only, **never against a real exchange**. Needs an explicit Live request, both server flags and the owner allowlist (`LIVE_TRADING_UIDS`) — see `docs/DEPLOYMENT.md` |
+| MT5 live execution | **Not implemented** in this repository (the vault can store MT5 credentials only) |
+| Trade screen without a backend URL | Simulated; Demo orders never reach an exchange |

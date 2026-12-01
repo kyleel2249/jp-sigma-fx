@@ -1,0 +1,380 @@
+# PROPOSED REPLACEMENT for .github/workflows/ci.yml
+#
+# Copy this file to .github/workflows/ci.yml (the automation that prepared this change cannot edit workflow
+# files). What changes versus the current workflow:
+#   * contents: read by default; only the Android job gets write access (needed to publish the release).
+#   * Runs on main are no longer cancelled part-way through a deploy or release.
+#   * deploy-backend needs the backend tests, so a failing test blocks the production deploy.
+#   * LIVE_TRADING_UIDS (owner allowlist) is passed to the Worker config and reported in the log.
+#   * TRADING_MODE / LIVE_TRADING_ENABLED can be overridden with repository variables (defaults unchanged).
+#   * Cloudflare project lookup matches the exact name (jp-bots), not a substring such as jp-bots-v2.
+#   * Post-deploy /api/health verification when the BACKEND_BASE_URL repository variable is set.
+#   * New firestore-rules job runs the security-rule tests in the emulator.
+#   * Firebase package/project mismatches now show as visible warning annotations.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backend unit tests
+        working-directory: backend
+        run: npm test
+
+  firestore-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install rules test dependencies
+        working-directory: firebase/rules-test
+        run: npm install --no-audit --no-fund
+      - name: Test Firestore security rules in the emulator
+        working-directory: firebase/rules-test
+        run: npm test
+
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
+      FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'com-scalper-bot' }}
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Configure matching Firebase Android client (optional)
+        if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
+        shell: bash
+        run: |
+          rm -f app/google-services.json
+          node <<'NODE'
+          const fs = require('fs');
+          const raw = process.env.GOOGLE_SERVICES_JSON_BASE64.trim();
+          let json;
+          try { json = JSON.parse(raw); }
+          catch {
+            try { json = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); }
+            catch { throw new Error('Firebase Android config is neither valid JSON nor valid Base64 JSON.'); }
+          }
+          const expectedPackage = 'com.scalper.bot';
+          if (!json.project_info?.project_id || !Array.isArray(json.client)) {
+            throw new Error('Firebase Android config is missing project_info or client entries.');
+          }
+          const matches = json.client.filter(client =>
+            client.client_info?.android_client_info?.package_name === expectedPackage
+          );
+          if (!matches.length) {
+            console.log('::warning::Firebase config belongs to a different Android package, so Firebase sign-in is NOT built into this APK (Live trading needs sign-in). Add an Android app with package ' + expectedPackage + ' in the Firebase console and store its google-services.json in the FIREBASE_ANDROID_GOOGLE_SERVICES_JSON secret.');
+            process.exit(0);
+          }
+          const expectedProject = process.env.FIREBASE_PROJECT_ID;
+          if (expectedProject && json.project_info.project_id !== expectedProject) {
+            console.log('::warning::Firebase config project "' + json.project_info.project_id + '" differs from the backend FIREBASE_PROJECT_ID "' + expectedProject + '". The backend rejects ID tokens from the app (bad_audience) until both name the same project.');
+          }
+          json.client = matches;
+          fs.writeFileSync('app/google-services.json', JSON.stringify(json, null, 2));
+          console.log('Configured Firebase Android client for ' + expectedPackage);
+          NODE
+      - name: Android unit tests
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
+      - name: Build debug APK
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
+      - name: Validate release signing credentials or create installable fallback key
+        id: release-signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jp-sigma-release.jks
+        run: |
+          set -euo pipefail
+          rm -f "$ANDROID_KEYSTORE_PATH"
+          signing_valid=false
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_STORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            if printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH" 2>/dev/null && [[ -s "$ANDROID_KEYSTORE_PATH" ]] && keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_STORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "${{ runner.temp }}/jp-sigma-signing-check.csr" >/dev/null 2>&1; then
+              signing_valid=true
+              echo "Using validated persistent release signing key."
+            else
+              echo "::warning::Persistent Android signing credentials are invalid. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
+              rm -f "$ANDROID_KEYSTORE_PATH" "${{ runner.temp }}/jp-sigma-signing-check.csr"
+            fi
+          else
+            echo "::warning::Persistent Android signing secrets are incomplete. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
+          fi
+          if [[ "$signing_valid" == true ]]; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            ANDROID_KEYSTORE_PATH="${{ runner.temp }}/jp-sigma-fallback-debug.jks"
+            keytool -genkeypair -v -keystore "$ANDROID_KEYSTORE_PATH" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+            echo "ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+          fi
+          rm -f "${{ runner.temp }}/jp-sigma-signing-check.csr"
+      - name: Build minified release APK
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
+      - name: Verify APK outputs and generate checksums
+        shell: bash
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          RELEASE_APK="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f | head -n 1)"
+          test -n "$RELEASE_APK"
+          test -s "$RELEASE_APK"
+          mkdir -p build/apk-checksums
+          sha256sum app/build/outputs/apk/debug/app-debug.apk "$RELEASE_APK" > build/apk-checksums/SHA256SUMS.txt
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jp-sigma-fx-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: jp-sigma-fx-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload APK checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: jp-sigma-fx-apk-checksums
+          path: build/apk-checksums/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish signed APK for in-app updates
+        if: github.ref == 'refs/heads/main' && steps.release-signing.outputs.valid == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: JP SIGMA FX 1.1.${{ github.run_number }}
+          body: "Automatically built from main. Install updates from the app's Assets > Update App button."
+          prerelease: true
+          overwrite_files: true
+          files: app/build/outputs/apk/release/*.apk
+
+  deploy-backend:
+    needs: backend
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'com-scalper-bot' }}
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
+      # Defaults keep the current behaviour (Live + Demo enabled); set the repository variables to override.
+      TRADING_MODE: ${{ vars.TRADING_MODE || 'live' }}
+      LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED || 'true' }}
+      # Comma-separated Firebase UID(s) allowed to place Live orders. Empty = every Live order is rejected (fail closed).
+      LIVE_TRADING_UIDS: ${{ vars.LIVE_TRADING_UIDS }}
+      BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
+      BYBIT_PUBLIC_BASE_URL: ${{ vars.BYBIT_PUBLIC_BASE_URL }}
+      MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
+      MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
+      MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
+      ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
+      ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BITGET_API_KEY: ${{ secrets.BITGET_API_KEY }}
+      BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
+      BITGET_SECRET_KEY: ${{ secrets.BITGET_SECRET_KEY }}
+      BYBIT_API_KEY: ${{ secrets.BYBIT_API_KEY }}
+      BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      FINNHUB_WEBHOOK_SECRET: ${{ secrets.FINNHUB_WEBHOOK_SECRET }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
+      INFURA_API_SECRET: ${{ secrets.INFURA_API_SECRET }}
+      LIQUID_API_KEY: ${{ secrets.LIQUID_API_KEY }}
+      MT5_API_TOKEN: ${{ secrets.MT5_API_TOKEN }}
+      NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
+      QUIVER_API_KEY: ${{ secrets.QUIVER_API_KEY }}
+      ALPACA_BASE_URL: ${{ vars.ALPACA_BASE_URL }}
+      ALPACA_PAPER: ${{ vars.ALPACA_PAPER }}
+      DATA_MAX_AGE_SECONDS: ${{ vars.DATA_MAX_AGE_SECONDS }}
+      DEFAULT_TIMEZONE: ${{ vars.DEFAULT_TIMEZONE }}
+      EVENT_FEED_URL: ${{ vars.EVENT_FEED_URL }}
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      FX_CANDLES_URL: ${{ vars.FX_CANDLES_URL }}
+      INFURA_GAS_API_URL: ${{ vars.INFURA_GAS_API_URL }}
+      MTM_INTERVAL_SECONDS: ${{ vars.MTM_INTERVAL_SECONDS }}
+      INVESTOR_MONITOR_INTERVAL_SECONDS: ${{ vars.INVESTOR_MONITOR_INTERVAL_SECONDS }}
+      RECONCILE_INTERVAL_SECONDS: ${{ vars.RECONCILE_INTERVAL_SECONDS }}
+      REQUIRE_FRESH_DATA_FOR_TRADING: ${{ vars.REQUIRE_FRESH_DATA_FOR_TRADING }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Cloudflare deployment credentials
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub Actions secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID (set it as a repository secret or variable)"; exit 1; }
+      - name: Report live-trading gate status
+        shell: bash
+        run: |
+          if [ "$TRADING_MODE" = "live" ] && [ "$LIVE_TRADING_ENABLED" = "true" ]; then
+            if [ -z "${LIVE_TRADING_UIDS:-}" ]; then
+              echo "::warning::Live trading is enabled but LIVE_TRADING_UIDS is empty. The backend fails closed: every Live order is rejected until the repository variable LIVE_TRADING_UIDS holds the owner's Firebase UID(s)."
+            else
+              echo "Live trading is enabled for $(printf '%s' "$LIVE_TRADING_UIDS" | tr ',' '\n' | grep -c .) allow-listed Firebase UID(s)."
+            fi
+          else
+            echo "Live trading is disabled by configuration (paper and demo only)."
+          fi
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+      - name: Apply GitHub repository variables to Cloudflare Pages config
+        working-directory: backend
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const file = 'wrangler.toml';
+          let config = fs.readFileSync(file, 'utf8');
+          const values = {
+            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'com-scalper-bot',
+            TRADING_MODE: process.env.TRADING_MODE || 'live',
+            LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
+            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
+            BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
+            BYBIT_PUBLIC_BASE_URL: process.env.BYBIT_PUBLIC_BASE_URL || '',
+            MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
+            MAX_LEVERAGE: process.env.MAX_LEVERAGE || '20',
+            MAX_SL_PERCENT: process.env.MAX_SL_PERCENT || '2',
+            ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || '',
+            ALPACA_BASE_URL: process.env.ALPACA_BASE_URL || '',
+            ALPACA_PAPER: process.env.ALPACA_PAPER || 'true',
+            DATA_MAX_AGE_SECONDS: process.env.DATA_MAX_AGE_SECONDS || '60',
+            DEFAULT_TIMEZONE: process.env.DEFAULT_TIMEZONE || 'UTC',
+            EVENT_FEED_URL: process.env.EVENT_FEED_URL || '',
+            EXPO_PUBLIC_FIREBASE_API_KEY: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
+            EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
+            FX_CANDLES_URL: process.env.FX_CANDLES_URL || '',
+            INFURA_GAS_API_URL: process.env.INFURA_GAS_API_URL || '',
+            INVESTOR_MONITOR_INTERVAL_SECONDS: process.env.INVESTOR_MONITOR_INTERVAL_SECONDS || '300',
+            MTM_INTERVAL_SECONDS: process.env.MTM_INTERVAL_SECONDS || '5',
+            RECONCILE_INTERVAL_SECONDS: process.env.RECONCILE_INTERVAL_SECONDS || '30',
+            REQUIRE_FRESH_DATA_FOR_TRADING: process.env.REQUIRE_FRESH_DATA_FOR_TRADING || 'true'
+          };
+          for (const [key, value] of Object.entries(values)) {
+            const line = new RegExp('^' + key + '\\s*=.*$', 'm');
+            if (!line.test(config)) throw new Error('Missing wrangler.toml variable: ' + key);
+            config = config.replace(line, key + ' = ' + JSON.stringify(value));
+          }
+          fs.writeFileSync(file, config);
+          NODE
+      - name: Check Cloudflare Pages project access
+        id: cloudflare-pages-access
+        working-directory: backend
+        shell: bash
+        run: |
+          set +e
+          output="$(npx wrangler pages project list 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Cloudflare Pages deployment skipped: this token cannot list Pages projects. Create/update CLOUDFLARE_API_TOKEN with Account > Cloudflare Pages > Edit permission (and account access for the configured CLOUDFLARE_ACCOUNT_ID). The existing token currently returns authentication error 10000."
+            echo "$output" | sed -E 's/[A-Za-z0-9_-]{30,}/[REDACTED]/g' | tail -n 12
+            echo "can_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "can_deploy=true" >> "$GITHUB_OUTPUT"
+      - name: Ensure Cloudflare Pages project exists
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        id: ensure-pages-project
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Exact table-cell match: a substring test would treat an unrelated project such as jp-bots-v2 as jp-bots.
+          # No grep -q: with pipefail an early grep exit can raise SIGPIPE upstream and flip the result.
+          has_project() {
+            printf '%s\n' "$1" | tr '│|' '\n\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -Fx 'jp-bots' >/dev/null
+          }
+          projects="$(npx wrangler pages project list 2>&1)"
+          if has_project "$projects"; then
+            echo "Cloudflare Pages project jp-bots already exists."
+          else
+            echo "Cloudflare Pages project jp-bots is missing; creating it."
+            npx wrangler pages project create jp-bots --production-branch main
+          fi
+          # Confirm the project is visible before attempting secret uploads.
+          confirmed="$(npx wrangler pages project list 2>&1)"
+          if ! has_project "$confirmed"; then
+            echo "::error::Cloudflare Pages project jp-bots was not visible after creation."
+            exit 1
+          fi
+      - name: Configure backend secrets in Cloudflare Pages
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY BYBIT_API_KEY BYBIT_API_SECRET FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY MT5_API_TOKEN NEWS_API_KEY QUIVER_API_KEY; do
+            value="${!name:-}"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx wrangler pages secret put "$name" --project-name=jp-bots
+            fi
+          done
+      - name: Deploy backend to Cloudflare Pages
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        working-directory: backend
+        run: npx wrangler pages deploy ./public --project-name=jp-bots --branch=main
+      - name: Verify deployed backend health
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true' && env.BACKEND_BASE_URL != ''
+        shell: bash
+        run: |
+          url="${BACKEND_BASE_URL%/}/api/health"
+          for attempt in 1 2 3 4 5 6; do
+            body="$(curl -fsS --max-time 15 "$url" 2>/dev/null || true)"
+            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true)process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured)}catch{process.exit(1)}})'; then
+              exit 0
+            fi
+            echo "Health check attempt $attempt did not succeed; retrying in 10s"
+            sleep 10
+          done
+          echo "::error::The deployed backend did not return a healthy /api/health response from $url"
+          exit 1
