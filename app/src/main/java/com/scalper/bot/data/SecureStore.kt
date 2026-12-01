@@ -1,53 +1,130 @@
 package com.scalper.bot.data
 
 import android.content.Context
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
-/**
- * Venue credentials encrypted at rest with an Android Keystore-backed master key.
- * Secrets are write-only from the UI: they can be saved, checked for presence, and deleted,
- * but never displayed again or logged.
- */
+/** AES-256-GCM credential vault using a non-exportable Android Keystore key. */
 class SecureStore(context: Context) {
-    private val prefs: SharedPreferences? = try {
-        val masterKey = MasterKey.Builder(context.applicationContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            "venue_vault",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (e: Exception) {
-        null // keystore unavailable: refuse to store rather than fall back to plaintext
-    }
+    private val prefs = context.applicationContext.getSharedPreferences("venue_vault_v2", Context.MODE_PRIVATE)
+    @Volatile var lastError: String? = null
+        private set
 
-    val isAvailable: Boolean get() = prefs != null
+    val isAvailable: Boolean
+        get() = try { key(); true } catch (_: Exception) { false }
 
+    @Synchronized
     fun save(venue: String, key: String, secret: String, extra: String): Boolean {
-        val p = prefs ?: return false
-        if (key.isBlank() || secret.isBlank()) return false
-        return p.edit()
-            .putString("$venue.key", key.trim())
-            .putString("$venue.secret", secret.trim())
-            .putString("$venue.extra", extra.trim())
-            .commit()
+        lastError = null
+        val v = venue.trim().lowercase()
+        val cleanKey = key.trim()
+        val cleanSecret = secret.trim()
+        if (cleanKey.isBlank() || cleanSecret.isBlank()) {
+            lastError = "Enter the required API key/login and secret/password."
+            return false
+        }
+        return try {
+            val k = key()
+            val editor = prefs.edit()
+                .putString("$v.key", encrypt(k, v, "key", cleanKey))
+                .putString("$v.secret", encrypt(k, v, "secret", cleanSecret))
+                .putString("$v.extra", encrypt(k, v, "extra", extra.trim()))
+            if (!editor.commit()) {
+                lastError = "Android could not save the encrypted credentials. Check device storage and try again."
+                false
+            } else {
+                val savedKey = prefs.getString("$v.key", null) ?: ""
+                val savedSecret = prefs.getString("$v.secret", null) ?: ""
+                val verified = decrypt(k, v, "key", savedKey) == cleanKey &&
+                    decrypt(k, v, "secret", savedSecret) == cleanSecret
+                if (!verified) {
+                    lastError = "Credential verification failed after saving."
+                    false
+                } else true
+            }
+        } catch (e: Exception) {
+            lastError = "Secure storage failed (${e.javaClass.simpleName}). No plaintext copy was saved."
+            false
+        }
     }
 
     fun has(venue: String): Boolean {
-        val p = prefs ?: return false
-        return !p.getString("$venue.key", null).isNullOrBlank() && !p.getString("$venue.secret", null).isNullOrBlank()
+        val v = venue.trim().lowercase()
+        return try {
+            val k = key()
+            val a = prefs.getString("$v.key", null) ?: return false
+            val b = prefs.getString("$v.secret", null) ?: return false
+            decrypt(k, v, "key", a).isNotBlank() && decrypt(k, v, "secret", b).isNotBlank()
+        } catch (_: Exception) { false }
     }
 
     fun maskedKey(venue: String): String? {
-        val k = prefs?.getString("$venue.key", null) ?: return null
-        return if (k.length <= 4) "••••" else "••••" + k.takeLast(4)
+        val v = venue.trim().lowercase()
+        return try {
+            val encrypted = prefs.getString("$v.key", null) ?: return null
+            val value = decrypt(key(), v, "key", encrypted)
+            if (value.length <= 4) "••••" else "••••" + value.takeLast(4)
+        } catch (_: Exception) { null }
     }
 
-    fun clear(venue: String): Boolean =
-        prefs?.edit()?.remove("$venue.key")?.remove("$venue.secret")?.remove("$venue.extra")?.commit() ?: false
+    /** Internal integration accessor. Never log or display the returned secrets. */
+    fun credentials(venue: String): VenueCredentials? {
+        val v = venue.trim().lowercase()
+        return try {
+            val k = key()
+            val apiKey = prefs.getString("$v.key", null)?.let { decrypt(k, v, "key", it) } ?: return null
+            val secret = prefs.getString("$v.secret", null)?.let { decrypt(k, v, "secret", it) } ?: return null
+            val extra = prefs.getString("$v.extra", null)?.let { decrypt(k, v, "extra", it) }.orEmpty()
+            if (apiKey.isBlank() || secret.isBlank()) null else VenueCredentials(apiKey, secret, extra)
+        } catch (_: Exception) { null }
+    }
+
+    fun clear(venue: String): Boolean {
+        val v = venue.trim().lowercase()
+        return prefs.edit().remove("$v.key").remove("$v.secret").remove("$v.extra").commit()
+    }
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    private fun encrypt(key: SecretKey, venue: String, field: String, value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD("$venue:$field:v2".toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    private fun decrypt(key: SecretKey, venue: String, field: String, value: String): String {
+        val bytes = Base64.decode(value, Base64.NO_WRAP)
+        require(bytes.size > IV_BYTES) { "Invalid encrypted credential" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes.copyOfRange(0, IV_BYTES)))
+        cipher.updateAAD("$venue:$field:v2".toByteArray(Charsets.UTF_8))
+        return cipher.doFinal(bytes.copyOfRange(IV_BYTES, bytes.size)).toString(Charsets.UTF_8)
+    }
+
+    companion object {
+        private const val KEY_ALIAS = "jp_sigma_fx_api_vault_v2"
+        private const val IV_BYTES = 12
+    }
 }
+
+data class VenueCredentials(val apiKey: String, val secret: String, val extra: String)
