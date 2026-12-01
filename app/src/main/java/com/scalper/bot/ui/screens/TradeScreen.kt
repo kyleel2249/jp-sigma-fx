@@ -100,14 +100,16 @@ fun TradeScreen(
             }
 
             if (activePosition == null) {
-                val picked = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
+                val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
+                val picked = pickedCandidate?.let { candidate -> MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { candidate.copy(price = it) } }
                 if (picked != null) {
                     // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
                     val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, selectedCapital, leverage, selectedBot.botName)
                     var strategySide: String? = null
                     var proceed = true
                     if (cycle == null) {
-                        logs.add(0, "[AGENTS] No real candles for ${picked.symbol} (simulation or MT5): strategy gate bypassed, simulation only.")
+                        logs.add(0, "[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Demo requires live market data.")
+                        proceed = false
                     } else {
                         cycle.phases.asReversed().forEach { logs.add(0, "[${it.role.label.uppercase()}] ${it.text}") }
                         if (cycle.decision == CycleDecision.TRADE) {
@@ -183,7 +185,7 @@ fun TradeScreen(
                     }
                     }
                 } else {
-                    logs.add(0, "[SCAN] No favorable pair met all filters; re-scanning...")
+                    logs.add(0, "[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
                 }
             } else {
                 val pos = activePosition!!
@@ -192,9 +194,10 @@ fun TradeScreen(
                     val raw = (live / pos.entryPrice - 1.0) * 100.0
                     if (pos.side == "SHORT") -raw else raw
                 } else {
-                    Random.nextDouble(-0.18, 0.55) // simulation fallback when no live price is available
+                    0.0 // Never fabricate a price move when the broker feed is unavailable.
                 }
-                val nextPrice = live ?: (pos.entryPrice * (1.0 + deltaPct / 100.0))
+                if (live == null) logs.add(0, "[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
+                val nextPrice = live ?: pos.currentPrice
                 val pnlUsd = pos.allocatedCapitalUsd * (deltaPct / 100.0) * leverage
 
                 val hitTp = deltaPct >= (activeTpSl?.first ?: (tpPct.toDoubleOrNull() ?: 0.45))
