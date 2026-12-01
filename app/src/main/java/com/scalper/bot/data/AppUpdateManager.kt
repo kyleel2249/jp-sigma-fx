@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import okhttp3.OkHttpClient
@@ -66,6 +67,18 @@ object AppUpdateManager {
         val dir = File(context.cacheDir, "app-updates").apply { mkdirs() }
         val apk = File(dir, "jp-sigma-fx-update.apk")
         apk.writeBytes(bytes)
+        val archiveInfo = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+            ?: error("The downloaded file is not a readable Android package.")
+        require(archiveInfo.packageName == context.packageName) {
+            "The release belongs to a different app package and was rejected."
+        }
+        @Suppress("DEPRECATION")
+        val installedInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val newVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
+        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
+        require(newVersion > installedVersion) {
+            "This app is already up to date (installed version code $installedVersion)."
+        }
         return apk
     }
 
