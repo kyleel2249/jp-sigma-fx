@@ -29,6 +29,10 @@ class SecureStore(context: Context) {
             lastError = "Enter the required API key/login and secret/password."
             return false
         }
+        if ((v == "bitget" || v == "mt5") && extra.isBlank()) {
+            lastError = if (v == "bitget") "Enter your Bitget API passphrase." else "Enter your MT5 bridge endpoint."
+            return false
+        }
         return try {
             val k = key()
             val editor = prefs.edit()
