@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as health } from '../functions/api/health.js';
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
-import { onRequestPost as orders, tradingMode, placeBybitLiveOrder, resolveBybitBaseUrl } from '../functions/api/orders.js';
+import { onRequestPost as orders, tradingMode, placeBybitLiveOrder, placeBitgetLiveOrder, resolveBybitBaseUrl, resolveBitgetBaseUrl } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
 const req = (url, init) => new Request(url, init);
@@ -73,4 +73,47 @@ test('Bybit endpoint resolver rejects missing, invalid and untrusted endpoints',
   assert.equal(resolveBybitBaseUrl('http://api.bybit.com').error, 'untrusted_bybit_base_url');
   assert.equal(resolveBybitBaseUrl('https://evil.example').error, 'untrusted_bybit_base_url');
   assert.equal(resolveBybitBaseUrl('https://api.bybit.com').base, 'https://api.bybit.com');
+});
+
+test('Bitget live order requires API key, secret and passphrase', async () => {
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+  const missing = await placeBitgetLiveOrder(order, { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's' }, fetch, 100);
+  assert.equal(missing.error, 'bitget_credentials_not_configured');
+});
+
+test('Bitget live order sets leverage then submits market order with exchange TP/SL', async () => {
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+  const calls = [];
+  const fake = async (url, init) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify(calls.length === 1
+      ? { code: '00000', data: 'success' }
+      : { code: '00000', data: { orderId: 'bg-123', clientOid: order.clientOrderId } }), { status: 200 });
+  };
+  const env = { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
+  const result = await placeBitgetLiveOrder(order, env, fake, 100);
+  assert.equal(result.ok, true);
+  assert.equal(result.exchangeOrderId, 'bg-123');
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].url.endsWith('/api/v2/mix/account/set-leverage'));
+  const body = JSON.parse(calls[1].init.body);
+  assert.equal(body.productType, 'USDT-FUTURES');
+  assert.equal(body.side, 'sell');
+  assert.equal(body.tradeSide, 'open');
+  assert.equal(body.orderType, 'market');
+  assert.equal(body.clientOid, order.clientOrderId);
+  assert.equal(body.size, '0.500000');
+  assert.ok(Number(body.presetTakeProfitPrice) < 100);
+  assert.ok(Number(body.presetStopLossPrice) > 100);
+  assert.ok(calls[1].init.headers['ACCESS-SIGN']);
+});
+
+test('Bitget refuses an untrusted API host', async () => {
+  assert.equal(resolveBitgetBaseUrl('https://evil.example').error, 'untrusted_bitget_base_url');
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+  const result = await placeBitgetLiveOrder(order, {
+    BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p',
+    BITGET_BASE_URL: 'https://evil.example',
+  }, fetch, 100);
+  assert.equal(result.error, 'untrusted_bitget_base_url');
 });
