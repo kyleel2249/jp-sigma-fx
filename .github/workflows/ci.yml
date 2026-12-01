@@ -76,17 +76,36 @@ jobs:
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
       - name: Build debug APK
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
-      - name: Prepare persistent release signing key
-        if: env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_STORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != ''
+      - name: Validate optional release signing credentials
+        id: release-signing
         shell: bash
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jp-sigma-release.jks
         run: |
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          test -s "$ANDROID_KEYSTORE_PATH"
+          set -euo pipefail
+          rm -f "$ANDROID_KEYSTORE_PATH"
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_STORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::warning::Release signing secrets are incomplete; building an unsigned release APK. Add all four ANDROID_* signing secrets to publish signed updates."
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH" 2>/dev/null || [[ ! -s "$ANDROID_KEYSTORE_PATH" ]]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not a valid non-empty Base64 keystore. Building unsigned release APK."
+            rm -f "$ANDROID_KEYSTORE_PATH"
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_STORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "${{ runner.temp }}/jp-sigma-signing-check.csr" >/dev/null 2>&1; then
+            echo "::warning::Keystore, store password, alias, or key password is invalid. Building unsigned release APK; replace the GitHub signing secrets to enable signed releases."
+            rm -f "$ANDROID_KEYSTORE_PATH" "${{ runner.temp }}/jp-sigma-signing-check.csr"
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rm -f "${{ runner.temp }}/jp-sigma-signing-check.csr"
+          echo "valid=true" >> "$GITHUB_OUTPUT"
       - name: Build minified release APK
         env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jp-sigma-release.jks
+          ANDROID_KEYSTORE_PATH: ${{ steps.release-signing.outputs.valid == 'true' && format('{0}/jp-sigma-release.jks', runner.temp) || '' }}
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
       - name: Verify APK outputs and generate checksums
         shell: bash
@@ -119,7 +138,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish signed APK for in-app updates
-        if: github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_STORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != ''
+        if: github.ref == 'refs/heads/main' && steps.release-signing.outputs.valid == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.1.${{ github.run_number }}
@@ -227,7 +246,24 @@ jobs:
           }
           fs.writeFileSync(file, config);
           NODE
+      - name: Check Cloudflare Pages project access
+        id: cloudflare-pages-access
+        working-directory: backend
+        shell: bash
+        run: |
+          set +e
+          output="$(npx wrangler pages project list 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Cloudflare Pages deployment skipped: this token cannot list Pages projects. Create/update CLOUDFLARE_API_TOKEN with Account > Cloudflare Pages > Edit permission (and account access for the configured CLOUDFLARE_ACCOUNT_ID). The existing token currently returns authentication error 10000."
+            echo "$output" | sed -E 's/[A-Za-z0-9_-]{30,}/[REDACTED]/g' | tail -n 12
+            echo "can_deploy=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "can_deploy=true" >> "$GITHUB_OUTPUT"
       - name: Configure backend secrets in Cloudflare Pages
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         shell: bash
         run: |
@@ -239,5 +275,6 @@ jobs:
             fi
           done
       - name: Deploy backend to Cloudflare Pages
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         run: npx wrangler pages deploy ./public --project-name=jp-bots --branch=main
