@@ -1,0 +1,32 @@
+package com.scalper.bot
+
+import android.content.Context
+import com.scalper.bot.agents.AgentStore
+import com.scalper.bot.agents.AgentsHub
+import com.scalper.bot.agents.HypothesisLedger
+import com.scalper.bot.agents.StrategyBook
+import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.SecureStore
+import com.scalper.bot.risk.RiskGuard
+import java.io.File
+
+/** Tiny service locator so existing Compose screens can reach shared services without a DI framework. */
+object AppGraph {
+    @Volatile var secureStore: SecureStore? = null
+        private set
+    val riskGuard: RiskGuard = RiskGuard()
+    val strategyBook: StrategyBook = StrategyBook()
+    val ledger: HypothesisLedger = HypothesisLedger()
+    val hub: AgentsHub = AgentsHub(strategyBook, ledger, riskGuard)
+
+    @Volatile private var storeAttached = false
+
+    fun init(context: Context) {
+        AuthRepository.init(context)
+        if (secureStore == null) secureStore = SecureStore(context)
+        if (!storeAttached) {
+            storeAttached = true
+            hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
+        }
+    }
+}

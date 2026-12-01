@@ -1,0 +1,86 @@
+package com.scalper.bot.risk
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/** Hard limits applied before any order intent leaves the device. The backend re-validates independently. */
+data class RiskLimits(
+    val minCapitalUsd: Double = 1.0,
+    val maxCapitalUsd: Double = 1000.0,
+    val maxLeverage: Int = 20,
+    val maxSlPercent: Double = 2.0,
+    val minRewardToRisk: Double = 1.0,
+    val maxDailyLossUsd: Double = 25.0,
+    val blockWeekends: Boolean = true
+)
+
+data class OrderIntent(
+    val symbol: String,
+    val broker: String,
+    val side: String,          // "LONG" | "SHORT"
+    val capitalUsd: Double,
+    val leverage: Int,
+    val tpPercent: Double,
+    val slPercent: Double
+)
+
+data class RiskVerdict(val allowed: Boolean, val reasons: List<String>)
+
+class RiskGuard(
+    private val limits: RiskLimits = RiskLimits(),
+    private val today: () -> LocalDate = { LocalDate.now() }
+) {
+    @Volatile var killSwitch: Boolean = false
+    private var realizedTodayUsd: Double = 0.0
+    private var realizedDay: LocalDate = today()
+
+    @Synchronized
+    fun recordRealized(pnlUsd: Double) {
+        rollDay()
+        realizedTodayUsd += pnlUsd
+    }
+
+    @Synchronized
+    fun realizedToday(): Double {
+        rollDay()
+        return realizedTodayUsd
+    }
+
+    @Synchronized
+    fun evaluate(intent: OrderIntent): RiskVerdict {
+        rollDay()
+        val reasons = mutableListOf<String>()
+        if (killSwitch) reasons += "Kill switch is engaged."
+        if (limits.blockWeekends && today().dayOfWeek.let { it == DayOfWeek.SATURDAY || it == DayOfWeek.SUNDAY }) {
+            reasons += "Weekend guard: auto-execution is paused on Saturday/Sunday."
+        }
+        if (intent.side != "LONG" && intent.side != "SHORT") reasons += "Side must be LONG or SHORT."
+        if (intent.symbol.isBlank()) reasons += "Symbol is required."
+        if (intent.capitalUsd.isNaN() || intent.capitalUsd < limits.minCapitalUsd) {
+            reasons += "Capital must be at least $${limits.minCapitalUsd}."
+        }
+        if (intent.capitalUsd > limits.maxCapitalUsd) reasons += "Capital exceeds the $${limits.maxCapitalUsd} per-trade cap."
+        if (intent.leverage < 1 || intent.leverage > limits.maxLeverage) {
+            reasons += "Leverage must be between 1x and ${limits.maxLeverage}x."
+        }
+        if (intent.slPercent <= 0.0 || intent.slPercent > limits.maxSlPercent) {
+            reasons += "Stop-loss must be above 0% and at most ${limits.maxSlPercent}%."
+        }
+        if (intent.tpPercent <= 0.0) reasons += "Take-profit must be above 0%."
+        if (intent.slPercent > 0.0 && intent.tpPercent / intent.slPercent < limits.minRewardToRisk) {
+            reasons += "Reward-to-risk must be at least ${limits.minRewardToRisk}."
+        }
+        if (realizedTodayUsd <= -limits.maxDailyLossUsd) {
+            reasons += "Daily loss limit of $${limits.maxDailyLossUsd} reached."
+        }
+        return RiskVerdict(reasons.isEmpty(), reasons)
+    }
+
+    private fun rollDay() {
+        val d = today()
+        if (d != realizedDay) {
+            realizedDay = d
+            realizedTodayUsd = 0.0
+        }
+    }
+}

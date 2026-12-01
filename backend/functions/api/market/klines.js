@@ -1,0 +1,37 @@
+import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
+import {
+  bitgetKlinesUrl, bybitKlinesUrl, isValidSymbol, normalizeBitgetKlines, normalizeBybitKlines, supportedIntervals,
+} from '../../_lib/exchanges.js';
+
+export async function onRequestGet({ request, env }) {
+  const cors = corsHeaders(request, env);
+  if (!rateLimit(`k:${clientKey(request)}`, 120, 60_000)) return error(429, 'rate_limited');
+  const p = new URL(request.url).searchParams;
+  const exchange = (p.get('exchange') || '').toLowerCase();
+  const symbol = p.get('symbol') || '';
+  const interval = p.get('interval') || '1m';
+  const limit = Math.min(Math.max(parseInt(p.get('limit') || '200', 10) || 200, 1), 500);
+  if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
+  if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
+  if (!supportedIntervals.includes(interval)) return error(400, `interval must be one of ${supportedIntervals.join(',')}`);
+
+  try {
+    const args = { symbol, interval, limit };
+    const upstreamUrl = exchange === 'bybit' ? bybitKlinesUrl(args, env.BYBIT_PUBLIC_BASE_URL || undefined) : bitgetKlinesUrl(args);
+    const res = await fetch(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
+    if (!res.ok) return error(502, 'upstream_error');
+    const body = await res.json();
+    const candles = exchange === 'bybit' ? normalizeBybitKlines(body) : normalizeBitgetKlines(body);
+    if (!candles) return error(502, 'upstream_unexpected_response');
+    return new Response(JSON.stringify({ ok: true, exchange, symbol, interval, candles }), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=2', ...cors },
+    });
+  } catch (e) {
+    log('klines_failed', { exchange, message: String(e.message || e) });
+    return error(502, 'upstream_unreachable');
+  }
+}
+
+export function onRequestOptions({ request, env }) {
+  return new Response(null, { status: 204, headers: corsHeaders(request, env) });
+}

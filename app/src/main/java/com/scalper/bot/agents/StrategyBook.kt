@@ -1,0 +1,82 @@
+package com.scalper.bot.agents
+
+import com.scalper.bot.strategy.BacktestResult
+import com.scalper.bot.strategy.StrategySpec
+import java.util.concurrent.ConcurrentHashMap
+
+enum class StrategyStatus { PAPER_APPROVED, PROVEN, DEMOTED }
+
+class BookEntry(val spec: StrategySpec, var status: StrategyStatus, val backtestMaxDd: Double) {
+    val outcomes: MutableList<Double> = ArrayList()
+}
+
+data class BookChange(val id: String, val from: StrategyStatus, val to: StrategyStatus, val reason: String)
+
+/**
+ * Memory of every strategy the agents have produced and how it has actually performed since.
+ * Capital-protection rules live here: a strategy that stops working is demoted and never trades again this session.
+ */
+class StrategyBook(
+    private val provenMinTrades: Int = 20,
+    private val provenMinPf: Double = 1.2,
+    private val demoteMinTrades: Int = 8,
+    private val demotePf: Double = 0.9
+) {
+    private val entries = ConcurrentHashMap<String, BookEntry>()
+
+    @Synchronized
+    fun register(spec: StrategySpec, backtest: BacktestResult): BookEntry =
+        entries.getOrPut(spec.id) { BookEntry(spec, StrategyStatus.PAPER_APPROVED, backtest.maxDrawdownPct) }
+
+    fun get(id: String): BookEntry? = entries[id]
+
+    fun isDemoted(id: String): Boolean = entries[id]?.status == StrategyStatus.DEMOTED
+
+    /** In live mode only PROVEN strategies may trade; otherwise any non-demoted approved strategy may. */
+    fun isTradable(id: String, requireProven: Boolean): Boolean {
+        val e = entries[id] ?: return false
+        return when (e.status) {
+            StrategyStatus.DEMOTED -> false
+            StrategyStatus.PAPER_APPROVED -> !requireProven
+            StrategyStatus.PROVEN -> true
+        }
+    }
+
+    @Synchronized
+    fun recordOutcome(id: String, pnlPct: Double) {
+        entries[id]?.outcomes?.add(pnlPct)
+    }
+
+    /** Reviewer: promote or demote based on realised results. Returns the changes made. */
+    @Synchronized
+    fun review(): List<BookChange> {
+        val changes = mutableListOf<BookChange>()
+        for (e in entries.values) {
+            if (e.status == StrategyStatus.DEMOTED) continue
+            val r = BacktestResult.of(e.outcomes)
+            val n = r.trades
+            val ddLimit = maxOf(2 * e.backtestMaxDd, 5.0)
+            if (n >= demoteMinTrades && (r.profitFactor < demotePf || r.maxDrawdownPct > ddLimit)) {
+                val reason = "realised PF ${"%.2f".format(r.profitFactor)}, DD ${"%.2f".format(r.maxDrawdownPct)}% over $n trades"
+                changes += BookChange(e.spec.id, e.status, StrategyStatus.DEMOTED, reason)
+                e.status = StrategyStatus.DEMOTED
+            } else if (e.status == StrategyStatus.PAPER_APPROVED && n >= provenMinTrades && r.profitFactor >= provenMinPf && r.netPct > 0) {
+                changes += BookChange(e.spec.id, e.status, StrategyStatus.PROVEN, "realised PF ${"%.2f".format(r.profitFactor)} over $n trades")
+                e.status = StrategyStatus.PROVEN
+            }
+        }
+        return changes
+    }
+
+    fun snapshot(): List<BookEntry> = entries.values.toList()
+
+    /** Saved strategies worth re-testing on fresh data: everything not demoted. They still must pass every gate again. */
+    fun reusable(): List<BookEntry> = entries.values.filter { it.status != StrategyStatus.DEMOTED }
+
+    @Synchronized
+    fun restore(spec: StrategySpec, status: StrategyStatus, backtestMaxDd: Double, outcomes: List<Double>) {
+        val e = BookEntry(spec, status, backtestMaxDd)
+        e.outcomes.addAll(outcomes)
+        entries[spec.id] = e
+    }
+}

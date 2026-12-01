@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { onRequestGet as health } from '../functions/api/health.js';
+import { onRequestGet as klines } from '../functions/api/market/klines.js';
+import { onRequestPost as orders, tradingMode, placeBybitLiveOrder } from '../functions/api/orders.js';
+import { rateLimit } from '../functions/_lib/http.js';
+
+const req = (url, init) => new Request(url, init);
+
+test('health reports paper mode by default and never leaks secrets', async () => {
+  const r = await health({ env: { BYBIT_API_SECRET: 'topsecret', FIREBASE_PROJECT_ID: 'p' } });
+  const j = await r.json();
+  assert.equal(j.tradingMode, 'paper');
+  assert.equal(JSON.stringify(j).includes('topsecret'), false);
+});
+
+test('live mode requires BOTH flags', () => {
+  assert.equal(tradingMode({ TRADING_MODE: 'live' }), 'paper');
+  assert.equal(tradingMode({ LIVE_TRADING_ENABLED: 'true' }), 'paper');
+  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }), 'live');
+});
+
+test('klines validates input before any upstream call', async () => {
+  const bad = await klines({ request: req('https://x/api/market/klines?exchange=bybit&symbol=BTC%26x'), env: {} });
+  assert.equal(bad.status, 400);
+  const bad2 = await klines({ request: req('https://x/api/market/klines?exchange=kraken&symbol=BTCUSDT'), env: {} });
+  assert.equal(bad2.status, 400);
+});
+
+test('orders require a bearer token and valid JSON', async () => {
+  const r = await orders({ request: req('https://x/api/orders', { method: 'POST', body: '{}' }), env: { FIREBASE_PROJECT_ID: 'p' } });
+  assert.equal(r.status, 401);
+});
+
+test('live order fails closed without credentials and signs when present', async () => {
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
+  const noCreds = await placeBybitLiveOrder(order, {}, fetch, 100);
+  assert.equal(noCreds.ok, false);
+  let seen;
+  const fake = async (url, init) => { seen = { url, init }; return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 }); };
+  const ok = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' }, fake, 100);
+  assert.equal(ok.exchangeOrderId, 'ex-1');
+  assert.ok(seen.url.startsWith('https://api-testnet.bybit.com'), 'defaults to testnet');
+  const sent = JSON.parse(seen.init.body);
+  assert.equal(sent.orderLinkId, order.clientOrderId);
+  assert.equal(sent.qty, '1.0000'); // 10 USD * 10x / price 100
+  assert.ok(Number(sent.stopLoss) < 100 && Number(sent.takeProfit) > 100);
+  assert.ok(seen.init.headers['X-BAPI-SIGN']);
+});
+
+test('rate limiter blocks after limit and recovers after window', () => {
+  const k = 'test-key';
+  assert.equal(rateLimit(k, 2, 1000, 0), true);
+  assert.equal(rateLimit(k, 2, 1000, 1), true);
+  assert.equal(rateLimit(k, 2, 1000, 2), false);
+  assert.equal(rateLimit(k, 2, 1000, 2000), true);
+});

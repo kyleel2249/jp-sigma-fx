@@ -1,0 +1,323 @@
+package com.scalper.bot.agents
+
+import com.scalper.bot.risk.OrderIntent
+import com.scalper.bot.risk.RiskGuard
+import com.scalper.bot.strategy.AtrPct
+import com.scalper.bot.strategy.BacktestConfig
+import com.scalper.bot.strategy.BacktestResult
+import com.scalper.bot.strategy.Backtester
+import com.scalper.bot.strategy.Close
+import com.scalper.bot.strategy.CompiledStrategy
+import com.scalper.bot.strategy.Condition
+import com.scalper.bot.strategy.Const
+import com.scalper.bot.strategy.Ema
+import com.scalper.bot.strategy.Indicators
+import com.scalper.bot.strategy.Op
+import com.scalper.bot.strategy.Roc
+import com.scalper.bot.strategy.Rsi
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.strategy.Sma
+import com.scalper.bot.strategy.StrategySpec
+import com.scalper.bot.strategy.StrategyValidator
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+enum class AgentRole(val label: String) {
+    RESEARCHER("Research Agent"),
+    CODER("Strategy Coder"),
+    TESTER("Gate Tester"),
+    CRITIC("Critic Agent"),
+    BREAKER("Breaker Agent"),
+    PRICE("Price Analyst"),
+    FUNDAMENTALS("Fundamentals Analyst"),
+    MACRO("Macro Analyst"),
+    SKEPTIC("Skeptic Analyst"),
+    TRADER("Execution Agent"),
+    REVIEWER("Review Agent"),
+    LEDGER("Hypothesis Ledger")
+}
+
+enum class Regime { TRENDING_UP, TRENDING_DOWN, RANGING, VOLATILE }
+
+data class PhaseLog(val role: AgentRole, val text: String)
+
+enum class CycleDecision { TRADE, NO_TRADE, HOLD, BLOCKED }
+
+data class Research(val regime: Regime, val atrPct: Double, val slopePct: Double)
+
+data class Gates(
+    val minTradesInSample: Int = 10,
+    val minTradesOutOfSample: Int = 4,
+    val minPfInSample: Double = 1.3,
+    val minPfOutOfSample: Double = 1.15,
+    val maxDrawdownPct: Double = 8.0,
+    val minOosToIsPfRatio: Double = 0.6,
+    val inSampleFraction: Double = 0.7,
+    /** Share of all candles sealed away for the Breaker. Clamped to 20-30%. */
+    val sealedFraction: Double = 0.25,
+    val minSealedTrades: Int = 3,
+    val minPfSealed: Double = 1.0,
+    val worstWindowMaxLossPct: Double = 2.0
+)
+
+data class Scored(val spec: StrategySpec, val inSample: BacktestResult, val outOfSample: BacktestResult, val score: Double)
+
+data class CycleContext(
+    val symbol: String,
+    val broker: String,
+    val capitalUsd: Double,
+    val leverage: Int,
+    val leadAgent: String,
+    val book: StrategyBook,
+    val ledger: HypothesisLedger,
+    val risk: RiskGuard,
+    val requireProven: Boolean,
+    val market: MarketContext,
+    val dataLabel: String = "REAL",
+    val nowMs: Long = System.currentTimeMillis(),
+    val gates: Gates = Gates(),
+    val cfg: BacktestConfig = BacktestConfig()
+)
+
+data class CycleReport(
+    val phases: List<PhaseLog>,
+    val research: Research?,
+    val chosen: Scored?,
+    val decision: CycleDecision,
+    val side: String?,
+    val intent: OrderIntent?,
+    val panel: PanelResult? = null,
+    val breaker: BreakerVerdict? = null,
+    val criticChanges: List<CriticChange> = emptyList(),
+    val dataLabel: String = "REAL",
+    val sealedBars: Int = 0,
+    val atMs: Long = 0L
+)
+
+object AgentCycle {
+    private const val MAX_SL_PCT = 2.0
+
+    // ---- Research -------------------------------------------------------------------------------
+    fun research(s: Series): Research? {
+        if (s.size < 120) return null
+        val e20 = Indicators.ema(s.c, 20)
+        val e50 = Indicators.ema(s.c, 50)
+        val atr = Indicators.atr(s.h, s.l, s.c, 14)
+        val i = s.size - 2 // last CLOSED candle
+        if (e20[i].isNaN() || e50[i].isNaN() || atr[i].isNaN() || s.c[i] == 0.0) return null
+        val atrPct = atr[i] / s.c[i] * 100.0
+        val slope = (e20[i] - e50[i]) / s.c[i] * 100.0
+        val regime = when {
+            atrPct > 2.5 -> Regime.VOLATILE
+            abs(slope) > 0.5 * atrPct -> if (slope > 0) Regime.TRENDING_UP else Regime.TRENDING_DOWN
+            else -> Regime.RANGING
+        }
+        return Research(regime, atrPct, slope)
+    }
+
+    // ---- Code: agents author strategies in the sandboxed DSL --------------------------------------
+    fun generate(r: Research): List<StrategySpec> {
+        val slBase = min(max(r.atrPct * 1.2, 0.15), MAX_SL_PCT / 1.5)
+        val families = mutableListOf<List<StrategySpec>>()
+        val trend = ArrayList<StrategySpec>()
+        val meanRev = ArrayList<StrategySpec>()
+        val momentum = ArrayList<StrategySpec>()
+        val slSet = listOf(slBase, slBase * 1.5)
+        val rrSet = listOf(1.5, 2.0)
+
+        for (sl in slSet) for (rr in rrSet) {
+            val tp = sl * rr
+            for ((f, sIdx) in listOf(9 to 21, 12 to 26, 20 to 50)) {
+                trend += StrategySpec(
+                    id = "TREND-EMA$f/$sIdx-SL${r2(sl)}-RR$rr", family = "trend",
+                    longEntry = listOf(Condition(Ema(f), Op.CROSS_ABOVE, Ema(sIdx)), Condition(Rsi(14), Op.GT, Const(50.0))),
+                    shortEntry = listOf(Condition(Ema(f), Op.CROSS_BELOW, Ema(sIdx)), Condition(Rsi(14), Op.LT, Const(50.0))),
+                    tpPct = tp, slPct = sl, maxBars = 60
+                )
+            }
+            for ((lo, hi) in listOf(25.0 to 75.0, 30.0 to 70.0)) {
+                meanRev += StrategySpec(
+                    id = "MREV-RSI${lo.toInt()}/${hi.toInt()}-SL${r2(sl)}-RR$rr", family = "meanrev",
+                    longEntry = listOf(Condition(Rsi(14), Op.CROSS_ABOVE, Const(lo))),
+                    shortEntry = listOf(Condition(Rsi(14), Op.CROSS_BELOW, Const(hi))),
+                    tpPct = tp, slPct = sl, maxBars = 40
+                )
+            }
+            for (k in listOf(1.0, 2.0)) {
+                val x = r2(r.atrPct * k)
+                momentum += StrategySpec(
+                    id = "MOM-ROC10-$x-SL${r2(sl)}-RR$rr", family = "momentum",
+                    longEntry = listOf(Condition(Roc(10), Op.GT, Const(x)), Condition(Close, Op.GT, Sma(50))),
+                    shortEntry = listOf(Condition(Roc(10), Op.LT, Const(-x)), Condition(Close, Op.LT, Sma(50))),
+                    tpPct = tp, slPct = sl, maxBars = 50
+                )
+            }
+        }
+        when (r.regime) {
+            Regime.TRENDING_UP, Regime.TRENDING_DOWN -> { families += trend; families += momentum; families += meanRev }
+            Regime.RANGING -> { families += meanRev; families += trend; families += momentum }
+            Regime.VOLATILE -> { families += momentum; families += trend; families += meanRev }
+        }
+        return families.flatten().filter { StrategyValidator.validate(it, MAX_SL_PCT).isEmpty() }.distinctBy { it.id }
+    }
+
+    private fun r2(d: Double) = Math.round(d * 100.0) / 100.0
+    private fun f2(d: Double) = String.format(java.util.Locale.US, "%.2f", d)
+
+    // ---- Gates --------------------------------------------------------------------------------------
+    fun gateFailure(isR: BacktestResult, oosR: BacktestResult, g: Gates): String? {
+        val f = mutableListOf<String>()
+        if (isR.trades < g.minTradesInSample) f += "in-sample trades ${isR.trades} < ${g.minTradesInSample}"
+        if (oosR.trades < g.minTradesOutOfSample) f += "out-of-sample trades ${oosR.trades} < ${g.minTradesOutOfSample}"
+        if (isR.profitFactor < g.minPfInSample) f += "in-sample PF ${f2(isR.profitFactor)} < ${g.minPfInSample}"
+        if (oosR.profitFactor < g.minPfOutOfSample) f += "out-of-sample PF ${f2(oosR.profitFactor)} < ${g.minPfOutOfSample}"
+        if (oosR.netPct <= 0.0) f += "out-of-sample net ${f2(oosR.netPct)}% <= 0"
+        if (isR.netPct <= 0.0) f += "in-sample net ${f2(isR.netPct)}% <= 0"
+        if (max(isR.maxDrawdownPct, oosR.maxDrawdownPct) > g.maxDrawdownPct) f += "drawdown above ${g.maxDrawdownPct}%"
+        if (oosR.profitFactor < g.minOosToIsPfRatio * isR.profitFactor) f += "out-of-sample PF decays below ${(g.minOosToIsPfRatio * 100).toInt()}% of in-sample"
+        return if (f.isEmpty()) null else f.joinToString("; ")
+    }
+
+    fun passes(isR: BacktestResult, oosR: BacktestResult, g: Gates): Boolean = gateFailure(isR, oosR, g) == null
+
+    /** Evaluates on DESIGN data only. Returns (passed sorted best-first, failed with reasons). */
+    fun evaluate(design: Series, specs: List<StrategySpec>, g: Gates = Gates(), cfg: BacktestConfig = BacktestConfig()): Pair<List<Scored>, List<Pair<StrategySpec, String>>> {
+        val split = (design.size * g.inSampleFraction).toInt()
+        val passed = ArrayList<Scored>()
+        val failed = ArrayList<Pair<StrategySpec, String>>()
+        for (spec in specs) {
+            val isR = Backtester.run(design, spec, cfg, 0, split)
+            val oosR = Backtester.run(design, spec, cfg, split, design.size)
+            val why = gateFailure(isR, oosR, g)
+            if (why == null) passed += Scored(spec, isR, oosR, min(isR.profitFactor, oosR.profitFactor)) else failed += spec to why
+        }
+        return passed.sortedByDescending { it.score } to failed
+    }
+
+    /** Sealed share in bars. Always 20-30% of all candles. */
+    fun sealedBars(total: Int, g: Gates): Int = (total * g.sealedFraction.coerceIn(0.2, 0.3)).toInt()
+
+    // ---- Full cycle ---------------------------------------------------------------------------------
+    fun run(s: Series, c: CycleContext): CycleReport {
+        val log = mutableListOf<PhaseLog>()
+        fun say(role: AgentRole, text: String) { log += PhaseLog(role, text) }
+        val g = c.gates
+        val sealedN = sealedBars(s.size, g)
+        val dn = s.size - sealedN
+
+        fun empty(decision: CycleDecision, res: Research? = null) =
+            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs)
+
+        val res = research(s)
+        if (res == null || dn < 120) {
+            say(AgentRole.RESEARCHER, "${c.leadAgent}: not enough clean candles for ${c.symbol}; standing aside to protect capital.")
+            return empty(CycleDecision.NO_TRADE)
+        }
+        val regime = res.regime.name
+        // Design agents only ever see this slice. The last 20-30% is physically absent from it.
+        val design = s.slice(0, dn)
+        say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. Sealed $sealedN of ${s.size} candles (${(sealedN * 100 / s.size)}%) for the Breaker.")
+
+        // Code: propose, after checking the ledger and the book so known-bad ideas are not tested twice.
+        val generated = generate(res)
+        val reused = c.book.reusable().map { it.spec }
+        var skipped = 0
+        val fresh = (generated + reused).distinctBy { it.id }.filter { sp ->
+            val bad = c.book.isDemoted(sp.id) || c.ledger.isKnownBad(sp, c.symbol, regime, c.nowMs) != null
+            if (bad) skipped++
+            !bad
+        }
+        say(AgentRole.CODER, "Authored ${generated.size} sandboxed strategies, pulled ${reused.size} saved ones for re-testing. Ledger/book blocked $skipped known-bad ideas; testing ${fresh.size}.")
+
+        // Gates on design data
+        val (passed0, failed0) = evaluate(design, fresh, g, c.cfg)
+        failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs) }
+        say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size} failures written to the ledger.")
+
+        // Critic: exact losing trades -> rewrite one rule. Uses the in-sample slice only.
+        val isEnd = (design.size * g.inSampleFraction).toInt()
+        val parents = HashMap<String, String>()
+        val changes = ArrayList<CriticChange>()
+        val variants = ArrayList<Scored>()
+        for (p in passed0.take(3)) {
+            val ch = Critic.rewrite(design, p.spec, c.cfg, isEnd, c.ledger, c.symbol, regime, c.nowMs) ?: continue
+            val (vp, vf) = evaluate(design, listOf(ch.newSpec), g, c.cfg)
+            if (vp.isNotEmpty()) {
+                variants += vp[0]; changes += ch; parents[ch.newSpec.id] = ch.parentId
+                say(AgentRole.CRITIC, "${ch.parentId}: ${ch.targeted.size} exact losing trades examined; rewrote ${ch.ruleDescription} ${ch.before} -> ${ch.after}, avoiding ${ch.avoidedLosers} of them (PF ${f2(ch.pfBefore)} -> ${f2(ch.pfAfter)}). Passed gates.")
+            } else {
+                c.ledger.record(ch.newSpec, c.symbol, regime, "CRITIC", vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs)
+                say(AgentRole.CRITIC, "${ch.parentId}: rewrite of ${ch.ruleDescription} failed the gates and was written to the ledger.")
+            }
+        }
+        if (changes.isEmpty() && passed0.isNotEmpty()) say(AgentRole.CRITIC, "No single-rule rewrite improved the worst losing trades without hurting profit or drawdown.")
+
+        // Breaker: sealed data, 2x costs, worst windows
+        val ranked = (passed0 + variants).sortedByDescending { it.score }.take(5)
+        val approved = ArrayList<Pair<Scored, BreakerVerdict>>()
+        var lastVerdict: BreakerVerdict? = null
+        for (p in ranked) {
+            val v = Breaker.test(s, dn, p.spec, c.cfg, g)
+            lastVerdict = v
+            if (v.passed) {
+                approved += p to v
+                c.book.register(p.spec, p.inSample)
+            } else {
+                c.ledger.record(p.spec, c.symbol, regime, "BREAKER", v.reasons.joinToString("; "), parents[p.spec.id], c.nowMs)
+            }
+        }
+        say(AgentRole.BREAKER, "${approved.size}/${ranked.size} survived 2x costs on sealed data and its worst windows" +
+            if (approved.size < ranked.size) "; failures went to the ledger." else ".")
+
+        // Review before any decision
+        val bookChanges = c.book.review()
+        if (bookChanges.isEmpty()) say(AgentRole.REVIEWER, "No strategy status changes.")
+        bookChanges.forEach {
+            say(AgentRole.REVIEWER, "${it.id}: ${it.from} -> ${it.to} (${it.reason}).")
+            if (it.to == StrategyStatus.DEMOTED) c.book.get(it.id)?.let { e -> c.ledger.record(e.spec, c.symbol, regime, "DEMOTED", it.reason, null, c.nowMs) }
+        }
+
+        val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
+        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs)
+        if (tradable.isEmpty()) {
+            say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (capital preserved).")
+            return base
+        }
+        val live = tradable.firstOrNull { CompiledStrategy(it.spec, s).signalAt(s.size - 2) != 0 }
+        if (live == null) {
+            say(AgentRole.TRADER, "${tradable.size} approved strategies but none has an entry signal now. HOLD.")
+            return base.copy(chosen = tradable.first(), decision = CycleDecision.HOLD)
+        }
+        val sig = CompiledStrategy(live.spec, s).signalAt(s.size - 2)
+        val side = if (sig > 0) "LONG" else "SHORT"
+        val verdict = approved.first { it.first.spec.id == live.spec.id }.second
+
+        // Independent analyst panel: same raw input to each, no analyst sees another's note.
+        val entry = c.book.get(live.spec.id)
+        val input = AnalystInput(
+            series = s, spec = live.spec, side = sig, regime = res.regime, market = c.market,
+            inSample = live.inSample, outOfSample = live.outOfSample,
+            siblingFailures = c.ledger.siblingFailures(live.spec.family, c.symbol, regime, c.nowMs),
+            realised = entry?.outcomes?.takeIf { it.size >= 5 }?.let { BacktestResult.of(it) }
+        )
+        val panel = Panel.consult(input)
+        panel.notes.forEach { n ->
+            val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; else -> AgentRole.SKEPTIC }
+            say(role, "${n.stance}${if (n.veto) " (VETO)" else ""}: ${n.reasons.joinToString("; ")}")
+        }
+        val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict)
+        if (!panel.approved) {
+            say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
+            return withPanel.copy(decision = CycleDecision.NO_TRADE)
+        }
+        val intent = OrderIntent(c.symbol, c.broker, side, c.capitalUsd, c.leverage, live.spec.tpPct, live.spec.slPct)
+        val rv = c.risk.evaluate(intent)
+        if (!rv.allowed) {
+            say(AgentRole.TRADER, "Signal $side from ${live.spec.id} blocked by risk guard: ${rv.reasons.joinToString(" ")}")
+            return withPanel.copy(decision = CycleDecision.BLOCKED, intent = intent)
+        }
+        say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared every stage (design PF ${f2(live.score)}, sealed 2x-cost PF ${f2(verdict.sealed2x.profitFactor)}). ${panel.summary}")
+        return withPanel.copy(decision = CycleDecision.TRADE, intent = intent)
+    }
+}

@@ -1,0 +1,121 @@
+package com.scalper.bot.agents
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.scalper.bot.data.ExecutionRepository
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.risk.RiskGuard
+import com.scalper.bot.strategy.Series
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+
+/** UI-visible state for the Agents tab plus the glue that runs cycles and writes a report after every trade. */
+class AgentsHub(
+    val book: StrategyBook,
+    val ledger: HypothesisLedger,
+    private val risk: RiskGuard
+) {
+    var lastReport by mutableStateOf<CycleReport?>(null)
+    var running by mutableStateOf(false)
+    var status by mutableStateOf("Idle")
+    val tradeReports = mutableStateListOf<TradeReport>()
+    var revision by mutableIntStateOf(0)   // bumped whenever book/ledger change so the UI refreshes
+
+    @Volatile private var store: AgentStore? = null
+
+    fun attachStore(s: AgentStore) {
+        store = s
+        val saved = s.load(book, ledger)
+        tradeReports.clear()
+        tradeReports.addAll(saved)
+        revision++
+    }
+
+    private fun persist() {
+        try { store?.save(book, ledger, tradeReports.toList()) } catch (e: Exception) { status = "Could not save agent memory: ${e.message}" }
+        revision++
+    }
+
+    private suspend fun marketContext(symbol: String, broker: String): MarketContext {
+        val all = MarketRepository.tickers(broker)
+        val t = all.firstOrNull { it.symbol == symbol }
+        val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
+    }
+
+    /**
+     * Runs one full cycle. With no real candles it returns null unless [allowSimulated], in which case labelled
+     * simulated candles are used (analysts then abstain on fundamentals/macro because there is no ticker data).
+     */
+    suspend fun runCycle(
+        symbol: String,
+        broker: String,
+        capitalUsd: Double,
+        leverage: Int,
+        leadAgent: String,
+        interval: String = "5m",
+        allowSimulated: Boolean = false
+    ): CycleReport? {
+        running = true
+        status = "Running cycle for $symbol..."
+        try {
+            var klines = MarketRepository.klines(symbol, broker, interval, 500)
+            var label = "REAL"
+            var market = MarketContext(null, null, null, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
+            if (klines.size >= 120) {
+                market = marketContext(symbol, broker)
+            } else if (allowSimulated) {
+                klines = SimulatedMarket.candles(500, seed = symbol.hashCode().toLong() xor System.currentTimeMillis() / 3_600_000L)
+                label = "SIMULATED"
+            } else {
+                status = "No real candles for $symbol; cycle skipped."
+                return null
+            }
+            val requireProven = ExecutionRepository.backendMode() == "live"
+            val ctx = CycleContext(symbol, broker, capitalUsd, leverage, leadAgent, book, ledger, risk, requireProven, market, label)
+            val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }
+            lastReport = report
+            status = "Cycle done ($label data): ${report.decision}"
+            persist()
+            return report
+        } finally {
+            running = false
+        }
+    }
+
+    /** Called for EVERY closed trade (auto or manual). Builds, stores and returns the report. */
+    fun onTradeClosed(
+        symbol: String,
+        broker: String,
+        side: String,
+        entryPrice: Double,
+        exitPrice: Double,
+        pnlPct: Double,
+        pnlUsd: Double,
+        exitReason: String,
+        cycle: CycleReport?,
+        strategyId: String?
+    ): TradeReport {
+        strategyId?.let { book.recordOutcome(it, pnlPct) }
+        val changes = book.review()
+        val regime = cycle?.research?.regime?.name ?: "UNKNOWN"
+        changes.filter { it.to == StrategyStatus.DEMOTED }.forEach {
+            book.get(it.id)?.let { e -> ledger.record(e.spec, symbol, regime, "DEMOTED", it.reason, null, System.currentTimeMillis()) }
+        }
+        val report = TradeReporter.build(
+            UUID.randomUUID().toString(), System.currentTimeMillis(), symbol, broker, side, entryPrice, exitPrice,
+            pnlPct, pnlUsd, exitReason, cycle, strategyId, book
+        )
+        val withReview = if (changes.isEmpty()) report else report.copy(notes = report.notes + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." })
+        tradeReports.add(0, withReview)
+        while (tradeReports.size > 200) tradeReports.removeAt(tradeReports.size - 1)
+        persist()
+        return withReview
+    }
+}
