@@ -12,7 +12,13 @@ export function tradingMode(env, requestedMode) {
 
 export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return { ok: false, status: 503, error: 'bybit_credentials_not_configured' };
-  const base = env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com';
+  if (!env.BYBIT_BASE_URL) return { ok: false, status: 503, error: 'bybit_base_url_not_configured' };
+  let parsedBase;
+  try { parsedBase = new URL(env.BYBIT_BASE_URL); } catch { return { ok: false, status: 503, error: 'invalid_bybit_base_url' }; }
+  if (parsedBase.protocol !== 'https:' || !['api.bybit.com', 'api-testnet.bybit.com'].includes(parsedBase.hostname)) {
+    return { ok: false, status: 503, error: 'untrusted_bybit_base_url' };
+  }
+  const base = parsedBase.origin;
   // Market order sized from capital*leverage notional / last price; TP/SL attached as price triggers.
   if (!(price > 0)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
   const qty = ((order.capitalUsd * order.leverage) / price).toFixed(4);
@@ -77,7 +83,8 @@ export async function onRequestPost({ request, env }) {
   }
 
   try {
-    const base = env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com';
+    if (!env.BYBIT_BASE_URL) return json({ ok: false, mode, error: 'bybit_base_url_not_configured', message: 'Live execution requires an explicit Bybit production or testnet endpoint.' }, 503, cors);
+    const base = env.BYBIT_BASE_URL;
     const tRes = await fetch(`${base}/v5/market/tickers?category=linear&symbol=${v.order.symbol}`);
     const tBody = await tRes.json();
     const price = Number(tBody && tBody.result && tBody.result.list && tBody.result.list[0] && tBody.result.list[0].lastPrice);
