@@ -35,7 +35,9 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
-      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+      # Firebase client configuration: accept either the existing Base64 secret or the
+      # repository's FIREBASE_ANDROID_GOOGLE_SERVICES_JSON secret (raw JSON or Base64).
+      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -47,8 +49,20 @@ jobs:
         if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
         shell: bash
         run: |
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
-          node -e "const fs=require('fs'); const j=JSON.parse(fs.readFileSync('app/google-services.json','utf8')); if(!j.project_info?.project_id || !Array.isArray(j.client) || !j.client.length) process.exit(1);"
+          node <<'NODE'
+          const fs = require('fs');
+          const raw = process.env.GOOGLE_SERVICES_JSON_BASE64.trim();
+          let json;
+          try { json = JSON.parse(raw); }
+          catch {
+            try { json = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); }
+            catch { throw new Error('FIREBASE_ANDROID_GOOGLE_SERVICES_JSON must contain valid google-services.json content or its Base64 encoding.'); }
+          }
+          if (!json.project_info?.project_id || !Array.isArray(json.client) || !json.client.length) {
+            throw new Error('Firebase google-services configuration is missing project_info or client entries.');
+          }
+          fs.writeFileSync('app/google-services.json', JSON.stringify(json, null, 2));
+          NODE
       - name: Android unit tests
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
       - name: Build debug APK
@@ -112,7 +126,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      # The screenshots show CLOUDFLARE_ACCOUNT_ID under Secrets; accept either location.
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
       TRADING_MODE: ${{ vars.TRADING_MODE }}
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED }}
@@ -122,8 +137,39 @@ jobs:
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
       MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
       ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
+      # All exchange, market-data and research credentials stay server-side in Cloudflare.
+      ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      BITGET_API_KEY: ${{ secrets.BITGET_API_KEY }}
+      BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
+      BITGET_SECRET_KEY: ${{ secrets.BITGET_SECRET_KEY }}
       BYBIT_API_KEY: ${{ secrets.BYBIT_API_KEY }}
       BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      FINNHUB_WEBHOOK_SECRET: ${{ secrets.FINNHUB_WEBHOOK_SECRET }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
+      INFURA_API_SECRET: ${{ secrets.INFURA_API_SECRET }}
+      LIQUID_API_KEY: ${{ secrets.LIQUID_API_KEY }}
+      MT5_API_TOKEN: ${{ secrets.MT5_API_TOKEN }}
+      NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
+      QUIVER_API_KEY: ${{ secrets.QUIVER_API_KEY }}
+      # Runtime variables shown in the repository settings screenshots.
+      ALPACA_BASE_URL: ${{ vars.ALPACA_BASE_URL }}
+      ALPACA_PAPER: ${{ vars.ALPACA_PAPER }}
+      DATA_MAX_AGE_SECONDS: ${{ vars.DATA_MAX_AGE_SECONDS }}
+      DEFAULT_TIMEZONE: ${{ vars.DEFAULT_TIMEZONE }}
+      EVENT_FEED_URL: ${{ vars.EVENT_FEED_URL }}
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
+      FX_CANDLES_URL: ${{ vars.FX_CANDLES_URL }}
+      INFURA_GAS_API_URL: ${{ vars.INFURA_GAS_API_URL }}
+      MTM_INTERVAL_SECONDS: ${{ vars.MTM_INTERVAL_SECONDS }}
+      INVESTOR_MONITOR_INTERVAL_SECONDS: ${{ vars.INVESTOR_MONITOR_INTERVAL_SECONDS }}
+      RECONCILE_INTERVAL_SECONDS: ${{ vars.RECONCILE_INTERVAL_SECONDS }}
+      REQUIRE_FRESH_DATA_FOR_TRADING: ${{ vars.REQUIRE_FRESH_DATA_FOR_TRADING }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -168,8 +214,13 @@ jobs:
         working-directory: backend
         shell: bash
         run: |
-          if [ -n "$BYBIT_API_KEY" ]; then printf '%s' "$BYBIT_API_KEY" | npx wrangler pages secret put BYBIT_API_KEY --project-name=jp-bots; fi
-          if [ -n "$BYBIT_API_SECRET" ]; then printf '%s' "$BYBIT_API_SECRET" | npx wrangler pages secret put BYBIT_API_SECRET --project-name=jp-bots; fi
+          set -euo pipefail
+          for name in ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY BYBIT_API_KEY BYBIT_API_SECRET FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY MT5_API_TOKEN NEWS_API_KEY QUIVER_API_KEY; do
+            value="${!name:-}"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx wrangler pages secret put "$name" --project-name=jp-bots
+            fi
+          done
       - name: Deploy backend to Cloudflare Pages
         working-directory: backend
         run: npx wrangler pages deploy ./public --project-name=jp-bots --branch=main
