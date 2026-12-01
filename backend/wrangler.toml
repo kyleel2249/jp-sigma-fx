@@ -8,6 +8,7 @@ FIREBASE_PROJECT_ID = ""        # REQUIRED: your Firebase project id
 TRADING_MODE = "paper"          # "paper" (default, never touches an exchange) or "live"
 LIVE_TRADING_ENABLED = "false"  # must be "true" AND TRADING_MODE="live" to send real orders
 BYBIT_BASE_URL = "https://api-testnet.bybit.com"  # testnet by default; set to https://api.bybit.com for mainnet
+BYBIT_PUBLIC_BASE_URL = ""       # optional public market-data endpoint override
 MAX_CAPITAL_USD = "1000"
 MAX_LEVERAGE = "20"
 MAX_SL_PERCENT = "2"
