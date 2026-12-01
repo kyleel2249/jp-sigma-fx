@@ -101,6 +101,10 @@ fun TradeScreen(
                 val tp = tpPct.toDoubleOrNull() ?: 0.45
                 val sl = slPct.toDoubleOrNull() ?: 0.20
                 val intent = OrderIntent(activePair, activeBroker, side, selectedCapital, leverage, tp, sl)
+                if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
+                    logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+                    return@launch
+                }
                 val verdict = AppGraph.riskGuard.evaluate(intent)
                 if (!verdict.allowed) { logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
                 val result = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
@@ -203,6 +207,11 @@ fun TradeScreen(
                         tpPercent = activeTpSl?.first ?: (tpPct.toDoubleOrNull() ?: 0.45),
                         slPercent = activeTpSl?.second ?: (slPct.toDoubleOrNull() ?: 0.20)
                     )
+                    if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
+                        logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+                        isAutoRunning = false
+                        continue
+                    }
                     val verdict = AppGraph.riskGuard.evaluate(intent)
                     if (!verdict.allowed) {
                         logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
@@ -257,6 +266,7 @@ fun TradeScreen(
                         "[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format("%+.4f", pnlUsd)} USDT"
                     )
                     AppGraph.riskGuard.recordRealized(pnlUsd)
+                    if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
                     val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, executionMode)
                     logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
                     activeCycle = null
@@ -306,7 +316,7 @@ fun TradeScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • isolated demo balance" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo equity ${String.format("%.2f", TradingModeStore.demoBalanceUsd())}" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
                         if (liveOrderNotice.isNotBlank()) {
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
@@ -739,9 +749,10 @@ fun TradeScreen(
                             val dir = if (p.side == "SHORT") -1.0 else 1.0
                             val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
                             logs.add(0, "[MANUAL CLOSE] Closed ${p.symbol}")
-                            val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId)
+                            val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId, executionMode)
                             logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
                             AppGraph.riskGuard.recordRealized(p.unrealizedPnlUsd)
+                            if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(p.unrealizedPnlUsd)
                             activeStrategyId = null
                             activeTpSl = null
                             activeCycle = null
