@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestGet as health } from '../functions/api/health.js';
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
-import { onRequestPost as orders, tradingMode, placeBybitLiveOrder } from '../functions/api/orders.js';
+import { onRequestPost as orders, tradingMode, placeBybitLiveOrder, resolveBybitBaseUrl } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
 const req = (url, init) => new Request(url, init);
@@ -65,4 +65,12 @@ test('Live endpoint rejects untrusted Bybit base URLs', async () => {
   const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
   const result = await placeBybitLiveOrder(order, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'http://127.0.0.1' }, fetch, 100);
   assert.equal(result.error, 'untrusted_bybit_base_url');
+});
+
+test('Bybit endpoint resolver rejects missing, invalid and untrusted endpoints', () => {
+  assert.equal(resolveBybitBaseUrl('').error, 'bybit_base_url_not_configured');
+  assert.equal(resolveBybitBaseUrl('not a url').error, 'invalid_bybit_base_url');
+  assert.equal(resolveBybitBaseUrl('http://api.bybit.com').error, 'untrusted_bybit_base_url');
+  assert.equal(resolveBybitBaseUrl('https://evil.example').error, 'untrusted_bybit_base_url');
+  assert.equal(resolveBybitBaseUrl('https://api.bybit.com').base, 'https://api.bybit.com');
 });
