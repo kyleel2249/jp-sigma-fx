@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
-    <!-- allowBackup is off: keys in EncryptedSharedPreferences cannot be restored on another device -->
+    <!-- allowBackup is off: Android Keystore-backed API credentials remain device-bound. -->
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
