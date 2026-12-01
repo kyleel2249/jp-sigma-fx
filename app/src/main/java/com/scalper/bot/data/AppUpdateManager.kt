@@ -9,13 +9,14 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 object AppUpdateManager {
-    private const val RELEASE_API = "https://api.github.com/repos/kyleel2249/jp-sigma-fx/releases/latest"
+    private const val RELEASE_API = "https://api.github.com/repos/kyleel2249/jp-sigma-fx/releases?per_page=10"
     private const val APK_ASSET = "jp-sigma-fx.apk"
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -34,8 +35,17 @@ object AppUpdateManager {
             if (!response.isSuccessful) error("GitHub update check failed (HTTP ${response.code}).")
             response.body?.string() ?: error("GitHub returned an empty release response.")
         }
-        val release = JSONObject(releaseJson)
-        val assets = release.optJSONArray("assets") ?: error("The latest release has no APK assets.")
+        val releases = JSONArray(releaseJson)
+        var release: JSONObject? = null
+        for (i in 0 until releases.length()) {
+            val candidate = releases.optJSONObject(i) ?: continue
+            if (!candidate.optBoolean("draft", false)) {
+                release = candidate
+                if (candidate.optString("tag_name") == "latest") break
+            }
+        }
+        val selectedRelease = release ?: error("No published app release is available yet.")
+        val assets = selectedRelease.optJSONArray("assets") ?: error("The latest release has no APK assets.")
         var asset: JSONObject? = null
         for (i in 0 until assets.length()) {
             val candidate = assets.optJSONObject(i) ?: continue
