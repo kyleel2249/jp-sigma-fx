@@ -38,7 +38,10 @@ object AppUpdateManager {
         var asset: JSONObject? = null
         for (i in 0 until assets.length()) {
             val candidate = assets.optJSONObject(i) ?: continue
-            if (candidate.optString("name") == APK_ASSET) { asset = candidate; break }
+            if (candidate.optString("name") == APK_ASSET || candidate.optString("name") == "app-release.apk") {
+                asset = candidate
+                break
+            }
         }
         val apkAsset = asset ?: error("The latest release does not contain $APK_ASSET.")
         val downloadUrl = apkAsset.optString("browser_download_url")
