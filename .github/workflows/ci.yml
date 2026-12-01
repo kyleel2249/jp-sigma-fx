@@ -117,6 +117,7 @@ jobs:
       TRADING_MODE: ${{ vars.TRADING_MODE }}
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED }}
       BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
+      BYBIT_PUBLIC_BASE_URL: ${{ vars.BYBIT_PUBLIC_BASE_URL }}
       MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
       MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
@@ -149,6 +150,7 @@ jobs:
             TRADING_MODE: process.env.TRADING_MODE || 'paper',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'false',
             BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
+            BYBIT_PUBLIC_BASE_URL: process.env.BYBIT_PUBLIC_BASE_URL || '',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '20',
             MAX_SL_PERCENT: process.env.MAX_SL_PERCENT || '2',
