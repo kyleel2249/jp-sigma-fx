@@ -76,7 +76,7 @@ jobs:
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
       - name: Build debug APK
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
-      - name: Validate optional release signing credentials
+      - name: Validate release signing credentials or create installable fallback key
         id: release-signing
         shell: bash
         env:
@@ -84,28 +84,31 @@ jobs:
         run: |
           set -euo pipefail
           rm -f "$ANDROID_KEYSTORE_PATH"
-          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_STORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
-            echo "::warning::Release signing secrets are incomplete; building an unsigned release APK. Add all four ANDROID_* signing secrets to publish signed updates."
-            echo "valid=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          signing_valid=false
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_STORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
+            if printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH" 2>/dev/null && [[ -s "$ANDROID_KEYSTORE_PATH" ]] && keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_STORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "${{ runner.temp }}/jp-sigma-signing-check.csr" >/dev/null 2>&1; then
+              signing_valid=true
+              echo "Using validated persistent release signing key."
+            else
+              echo "::warning::Persistent Android signing credentials are invalid. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
+              rm -f "$ANDROID_KEYSTORE_PATH" "${{ runner.temp }}/jp-sigma-signing-check.csr"
+            fi
+          else
+            echo "::warning::Persistent Android signing secrets are incomplete. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
           fi
-          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH" 2>/dev/null || [[ ! -s "$ANDROID_KEYSTORE_PATH" ]]; then
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not a valid non-empty Base64 keystore. Building unsigned release APK."
-            rm -f "$ANDROID_KEYSTORE_PATH"
+          if [[ "$signing_valid" == true ]]; then
+            echo "valid=true" >> "$GITHUB_OUTPUT"
+          else
+            ANDROID_KEYSTORE_PATH="${{ runner.temp }}/jp-sigma-fallback-debug.jks"
+            keytool -genkeypair -v -keystore "$ANDROID_KEYSTORE_PATH" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+            echo "ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=androiddebugkey" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=android" >> "$GITHUB_ENV"
             echo "valid=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_STORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "${{ runner.temp }}/jp-sigma-signing-check.csr" >/dev/null 2>&1; then
-            echo "::warning::Keystore, store password, alias, or key password is invalid. Building unsigned release APK; replace the GitHub signing secrets to enable signed releases."
-            rm -f "$ANDROID_KEYSTORE_PATH" "${{ runner.temp }}/jp-sigma-signing-check.csr"
-            echo "valid=false" >> "$GITHUB_OUTPUT"
-            exit 0
           fi
           rm -f "${{ runner.temp }}/jp-sigma-signing-check.csr"
-          echo "valid=true" >> "$GITHUB_OUTPUT"
       - name: Build minified release APK
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ steps.release-signing.outputs.valid == 'true' && format('{0}/jp-sigma-release.jks', runner.temp) || '' }}
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
       - name: Verify APK outputs and generate checksums
         shell: bash
