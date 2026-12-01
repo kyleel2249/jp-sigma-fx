@@ -1,8 +1,0 @@
-rules_version = '2';
-service cloud.firestore {
- match /databases/{database}/documents {
-  // Deny client access until reviewed owner-scoped policies are implemented.
-  // Financial records are server-authoritative.
-  match /{document=**} { allow read, write: if false; }
- }
-}
