@@ -587,7 +587,7 @@ fun AssetsScreen(
                     VaultField(
                         value = extraText,
                         onValueChange = { extraText = it },
-                        label = if (selectedVenue == "Bitget") "Bitget Passphrase" else "MT5 Bridge Endpoint (ws://...)",
+                        label = if (selectedVenue == "Bitget") "Bitget Passphrase" else "MT5 Bridge URL (wss://...)",
                         hidden = selectedVenue == "Bitget"
                     )
                 }
