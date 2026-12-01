@@ -7,6 +7,7 @@ import com.scalper.bot.agents.HypothesisLedger
 import com.scalper.bot.agents.StrategyBook
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.SecureStore
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import java.io.File
 
@@ -23,6 +24,7 @@ object AppGraph {
 
     fun init(context: Context) {
         AuthRepository.init(context)
+        TradingModeStore.init(context)
         if (secureStore == null) secureStore = SecureStore(context)
         if (!storeAttached) {
             storeAttached = true

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.strategy.Series
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ class AgentsHub(
 ) {
     var lastReport by mutableStateOf<CycleReport?>(null)
     var running by mutableStateOf(false)
+    var opportunityMode by mutableStateOf(false)
     var status by mutableStateOf("Idle")
     val tradeReports = mutableStateListOf<TradeReport>()
     var revision by mutableIntStateOf(0)   // bumped whenever book/ledger change so the UI refreshes
@@ -77,8 +79,9 @@ class AgentsHub(
                 status = "No real candles for $symbol; cycle skipped."
                 return null
             }
-            val requireProven = ExecutionRepository.backendMode() == "live"
-            val ctx = CycleContext(symbol, broker, capitalUsd, leverage, leadAgent, book, ledger, risk, requireProven, market, label)
+            val requireProven = TradingModeStore.current() == TradingModeStore.LIVE
+            val gates = if (opportunityMode) Gates(minTradesInSample = 7, minTradesOutOfSample = 3, minPfInSample = 1.15, minPfOutOfSample = 1.05, maxDrawdownPct = 10.0, minOosToIsPfRatio = 0.50, sealedFraction = 0.25, minSealedTrades = 3, minPfSealed = 1.0, worstWindowMaxLossPct = 2.0) else Gates()
+            val ctx = CycleContext(symbol, broker, capitalUsd, leverage, leadAgent, book, ledger, risk, requireProven, market, label, gates = gates)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }
             lastReport = report
             status = "Cycle done ($label data): ${report.decision}"
@@ -100,7 +103,8 @@ class AgentsHub(
         pnlUsd: Double,
         exitReason: String,
         cycle: CycleReport?,
-        strategyId: String?
+        strategyId: String?,
+        executionMode: String = "DEMO"
     ): TradeReport {
         strategyId?.let { book.recordOutcome(it, pnlPct) }
         val changes = book.review()
@@ -110,7 +114,7 @@ class AgentsHub(
         }
         val report = TradeReporter.build(
             UUID.randomUUID().toString(), System.currentTimeMillis(), symbol, broker, side, entryPrice, exitPrice,
-            pnlPct, pnlUsd, exitReason, cycle, strategyId, book
+            pnlPct, pnlUsd, exitReason, cycle, strategyId, book, executionMode
         )
         val withReview = if (changes.isEmpty()) report else report.copy(notes = report.notes + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." })
         tradeReports.add(0, withReview)

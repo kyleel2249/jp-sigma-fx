@@ -101,6 +101,8 @@ fun AgentsScreen() {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (hub.running) "Running..." else "Run agent cycle", fontWeight = FontWeight.Bold) }
                 Text(hub.status, color = TextSecondary, fontSize = 12.sp)
+                Button(onClick = { hub.opportunityMode = !hub.opportunityMode }, colors = ButtonDefaults.buttonColors(containerColor = if (hub.opportunityMode) BearRed else SurfacePill, contentColor = TextPrimary), modifier = Modifier.fillMaxWidth()) { Text(if (hub.opportunityMode) "Opportunity mode ON • looser gates / higher risk" else "Opportunity mode OFF • standard gates") }
+                Text(if (hub.opportunityMode) "Lower research thresholds can admit more setups. Sealed 2x-cost Breaker, positive-net checks, risk guard and Live PROVEN-only gate remain enforced." else "Standard research thresholds prioritize stronger statistical evidence.", color = TextSecondary, fontSize = 10.sp)
                 Text(
                     "Uses real candles when a backend URL is configured; otherwise labelled SIMULATED candles. Nothing is ordered from this button.",
                     color = TextSecondary, fontSize = 11.sp
@@ -183,7 +185,7 @@ fun AgentsScreen() {
                 if (hub.tradeReports.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)
                 hub.tradeReports.take(30).forEach { r ->
                     val c = if (r.pnlUsd > 0) BullCyan else BearRed
-                    Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.dataMode}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.executionMode} • ${r.dataMode}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("PnL ${String.format(Locale.US, "%+.4f", r.pnlUsd)} USDT (${String.format(Locale.US, "%+.3f", r.pnlPct)}%) • ${r.strategyId ?: "no strategy"}", color = TextPrimary, fontSize = 11.sp)
                     r.notes.forEach { Text("• $it", color = TextSecondary, fontSize = 11.sp) }
                     r.panel.forEach { Text("▫ $it", color = TextSecondary, fontSize = 10.sp) }

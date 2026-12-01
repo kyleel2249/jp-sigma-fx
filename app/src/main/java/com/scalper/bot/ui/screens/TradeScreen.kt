@@ -24,6 +24,7 @@ import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.engine.*
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.ui.theme.*
@@ -42,6 +43,7 @@ fun TradeScreen(
     val weekendNow = remember { AutonomousTradeEngine.isWeekend(LocalDate.now()) }
 
     var topMode by remember { mutableStateOf("Perps") }
+    var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
     var isAutoRunning by remember { mutableStateOf(false) }
     var capitalInput by remember { mutableStateOf("1") }
     val selectedCapital = remember(capitalInput) {
@@ -98,14 +100,16 @@ fun TradeScreen(
             }
 
             if (activePosition == null) {
-                val picked = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
+                val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
+                val picked = pickedCandidate?.let { candidate -> MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { candidate.copy(price = it) } }
                 if (picked != null) {
                     // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
                     val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, selectedCapital, leverage, selectedBot.botName)
                     var strategySide: String? = null
                     var proceed = true
                     if (cycle == null) {
-                        logs.add(0, "[AGENTS] No real candles for ${picked.symbol} (simulation or MT5): strategy gate bypassed, simulation only.")
+                        logs.add(0, "[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Demo requires live market data.")
+                        proceed = false
                     } else {
                         cycle.phases.asReversed().forEach { logs.add(0, "[${it.role.label.uppercase()}] ${it.text}") }
                         if (cycle.decision == CycleDecision.TRADE) {
@@ -163,7 +167,7 @@ fun TradeScreen(
                         activeCycle = null
                         isAutoRunning = false
                     } else {
-                        val exec = ExecutionRepository.placeOrder(intent)
+                        val exec = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
                         if (!exec.accepted) {
                             logs.add(0, "[ORDER REJECTED] ${exec.message}")
                             activeStrategyId = null
@@ -181,7 +185,7 @@ fun TradeScreen(
                     }
                     }
                 } else {
-                    logs.add(0, "[SCAN] No favorable pair met all filters; re-scanning...")
+                    logs.add(0, "[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
                 }
             } else {
                 val pos = activePosition!!
@@ -190,9 +194,10 @@ fun TradeScreen(
                     val raw = (live / pos.entryPrice - 1.0) * 100.0
                     if (pos.side == "SHORT") -raw else raw
                 } else {
-                    Random.nextDouble(-0.18, 0.55) // simulation fallback when no live price is available
+                    0.0 // Never fabricate a price move when the broker feed is unavailable.
                 }
-                val nextPrice = live ?: (pos.entryPrice * (1.0 + deltaPct / 100.0))
+                if (live == null) logs.add(0, "[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
+                val nextPrice = live ?: pos.currentPrice
                 val pnlUsd = pos.allocatedCapitalUsd * (deltaPct / 100.0) * leverage
 
                 val hitTp = deltaPct >= (activeTpSl?.first ?: (tpPct.toDoubleOrNull() ?: 0.45))
@@ -205,7 +210,7 @@ fun TradeScreen(
                         "[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format("%+.4f", pnlUsd)} USDT"
                     )
                     AppGraph.riskGuard.recordRealized(pnlUsd)
-                    val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId)
+                    val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, executionMode)
                     logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
                     activeCycle = null
                     activeStrategyId = null
@@ -249,6 +254,28 @@ fun TradeScreen(
             .padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • isolated demo balance" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(TradingModeStore.DEMO, TradingModeStore.LIVE).forEach { mode ->
+                            val selected = executionMode == mode
+                            Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable {
+                                executionMode = mode
+                                TradingModeStore.set(mode)
+                                logs.add(0, "[ACCOUNT] Switched to ${mode.uppercase()} mode. Existing Live server settings were not changed.")
+                            }) {
+                                Text(mode.uppercase(), color = if (selected) BgBlack else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),

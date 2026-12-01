@@ -14,7 +14,9 @@ test('health reports paper mode by default and never leaks secrets', async () =>
   assert.equal(JSON.stringify(j).includes('topsecret'), false);
 });
 
-test('live mode requires BOTH flags', () => {
+test('Demo remains independent while Live requires BOTH server flags', () => {
+  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'demo'), 'demo');
+  assert.equal(tradingMode({ TRADING_MODE: 'paper', LIVE_TRADING_ENABLED: 'false' }, 'live'), 'paper');
   assert.equal(tradingMode({ TRADING_MODE: 'live' }), 'paper');
   assert.equal(tradingMode({ LIVE_TRADING_ENABLED: 'true' }), 'paper');
   assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }), 'live');
