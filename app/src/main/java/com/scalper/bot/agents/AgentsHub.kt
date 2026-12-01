@@ -100,7 +100,8 @@ class AgentsHub(
         pnlUsd: Double,
         exitReason: String,
         cycle: CycleReport?,
-        strategyId: String?
+        strategyId: String?,
+        executionMode: String = "DEMO"
     ): TradeReport {
         strategyId?.let { book.recordOutcome(it, pnlPct) }
         val changes = book.review()
@@ -110,7 +111,7 @@ class AgentsHub(
         }
         val report = TradeReporter.build(
             UUID.randomUUID().toString(), System.currentTimeMillis(), symbol, broker, side, entryPrice, exitPrice,
-            pnlPct, pnlUsd, exitReason, cycle, strategyId, book
+            pnlPct, pnlUsd, exitReason, cycle, strategyId, book, executionMode
         )
         val withReview = if (changes.isEmpty()) report else report.copy(notes = report.notes + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." })
         tradeReports.add(0, withReview)
