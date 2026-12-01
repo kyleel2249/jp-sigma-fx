@@ -61,6 +61,9 @@ export async function onRequestPost({ request, env }) {
 
   const requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : undefined;
   const mode = tradingMode(env, requestedMode);
+  if (requestedMode === 'live' && mode !== 'live') {
+    return json({ ok: false, mode: 'live', error: 'live_execution_not_enabled', message: 'Live mode is not enabled by the server. Demo remains available.' }, 403, cors);
+  }
   if (mode === 'demo' || mode === 'paper') {
     log('order_paper', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side });
     return json({
