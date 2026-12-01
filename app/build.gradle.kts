@@ -28,7 +28,7 @@ android {
     }
 
     signingConfigs {
-        val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+        val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { file(it).isFile }
         if (!releaseKeystorePath.isNullOrBlank()) {
             create("release") {
                 storeFile = file(releaseKeystorePath)
@@ -41,7 +41,7 @@ android {
 
     buildTypes {
         release {
-            if (!System.getenv("ANDROID_KEYSTORE_PATH").isNullOrBlank()) {
+            if (System.getenv("ANDROID_KEYSTORE_PATH")?.let { file(it).isFile } == true) {
                 signingConfig = signingConfigs.getByName("release")
             }
             isMinifyEnabled = true
