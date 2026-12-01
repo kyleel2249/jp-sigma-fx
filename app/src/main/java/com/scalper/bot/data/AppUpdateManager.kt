@@ -41,7 +41,7 @@ object AppUpdateManager {
             val candidate = releases.optJSONObject(i) ?: continue
             if (!candidate.optBoolean("draft", false)) {
                 release = candidate
-                if (candidate.optString("tag_name") == "latest") break
+                break
             }
         }
         val selectedRelease = release ?: error("No published app release is available yet.")
