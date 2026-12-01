@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,6 +23,10 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
+import com.scalper.bot.data.AppUpdateManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.scalper.bot.ui.theme.*
 
 private data class AssetHolding(
@@ -48,6 +53,10 @@ fun AssetsScreen(
     var showApiSheet by remember { mutableStateOf(false) }
     var activeModalAction by remember { mutableStateOf<String?>(null) }
     var amountInput by remember { mutableStateOf("10.00") }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateInProgress by remember { mutableStateOf(false) }
+    val appContext = LocalContext.current
+    val updateScope = rememberCoroutineScope()
 
     val holdings = remember {
         mutableStateListOf(
@@ -423,6 +432,55 @@ fun AssetsScreen(
             }
         }
 
+        item {
+            Surface(color = CardDark, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = BullCyan)
+                        Spacer(Modifier.width(8.dp))
+                        Text("App updates", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        "Check GitHub for the latest signed JP SIGMA FX release, verify its SHA-256 digest, then open Android's installer.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Button(
+                        enabled = !updateInProgress,
+                        onClick = {
+                            if (!AppUpdateManager.requestInstallPermission(appContext)) {
+                                updateStatus = "Allow Scalper Bot to install unknown apps in Android settings, return here, then tap Update App again."
+                            } else {
+                                updateScope.launch {
+                                    updateInProgress = true
+                                    updateStatus = "Checking for the latest release…"
+                                    try {
+                                        val apk = withContext(Dispatchers.IO) { AppUpdateManager.downloadLatest(appContext) }
+                                        updateStatus = "Update downloaded and integrity-checked. Opening Android installer…"
+                                        AppUpdateManager.install(appContext, apk)
+                                    } catch (e: Exception) {
+                                        updateStatus = e.message ?: "Update failed. Please try again later."
+                                    } finally {
+                                        updateInProgress = false
+                                    }
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (updateInProgress) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BgBlack)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text(if (updateInProgress) "Checking…" else "Update App", fontWeight = FontWeight.Bold)
+                    }
+                    updateStatus?.let { Text(it, color = TextSecondary, fontSize = 11.sp) }
+                }
+            }
+        }
+
         item { Spacer(Modifier.height(16.dp)) }
     }
 
@@ -529,7 +587,7 @@ fun AssetsScreen(
                     VaultField(
                         value = extraText,
                         onValueChange = { extraText = it },
-                        label = if (selectedVenue == "Bitget") "Bitget Passphrase" else "MT5 Bridge Endpoint (ws://...)",
+                        label = if (selectedVenue == "Bitget") "Bitget Passphrase" else "MT5 Bridge URL (wss://...)",
                         hidden = selectedVenue == "Bitget"
                     )
                 }
@@ -539,9 +597,9 @@ fun AssetsScreen(
                         val store = AppGraph.secureStore
                         val ok = store?.save(selectedVenue, keyText, secretText, extraText) ?: false
                         savedNotice = when {
-                            ok -> "$selectedVenue credentials encrypted and saved on this device (${store?.maskedKey(selectedVenue)})."
-                            store == null || !store.isAvailable -> "Secure storage is unavailable on this device; nothing was saved."
-                            else -> "Enter both the key and the secret to save."
+                            ok -> "$selectedVenue credentials saved and verified in Android Keystore (${store?.maskedKey(selectedVenue)})."
+                            store == null -> "Secure vault is not initialized. Close and reopen the app, then try again."
+                            else -> store.lastError ?: "Credentials could not be saved. Please check the required fields and try again."
                         }
                         if (ok) { keyText = ""; secretText = ""; extraText = "" }
                     },
@@ -552,8 +610,22 @@ fun AssetsScreen(
                     Text("Save Credentials", fontWeight = FontWeight.Bold)
                 }
 
+                val store = AppGraph.secureStore
+                if (store?.has(selectedVenue) == true) {
+                    Text(
+                        "Saved on this device: ${store.maskedKey(selectedVenue)}",
+                        color = BullCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 savedNotice?.let {
-                    Text(it, color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        it,
+                        color = if (it.contains("saved and verified")) BullCyan else BearRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 Spacer(Modifier.height(24.dp))

@@ -18,8 +18,8 @@ android {
         applicationId = "com.scalper.bot"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 2
+        versionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.1.0"
 
         // Cloudflare Pages origin that hosts /api/* (e.g. https://bots.example.com).
         // Set with -PBACKEND_BASE_URL=... or in ~/.gradle/gradle.properties. Empty = simulation mode.
@@ -27,8 +27,23 @@ android {
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendUrl\"")
     }
 
+    signingConfigs {
+        val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { file(it).isFile }
+        if (!releaseKeystorePath.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("ANDROID_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (System.getenv("ANDROID_KEYSTORE_PATH")?.let { file(it).isFile } == true) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -71,7 +86,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
     // Firebase (client SDKs; initialised only when google-services.json is present)
