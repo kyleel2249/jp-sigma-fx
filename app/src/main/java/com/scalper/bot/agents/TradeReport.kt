@@ -18,7 +18,8 @@ data class TradeReport(
     val dataMode: String,          // REAL | SIMULATED | NO_STRATEGY
     val panel: List<String>,       // what each independent analyst said at entry
     val expectedPf: Double?,       // sealed/design profit factor the strategy was approved with
-    val notes: List<String>
+    val notes: List<String>,
+    val executionMode: String = "DEMO" // DEMO and LIVE are separate account ledgers
 )
 
 object TradeReporter {
@@ -37,7 +38,8 @@ object TradeReporter {
         exitReason: String,
         cycle: CycleReport?,
         strategyId: String?,
-        book: StrategyBook
+        book: StrategyBook,
+        executionMode: String = "DEMO"
     ): TradeReport {
         val notes = mutableListOf<String>()
         val won = pnlUsd > 0.0
@@ -59,6 +61,6 @@ object TradeReporter {
             cycle == null -> "NO_STRATEGY"
             else -> cycle.dataLabel
         }
-        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes)
+        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase())
     }
 }
