@@ -10,6 +10,34 @@ export function tradingMode(env, requestedMode) {
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
 
+/** Firebase UIDs permitted to place Live orders (comma-separated LIVE_TRADING_UIDS). */
+export function liveTradingUids(env) {
+  return String(env.LIVE_TRADING_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * Decides how an order is executed. Live is never inferred: it must be requested explicitly, both server
+ * flags must be set, AND the authenticated user must be on the owner allowlist (fail closed when empty).
+ * Any other authenticated user could otherwise trade with the server-held exchange keys.
+ */
+export function resolveExecution(env, requestedMode, uid) {
+  if (requestedMode === 'demo') return { mode: 'demo' };
+  if (requestedMode !== 'live') return { mode: 'paper' };
+  if (tradingMode(env, 'live') !== 'live') {
+    return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server. Demo remains available.' };
+  }
+  const allowed = liveTradingUids(env);
+  if (!allowed.includes(uid)) {
+    return {
+      mode: 'live', denied: 'live_not_authorized_for_user', status: 403,
+      message: allowed.length
+        ? 'This account is not authorized for Live trading.'
+        : 'Live trading owner allowlist (LIVE_TRADING_UIDS) is not configured, so Live orders are rejected.',
+    };
+  }
+  return { mode: 'live' };
+}
+
 export function resolveBybitBaseUrl(value) {
   if (!value) return { ok: false, error: 'bybit_base_url_not_configured' };
   let parsed;
@@ -20,25 +48,90 @@ export function resolveBybitBaseUrl(value) {
   return { ok: true, base: parsed.origin };
 }
 
+function decimalsOf(step) {
+  const s = String(step).toLowerCase();
+  if (s.includes('e-')) return Number(s.split('e-')[1]);
+  const dot = s.indexOf('.');
+  return dot === -1 ? 0 : s.length - dot - 1;
+}
+
+/** Rounds a quantity DOWN to the exchange's quantity step. */
+export function floorToStep(value, step) {
+  if (!(value > 0) || !(step > 0)) return 0;
+  const units = Math.floor(value / step + 1e-9);
+  return Number((units * step).toFixed(decimalsOf(step)));
+}
+
+/** Rounds a price to the nearest tick. */
+export function roundToTick(value, tick) {
+  if (!(value > 0) || !(tick > 0)) return 0;
+  return Number((Math.round(value / tick) * tick).toFixed(decimalsOf(tick)));
+}
+
+/** Reads Bybit v5 linear contract rules (tick size, quantity step, limits). Returns null unless the contract is trading. */
+export async function fetchBybitInstrument(base, symbol, fetchImpl = fetch) {
+  const res = await fetchImpl(`${base}/v5/market/instruments-info?category=linear&symbol=${encodeURIComponent(symbol)}`);
+  const data = await res.json().catch(() => null);
+  const item = data?.retCode === 0 && Array.isArray(data.result?.list)
+    ? data.result.list.find((i) => i.symbol === symbol) : null;
+  if (!res.ok || !item || item.status !== 'Trading') return null;
+  return item;
+}
+
 export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return { ok: false, status: 503, error: 'bybit_credentials_not_configured' };
   const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
   if (!endpoint.ok) return { ok: false, status: 503, error: endpoint.error };
   const base = endpoint.base;
-  // Market order sized from capital*leverage notional / last price; TP/SL attached as price triggers.
-  if (!(price > 0)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
-  const qty = ((order.capitalUsd * order.leverage) / price).toFixed(4);
+  if (!(price > 0) || !Number.isFinite(price)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
+
+  // Size and price from the exchange's own contract rules; a fixed 4-decimal format is rejected by the exchange
+  // for most symbols and collapses to 0 for low-priced ones.
+  const instrument = await fetchBybitInstrument(base, order.symbol, fetchImpl);
+  if (!instrument) return { ok: false, status: 422, error: 'bybit_contract_unavailable_or_not_trading' };
+  const tick = Number(instrument.priceFilter?.tickSize);
+  const step = Number(instrument.lotSizeFilter?.qtyStep);
+  const minQty = Number(instrument.lotSizeFilter?.minOrderQty);
+  const maxMarketQty = Number(instrument.lotSizeFilter?.maxMktOrderQty);
+  const minNotional = Number(instrument.lotSizeFilter?.minNotionalValue);
+  const maxLeverage = Number(instrument.leverageFilter?.maxLeverage);
+  if (!(tick > 0) || !(step > 0)) return { ok: false, status: 422, error: 'bybit_contract_size_rules_invalid' };
+  if (Number.isFinite(maxLeverage) && maxLeverage > 0 && order.leverage > maxLeverage) {
+    return { ok: false, status: 422, error: 'bybit_contract_leverage_limit_exceeded' };
+  }
+  const qtyValue = floorToStep((order.capitalUsd * order.leverage) / price, step);
+  if (!(qtyValue > 0) || (Number.isFinite(minQty) && minQty > 0 && qtyValue < minQty) ||
+      (Number.isFinite(maxMarketQty) && maxMarketQty > 0 && qtyValue > maxMarketQty) ||
+      (Number.isFinite(minNotional) && minNotional > 0 && qtyValue * price < minNotional)) {
+    return { ok: false, status: 422, error: 'bybit_order_size_outside_contract_limits' };
+  }
   const isLong = order.side === 'LONG';
-  const tp = (price * (1 + (isLong ? 1 : -1) * (order.tpPercent / 100))).toFixed(4);
-  const sl = (price * (1 + (isLong ? -1 : 1) * (order.slPercent / 100))).toFixed(4);
+  const tpValue = roundToTick(price * (1 + (isLong ? 1 : -1) * (order.tpPercent / 100)), tick);
+  const slValue = roundToTick(price * (1 + (isLong ? -1 : 1) * (order.slPercent / 100)), tick);
+  const exitsOnCorrectSide = isLong ? (tpValue > price && slValue > 0 && slValue < price) : (tpValue > 0 && tpValue < price && slValue > price);
+  if (!exitsOnCorrectSide) return { ok: false, status: 422, error: 'bybit_tp_sl_below_tick_resolution' };
+
+  // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
+  // retCode 110043 means the leverage already has the requested value.
+  const leverageBody = JSON.stringify({
+    category: 'linear', symbol: order.symbol,
+    buyLeverage: String(order.leverage), sellLeverage: String(order.leverage),
+  });
+  const leverageHeaders = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: leverageBody });
+  const leverageResponse = await fetchImpl(`${base}/v5/position/set-leverage`, { method: 'POST', headers: leverageHeaders, body: leverageBody });
+  const leverageData = await leverageResponse.json().catch(() => null);
+  if (!leverageData || (leverageData.retCode !== 0 && leverageData.retCode !== 110043)) {
+    return { ok: false, status: 502, error: `bybit_leverage_rejected:${leverageData?.retCode ?? leverageResponse.status}` };
+  }
+
   const body = JSON.stringify({
     category: 'linear',
     symbol: order.symbol,
     side: isLong ? 'Buy' : 'Sell',
     orderType: 'Market',
-    qty,
-    takeProfit: tp,
-    stopLoss: sl,
+    qty: qtyValue.toFixed(decimalsOf(step)),
+    takeProfit: tpValue.toFixed(decimalsOf(tick)),
+    stopLoss: slValue.toFixed(decimalsOf(tick)),
     orderLinkId: order.clientOrderId, // exchange-side idempotency key
   });
   const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body });
@@ -165,10 +258,12 @@ export async function onRequestPost({ request, env }) {
   }
 
   const requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : undefined;
-  const mode = tradingMode(env, requestedMode);
-  if (requestedMode === 'live' && mode !== 'live') {
-    return json({ ok: false, mode: 'live', error: 'live_execution_not_enabled', message: 'Live mode is not enabled by the server. Demo remains available.' }, 403, cors);
+  const decision = resolveExecution(env, requestedMode, auth.uid);
+  if (decision.denied) {
+    log('order_live_denied', { uid: auth.uid, reason: decision.denied });
+    return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
+  const mode = decision.mode;
   if (mode === 'demo' || mode === 'paper') {
     log('order_paper', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side });
     return json({
