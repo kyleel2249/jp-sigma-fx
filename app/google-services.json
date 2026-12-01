@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "758979864077",
+    "project_id": "com-scalper-bot",
+    "storage_bucket": "com-scalper-bot.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:758979864077:android:193ab6a67a92db33b65744",
+        "android_client_info": {
+          "package_name": "com.scalper.bot"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCSr7ONJRoWBwSp885GcQ45g1dXznMsqnU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
