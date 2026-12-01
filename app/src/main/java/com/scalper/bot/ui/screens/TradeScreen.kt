@@ -319,7 +319,7 @@ fun TradeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(TradingModeStore.DEMO, TradingModeStore.LIVE).forEach { mode ->
                             val selected = executionMode == mode
-                            val canSwitch = activePosition == null && liveOrderNotice.isBlank() && !submittingManual
+                            val canSwitch = activePosition == null && liveOrderNotice.isBlank() && !submittingManual && !isAutoRunning
                             Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
                                 executionMode = mode
                                 TradingModeStore.set(mode)
