@@ -71,11 +71,41 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
 
   const path = '/api/v2/mix/order/place-order';
   const leveragePath = '/api/v2/mix/account/set-leverage';
-  const size = ((order.capitalUsd * order.leverage) / price).toFixed(6);
-  if (!(Number(size) > 0)) return { ok: false, status: 422, error: 'order_size_below_supported_precision' };
+  const contractsUrl = `${endpoint.base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${encodeURIComponent(order.symbol)}`;
+  const contractsResponse = await fetchImpl(contractsUrl);
+  const contractsData = await contractsResponse.json().catch(() => null);
+  const contract = contractsData?.code === '00000' && Array.isArray(contractsData.data)
+    ? contractsData.data.find((item) => item.symbol === order.symbol) : null;
+  if (!contractsResponse.ok || !contract || contract.symbolStatus !== 'normal') {
+    return { ok: false, status: 422, error: 'bitget_contract_unavailable_or_not_trading' };
+  }
+  const maxLeverage = Number(contract.maxLever);
+  if (Number.isFinite(maxLeverage) && maxLeverage > 0 && order.leverage > maxLeverage) {
+    return { ok: false, status: 422, error: 'bitget_contract_leverage_limit_exceeded' };
+  }
+  const rawSize = (order.capitalUsd * order.leverage) / price;
+  const multiplier = Number(contract.sizeMultiplier);
+  const volumePlace = Number(contract.volumePlace);
+  if (!(rawSize > 0) || !(multiplier > 0) || !Number.isInteger(volumePlace) || volumePlace < 0 || volumePlace > 12) {
+    return { ok: false, status: 422, error: 'bitget_contract_size_rules_invalid' };
+  }
+  const roundedSize = Math.floor((rawSize + Number.EPSILON) / multiplier) * multiplier;
+  const size = roundedSize.toFixed(volumePlace);
+  const minSize = Number(contract.minTradeNum);
+  const maxMarketSize = Number(contract.maxMarketOrderQty);
+  const minNotional = Number(contract.minTradeUSDT);
+  if (!(roundedSize > 0) || (Number.isFinite(minSize) && roundedSize < minSize) ||
+      (Number.isFinite(maxMarketSize) && maxMarketSize > 0 && roundedSize > maxMarketSize) ||
+      (Number.isFinite(minNotional) && minNotional > 0 && roundedSize * price < minNotional)) {
+    return { ok: false, status: 422, error: 'bitget_order_size_outside_contract_limits' };
+  }
   const isLong = order.side === 'LONG';
-  const takeProfit = (price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100)).toFixed(8);
-  const stopLoss = (price * (1 + (isLong ? -1 : 1) * order.slPercent / 100)).toFixed(8);
+  const pricePlace = Number(contract.pricePlace);
+  if (!Number.isInteger(pricePlace) || pricePlace < 0 || pricePlace > 12) {
+    return { ok: false, status: 422, error: 'bitget_contract_price_rules_invalid' };
+  }
+  const takeProfit = (price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100)).toFixed(pricePlace);
+  const stopLoss = (price * (1 + (isLong ? -1 : 1) * order.slPercent / 100)).toFixed(pricePlace);
   const credentials = { apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE };
 
   // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
