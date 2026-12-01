@@ -16,6 +16,18 @@ object TradingModeStore {
 
     fun current(): String = prefs?.getString("mode", DEMO)?.takeIf { it == DEMO || it == LIVE } ?: DEMO
 
+    fun pendingLiveOrder(): String? = prefs?.getString("pending_live_order", null)
+
+    fun setPendingLiveOrder(orderSummary: String) {
+        require(orderSummary.isNotBlank())
+        prefs?.edit()?.putString("pending_live_order", orderSummary)?.apply()
+    }
+
+    /** Clear only after the user has reconciled the order/position in the broker terminal. */
+    fun clearPendingLiveOrder() {
+        prefs?.edit()?.remove("pending_live_order")?.apply()
+    }
+
     fun set(mode: String) {
         require(mode == DEMO || mode == LIVE) { "Unsupported execution mode" }
         prefs?.edit()?.putString("mode", mode)?.apply()
