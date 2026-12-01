@@ -42,9 +42,9 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
       - name: Android unit tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: ./gradlew --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
       - name: Build debug APK
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: ./gradlew --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
       - name: Prepare persistent release signing key
         if: env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_STORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != ''
         shell: bash
@@ -56,7 +56,7 @@ jobs:
       - name: Build minified release APK
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/jp-sigma-release.jks
-        run: ./gradlew --no-daemon :app:assembleRelease
+        run: ./gradlew --no-daemon -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
       - name: Verify APK outputs and generate checksums
         shell: bash
         run: |
