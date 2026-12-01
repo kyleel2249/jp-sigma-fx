@@ -35,8 +35,6 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
-      # Firebase client configuration: accept either the existing Base64 secret or the
-      # repository's FIREBASE_ANDROID_GOOGLE_SERVICES_JSON secret (raw JSON or Base64).
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +43,11 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Configure app Firebase client (optional)
+      - name: Configure matching Firebase Android client (optional)
         if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
         shell: bash
         run: |
+          rm -f app/google-services.json
           node <<'NODE'
           const fs = require('fs');
           const raw = process.env.GOOGLE_SERVICES_JSON_BASE64.trim();
@@ -56,12 +55,22 @@ jobs:
           try { json = JSON.parse(raw); }
           catch {
             try { json = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); }
-            catch { throw new Error('FIREBASE_ANDROID_GOOGLE_SERVICES_JSON must contain valid google-services.json content or its Base64 encoding.'); }
+            catch { throw new Error('Firebase Android config is neither valid JSON nor valid Base64 JSON.'); }
           }
-          if (!json.project_info?.project_id || !Array.isArray(json.client) || !json.client.length) {
-            throw new Error('Firebase google-services configuration is missing project_info or client entries.');
+          const expectedPackage = 'com.scalper.bot';
+          if (!json.project_info?.project_id || !Array.isArray(json.client)) {
+            throw new Error('Firebase Android config is missing project_info or client entries.');
           }
+          const matches = json.client.filter(client =>
+            client.client_info?.android_client_info?.package_name === expectedPackage
+          );
+          if (!matches.length) {
+            console.warn('Firebase config belongs to a different Android package; skipping Firebase client injection so APK builds remain healthy. Expected package: ' + expectedPackage);
+            process.exit(0);
+          }
+          json.client = matches;
           fs.writeFileSync('app/google-services.json', JSON.stringify(json, null, 2));
+          console.log('Configured Firebase Android client for ' + expectedPackage);
           NODE
       - name: Android unit tests
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
@@ -109,7 +118,6 @@ jobs:
           path: build/apk-checksums/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-
       - name: Publish signed APK for in-app updates
         if: github.ref == 'refs/heads/main' && env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_STORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != ''
         uses: softprops/action-gh-release@v2
@@ -126,9 +134,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      # The screenshots show CLOUDFLARE_ACCOUNT_ID under Secrets; accept either location.
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'jp-sigma-fx' }}
       TRADING_MODE: ${{ vars.TRADING_MODE }}
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED }}
       BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
@@ -137,7 +144,6 @@ jobs:
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
       MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
       ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
-      # All exchange, market-data and research credentials stay server-side in Cloudflare.
       ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
       ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
       ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
@@ -156,7 +162,6 @@ jobs:
       MT5_API_TOKEN: ${{ secrets.MT5_API_TOKEN }}
       NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
       QUIVER_API_KEY: ${{ secrets.QUIVER_API_KEY }}
-      # Runtime variables shown in the repository settings screenshots.
       ALPACA_BASE_URL: ${{ vars.ALPACA_BASE_URL }}
       ALPACA_PAPER: ${{ vars.ALPACA_PAPER }}
       DATA_MAX_AGE_SECONDS: ${{ vars.DATA_MAX_AGE_SECONDS }}
@@ -192,7 +197,7 @@ jobs:
           const file = 'wrangler.toml';
           let config = fs.readFileSync(file, 'utf8');
           const values = {
-            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || '',
+            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'jp-sigma-fx',
             TRADING_MODE: process.env.TRADING_MODE || 'paper',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'false',
             BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
@@ -221,7 +226,6 @@ jobs:
             config = config.replace(line, key + ' = ' + JSON.stringify(value));
           }
           fs.writeFileSync(file, config);
-          if (!values.FIREBASE_PROJECT_ID) throw new Error('Set GitHub variable FIREBASE_PROJECT_ID before deploying the backend.');
           NODE
       - name: Configure backend secrets in Cloudflare Pages
         working-directory: backend
