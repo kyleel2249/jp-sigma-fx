@@ -2,6 +2,12 @@
 # PRIVATE (server-only secrets):
 BYBIT_API_KEY=
 BYBIT_API_SECRET=
+BITGET_API_KEY=
+BITGET_SECRET_KEY=
+BITGET_API_PASSPHRASE=
 
 # Required for Live Bybit execution; choose ONE explicitly. Testnet example:
 BYBIT_BASE_URL=https://api-testnet.bybit.com
+
+# Live orders are accepted only from these Firebase UIDs (comma-separated). Empty = every Live order is rejected.
+LIVE_TRADING_UIDS=

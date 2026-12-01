@@ -1,20 +1,12 @@
 {
   "name": "jp-sigma-fx",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "private": true,
-  "workspaces": [
-    "apps/*",
-    "services/*",
-    "packages/*"
-  ],
+  "description": "Scalper Bot Android app (Kotlin/Compose) with a Cloudflare Pages Functions backend and Firebase rules",
   "scripts": {
-    "dev:mobile": "npm --workspace @jpsigma/mobile run start",
-    "android": "npm --workspace @jpsigma/mobile run android",
-    "dev:api": "npm --workspace @jpsigma/api run dev",
-    "build": "npm run build --workspace @jpsigma/api && npm run typecheck",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
-    "migrate": "npm --workspace @jpsigma/api run migrate"
+    "test": "npm --prefix backend test",
+    "test:rules": "npm --prefix firebase/rules-test test",
+    "dev:api": "npm --prefix backend run dev"
   },
   "engines": {
     "node": ">=20.18.0",
