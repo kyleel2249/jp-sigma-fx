@@ -86,26 +86,30 @@ test('Bitget live order sets leverage then submits market order with exchange TP
   const calls = [];
   const fake = async (url, init) => {
     calls.push({ url, init });
-    return new Response(JSON.stringify(calls.length === 1
-      ? { code: '00000', data: 'success' }
-      : { code: '00000', data: { orderId: 'bg-123', clientOid: order.clientOrderId } }), { status: 200 });
+    const payload = calls.length === 1
+      ? { code: '00000', data: [{ symbol: 'BTCUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', minTradeNum: '0.001', maxMarketOrderQty: '100', minTradeUSDT: '5', pricePlace: '1' }] }
+      : calls.length === 2
+        ? { code: '00000', data: 'success' }
+        : { code: '00000', data: { orderId: 'bg-123', clientOid: order.clientOrderId } };
+    return new Response(JSON.stringify(payload), { status: 200 });
   };
   const env = { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
   const result = await placeBitgetLiveOrder(order, env, fake, 100);
   assert.equal(result.ok, true);
   assert.equal(result.exchangeOrderId, 'bg-123');
-  assert.equal(calls.length, 2);
-  assert.ok(calls[0].url.endsWith('/api/v2/mix/account/set-leverage'));
-  const body = JSON.parse(calls[1].init.body);
+  assert.equal(calls.length, 3);
+  assert.ok(calls[0].url.includes('/api/v2/mix/market/contracts?'));
+  assert.ok(calls[1].url.endsWith('/api/v2/mix/account/set-leverage'));
+  const body = JSON.parse(calls[2].init.body);
   assert.equal(body.productType, 'USDT-FUTURES');
   assert.equal(body.side, 'sell');
   assert.equal(body.tradeSide, 'open');
   assert.equal(body.orderType, 'market');
   assert.equal(body.clientOid, order.clientOrderId);
-  assert.equal(body.size, '0.500000');
+  assert.equal(body.size, '0.500');
   assert.ok(Number(body.presetTakeProfitPrice) < 100);
   assert.ok(Number(body.presetStopLossPrice) > 100);
-  assert.ok(calls[1].init.headers['ACCESS-SIGN']);
+  assert.ok(calls[2].init.headers['ACCESS-SIGN']);
 });
 
 test('Bitget refuses an untrusted API host', async () => {
