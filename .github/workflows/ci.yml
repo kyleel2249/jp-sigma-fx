@@ -23,11 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: backend/package-lock.json
       - name: Backend unit tests
         working-directory: backend
-        run: npm ci && npm test
+        run: npm test
 
   android:
     runs-on: ubuntu-latest
@@ -44,7 +42,7 @@ jobs:
         run: ./gradlew --no-daemon :app:assembleDebug
       - name: Build minified release APK
         run: ./gradlew --no-daemon :app:assembleRelease
-      - name: Verify APK outputs
+      - name: Verify APK outputs and generate checksums
         shell: bash
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
