@@ -344,7 +344,9 @@ object AutoTradeController {
             strategies5m.direction == intelligenceDecision.direction &&
             strategies5m.confidence >= 60 && strategies15m.confidence >= 60 &&
             strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
-            strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction }
+            strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
+            strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
+            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
         if (!strategyAligned) {
             log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
                 "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, SMC=${intelligence5m.direction}. " +
