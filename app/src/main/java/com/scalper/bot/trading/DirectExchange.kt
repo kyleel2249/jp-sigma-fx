@@ -14,32 +14,6 @@ import javax.net.ssl.SSLHandshakeException
 /** Transport seam so the direct clients can be tested without a network. */
 interface DirectHttp {
     suspend fun send(method: String, url: String, headers: Map<String, String>, body: String?): HttpResult
-    /** Tightens an existing exchange-side stop without touching take-profit. Caller must verify monotonicity. */
-    suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
-        if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
-        val long = position.side == "LONG"
-        if (long && stopPrice >= position.entryPrice * 1.5 || !long && stopPrice <= position.entryPrice * 0.5) return false
-        if (exchange.equals("bybit", true)) {
-            val body = JSONObject().put("category", "linear").put("symbol", position.symbol)
-                .put("tpslMode", "Full").put("positionIdx", 0).put("stopLoss", stopPrice.toString())
-                .put("slTriggerBy", "MarkPrice").toString()
-            return when (val r = call("POST", "$BYBIT/v5/position/trading-stop", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
-                is Reply.Got -> json(r.r.body)?.optInt("retCode", -1) == 0
-                is Reply.Failed -> false
-            }
-        }
-        if (!exchange.equals("bitget", true) || c.extra.isBlank()) return false
-        val path = "/api/v2/mix/position/set-stop-loss"
-        val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", position.symbol)
-            .put("marginCoin", "USDT").put("holdSide", if (long) "long" else "short")
-            .put("stopLoss", stopPrice.toString()).put("stopLossTriggerType", "mark_price")
-            .put("stopLossExecutePrice", "0").toString()
-        return when (val r = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
-            is Reply.Got -> json(r.r.body)?.optString("code") == "00000"
-            is Reply.Failed -> false
-        }
-    }
-
 }
 
 object DefaultDirectHttp : DirectHttp {
@@ -299,5 +273,31 @@ class DirectExchange(
         val path = "/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT"
         val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
         return if (reply is Reply.Got && reply.r.code == 200) ExchangePositions.fromBitget(reply.r.body) else null
+    }
+
+    /** Tightens an existing exchange-side stop without touching take-profit. Caller must verify monotonicity. */
+    suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
+        if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
+        val long = position.side == "LONG"
+        if (long && stopPrice >= position.entryPrice * 1.5 || !long && stopPrice <= position.entryPrice * 0.5) return false
+        if (exchange.equals("bybit", true)) {
+            val body = JSONObject().put("category", "linear").put("symbol", position.symbol)
+                .put("tpslMode", "Full").put("positionIdx", 0).put("stopLoss", stopPrice.toString())
+                .put("slTriggerBy", "MarkPrice").toString()
+            return when (val r = call("POST", "$BYBIT/v5/position/trading-stop", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
+                is Reply.Got -> json(r.r.body)?.optInt("retCode", -1) == 0
+                is Reply.Failed -> false
+            }
+        }
+        if (!exchange.equals("bitget", true) || c.extra.isBlank()) return false
+        val path = "/api/v2/mix/position/set-stop-loss"
+        val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", position.symbol)
+            .put("marginCoin", "USDT").put("holdSide", if (long) "long" else "short")
+            .put("stopLoss", stopPrice.toString()).put("stopLossTriggerType", "mark_price")
+            .put("stopLossExecutePrice", "0").toString()
+        return when (val r = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
+            is Reply.Got -> json(r.r.body)?.optString("code") == "00000"
+            is Reply.Failed -> false
+        }
     }
 }
