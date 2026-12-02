@@ -330,16 +330,17 @@ object AutoTradeController {
         val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
         val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
         val minScore = if (mode == TradingModeStore.LIVE) 65 else 55
-        val aligned = intelligence5m.direction != SetupDirection.NEUTRAL &&
-            intelligence5m.direction == intelligence15m.direction &&
-            (intelligence1h.direction == SetupDirection.NEUTRAL || intelligence1h.direction == intelligence5m.direction)
-        if (!aligned || intelligence5m.score < minScore || intelligence15m.score < minScore) {
-            log("[INTELLIGENCE BLOCK] ${picked.symbol}: 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
+        val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
+            intelligence5m, intelligence15m, intelligence1h, minScore
+        )
+        if (!intelligenceDecision.allowed) {
+            log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
+                ". 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
                 "15m=${intelligence15m.direction}/${intelligence15m.score}, 1h=${intelligence1h.direction}/${intelligence1h.score}. " +
-                "Multi-timeframe confluence is insufficient; no order was sent.")
+                "No order was sent.")
             return
         }
-        val side = if (intelligence5m.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
         if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
             log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
             return
