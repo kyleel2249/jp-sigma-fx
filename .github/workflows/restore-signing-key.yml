@@ -1,0 +1,57 @@
+name: Restore Android signing key
+
+# Manual only. Takes the newest encrypted backup (draft release created by "Back up Android signing key"), decrypts it with
+# BACKUP_PASSPHRASE, checks that the key works, and rewrites the four ANDROID_* repository secrets.
+# Needs the repository secrets BACKUP_PASSPHRASE and SECRETS_PAT (fine-grained token for this repo, "Secrets: Read and write").
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type RESTORE to overwrite the current ANDROID_* signing secrets with the backed-up key'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Decrypt the backup and rewrite the signing secrets
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+          REPO: ${{ github.repository }}
+          READ_TOKEN: ${{ github.token }}
+          GH_TOKEN_SECRETS: ${{ secrets.SECRETS_PAT }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$CONFIRM" == "RESTORE" ]] || { echo "::error::Nothing changed. Type exactly RESTORE in the confirm box to proceed."; exit 1; }
+          [[ -n "$GH_TOKEN_SECRETS" ]] || { echo "::error::Add the repository secret SECRETS_PAT first."; exit 1; }
+          [[ -n "$BACKUP_PASSPHRASE" ]] || { echo "::error::Add the repository secret BACKUP_PASSPHRASE (the passphrase used for the backup)."; exit 1; }
+          work="$(mktemp -d)"
+          # Newest draft release created by the backup workflow, and its encrypted asset.
+          asset_id="$(GH_TOKEN="$READ_TOKEN" gh api "repos/$REPO/releases?per_page=100" \
+            --jq '[.[] | select(.draft and (.name | startswith("Signing key backup"))) | .assets[] | select(.name=="signing-key-backup.enc")] | first | .id // empty')"
+          [[ -n "$asset_id" ]] || { echo "::error::No backup found. Run 'Back up Android signing key' first."; exit 1; }
+          GH_TOKEN="$READ_TOKEN" gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$asset_id" > "$work/backup.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$work/backup.enc" -out "$work/bundle.tar" -pass env:BACKUP_PASSPHRASE 2>/dev/null \
+            || { echo "::error::Could not decrypt the backup: BACKUP_PASSPHRASE is not the passphrase it was made with."; exit 1; }
+          tar -C "$work" -xf "$work/bundle.tar"
+          store_pw="$(grep '^STORE_PW=' "$work/credentials.env" | cut -d= -f2-)"
+          key_alias="$(grep '^KEY_ALIAS=' "$work/credentials.env" | cut -d= -f2-)"
+          key_pw="$(grep '^KEY_PW=' "$work/credentials.env" | cut -d= -f2-)"
+          echo "::add-mask::$store_pw"; echo "::add-mask::$key_pw"
+          keytool -certreq -alias "$key_alias" -keystore "$work/release.jks" -storepass "$store_pw" -keypass "$key_pw" -file "$work/c.csr" >/dev/null 2>&1 \
+            || { echo "::error::The backup decrypted but the key inside does not validate. Secrets were NOT changed."; exit 1; }
+          b64="$(base64 -w0 "$work/release.jks")"
+          echo "::add-mask::$b64"
+          export GH_TOKEN="$GH_TOKEN_SECRETS"
+          printf '%s' "$b64"       | gh secret set ANDROID_KEYSTORE_BASE64 --repo "$REPO"
+          printf '%s' "$store_pw"  | gh secret set ANDROID_STORE_PASSWORD  --repo "$REPO"
+          printf '%s' "$key_alias" | gh secret set ANDROID_KEY_ALIAS       --repo "$REPO"
+          printf '%s' "$key_pw"    | gh secret set ANDROID_KEY_PASSWORD     --repo "$REPO"
+          rm -rf "$work"
+          echo "Restored ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD from the backup."

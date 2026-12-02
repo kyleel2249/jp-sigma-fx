@@ -1,0 +1,59 @@
+name: Back up Android signing key
+
+# Manual only. Reads the four ANDROID_* secrets, checks that the key really works, encrypts it with BACKUP_PASSPHRASE and stores the
+# encrypted file in a DRAFT release (visible only to people with write access, never public). Plaintext never reaches logs or artifacts.
+#
+# One-time setup: add the repository secret BACKUP_PASSPHRASE (a long passphrase you choose, 20+ characters; keep it in a password manager).
+# Without that passphrase the backup cannot be opened, and it cannot be recovered if you lose it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Encrypt the signing key and store it in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_NUMBER: ${{ github.run_number }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ ${#BACKUP_PASSPHRASE} -lt 20 ]]; then
+            echo "::error::Add the repository secret BACKUP_PASSPHRASE first: at least 20 characters, kept in your password manager."; exit 1
+          fi
+          for v in KS_B64 STORE_PW KEY_ALIAS KEY_PW; do
+            if [[ -z "${!v}" ]]; then echo "::error::A signing secret is empty ($v). Nothing to back up."; exit 1; fi
+          done
+          work="$(mktemp -d)"
+          printf '%s' "$KS_B64" | tr -d ' \t\r\n"' | base64 --decode > "$work/release.jks"
+          # Never back up a key that does not work.
+          listing="$(keytool -list -keystore "$work/release.jks" -storepass "$STORE_PW" 2>&1 || true)"
+          grep -q PrivateKeyEntry <<<"$listing" || { echo "::error::The current signing secrets do not open as a valid keystore, so there is nothing safe to back up."; exit 1; }
+          {
+            printf 'STORE_PW=%s\n' "$STORE_PW"
+            printf 'KEY_ALIAS=%s\n' "$KEY_ALIAS"
+            printf 'KEY_PW=%s\n' "$KEY_PW"
+          } > "$work/credentials.env"
+          tar -C "$work" -cf "$work/bundle.tar" release.jks credentials.env
+          out="signing-key-backup.enc"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$work/bundle.tar" -out "$out" -pass env:BACKUP_PASSPHRASE
+          # Prove the backup decrypts back to the same bundle before storing it.
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$out" -pass env:BACKUP_PASSPHRASE | cmp - "$work/bundle.tar"
+          fp="$(grep -i 'fingerprint' <<<"$listing" | head -n 1 | sed 's/^ *//' || true)"
+          tag="signing-key-backup-$RUN_NUMBER"
+          gh release create "$tag" "$out" --repo "$REPO" --draft \
+            --title "Signing key backup (encrypted) #$RUN_NUMBER" \
+            --notes "AES-256 encrypted Android signing key. Needs the BACKUP_PASSPHRASE you chose. ${fp}"
+          rm -rf "$work" "$out"
+          echo "Backup stored as the draft release '$tag'. Certificate ${fp:-fingerprint unavailable}"
+          echo "Open the repository's Releases page, open the draft, and download signing-key-backup.enc to keep an offline copy."
