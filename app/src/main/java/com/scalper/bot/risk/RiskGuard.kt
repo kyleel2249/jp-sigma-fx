@@ -7,8 +7,8 @@ import java.time.LocalDate
 data class RiskLimits(
     val minCapitalUsd: Double = 1.0,
     val maxCapitalUsd: Double = 1000.0,
-    val maxLeverage: Int = 20,
-    val maxSlPercent: Double = 2.0,
+    val maxLeverage: Int = 50,
+    val maxSlPercent: Double = 2.5,
     val minRewardToRisk: Double = 1.0,
     val maxDailyLossUsd: Double = Double.POSITIVE_INFINITY, // profit-first policy: no daily drawdown stop by default
     val blockWeekends: Boolean = true
