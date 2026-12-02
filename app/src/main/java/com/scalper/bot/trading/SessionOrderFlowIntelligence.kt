@@ -55,7 +55,7 @@ object SessionAmdIntelligence {
         val asiaDate = tokyoNow.toLocalDate()
         val asiaBars = bars.filter {
             val z = Instant.ofEpochMilli(it.openTime).atZone(tokyo)
-            z.toLocalDate() == asiaDate && z.toLocalTime() >= LocalTime.of(9, 0) && z.toLocalTime() < LocalTime.of(18, 0)
+            z.toLocalDate() == asiaDate && z.toLocalTime() >= LocalTime.of(9, 0) && z.toLocalTime() < LocalTime.of(15, 0)
         }
         val asiaHigh = asiaBars.maxOfOrNull { it.high }
         val asiaLow = asiaBars.minOfOrNull { it.low }
