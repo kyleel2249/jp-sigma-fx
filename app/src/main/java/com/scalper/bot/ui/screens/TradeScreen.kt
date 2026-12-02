@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
+import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
 import com.scalper.bot.data.Ticker
@@ -89,6 +90,15 @@ fun TradeScreen(
     var activePair by remember { mutableStateOf(initialSymbol) }
     var activeBroker by remember { mutableStateOf(initialBroker) }
     var bottomPanelTab by remember { mutableStateOf("Positions") }
+    val instruments by InstrumentRepository.all.collectAsState()
+    val instrumentStatus by InstrumentRepository.status.collectAsState()
+    var pairPickerOpen by remember { mutableStateOf(false) }
+    var pairSearch by remember { mutableStateOf("") }
+    val filteredInstruments = remember(instruments, pairSearch) {
+        val q = pairSearch.trim().uppercase(Locale.US)
+        instruments.filter { q.isBlank() || it.symbol.contains(q) || it.base.contains(q) || it.brokerLabel.uppercase(Locale.US).contains(q) }
+    }
+    LaunchedEffect(Unit) { InstrumentRepository.sync() }
 
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { /* the service runs either way; the permission only controls whether its notification is visible */ }
 
@@ -309,6 +319,35 @@ fun TradeScreen(
                         (liveTicker?.last?.let { bookPriceText(it) } ?: "—") + " / " + (liveTicker?.fundingRate?.let { String.format(Locale.US, "%+.4f%%", it * 100.0) } ?: "—"),
                         color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+        }
+
+        item {
+            Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("USDT Perpetual Pair", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(
+                                "${instrumentStatus.bybitCount} Bybit • ${instrumentStatus.bitgetCount} Bitget • ${instrumentStatus.source.uppercase(Locale.US)}",
+                                color = TextSecondary, fontSize = 10.sp
+                            )
+                        }
+                        TextButton(onClick = { orderScope.launch { InstrumentRepository.sync(force = true) } }, enabled = !instrumentStatus.syncing) {
+                            Text(if (instrumentStatus.syncing) "Syncing…" else "Refresh")
+                        }
+                    }
+                    Surface(color = SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().clickable { pairSearch = ""; pairPickerOpen = true }) {
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text("$activePair • $activeBroker", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text("Tap to select from the synced exchange catalogue", color = TextSecondary, fontSize = 10.sp)
+                            }
+                            Text("CHANGE", color = BullCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                    }
+                    instrumentStatus.error?.let { Text(it, color = BearRed, fontSize = 10.sp) }
                 }
             }
         }
@@ -745,6 +784,44 @@ fun TradeScreen(
                 }
             }
         }
+    }
+
+    if (pairPickerOpen) {
+        AlertDialog(
+            onDismissRequest = { pairPickerOpen = false },
+            title = { Text("Select perpetual pair") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pairSearch,
+                        onValueChange = { pairSearch = it },
+                        label = { Text("Search symbol or exchange") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("${filteredInstruments.size} matching contracts", color = TextSecondary, fontSize = 10.sp)
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
+                        items(filteredInstruments, key = { it.key }) { instrument ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(instrument.symbol, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                        Text("${instrument.brokerLabel} • min qty ${instrument.minQty} • max leverage ${instrument.maxLeverage}x", color = TextSecondary, fontSize = 10.sp)
+                                    }
+                                },
+                                onClick = {
+                                    activePair = instrument.symbol
+                                    activeBroker = instrument.brokerLabel
+                                    limitPrice = ""
+                                    pairPickerOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { pairPickerOpen = false }) { Text("Close") } }
+        )
     }
 }
 
