@@ -45,7 +45,7 @@ export function validateOrder(body, limits, now = new Date()) {
   if (!(order.slPercent > 0) || order.slPercent > limits.maxSlPercent) errors.push(`slPercent must be >0 and <= ${limits.maxSlPercent}`);
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
   if (order.slPercent > 0 && order.tpPercent / order.slPercent < limits.minRewardToRisk) errors.push(`reward-to-risk must be >= ${limits.minRewardToRisk}`);
-  if (isWeekendUtc(now)) errors.push('weekend guard: no auto-execution on Saturday/Sunday');
+  // USDT perpetual futures trade 24/7; weekends are valid scalping sessions.
   return { ok: errors.length === 0, errors, order };
 }
 
