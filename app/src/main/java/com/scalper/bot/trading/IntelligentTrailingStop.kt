@@ -55,12 +55,17 @@ object IntelligentTrailingStop {
 
         val distance = max(input.atr * input.atrMultiple.coerceIn(0.5, 4.0),
             input.currentPrice * input.minTrailDistancePct.coerceIn(0.05, 2.0) / 100.0)
-        val swing = input.recentCandles.takeLast(8).let { bars ->
-            if (bars.size < 3) null
+        val recent = input.recentCandles.takeLast(8)
+        val candlePriceAligned = input.recentCandles.lastOrNull()?.close?.let {
+            abs(it / input.currentPrice - 1.0) <= 0.025
+        } ?: false
+        val swing = recent.let { bars ->
+            if (!candlePriceAligned || bars.size < 3) null
             else if (long) bars.minOfOrNull { it.low } else bars.maxOfOrNull { it.high }
         }
         val volatilityStop = if (long) input.currentPrice - distance else input.currentPrice + distance
         val structureStop = swing?.let { if (long) it - input.atr * 0.15 else it + input.atr * 0.15 }
+            ?.takeIf { if (long) it < input.currentPrice else it > input.currentPrice }
         val trailCandidate = structureStop?.let { if (long) max(it, volatilityStop) else min(it, volatilityStop) } ?: volatilityStop
         val trailReady = r >= input.trailAtR || previous?.activated == true
         var next = input.currentStop
