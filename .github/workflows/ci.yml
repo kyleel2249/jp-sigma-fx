@@ -85,21 +85,68 @@ jobs:
           set -euo pipefail
           rm -f "$ANDROID_KEYSTORE_PATH"
           signing_valid=false
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_STORE_PASSWORD" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            if printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH" 2>/dev/null && [[ -s "$ANDROID_KEYSTORE_PATH" ]] && keytool -certreq -alias "$ANDROID_KEY_ALIAS" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_STORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -file "${{ runner.temp }}/jp-sigma-signing-check.csr" >/dev/null 2>&1; then
-              signing_valid=true
-              echo "Using validated persistent release signing key."
-            else
-              echo "::warning::Persistent Android signing credentials are invalid. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
-              rm -f "$ANDROID_KEYSTORE_PATH" "${{ runner.temp }}/jp-sigma-signing-check.csr"
-            fi
+          reason=""
+          csr="${{ runner.temp }}/jp-sigma-signing-check.csr"
+          # Repository secrets are read automatically. Pasted values often carry stray whitespace, so clean them first.
+          b64="$(printf '%s' "${ANDROID_KEYSTORE_BASE64:-}" | tr -d ' \t\r\n"')"
+          store_pw="$(printf '%s' "${ANDROID_STORE_PASSWORD:-}" | tr -d '\r\n')"
+          key_alias="$(printf '%s' "${ANDROID_KEY_ALIAS:-}" | tr -d '\r\n')"
+          key_pw="$(printf '%s' "${ANDROID_KEY_PASSWORD:-}" | tr -d '\r\n')"
+          [[ -n "$store_pw" ]] && echo "::add-mask::$store_pw"
+          [[ -n "$key_pw" ]] && echo "::add-mask::$key_pw"
+          missing=""
+          [[ -z "$b64" ]] && missing+=" ANDROID_KEYSTORE_BASE64"
+          [[ -z "$store_pw" ]] && missing+=" ANDROID_STORE_PASSWORD"
+          [[ -z "$key_alias" ]] && missing+=" ANDROID_KEY_ALIAS"
+          [[ -z "$key_pw" ]] && missing+=" ANDROID_KEY_PASSWORD"
+          if [[ -n "$missing" ]]; then
+            reason="empty or not visible to this run:$missing (secrets are not exposed to pull requests from forks)"
+          elif ! printf '%s' "$b64" | base64 --decode > "$ANDROID_KEYSTORE_PATH" 2>/dev/null || [[ ! -s "$ANDROID_KEYSTORE_PATH" ]]; then
+            reason="ANDROID_KEYSTORE_BASE64 is not valid base64 (encode the .jks file as one line, for example: base64 -w0 your.jks)"
           else
-            echo "::warning::Persistent Android signing secrets are incomplete. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
+            listing="$(keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$store_pw" 2>&1 || true)"
+            if ! grep -q "PrivateKeyEntry" <<<"$listing"; then
+              reason="the keystore could not be opened or holds no private key, so ANDROID_STORE_PASSWORD is wrong or ANDROID_KEYSTORE_BASE64 is not a keystore file (keytool: $(grep -m1 -i "keytool error" <<<"$listing" || echo "no detail"))"
+            else
+              aliases="$(grep "PrivateKeyEntry" <<<"$listing" | cut -d, -f1)"
+              matched="$(grep -ixF -- "$key_alias" <<<"$aliases" | head -n 1 || true)"
+              if [[ -n "$matched" ]]; then
+                key_alias="$matched"
+              elif [[ "$(grep -c . <<<"$aliases" || true)" -eq 1 ]]; then
+                echo "::notice::ANDROID_KEY_ALIAS '$key_alias' was not found; using the only alias in the keystore: $aliases"
+                key_alias="$aliases"
+              else
+                reason="ANDROID_KEY_ALIAS '$key_alias' is not in the keystore. Aliases found: $(tr '\n' ' ' <<<"$aliases")"
+              fi
+              if [[ -z "$reason" ]]; then
+                if keytool -certreq -alias "$key_alias" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$store_pw" -keypass "$key_pw" -file "$csr" >/dev/null 2>&1; then
+                  signing_valid=true
+                elif keytool -certreq -alias "$key_alias" -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$store_pw" -keypass "$store_pw" -file "$csr" >/dev/null 2>&1; then
+                  echo "::notice::ANDROID_KEY_PASSWORD did not match; the store password works as the key password, so it is being used."
+                  key_pw="$store_pw"
+                  signing_valid=true
+                else
+                  reason="ANDROID_KEY_PASSWORD is wrong for alias '$key_alias'"
+                fi
+              fi
+            fi
           fi
+          rm -f "$csr"
           if [[ "$signing_valid" == true ]]; then
+            echo "Using validated persistent release signing key (alias: $key_alias)."
+            # Export to later steps: the Gradle release build reads these from the environment.
+            {
+              echo "ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH"
+              echo "ANDROID_STORE_PASSWORD=$store_pw"
+              echo "ANDROID_KEY_ALIAS=$key_alias"
+              echo "ANDROID_KEY_PASSWORD=$key_pw"
+            } >> "$GITHUB_ENV"
             echo "valid=true" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::Persistent Android signing credentials are invalid: ${reason:-unknown reason}. Creating a temporary debug signing key for an installable test APK. This APK cannot update an installation signed with the production key."
+            rm -f "$ANDROID_KEYSTORE_PATH"
             ANDROID_KEYSTORE_PATH="${{ runner.temp }}/jp-sigma-fallback-debug.jks"
+            rm -f "$ANDROID_KEYSTORE_PATH"
             keytool -genkeypair -v -keystore "$ANDROID_KEYSTORE_PATH" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
             echo "ANDROID_KEYSTORE_PATH=$ANDROID_KEYSTORE_PATH" >> "$GITHUB_ENV"
             echo "ANDROID_STORE_PASSWORD=android" >> "$GITHUB_ENV"
@@ -107,7 +154,6 @@ jobs:
             echo "ANDROID_KEY_PASSWORD=android" >> "$GITHUB_ENV"
             echo "valid=false" >> "$GITHUB_OUTPUT"
           fi
-          rm -f "${{ runner.temp }}/jp-sigma-signing-check.csr"
       - name: Build minified release APK
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleRelease
       - name: Verify APK outputs and generate checksums
