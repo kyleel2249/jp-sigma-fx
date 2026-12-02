@@ -67,11 +67,12 @@ class MultiTimeframeIntelligenceGateTest {
         assertFalse(decision.allowed)
     }
 
-    @Test fun higherTimeframeHighVolatilityBlocksEntry() {
+    @Test fun higherTimeframeHighVolatilityDoesNotAutomaticallyBlockEntry() {
         val decision = MultiTimeframeIntelligenceGate.evaluate(
             result(SetupDirection.LONG), result(SetupDirection.LONG),
             result(SetupDirection.LONG, regime = MarketRegime.HIGH_VOLATILITY), 55
         )
-        assertFalse(decision.allowed)
+        assertTrue(decision.allowed)
+        assertEquals(SetupDirection.LONG, decision.direction)
     }
 }
