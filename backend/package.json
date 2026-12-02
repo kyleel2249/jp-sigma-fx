@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Pages Functions backend for the Scalper Bot app (market proxy, Firebase-auth'd, risk-gated orders)",
+  "description": "Cloudflare Pages Functions backend for JP SIGMA FX (market proxy, Firebase-auth'd, risk-gated orders)",
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "dev": "wrangler pages dev ./public --compatibility-date=2024-09-23",
