@@ -63,9 +63,10 @@ object TradingSettings {
         get() = str("alpha", "")
         set(v) = put("alpha", v)
 
+    /** Legacy compatibility only: capital preservation is no longer the bot objective. */
     var protectCapital: Boolean
-        get() = prefs?.getBoolean("protect", false) ?: false
-        set(v) { prefs?.edit()?.putBoolean("protect", v)?.apply() }
+        get() = false
+        set(@Suppress("UNUSED_PARAMETER") v) { prefs?.edit()?.putBoolean("protect", false)?.apply() }
 
     /** Pairs the bots may trade, as "exchange:SYMBOL" keys (for example "bybit:SOLUSDT"). Empty means the default watchlist. */
     var watchlist: Set<String>
