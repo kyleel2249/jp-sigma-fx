@@ -58,7 +58,6 @@ object QuantitativeEngine {
 
             if (StrategyModule.FVG in enabledModules && c0.high < c2.low) {
                 tags.add("FVG+")
-                tags.add("FVG-")
                 zones.add(
                     ChartZone(
                         startIndex = i - 1,
@@ -72,7 +71,6 @@ object QuantitativeEngine {
                 )
                 if (StrategyModule.ORDER_BLOCK in enabledModules && c0.close < c0.open) {
                     tags.add("OB+")
-                    tags.add("OB-")
                     zones.add(
                         ChartZone(
                             startIndex = i - 2,
@@ -88,6 +86,7 @@ object QuantitativeEngine {
             }
 
             if (StrategyModule.FVG in enabledModules && c0.low > c2.high) {
+                tags.add("FVG-")
                 zones.add(
                     ChartZone(
                         startIndex = i - 1,
@@ -100,6 +99,7 @@ object QuantitativeEngine {
                     )
                 )
                 if (StrategyModule.ORDER_BLOCK in enabledModules && c0.close > c0.open) {
+                    tags.add("OB-")
                     zones.add(
                         ChartZone(
                             startIndex = i - 2,
@@ -147,8 +147,6 @@ object QuantitativeEngine {
 
             if (c2.rvol > 1.3f && c2.close > c2.open) bullScore += 15
             if (c2.rvol > 1.3f && c2.close < c2.open) bearScore += 15
-            if (intel.orderBookImbalancePct > 10f) bullScore += 15
-            if (intel.orderBookImbalancePct < -10f) bearScore += 15
 
             // Candle-local technical evidence uses this candle and prior candles only.
             if (StrategyModule.SMC_CORE in enabledModules) {
@@ -209,8 +207,10 @@ object QuantitativeEngine {
                 else if (c2.close < c0.close) tags.add("TREND-")
             }
             if (StrategyModule.ROLLING_24H_HL in enabledModules) {
-                if (c2.high >= rollingHigh) tags.add("WINDOW HIGH")
-                if (c2.low <= rollingLow) tags.add("WINDOW LOW")
+                val prefixHigh = rawCandles.subList(0, i + 1).maxOf { it.high }
+                val prefixLow = rawCandles.subList(0, i + 1).minOf { it.low }
+                if (c2.high >= prefixHigh) tags.add("WINDOW HIGH")
+                if (c2.low <= prefixLow) tags.add("WINDOW LOW")
             }
             if (StrategyModule.SESSION_HL_FORECAST in enabledModules && c2.atr > 0f) {
                 if (c2.high >= c2.close + c2.atr * 1.8f) tags.add("SESSION HIGH TEST")
@@ -223,8 +223,8 @@ object QuantitativeEngine {
                 if (StrategyModule.SMT_DIVERGENCE in enabledModules && intel.smtDivergenceStatus != "n/a" && !intel.smtDivergenceStatus.contains("loading", true)) tags.add("SMT " + intel.smtDivergenceStatus)
                 if (StrategyModule.ORDERBOOK_IMBALANCE in enabledModules) {
                     tags.add("BOOK " + "%.1f".format(java.util.Locale.US, intel.orderBookImbalancePct) + "%")
-                    if (intel.orderBookImbalancePct > 10f) bullishEvidence++
-                    if (intel.orderBookImbalancePct < -10f) bearishEvidence++
+                    if (intel.orderBookImbalancePct > 10f) { bullishEvidence++; bullScore += 15 }
+                    if (intel.orderBookImbalancePct < -10f) { bearishEvidence++; bearScore += 15 }
                 }
                 if (StrategyModule.FUNDING_RATE in enabledModules) tags.add("FUNDING " + "%.4f".format(java.util.Locale.US, intel.fundingRatePct) + "%")
                 if (StrategyModule.CROSS_EXCHANGE_PRESSURE in enabledModules && intel.crossExchangeDelta != "n/a") tags.add("XEX " + intel.crossExchangeDelta)
