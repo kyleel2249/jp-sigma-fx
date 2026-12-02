@@ -98,7 +98,7 @@ object TradingSettings {
                 ?.apply()
         }
 
-    // --- Persisted realised PnL (so a restart cannot reset the daily loss limit) ---
+    // --- Persisted realised PnL and losing streak for performance analytics (not automatic trading stops) ---
     fun dailyRealized(mode: String, epochDay: Long): Double {
         if (str("pnl_day_$mode", "") != epochDay.toString()) return 0.0
         return str("pnl_$mode", "0").toDoubleOrNull() ?: 0.0
