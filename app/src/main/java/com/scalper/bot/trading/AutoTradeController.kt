@@ -13,6 +13,7 @@ import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.engine.ActiveScalpPosition
 import com.scalper.bot.engine.AutonomousTradeEngine
@@ -63,14 +64,7 @@ object AutoTradeController {
     private const val LIVE_ENTRY_COOLDOWN_MS = 30_000L
     private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 60_000L
 
-    private val candidates = listOf(
-        TradableCandidate("BTCUSDT", "Bybit", "Perp", 94357.0, true, true, TradeSignalType.ALPHA_BUY, 89, "-0.012% / 4h"),
-        TradableCandidate("ETHUSDT", "Bitget", "Perp", 3312.4, true, true, TradeSignalType.BUY, 84, "+0.008% / 4h"),
-        TradableCandidate("XAUUSD", "MT5", "Metal", 2656.87, true, true, TradeSignalType.LIQ_SWEEP_LONG, 88, "Swap Long -4.2"),
-        TradableCandidate("EURUSD", "MT5", "Forex", 1.0842, true, true, TradeSignalType.BUY, 81, "Swap Long -1.8"),
-        TradableCandidate("US100", "MT5", "Index", 21147.4, true, true, TradeSignalType.ALPHA_BUY, 86, "Index CFD"),
-        TradableCandidate("SOLUSDT", "Bybit", "Perp", 238.15, true, true, TradeSignalType.BUY, 85, "+0.010% / 4h")
-    )
+
 
     // ---- Observable state (Compose reads these directly) -------------------------------------------------------------
     var isRunning by mutableStateOf(false)
@@ -115,6 +109,7 @@ object AutoTradeController {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        InstrumentRepository.init(app)
         // Older builds paused Live trading until the user acknowledged an order. That gate is gone, so a leftover flag must not block anything.
         if (TradingModeStore.pendingLiveOrder() != null) {
             TradingModeStore.clearPendingLiveOrder()
@@ -292,19 +287,27 @@ object AutoTradeController {
     private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
         val live = mode == TradingModeStore.LIVE
         if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
-        // Live can only trade Bybit and Bitget, and the ledger allows one active order per symbol, so offer the scanner
-        // only pairs that can actually be ordered instead of burning cycles on guaranteed rejections.
-        val pool = if (live) {
-            val busy = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.exchange to it.symbol }.toSet()
-            candidates.filter {
-                val ex = it.broker.lowercase(Locale.US)
-                (ex == "bybit" || ex == "bitget") && (ex to it.symbol) !in busy
-            }
-        } else {
-            candidates
+        // Refresh the complete cached Bybit + Bitget USDT perpetual universe. The scanner returns ranked
+        // candidates from the exchange catalogues; no fixed symbol shortlist or MT5 pseudo-markets remain.
+        val scanned = PerpetualUniverseScanner.scan()
+        val busy = if (live) OrderLedger.all()
+            .filter { it.mode == TradingModeStore.LIVE && it.active }
+            .map { it.exchange.lowercase(Locale.US) to it.symbol }.toSet() else emptySet()
+        val pool = scanned.filter { candidate ->
+            val ex = candidate.broker.lowercase(Locale.US)
+            ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
+                candidate.regimeFavorable && candidate.confidence >= 58
         }
-        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(pool)
-        val picked = pickedCandidate?.let { c -> MarketRepository.lastPrice(c.symbol, c.broker)?.let { c.copy(price = it) } }
+        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(pool.take(8))
+        val picked = pickedCandidate?.let { candidate ->
+            MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { price ->
+                candidate.copy(price = price)
+            }
+        }
+        if (PerpetualUniverseScanner.status.warning != null) {
+            log("[SCANNER] ${PerpetualUniverseScanner.status.warning}")
+        }
+        log("[SCANNER] universe=${PerpetualUniverseScanner.status.instruments}, tickers=${PerpetualUniverseScanner.status.tickers}, eligible=${PerpetualUniverseScanner.status.eligible}, source=${PerpetualUniverseScanner.status.source}")
         if (picked == null) {
             log("[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
             return
