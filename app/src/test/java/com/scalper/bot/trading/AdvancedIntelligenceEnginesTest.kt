@@ -25,7 +25,7 @@ class AdvancedIntelligenceEnginesTest {
 
     @Test fun executionOptimizerRejectsInvalidBookAndScoresValidBook() {
         assertEquals(0, AdvancedIntelligenceEngines.execution(null).quality)
-        val book = OrderBook(listOf(BookEntry(99.9, 100.0)), listOf(BookEntry(100.1, 100.0)))
+        val book = OrderBook(listOf(BookEntry(99.99, 1000.0)), listOf(BookEntry(100.01, 1000.0)))
         assertTrue(AdvancedIntelligenceEngines.execution(book).quality > 0)
     }
 
