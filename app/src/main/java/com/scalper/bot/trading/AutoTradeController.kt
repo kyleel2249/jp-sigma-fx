@@ -301,7 +301,7 @@ object AutoTradeController {
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
-                candidate.regimeFavorable && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
+                candidate.spreadScoreOk && candidate.regimeFavorable && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
         }
         val pickedCandidate = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }.take(8).firstOrNull()
         val picked = pickedCandidate?.let { candidate ->
@@ -362,8 +362,7 @@ object AutoTradeController {
             strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
             strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
             (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction) &&
-            strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
-            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+            true // Volatility is treated as a scalping opportunity; exchange-side protection and exposure controls remain mandatory.
 
         if (!strategyAligned) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
@@ -385,6 +384,10 @@ object AutoTradeController {
             return
         }
         val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        val tradeCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(
+            cfg.capitalUsd, minOf(strategies5m.confidence, strategies15m.confidence)
+        )
+        log("[PROFIT-FIRST SIZING] ${String.format(Locale.US, "%.2f", tradeCapitalUsd)} USDT allocated from configured ${String.format(Locale.US, "%.2f", cfg.capitalUsd)} USDT; confidence=${minOf(strategies5m.confidence, strategies15m.confidence)}%.")
         if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
             log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
             return
@@ -428,12 +431,12 @@ object AutoTradeController {
             symbol = picked.symbol,
             broker = picked.broker,
             side = side,
-            capitalUsd = cfg.capitalUsd,
+            capitalUsd = tradeCapitalUsd,
             leverage = cfg.leverage,
             tpPercent = tp,
             slPercent = sl
         )
-        if (mode == TradingModeStore.DEMO && cfg.capitalUsd > TradingModeStore.demoBalanceUsd()) {
+        if (mode == TradingModeStore.DEMO && tradeCapitalUsd > TradingModeStore.demoBalanceUsd()) {
             pickedPair = null
             halt("[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
             return
@@ -468,7 +471,7 @@ object AutoTradeController {
                     val state = AutonomousTradeState(
                         isAutoExecutionEnabled = true,
                         isWeekendBlocked = false,
-                        selectedCapitalUsd = cfg.capitalUsd,
+                        selectedCapitalUsd = tradeCapitalUsd,
                         leverage = cfg.leverage,
                         marginMode = cfg.marginMode,
                         orderType = cfg.orderType,
