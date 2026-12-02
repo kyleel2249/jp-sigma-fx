@@ -154,6 +154,27 @@ object StrategyIndicatorLibrary {
         val smc = InstitutionalCandleIntelligence.analyze(c)
         add("smc_fvg_sweep_bos", StrategyFamily.SMART_MONEY_CONCEPTS, smc.direction, smc.score,
             smc.reasons.joinToString("; ").ifBlank { "FVG, liquidity sweep and BOS confluence" })
+        // AMD: require a liquidity raid followed by a reclaim/rejection; this is a setup vote, not a prediction.
+        val amdDirection = when {
+            smc.bullishSweep && last.close > last.open -> SetupDirection.LONG
+            smc.bearishSweep && last.close < last.open -> SetupDirection.SHORT
+            else -> SetupDirection.NEUTRAL
+        }
+        add("amd_sweep_reclaim_distribution", StrategyFamily.SMART_MONEY_CONCEPTS, amdDirection,
+            if (amdDirection != SetupDirection.NEUTRAL) 72 else 0,
+            "Accumulation/manipulation/distribution proxy: sweep and directional reclaim required")
+        // Order-block proxy: last opposing candle before a structure break, with close-through confirmation.
+        val recent = c.dropLast(1).takeLast(8)
+        val bullishOb = recent.lastOrNull { it.close < it.open }
+        val bearishOb = recent.lastOrNull { it.close > it.open }
+        val obDirection = when {
+            smc.bullishBreakOfStructure && bullishOb != null && last.close > bullishOb.high -> SetupDirection.LONG
+            smc.bearishBreakOfStructure && bearishOb != null && last.close < bearishOb.low -> SetupDirection.SHORT
+            else -> SetupDirection.NEUTRAL
+        }
+        add("order_block_structure_confirmation", StrategyFamily.SMART_MONEY_CONCEPTS, obDirection,
+            if (obDirection != SetupDirection.NEUTRAL) 70 else 0,
+            "Opposing candle block confirmed by structure break and close-through")
         val volatilitySafe = atr / last.close * 100.0 <= 2.5
         add("atr_volatility_guard", StrategyFamily.VOLATILITY_FILTER,
             if (volatilitySafe) SetupDirection.NEUTRAL else SetupDirection.NEUTRAL,
