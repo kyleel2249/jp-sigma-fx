@@ -29,6 +29,7 @@ fun AdvancedIntelligenceScreen() {
                 "ERROR", "NO DATA" -> Color(0xFFFFB36B)
                 else -> Color(0xFF63D7E6)
             })
+            Text("Pair source: Trade tab selection; scanner-ranked pair is used until a pair is selected.", color = Color.LightGray, fontSize = 11.sp)
             Text(feed.message, color = Color.LightGray, fontSize = 12.sp)
             Text("Refresh interval: 30 seconds • Candles: ${feed.candles} • Peer feeds: ${feed.peers}", color = Color.LightGray, fontSize = 11.sp)
             Text("Last attempt: ${IntelligenceRefreshWorker.formatTimestamp(feed.lastAttemptAt)}", color = Color.LightGray, fontSize = 11.sp)
