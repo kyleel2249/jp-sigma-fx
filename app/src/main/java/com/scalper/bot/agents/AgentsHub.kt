@@ -10,6 +10,9 @@ import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.InstitutionalCandleIntelligence
+import com.scalper.bot.trading.MarketCandle
+import com.scalper.bot.trading.StrategyIndicatorLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -83,7 +86,14 @@ class AgentsHub(
             }
             val requireProven = TradingModeStore.current() == TradingModeStore.LIVE
             val gates = if (opportunityMode) Gates(minTradesInSample = 7, minTradesOutOfSample = 3, minPfInSample = 1.15, minPfOutOfSample = 1.05, maxDrawdownPct = 10.0, minOosToIsPfRatio = 0.50, sealedFraction = 0.25, minSealedTrades = 3, minPfSealed = 1.0, worstWindowMaxLossPct = 2.0) else Gates()
-            val ctx = CycleContext(symbol, broker, capitalUsd, leverage, leadAgent, book, ledger, if (requireProven) liveRisk else risk, requireProven, market, label, gates = gates)
+            val strategyCandles = klines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+            val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
+            val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime)
+            val ctx = CycleContext(
+                symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
+                if (requireProven) liveRisk else risk, requireProven, market, label,
+                gates = gates, strategyLibrary = sharedStrategies
+            )
             AgentActivityBus.cycleStarted(symbol, broker, label)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }
             lastReport = report
