@@ -20,10 +20,8 @@ class RiskGuardTest {
         assertTrue(RiskGuard(today = { weekday }).evaluate(intent()).allowed)
     }
 
-    @Test fun blocksWeekend() {
-        val v = RiskGuard(today = { saturday }).evaluate(intent())
-        assertFalse(v.allowed)
-        assertTrue(v.reasons.any { it.contains("Weekend") })
+    @Test fun allowsCryptoPerpetualScalpingOnWeekends() {
+        assertTrue(RiskGuard(today = { saturday }).evaluate(intent()).allowed)
     }
 
     @Test fun blocksBelowMinimumCapital() {
