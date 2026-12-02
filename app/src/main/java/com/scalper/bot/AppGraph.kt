@@ -11,6 +11,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.ExecutionRouter
+import com.scalper.bot.trading.IntelligenceRefreshWorker
 import java.io.File
 
 /** Tiny service locator so existing Compose screens can reach shared services without a DI framework. */
@@ -40,5 +41,7 @@ object AppGraph {
         // restores (and resumes) a running Demo session after the process was killed, which is why this runs last and
         // is also reached from AutoTradeService when Android restarts the app with no Activity.
         AutoTradeController.init(context)
+        // Intel refresh is independent of bot state and trade decisions; starts even when auto-trading is OFF.
+        IntelligenceRefreshWorker.start(context)
     }
 }
