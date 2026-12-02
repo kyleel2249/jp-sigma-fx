@@ -46,13 +46,25 @@ export async function recordOutcome(env, uid, clientOrderId, outcome, now = Date
 /** Maps an /api/orders response onto a ledger status. */
 export function outcomeFromResponse(httpStatus, payload) {
   const p = payload && typeof payload === 'object' ? payload : {};
-  if (p.error === 'exchange_unreachable' || httpStatus === 504 || httpStatus === 524) {
+  const definitelyNotSent = new Set([
+    'live_execution_not_enabled', 'live_not_authorized_for_user',
+    'bybit_credentials_not_configured', 'bitget_credentials_not_configured',
+    'bybit_base_url_not_configured', 'invalid_bybit_base_url', 'untrusted_bybit_base_url',
+    'bybit_positions_unavailable', 'bitget_positions_unavailable', 'portfolio_positions_unavailable',
+    'bybit_ticker_unavailable', 'bitget_ticker_unavailable', 'rate_limited'
+  ]);
+  if (definitelyNotSent.has(p.error) || String(p.error || '').startsWith('bybit_leverage_rejected:') ||
+      String(p.error || '').startsWith('bitget_leverage_rejected:') || httpStatus === 429) {
+    return { status: 'rejected', mode: p.mode, httpStatus, error: p.error || 'rate_limited' };
+  }
+  if (p.error === 'exchange_unreachable' || httpStatus >= 500) {
+    // A generic server/gateway failure does not prove that the exchange did not accept the order.
     return { status: 'ambiguous', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
   }
   if (httpStatus >= 200 && httpStatus < 300 && p.ok === true) {
     return { status: p.mode === 'live' ? 'accepted' : 'simulated', mode: p.mode, httpStatus, exchangeOrderId: p.exchangeOrderId };
   }
-  return { status: httpStatus >= 500 ? 'failed' : 'rejected', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
+  return { status: 'rejected', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
 }
 
 /** Newest-first page of one user's orders. `before` is the id of the last row of the previous page. */
