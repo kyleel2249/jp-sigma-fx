@@ -37,8 +37,8 @@ async function bitgetInstruments(fetchImpl) {
     .filter(s => /^[A-Z0-9]{3,20}$/.test(s)))].sort();
 }
 
-export async function onRequestGet({ request }) {
-  const cors = corsHeaders(request);
+export async function onRequestGet({ request, env }) {
+  const cors = corsHeaders(request, env);
   if (!rateLimit(`i:${clientKey(request)}`, 30, 60_000)) return error(429, 'rate_limited');
   const exchange = (new URL(request.url).searchParams.get('exchange') || '').toLowerCase();
   if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
