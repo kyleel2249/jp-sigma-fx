@@ -449,28 +449,32 @@ object ExecutionRouter {
             previous
         ) ?: return
         val long = entry.side == "LONG"
-        val tightensExchangeStop = if (long) next.stopPrice > (position.stopLoss ?: 0.0)
-            else next.stopPrice < (position.stopLoss ?: Double.POSITIVE_INFINITY)
+        val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return
+        val tickUnits = next.stopPrice / instrument.tickSize
+        val roundedStop = (if (long) kotlin.math.ceil(tickUnits) else kotlin.math.floor(tickUnits)) * instrument.tickSize
+        if (!roundedStop.isFinite() || roundedStop <= 0.0 || (long && roundedStop >= mark) || (!long && roundedStop <= mark)) return
+        val tightensExchangeStop = if (long) roundedStop > (position.stopLoss ?: 0.0)
+            else roundedStop < (position.stopLoss ?: Double.POSITIVE_INFINITY)
         val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
         if (!tightensExchangeStop) {
             if (bestImproved) OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = oldStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
             return
         }
         val updated = if (isDirect) {
-            creds != null && direct.amendStopLoss(entry.exchange, creds, position, next.stopPrice)
+            creds != null && direct.amendStopLoss(entry.exchange, creds, position, roundedStop)
         } else {
             val idToken = token ?: return
             try {
                 val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol)
-                    .put("side", entry.side).put("stopLoss", next.stopPrice).toString()
+                    .put("side", entry.side).put("stopLoss", roundedStop).toString()
                 val response = ApiClient.postJson("/api/positions/trailing-stop", body, idToken)
                 response.code in 200..299 && JSONObject(response.body).optBoolean("ok", false)
             } catch (c: CancellationException) { throw c } catch (_: Exception) { false }
         }
         if (updated) {
             OrderLedger.update(entry.clientOrderId) {
-                it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = next.stopPrice, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked,
-                    note = "Exchange trailing SL updated to " + next.stopPrice)
+                it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = roundedStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked,
+                    note = "Exchange trailing SL updated to " + roundedStop)
             }
             AgentActivityBus.operation(entry.symbol, "LIVE TRAILING STOP", next.stage + "; exchange-side stop tightened to " + next.stopPrice +
                 "; favorable excursion=" + String.format(java.util.Locale.US, "%.2f", next.favorableR) + "R.", entry.side)
