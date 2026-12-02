@@ -5,7 +5,7 @@
 2. Add an Android app with package `com.scalper.bot`; download `google-services.json` to `app/google-services.json` (git-ignored). Without it the app still builds, but sign-in is disabled and Live orders cannot be sent.
 3. The project id in that file must equal the backend `FIREBASE_PROJECT_ID`; otherwise the backend rejects the app's ID tokens (`bad_audience`).
 4. Create Firestore, then deploy rules: `firebase deploy --only firestore` (rules in `firebase/`).
-5. Run rules tests locally with `cd firebase/rules-test && npm install && npm test` (needs Java 11+). The active CI workflow runs the same emulator suite in its `firestore-rules` job.
+5. Run rules tests locally with `cd firebase/rules-test && npm install && npm test` (needs Java 21+). The active CI workflow runs the same emulator suite in its `firestore-rules` job.
 
 ## 2. Cloudflare Pages (API)
 The `deploy-backend` CI job deploys from `main` after the backend tests pass. Manual setup:
