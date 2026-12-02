@@ -88,6 +88,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     var activeSubPane by remember { mutableStateOf("RSI") }
     var showStrategySheet by remember { mutableStateOf(false) }
     var selectedCandleIdx by remember { mutableIntStateOf(-1) }
+    var visibleChartBars by remember { mutableIntStateOf(60) }
 
     var klines by remember { mutableStateOf<List<Kline>>(emptyList()) }
     var ticker by remember { mutableStateOf<Ticker?>(null) }
@@ -403,13 +404,22 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 
                     Spacer(Modifier.height(10.dp))
 
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("VISIBLE CANDLES", color = TextSecondary, fontSize = 10.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf(30, 60, 90, 120).forEach { count ->
+                                ChartChip("$count", visibleChartBars == count, BullCyan) { visibleChartBars = count }
+                            }
+                        }
+                    }
                     AdvancedQuantCanvas(
                         output = engineOutput,
                         enabledModules = enabledModules,
+                        visibleBars = visibleChartBars,
                         onCandleTapped = { selectedCandleIdx = it },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(235.dp)
+                            .height(360.dp)
                     )
 
                     Spacer(Modifier.height(8.dp))
@@ -427,7 +437,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                         mode = activeSubPane,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(96.dp)
                     )
                 }
             }
