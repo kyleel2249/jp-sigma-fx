@@ -279,7 +279,6 @@ class DirectExchange(
     suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
         if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
         val long = position.side == "LONG"
-        if (long && stopPrice >= position.entryPrice * 1.5 || !long && stopPrice <= position.entryPrice * 0.5) return false
         if (exchange.equals("bybit", true)) {
             val body = JSONObject().put("category", "linear").put("symbol", position.symbol)
                 .put("tpslMode", "Full").put("positionIdx", 0).put("stopLoss", stopPrice.toString())
