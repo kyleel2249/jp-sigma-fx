@@ -462,6 +462,48 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                         )
                     }
 
+                    Surface(color = Color(0xFF111317), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("CANDLE INTELLIGENCE • " + activeCandle.time, color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("BULL " + activeCandle.bullishScore + "  /  BEAR " + activeCandle.bearishScore, color = if (activeCandle.bullishScore >= activeCandle.bearishScore) BullCyan else BearRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                "O " + quoteText(activeCandle.open.toDouble()) + "  H " + quoteText(activeCandle.high.toDouble()) +
+                                    "  L " + quoteText(activeCandle.low.toDouble()) + "  C " + quoteText(activeCandle.close.toDouble()),
+                                color = TextSecondary, fontSize = 10.sp
+                            )
+                            Text(
+                                "EMA20 " + quoteText(activeCandle.ema20.toDouble()) + " • EMA50 " + quoteText(activeCandle.ema50.toDouble()) +
+                                    " • VWAP " + quoteText(activeCandle.vwap.toDouble()),
+                                color = Color(0xFFF0B90B), fontSize = 10.sp
+                            )
+                            Text(
+                                "RSI " + "%.1f".format(Locale.US, activeCandle.rsi) + " • Stoch " + "%.1f".format(Locale.US, activeCandle.stochRsiK) +
+                                    " • MACD " + "%.5f".format(Locale.US, activeCandle.macdHist),
+                                color = TextSecondary, fontSize = 10.sp
+                            )
+                            Text(
+                                "RVOL " + "%.2f".format(Locale.US, activeCandle.rvol) + "x • ATR " + quoteText(activeCandle.atr.toDouble()) +
+                                    " • OBV " + "%.0f".format(Locale.US, activeCandle.obv),
+                                color = TextSecondary, fontSize = 10.sp
+                            )
+                            if (activeCandle.strategyTags.isEmpty()) {
+                                Text("No active strategy evidence on this candle. Enable modules in the strategy matrix.", color = TextSecondary, fontSize = 10.sp)
+                            } else {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    items(activeCandle.strategyTags) { tag ->
+                                        Surface(color = SurfacePill, shape = RoundedCornerShape(5.dp)) {
+                                            Text(tag, color = if (tag.endsWith("+") || tag.contains("BULL") || tag.contains("BUY")) BullCyan else if (tag.endsWith("-") || tag.contains("BEAR") || tag.contains("SELL")) BearRed else TextPrimary,
+                                                fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                                        }
+                                    }
+                                }
+                            }
+                            Text("Tap any candlestick to inspect its indicator values and engine evidence.", color = TextSecondary, fontSize = 9.sp)
+                        }
+                    }
+
                     Spacer(Modifier.height(8.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -653,6 +695,17 @@ fun AdvancedQuantCanvas(
             val bodyTop = yOf(max(c.open, c.close))
             val bodyBottom = yOf(min(c.open, c.close))
             drawRect(color, Offset(x - bodyW / 2f, bodyTop), Size(bodyW, (bodyBottom - bodyTop).coerceAtLeast(2.5f)))
+            if (c.strategyTags.isNotEmpty()) {
+                val bullish = c.bullishScore >= c.bearishScore
+                val markerY = (if (bullish) yOf(c.low) + 8f else yOf(c.high) - 8f).coerceIn(topY + 5f, bottomY - 5f)
+                drawCircle(if (bullish) BullCyan else BearRed, radius = 3.2f, center = Offset(x, markerY))
+                if (c.strategyTags.size > 1) {
+                    paint.textSize = 8f
+                    paint.color = android.graphics.Color.WHITE
+                    drawContext.canvas.nativeCanvas.drawText(c.strategyTags.size.toString(), x + 6f, markerY + 3f, paint)
+                    paint.textSize = 10f
+                }
+            }
             if (c.signal != TradeSignalType.NONE && i - lastLabel >= 6) {
                 val buy = c.signal in setOf(TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG)
                 val label = when (c.signal) {
