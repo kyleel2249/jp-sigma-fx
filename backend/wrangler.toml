@@ -11,10 +11,10 @@ migrations_dir = "migrations"
 
 [vars]
 # Non-secret configuration. Secrets are set with `wrangler pages secret put NAME`.
-FIREBASE_PROJECT_ID = ""        # REQUIRED: your Firebase project id
+FIREBASE_PROJECT_ID = "jp-sigma-fx" # Must match the Android google-services.json project id
 TRADING_MODE = "paper"          # "paper" (default, never touches an exchange) or "live"
 LIVE_TRADING_ENABLED = "false"  # must be "true" AND TRADING_MODE="live" to send real orders
-LIVE_TRADING_UIDS = ""          # empty or "*" = any signed-in user may place Live orders; a comma-separated list of Firebase UIDs restricts Live trading to them
+LIVE_TRADING_UIDS = ""          # empty = nobody authorized; "*" explicitly opens Live to all signed-in users; otherwise comma-separated Firebase UIDs
 BYBIT_BASE_URL = "https://api-testnet.bybit.com"  # testnet by default; set to https://api.bybit.com for mainnet
 BYBIT_PUBLIC_BASE_URL = ""       # optional public market-data endpoint override
 MAX_CAPITAL_USD = "1000"
