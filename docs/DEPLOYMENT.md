@@ -11,7 +11,16 @@
 The `deploy-backend` CI job deploys from `main` after the backend tests pass. Manual setup:
 1. Pages project `jp-bots`, root directory `backend`, build command empty, output directory `public`.
 2. Variables live in `backend/wrangler.toml` (CI rewrites them from GitHub repository variables). Secrets are uploaded with `wrangler pages secret put NAME`.
-3. Verify: `curl https://<domain>/api/health` (reports `tradingMode` and `authConfigured`). When the `BACKEND_BASE_URL` repository variable is set, CI performs this check after every deploy.
+3. Verify: `curl https://<domain>/api/health` (reports `tradingMode`, `authConfigured` and `ledger`). When the `BACKEND_BASE_URL` repository variable is set, CI performs this check after every deploy.
+4. `BACKEND_BASE_URL` must be the **deployed API origin** (normally `https://jp-bots.pages.dev`, or your custom domain), never the GitHub repository URL: the Android app and the CI health check call `<BACKEND_BASE_URL>/api/...`, which GitHub does not serve.
+
+### How GitHub is connected to Cloudflare
+The `jp-bots` project is a **Pages (Direct Upload) project** deployed by GitHub Actions: every push to `main` runs `deploy-backend`, which runs `wrangler pages deploy` with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. That workflow is the GitHub-to-Cloudflare link. (Cloudflare does not convert a Direct Upload project into a dashboard Git-integration project; if you want that instead, create a new Pages project with *Connect to Git* and move the domain over.)
+
+The token needs **Account > Cloudflare Pages > Edit** and **Account > D1 > Edit**. If it lacks Pages access, the workflow prints a warning and skips the deploy while the job still shows green, so read the job log after the first run.
+
+### Order ledger (Cloudflare D1)
+See `docs/D1_LEDGER.md`. Binding `LEDGER_DB` -> database `jp-sigma-fx-ledger`; schema in `backend/migrations`; CI applies it before each deploy.
 
 ## 3. Live-trading gate
 A Live order is placed only when **all** of these are true; anything else is simulated or rejected:
@@ -27,7 +36,7 @@ Use exchange keys with **trade-only permission, no withdrawals**, and an IP allo
 ## 4. GitHub Actions configuration
 | Kind | Names |
 |---|---|
-| Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit), `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
+| Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit and Account → D1 → Edit), `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
 | Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (optional), `BYBIT_BASE_URL`, `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
 
 ## 5. Android
