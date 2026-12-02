@@ -524,7 +524,7 @@ fun AdvancedQuantCanvas(
     val allCandles = output.analyzedCandles
     val barCount = visibleBars.coerceIn(20, 200)
     val firstVisible = (allCandles.size - barCount - offsetBars).coerceIn(0, (allCandles.size - barCount).coerceAtLeast(0))
-    val candles = allCandles.drop(firstVisible).filter {
+    val candles = allCandles.drop(firstVisible).take(barCount).filter {
         it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() &&
             it.open > 0f && it.high >= max(it.open, it.close) && it.low <= min(it.open, it.close) && it.low > 0f
     }
