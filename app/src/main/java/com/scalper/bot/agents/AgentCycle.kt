@@ -19,6 +19,8 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.Sma
 import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.strategy.StrategyValidator
+import com.scalper.bot.trading.StrategyLibraryResult
+import com.scalper.bot.trading.SetupDirection
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -77,7 +79,9 @@ data class CycleContext(
     val dataLabel: String = "REAL",
     val nowMs: Long = System.currentTimeMillis(),
     val gates: Gates = Gates(),
-    val cfg: BacktestConfig = BacktestConfig()
+    val cfg: BacktestConfig = BacktestConfig(),
+    /** Shared OHLCV indicator/strategy consensus supplied by the market-data layer. */
+    val strategyLibrary: StrategyLibraryResult? = null
 )
 
 data class CycleReport(
@@ -291,6 +295,20 @@ object AgentCycle {
         }
         val sig = CompiledStrategy(live.spec, s).signalAt(s.size - 2)
         val side = if (sig > 0) "LONG" else "SHORT"
+        val sharedLibrary = c.strategyLibrary
+        if (sharedLibrary != null) {
+            val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
+            val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+            if (!sharedLibrary.indicators.valid || sharedLibrary.direction != expected ||
+                sharedLibrary.confidence < 60 || !volatilityApproved) {
+                say(AgentRole.TRADER, "Shared strategy/indicator library veto: direction=${sharedLibrary.direction}, " +
+                    "confidence=${sharedLibrary.confidence}, valid=${sharedLibrary.indicators.valid}, " +
+                    "volatilityApproved=$volatilityApproved. Agent strategy ${live.spec.id} is not eligible.")
+                return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
+            }
+            say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence}; " +
+                "eligible strategies: ${sharedLibrary.eligibleStrategies.joinToString(", ")}.")
+        }
         val verdict = approved.first { it.first.spec.id == live.spec.id }.second
 
         // Independent analyst panel: same raw input to each, no analyst sees another's note.
