@@ -45,7 +45,10 @@ object InstitutionalCandleIntelligence {
         if (data.size < 30 || data.any { !it.isValid() }) return emptyResult()
 
         val ranges = data.map { it.high - it.low }
-        val atr = ranges.takeLast(14).average()
+        val trueRanges = data.zipWithNext().map { (previous, current) ->
+            max(current.high - current.low, max(abs(current.high - previous.close), abs(current.low - previous.close)))
+        }
+        val atr = trueRanges.takeLast(14).average()
         val last = data.last()
         val atrPct = if (last.close > 0) atr / last.close * 100.0 else 0.0
         val meanRange = ranges.dropLast(1).takeLast(50).average().coerceAtLeast(1e-12)
