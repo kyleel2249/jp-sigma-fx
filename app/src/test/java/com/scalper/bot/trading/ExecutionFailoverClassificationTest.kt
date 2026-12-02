@@ -6,14 +6,29 @@ import org.junit.Test
 
 /** Regression tests for live backend-first routing: never duplicate an order with an uncertain outcome. */
 class ExecutionFailoverClassificationTest {
-    @Test fun infrastructure5xxWithoutJsonIsSafeToFailOver() {
+    @Test fun infrastructure5xxWithoutJsonIsAmbiguousAndMustNotFailOver() {
         val result = classifyBackendResponse(503, "<html>upstream unavailable</html>")
-        assertTrue(result is BackendAttempt.NotSent)
+        assertTrue(result is BackendAttempt.Ambiguous)
     }
 
     @Test fun gatewayTimeoutIsAmbiguousAndMustNotFailOver() {
         val result = classifyBackendResponse(504, "upstream timeout")
         assertTrue(result is BackendAttempt.Ambiguous)
+    }
+
+    @Test fun knownPreflightCredentialFailureIsSafeToFailOver() {
+        val result = classifyBackendResponse(503, """{"ok":false,"error":"bybit_credentials_not_configured"}""")
+        assertTrue(result is BackendAttempt.NotSent)
+    }
+
+    @Test fun portfolioStateFailureDoesNotFailOverBlindly() {
+        val result = classifyBackendResponse(503, """{"ok":false,"error":"bybit_positions_unavailable"}""")
+        assertTrue(result is BackendAttempt.Done)
+    }
+
+    @Test fun rateLimitIsSafeToFailOver() {
+        val result = classifyBackendResponse(429, "rate limited")
+        assertTrue(result is BackendAttempt.NotSent)
     }
 
     @Test fun backendExchangeUnreachableIsAmbiguous() {
