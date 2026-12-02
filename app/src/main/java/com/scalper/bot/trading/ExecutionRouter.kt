@@ -399,6 +399,9 @@ object ExecutionRouter {
                             note = if (settled && !p.isProtected) "Open position has no exchange-side stop-loss or take-profit" else it.note
                         )
                     }
+                    if (p.isProtected && p.stopLoss != null && p.entryPrice > 0.0) {
+                        updateLiveTrailingStop(e, p, isDirect, creds, token)
+                    }
                 } else if (now - e.createdAt > 15_000L) {
                     OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }
                     AgentActivityBus.operation(e.symbol, "LIVE POSITION CLOSED", "Exchange no longer reports this position; likely exchange TP/SL or manual close. Realized PnL is not inferred.", e.side)
@@ -406,6 +409,75 @@ object ExecutionRouter {
             }
         }
         if (allOk) lastReconcileAt = now
+    }
+
+
+    /**
+     * Runs on the router's background reconciliation cadence for every confirmed live position.
+     * High-water and tightened stop are persisted in OrderLedger; exchange remains the authoritative stop executor.
+     */
+    private suspend fun updateLiveTrailingStop(
+        entry: LedgerEntry,
+        position: ExchangePosition,
+        isDirect: Boolean,
+        creds: VenueCredentials?,
+        token: String?
+    ) {
+        val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return
+        val bars = MarketRepository.klines(entry.symbol, entry.exchange, "5m", 32)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        if (bars.size < 16) return
+        val ranges = bars.takeLast(15).zipWithNext().map { (a, b) ->
+            maxOf(b.high - b.low, kotlin.math.abs(b.high - a.close), kotlin.math.abs(b.low - a.close))
+        }.filter { it.isFinite() && it > 0.0 }
+        val atr = ranges.average().takeIf { it.isFinite() && it > 0.0 } ?: return
+        val initialRisk = (entry.entryPrice ?: position.entryPrice) * entry.slPercent / 100.0
+        if (initialRisk <= 0.0) return
+        val oldBest = entry.trailingBestPrice ?: mark
+        val oldStop = entry.trailingStopPrice ?: position.stopLoss ?: return
+        val previous = TrailingStopState(
+            stopPrice = oldStop,
+            bestPrice = oldBest,
+            activated = entry.trailingActivated,
+            breakEvenLocked = entry.trailingActivated,
+            stage = if (entry.trailingActivated) "ATR_STRUCTURE_TRAILING" else "INITIAL",
+            favorableR = 0.0,
+            initialRiskDistance = initialRisk
+        )
+        val next = IntelligentTrailingStop.update(
+            TrailingStopInput(entry.side, entry.entryPrice ?: position.entryPrice, mark, position.stopLoss ?: oldStop, atr, bars),
+            previous
+        ) ?: return
+        val long = entry.side == "LONG"
+        val tightensExchangeStop = if (long) next.stopPrice > (position.stopLoss ?: 0.0)
+            else next.stopPrice < (position.stopLoss ?: Double.POSITIVE_INFINITY)
+        val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
+        if (!tightensExchangeStop) {
+            if (bestImproved) OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = oldStop, trailingActivated = next.activated) }
+            return
+        }
+        val updated = if (isDirect) {
+            creds != null && direct.amendStopLoss(entry.exchange, creds, position, next.stopPrice)
+        } else {
+            val idToken = token ?: return
+            try {
+                val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol)
+                    .put("side", entry.side).put("stopLoss", next.stopPrice).toString()
+                val response = ApiClient.postJson("/api/positions/trailing-stop", body, idToken)
+                response.code in 200..299 && JSONObject(response.body).optBoolean("ok", false)
+            } catch (c: CancellationException) { throw c } catch (_: Exception) { false }
+        }
+        if (updated) {
+            OrderLedger.update(entry.clientOrderId) {
+                it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = next.stopPrice, trailingActivated = next.activated,
+                    note = "Exchange trailing SL updated to " + next.stopPrice)
+            }
+            AgentActivityBus.operation(entry.symbol, "LIVE TRAILING STOP", next.stage + "; exchange-side stop tightened to " + next.stopPrice +
+                "; favorable excursion=" + String.format(java.util.Locale.US, "%.2f", next.favorableR) + "R.", entry.side)
+        } else {
+            // Do not mark the stop as updated locally when the exchange rejected or could not confirm the amendment.
+            AgentActivityBus.operation(entry.symbol, "TRAILING UPDATE FAILED", "Exchange-side stop amendment was not confirmed; previous exchange stop remains authoritative.", entry.side)
+        }
     }
 
     /** Reports orders executed directly (while the backend was down) to /api/ledger/sync so the audit trail stays complete. */
