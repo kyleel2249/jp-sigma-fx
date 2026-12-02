@@ -44,11 +44,11 @@ object TradingSettings {
         set(v) = put("leverage", v.toString())
 
     var tpPercent: Double
-        get() = str("tp", "0.45").toDoubleOrNull() ?: 0.45
+        get() = str("tp", "0.45").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.45
         set(v) = put("tp", v.toString())
 
     var slPercent: Double
-        get() = str("sl", "0.20").toDoubleOrNull() ?: 0.20
+        get() = str("sl", "0.20").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.20
         set(v) = put("sl", v.toString())
 
     var marginMode: String
@@ -77,10 +77,10 @@ object TradingSettings {
             val d = RiskConfig()
             return RiskConfig(
                 maxOpenPositions = str("r_open", d.maxOpenPositions.toString()).toIntOrNull()?.coerceIn(1, 20) ?: d.maxOpenPositions,
-                maxTotalExposureUsd = str("r_total", d.maxTotalExposureUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.maxTotalExposureUsd,
-                maxSymbolExposureUsd = str("r_symbol", d.maxSymbolExposureUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.maxSymbolExposureUsd,
-                maxSingleOrderNotionalUsd = str("r_order", d.maxSingleOrderNotionalUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.maxSingleOrderNotionalUsd,
-                dailyLossLimitUsd = str("r_daily", d.dailyLossLimitUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.dailyLossLimitUsd,
+                maxTotalExposureUsd = str("r_total", d.maxTotalExposureUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxTotalExposureUsd,
+                maxSymbolExposureUsd = str("r_symbol", d.maxSymbolExposureUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxSymbolExposureUsd,
+                maxSingleOrderNotionalUsd = str("r_order", d.maxSingleOrderNotionalUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxSingleOrderNotionalUsd,
+                dailyLossLimitUsd = str("r_daily", d.dailyLossLimitUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.dailyLossLimitUsd,
                 maxConsecutiveLosses = str("r_streak", d.maxConsecutiveLosses.toString()).toIntOrNull()?.coerceIn(1, 50) ?: d.maxConsecutiveLosses,
                 maxPriceAgeMs = str("r_age", d.maxPriceAgeMs.toString()).toLongOrNull()?.coerceIn(5_000L, 120_000L) ?: d.maxPriceAgeMs
             )
