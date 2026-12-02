@@ -10,7 +10,7 @@ enum class StrategyFamily {
 }
 
 enum class IndicatorId {
-    EMA_9, EMA_21, EMA_50, SMA_20, RSI_14, MACD_12_26_9, BOLLINGER_20_2,
+    EMA_9, EMA_21, EMA_50, SMA_20, RSI_14, MACD_12_26_9, BOLLINGER_20_UPPER, BOLLINGER_20_LOWER,
     ATR_14, VWAP, STOCHASTIC_14_3, ADX_PROXY_14, VOLUME_SMA_20, DONCHIAN_20_HIGH, DONCHIAN_20_LOW,
     CCI_20, OBV_20, ROC_12
 }
@@ -102,7 +102,7 @@ object StrategyIndicatorLibrary {
         val values = mapOf(
             IndicatorId.EMA_9 to ema9, IndicatorId.EMA_21 to ema21, IndicatorId.EMA_50 to ema50,
             IndicatorId.SMA_20 to sma20, IndicatorId.RSI_14 to rsi, IndicatorId.MACD_12_26_9 to macdHist,
-            IndicatorId.BOLLINGER_20_2 to (sma20 + 2 * sd), IndicatorId.ATR_14 to atr,
+            IndicatorId.BOLLINGER_20_UPPER to (sma20 + 2 * sd), IndicatorId.BOLLINGER_20_LOWER to (sma20 - 2 * sd), IndicatorId.ATR_14 to atr,
             IndicatorId.VWAP to vwap, IndicatorId.STOCHASTIC_14_3 to stoch,
             IndicatorId.ADX_PROXY_14 to adxProxy, IndicatorId.VOLUME_SMA_20 to volMean,
             IndicatorId.DONCHIAN_20_HIGH to prevHigh, IndicatorId.DONCHIAN_20_LOW to prevLow,
