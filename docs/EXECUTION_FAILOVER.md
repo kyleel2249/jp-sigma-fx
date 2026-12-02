@@ -94,60 +94,21 @@ reconcile every 30 s:
 - **MT5** has no live execution: there is no bridge protocol in this repository and the router refuses MT5 live orders with a clear message. A proposed bridge contract (JSON over `wss`, `place`/`status`/`positions` with the client order id as idempotency key) is the next step and needs the bridge's real message format.
 - Not yet exercised against live exchanges. Unit tests use fake HTTP and hand-written payloads only; run on testnet or with the minimum size before relying on it.
 
+## Live trading is a supported mode
 
-## Strategy-to-order qualification (added in the institutional intelligence branch)
+This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget or Bybit credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
 
-The autonomous scan now requires a real broker candle history and the existing agent-cycle decision before it can construct an order. It additionally evaluates 5m, 15m and 1h candles using `InstitutionalCandleIntelligence`:
-- 5m and 15m must produce the same non-neutral direction.
-- Both fast timeframes must meet a score threshold (65 for Live, 55 for Demo).
-- A directional 1h conflict vetoes the entry.
-- A 1h high-volatility regime vetoes the entry.
-- The agent-cycle side must agree with the independent candle direction.
-- The independent risk guard and (for Live) SafetyGate/OrderLedger/execution router still run after this qualification.
+The fallback boundary is deliberately strict: HTTP gateway timeouts and any response that could mean an order reached the exchange are treated as AMBIGUOUS. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
 
-The portfolio risk configuration also now enforces a persisted per-order notional ceiling (default 250 USDT) and rejects non-finite/non-positive capital or invalid leverage before execution. Existing total exposure, per-symbol exposure, open-position, daily-loss, loss-streak and protection checks remain.
+### Live execution release gate
 
-## MT5 / MetaApi status
+- [x] Backend-first live order route exists.
+- [x] Signed direct Bitget and Bybit live route exists when device credentials are present and direct fallback is enabled.
+- [x] Shared client order ID, durable ledger, duplicate guard, ambiguous-outcome suspension and reconciliation exist.
+- [x] Independent risk gate is applied before live submissions.
+- [ ] MT5 live route: not implemented. The MT5 vault fields alone do not constitute an executable bridge.
+- [ ] MetaApi live route: not implemented.
+- [ ] End-to-end testnet verification for Bitget and Bybit: not yet recorded.
+- [ ] Production live trading approval: requires testnet verification, account-specific risk configuration and explicit user activation.
 
-These adapters are not yet complete. The MT5 vault currently has login, password and a bridge URL, but the repository has no agreed bridge API contract or implementation. MetaApi needs an account ID and API/access token, plus account-region and symbol-specific volume/contract metadata. These are not currently represented by the vault or backend environment configuration. Until authenticated order submission, idempotent order lookup, open-position retrieval, exchange-side SL/TP verification and close/modify operations are implemented and tested, MT5/MetaApi must not be advertised as live-capable.
-
-
-## Shared strategy and indicator library (bot-wide)
-
-The shared `StrategyIndicatorLibrary` is now supplied to every `AgentsHub` strategy cycle through `CycleContext`, and is also evaluated by the autonomous scan-to-entry controller. The agent-authored/backtested DSL strategies remain active; the library is an independent confluence layer, not a replacement for the StrategyBook, OOS gates, sealed-data Breaker, analyst panel or risk guard.
-
-Indicator snapshot currently includes:
-- EMA 9/21/50 and SMA 20
-- RSI 14 and MACD 12/26/9 histogram
-- Bollinger upper band (20, 2 standard deviations)
-- ATR 14 and VWAP
-- Stochastic 14 and an explicitly labelled ADX proxy
-- Volume SMA 20
-- Donchian 20 upper/lower bounds
-- CCI 20, OBV 20 and ROC 12
-
-Strategy families and votes currently include:
-- EMA trend-following and VWAP directional bias
-- MACD/RSI momentum
-- Bollinger/RSI mean reversion (eligible only in ranging regime)
-- Donchian/volume breakout
-- Smart-money FVG, liquidity sweep and BOS confluence
-- AMD sweep/reclaim/distribution proxy
-- Order-block/structure-break confirmation proxy
-- ATR volatility guard
-
-For automatic entries, the fast, intermediate and higher timeframe strategy results are checked for directional conflict and volatility. The live path still requires the agent-generated strategy to pass its in-sample, out-of-sample, sealed-data 2x-cost Breaker, analyst panel and risk checks. The shared library cannot send an order.
-
-
-## Auction, ICT, Wyckoff and liquidity confluence
-
-The shared library now also runs `AuctionMarketStrategyEngine` on each real OHLCV timeframe supplied to the bot:
-- **Volume Profile:** estimated POC, 70% value area (VAH/VAL), nearest HVN and LVN.
-- **POC behavior:** reclaim/rejection vote; POC is context, not a guaranteed support/resistance level.
-- **ICT liquidity:** previous UTC day high/low sweep and reclaim/rejection. If the prior UTC day is not present in the fetched candles, a rolling 48-bar level is used and explicitly labelled as a fallback.
-- **Wyckoff:** spring/upthrust proxy requiring range penetration, close back inside, wick proportion and relative-volume confirmation.
-- **Auction context:** HVN/LVN location vote.
-
-**Data-quality limitation:** the profile is a 48-bin typical-price allocation of candle volume. It is not exchange trade-print volume-at-price and must not be represented as a true tick-level footprint. Session highs/lows are not yet independently reconstructed for exchange-specific sessions; UTC prior-day and rolling levels are used. Missing/invalid candle history or zero volume fails closed.
-
-These signals are added to the shared strategy consensus and therefore feed both the autonomous scan qualification and the AgentsHub strategy cycle. They do not place orders or bypass OOS/sealed-data tests, analyst vetoes, SafetyGate, order ledger, exchange protection or execution routing. Live remains available through the existing Bitget/Bybit execution path; no execution mode or live setting is changed by this strategy work.
+**Do not describe MT5 or MetaApi as live-capable until their authenticated place/status/positions/protection flows are implemented and tested.** Live trading must remain opt-in; this change does not enable or submit real orders.
