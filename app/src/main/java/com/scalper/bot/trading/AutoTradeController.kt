@@ -320,9 +320,9 @@ object AutoTradeController {
 
         // Independent candle-intelligence confirmation is applied after the agent cycle and before any order intent
         // is constructed. Both 5m and 15m feeds must agree; 1h may be neutral but may not contradict them.
-        val candles5m = MarketRepository.klines(picked.symbol, picked.broker, "5m", 400)
+        val candles5m = MarketRepository.klines(picked.symbol, picked.broker, "5m", 600)
             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-        val candles15m = MarketRepository.klines(picked.symbol, picked.broker, "15m", 180)
+        val candles15m = MarketRepository.klines(picked.symbol, picked.broker, "15m", 200)
             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
         val candles1h = MarketRepository.klines(picked.symbol, picked.broker, "1h", 100)
             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
