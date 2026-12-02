@@ -188,14 +188,14 @@ object StrategyIndicatorLibrary {
         val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles)
         signals += auctionSnapshot.signals
 
-        val eligible = signals.filter { it.score >= 60 && it.direction != SetupDirection.NEUTRAL }
+        val eligible = signals.filter { it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
             if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
         val longScore = eligible.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
         val shortScore = eligible.filter { it.direction == SetupDirection.SHORT }.sumOf { it.score }
         val direction = when {
-            longScore >= 120 && longScore > shortScore * 1.25 -> SetupDirection.LONG
-            shortScore >= 120 && shortScore > longScore * 1.25 -> SetupDirection.SHORT
+            longScore >= 100 && longScore > shortScore * 1.15 -> SetupDirection.LONG
+            shortScore >= 100 && shortScore > longScore * 1.15 -> SetupDirection.SHORT
             else -> SetupDirection.NEUTRAL
         }
         val maxScore = max(longScore, shortScore)
