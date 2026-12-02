@@ -138,15 +138,23 @@ object QuantitativeEngine {
             var bullScore = 0
             var bearScore = 0
 
-            if (c2.close > c2.ema20 && c2.ema20 > c2.ema50) bullScore += 20 else bearScore += 20
-            if (c2.close > c2.vwap) bullScore += 15 else bearScore += 15
-
-            if (c2.rsi < 35f || c2.stochRsiK < 25f) bullScore += 20
-            if (c2.rsi > 65f || c2.stochRsiK > 75f) bearScore += 20
-            if (c2.macdHist > 0f) bullScore += 15 else bearScore += 15
-
-            if (c2.rvol > 1.3f && c2.close > c2.open) bullScore += 15
-            if (c2.rvol > 1.3f && c2.close < c2.open) bearScore += 15
+            if (StrategyModule.EMA_20_50 in enabledModules) {
+                if (c2.close > c2.ema20 && c2.ema20 > c2.ema50) bullScore += 20 else bearScore += 20
+            }
+            if (StrategyModule.VWAP in enabledModules) {
+                if (c2.close > c2.vwap) bullScore += 15 else bearScore += 15
+            }
+            if (StrategyModule.RSI in enabledModules || StrategyModule.STOCH_RSI in enabledModules) {
+                if (StrategyModule.RSI in enabledModules && c2.rsi < 35f || StrategyModule.STOCH_RSI in enabledModules && c2.stochRsiK < 25f) bullScore += 20
+                if (StrategyModule.RSI in enabledModules && c2.rsi > 65f || StrategyModule.STOCH_RSI in enabledModules && c2.stochRsiK > 75f) bearScore += 20
+            }
+            if (StrategyModule.MACD in enabledModules) {
+                if (c2.macdHist > 0f) bullScore += 15 else bearScore += 15
+            }
+            if (StrategyModule.RELATIVE_VOLUME in enabledModules) {
+                if (c2.rvol > 1.3f && c2.close > c2.open) bullScore += 15
+                if (c2.rvol > 1.3f && c2.close < c2.open) bearScore += 15
+            }
 
             // Candle-local technical evidence uses this candle and prior candles only.
             if (StrategyModule.SMC_CORE in enabledModules) {
@@ -155,8 +163,10 @@ object QuantitativeEngine {
                 if (brokeUp) tags.add("SMC BOS+")
                 if (brokeDown) tags.add("SMC BOS-")
             }
-            if (StrategyModule.FVG_LIQ_CONFLUENCE in enabledModules && (bullishFvg && sweptLow || bearishFvg && sweptHigh)) {
-                tags.add(if (bullishFvg) "FVGxLIQ+" else "FVGxLIQ-")
+            val bullishFvgSweep = bullishFvg && c2.low < c1.low && c2.close > c1.low
+            val bearishFvgSweep = bearishFvg && c2.high > c1.high && c2.close < c1.high
+            if (StrategyModule.FVG_LIQ_CONFLUENCE in enabledModules && (bullishFvgSweep || bearishFvgSweep)) {
+                tags.add(if (bullishFvgSweep) "FVGxLIQ+" else "FVGxLIQ-")
             }
             if (StrategyModule.EMA_20_50 in enabledModules) {
                 if (c2.ema20 > c2.ema50 && c2.close > c2.ema20) { tags.add("EMA BULL"); bullishEvidence++ }
