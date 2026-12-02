@@ -57,6 +57,13 @@ class RiskGuardTest {
         assertEquals(0.0, g.realizedToday(), 0.0)
     }
 
+    @Test fun defaultProfitFirstPolicyDoesNotApplyDailyDrawdownStop() {
+        val g = RiskGuard(today = { weekday })
+        g.recordRealized(-1_000_000.0)
+        assertTrue(g.evaluate(intent()).allowed)
+        assertEquals(-1_000_000.0, g.realizedToday(), 0.0)
+    }
+
     @Test fun blocksNonFiniteTakeProfitAndStopLoss() {
         val g = RiskGuard(today = { weekday })
         assertFalse(g.evaluate(intent(tp = Double.NaN)).allowed)
