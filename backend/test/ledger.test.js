@@ -57,6 +57,8 @@ test('outcomeFromResponse maps responses to statuses', () => {
   assert.equal(outcomeFromResponse(422, { ok: false, error: 'risk' }).status, 'rejected');
   assert.equal(outcomeFromResponse(502, { ok: false, error: 'exchange_unreachable' }).status, 'ambiguous');
   assert.equal(outcomeFromResponse(504, { ok: false, error: 'gateway_timeout' }).status, 'ambiguous');
+  assert.equal(outcomeFromResponse(503, { ok: false, error: 'gateway_error' }).status, 'ambiguous');
+  assert.equal(outcomeFromResponse(503, { ok: false, error: 'bybit_positions_unavailable' }).status, 'rejected');
   assert.equal(outcomeFromResponse(500, null).error, 'http_500');
 });
 
