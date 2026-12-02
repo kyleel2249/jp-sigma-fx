@@ -196,7 +196,9 @@ object StrategyIndicatorLibrary {
             else -> SetupDirection.NEUTRAL
         }
         val maxScore = max(longScore, shortScore)
-        val confidence = (maxScore / max(1, eligible.size)).coerceIn(0,100)
+        val dominantDirection = if (longScore >= shortScore) SetupDirection.LONG else SetupDirection.SHORT
+        val dominantVotes = eligible.count { it.direction == dominantDirection }
+        val confidence = (maxScore / max(1, dominantVotes)).coerceIn(0,100)
         return StrategyLibraryResult(
             IndicatorSnapshot(values + auctionSnapshot.indicators.mapKeys { (key, _) -> when (key) {
                 AuctionIndicatorId.VOLUME_PROFILE_POC -> IndicatorId.VOLUME_PROFILE_POC
