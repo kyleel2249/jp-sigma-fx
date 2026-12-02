@@ -39,4 +39,23 @@ class AdvancedIntelligenceEnginesTest {
         assertTrue(AdvancedIntelligenceEngines.validate(List(12) { 1.0 }).status.contains("INSUFFICIENT"))
         assertTrue(AdvancedIntelligenceEngines.validate(List(45) { 0.2 }).status.contains("OUT-OF-SAMPLE"))
     }
+    @Test fun evaluatePublishesSnapshotEvenWhenMarketFeedsAreMissing() {
+        val result = AdvancedIntelligenceEngines.evaluate(
+            symbol = "BTCUSDT",
+            exchange = "Bybit",
+            candles = emptyList(),
+            book = null,
+            peers = emptyMap(),
+            exposures = emptyList(),
+            closedTradeReturnsPct = emptyList()
+        )
+        assertEquals("BTCUSDT", result.symbol)
+        assertEquals("Bybit", result.exchange)
+        assertTrue(result.updatedAt > 0L)
+        assertNotNull(result.portfolio)
+        assertNotNull(result.execution)
+        assertTrue(result.dataWarnings.isNotEmpty())
+        assertEquals("BTCUSDT", AdvancedIntelligenceEngines.snapshot.symbol)
+    }
+
 }
