@@ -47,6 +47,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     var selectedAsset by remember { mutableStateOf("BTCUSDT") }
     var selectedBroker by remember { mutableStateOf("Bybit") }
     var selectedTimeframe by remember { mutableStateOf("1m") }
+    var pairQuery by remember { mutableStateOf("") }
 
     var activeEngines by remember {
         mutableStateOf(
@@ -118,7 +119,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 
     // Venue symbol list so only markets that really exist on the venue are offered.
     LaunchedEffect(selectedBroker) {
-        available = if (feedSupported) MarketRepository.tickers(selectedBroker).map { it.symbol }.toSet() else emptySet()
+        available = if (feedSupported) MarketRepository.instruments(selectedBroker).toSet() else emptySet()
     }
 
     // Slow loop: multi-timeframe alignment, SMT divergence, correlation and cross-exchange comparison.
@@ -251,7 +252,26 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
             }
         }
         item {
-            val symbols = categorySymbols(selectedCategory).filter { available.isEmpty() || it in available }
+            if (selectedCategory == "Perps") {
+                OutlinedTextField(
+                    value = pairQuery,
+                    onValueChange = { pairQuery = it.uppercase(Locale.US) },
+                    singleLine = true,
+                    placeholder = { Text("Search all USDT perpetual pairs", color = TextSecondary, fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = CardDark,
+                        unfocusedContainerColor = CardDark,
+                        focusedBorderColor = BullCyan,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                )
+                Text("${available.size} active USDT perpetual contracts • $selectedBroker", color = TextSecondary, fontSize = 10.sp)
+            }
+            val symbols = (if (selectedCategory == "Perps") available.sorted() else categorySymbols(selectedCategory).filter { available.isEmpty() || it in available })
+                .filter { it.contains(pairQuery.trim(), ignoreCase = true) }
             if (symbols.isEmpty()) {
                 Text("No public feed for $selectedCategory here — it needs the MT5 bridge. Pick Perps or Metals for live data.", color = TextSecondary, fontSize = 11.sp)
             } else {
