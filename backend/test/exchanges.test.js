@@ -14,6 +14,24 @@ test('bitget klines normalised', () => {
   assert.equal(c.length, 2);
   assert.equal(c[0].t, 1000);
 });
+test('invalid OHLC rows and zero-price tickers are rejected', () => {
+  const bybit = ex.normalizeBybitKlines({ retCode: 0, result: { list: [
+    ['1000', '0', '0', '0', '0', '0'],
+    ['2000', '10', '8', '9', '11', '5'],
+    ['3000', '10', '12', '9', '11', '5'],
+  ] } });
+  assert.equal(bybit.length, 1);
+  assert.equal(bybit[0].t, 3000);
+  const bitget = ex.normalizeBitgetKlines({ code: '00000', data: [
+    ['1000', '0', '0', '0', '0', '0'],
+    ['2000', '10', '12', '9', '11', '5'],
+  ] });
+  assert.equal(bitget.length, 1);
+  assert.equal(bitget[0].t, 2000);
+  assert.deepEqual(ex.normalizeBybitTickers({ retCode: 0, result: { list: [
+    { symbol: 'BTCUSDT', lastPrice: '0' }, { symbol: 'ETHUSDT', lastPrice: '100' },
+  ] } }).map((x) => x.symbol), ['ETHUSDT']);
+});
 test('tickers normalised and error envelopes return null', () => {
   const t = ex.normalizeBybitTickers({ retCode: 0, result: { list: [{ symbol: 'BTCUSDT', lastPrice: '94000.5', price24hPcnt: '0.012', fundingRate: '0.0001', volume24h: '5' }] } });
   assert.equal(t[0].last, 94000.5);
