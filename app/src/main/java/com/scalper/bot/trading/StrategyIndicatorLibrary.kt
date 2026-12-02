@@ -11,7 +11,8 @@ enum class StrategyFamily {
 
 enum class IndicatorId {
     EMA_9, EMA_21, EMA_50, SMA_20, RSI_14, MACD_12_26_9, BOLLINGER_20_2,
-    ATR_14, VWAP, STOCHASTIC_14_3, ADX_PROXY_14, VOLUME_SMA_20, DONCHIAN_20
+    ATR_14, VWAP, STOCHASTIC_14_3, ADX_PROXY_14, VOLUME_SMA_20, DONCHIAN_20_HIGH, DONCHIAN_20_LOW,
+    CCI_20, OBV_20, ROC_12
 }
 
 data class StrategySignal(
@@ -76,6 +77,16 @@ object StrategyIndicatorLibrary {
         val sd = sqrt(closes.takeLast(20).map { (it - sma20) * (it - sma20) }.average())
         val atr = c.takeLast(14).map { it.high - it.low }.average()
         val typical = c.takeLast(20).map { (it.high + it.low + it.close) / 3.0 }
+        val typicalMean = typical.average()
+        val meanDeviation = typical.map { abs(it - typicalMean) }.average().coerceAtLeast(1e-12)
+        val cci = (typical.last() - typicalMean) / (0.015 * meanDeviation)
+        val obv = c.takeLast(20).zipWithNext().fold(0.0) { acc, pair ->
+            acc + when { pair.second.close > pair.first.close -> pair.second.volume
+                         pair.second.close < pair.first.close -> -pair.second.volume
+                         else -> 0.0 }
+        }
+        val rocBase = closes[closes.lastIndex - 12]
+        val roc = if (rocBase > 0.0) (last.close / rocBase - 1.0) * 100.0 else 0.0
         val vwapVol = c.takeLast(20).sumOf { it.volume }
         val vwap = if (vwapVol > 0.0) c.takeLast(20).sumOf { ((it.high + it.low + it.close) / 3.0) * it.volume } / vwapVol else sma20
         val lowest = lows.takeLast(14).minOrNull() ?: last.low
@@ -94,7 +105,8 @@ object StrategyIndicatorLibrary {
             IndicatorId.BOLLINGER_20_2 to (sma20 + 2 * sd), IndicatorId.ATR_14 to atr,
             IndicatorId.VWAP to vwap, IndicatorId.STOCHASTIC_14_3 to stoch,
             IndicatorId.ADX_PROXY_14 to adxProxy, IndicatorId.VOLUME_SMA_20 to volMean,
-            IndicatorId.DONCHIAN_20 to max(prevHigh, prevLow)
+            IndicatorId.DONCHIAN_20_HIGH to prevHigh, IndicatorId.DONCHIAN_20_LOW to prevLow,
+            IndicatorId.CCI_20 to cci, IndicatorId.OBV_20 to obv, IndicatorId.ROC_12 to roc
         )
         val signals = mutableListOf<StrategySignal>()
         fun add(id: String, family: StrategyFamily, dir: SetupDirection, score: Int, why: String) {
