@@ -1,12 +1,17 @@
 package com.scalper.bot.data
 
+import com.scalper.bot.trading.BackendHealthMonitor
+import com.scalper.bot.trading.BackendState
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /**
- * Read-only market data. The backend (Cloudflare Pages market endpoints under /api/market/) is tried first; if it is not configured, unreachable
- * or returns something unusable, the same public Bybit/Bitget endpoints are read directly. Either way Demo and Live both see
+ * Read-only market data. The backend (Cloudflare Pages market endpoints under /api/market/) is tried first; if it is not configured, offline,
+ * unreachable or returns something unusable, the same public Bybit/Bitget endpoints are read directly. Either way Demo and Live both see
  * live market data; nothing here is simulated. Returns null/empty only when no source answered.
+ *
+ * While [BackendHealthMonitor] says the backend is OFFLINE the backend attempt is skipped entirely, so a dead backend does not add
+ * its connect timeout to every market call. The monitor keeps probing and traffic returns to the backend as soon as it reconnects.
  */
 object MarketRepository {
     private fun exchangeParam(broker: String): String? = when (broker.lowercase()) {
@@ -15,17 +20,23 @@ object MarketRepository {
         else -> null // MT5 has no public HTTP market API; needs a bridge
     }
 
+    /** Configured and not known to be down. UNKNOWN (cold start) and DEGRADED still try the backend. */
+    private fun backendWorthTrying(): Boolean =
+        BackendConfig.isConfigured && BackendHealthMonitor.health.value.state != BackendState.OFFLINE
+
     private suspend fun <T> backendThenDirect(
         backendPath: String,
         directUrl: String?,
         parseBackend: (String) -> T?,
         parseDirect: (String) -> T?
     ): T? {
-        if (BackendConfig.isConfigured) {
+        if (backendWorthTrying()) {
             try {
                 val r = ApiClient.get(backendPath)
                 if (r.code == 200) parseBackend(r.body)?.let { return it }
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { /* fall through to direct */ }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                BackendHealthMonitor.kick() // a network error is a reason to re-check health now, not on the next timer
+            }
         }
         if (directUrl == null) return null
         return try {
@@ -38,7 +49,7 @@ object MarketRepository {
     /** Complete active USDT perpetual universe, backend-first with public exchange fallback. */
     suspend fun instruments(broker: String): List<String> {
         val ex = exchangeParam(broker) ?: return emptyList()
-        val backend = if (BackendConfig.isConfigured) try {
+        val backend = if (backendWorthTrying()) try {
             val r = ApiClient.get("/api/market/instruments?exchange=$ex")
             if (r.code == 200) {
                 val root = JSONObject(r.body)
@@ -48,7 +59,10 @@ object MarketRepository {
                     else emptyList()
                 } else emptyList()
             } else emptyList()
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            BackendHealthMonitor.kick()
+            emptyList()
+        } else emptyList()
         if (backend.isNotEmpty()) return backend
         val url = DirectMarketData.instrumentsUrl(ex) ?: return emptyList()
         return try {

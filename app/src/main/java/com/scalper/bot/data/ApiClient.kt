@@ -22,6 +22,14 @@ object ApiClient {
         .callTimeout(15, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * Closes idle keep-alive sockets. Called when the device network changes or the backend is declared offline so the
+     * next attempt opens a fresh connection instead of reusing one that died silently. In-flight calls are not touched.
+     */
+    fun resetConnections() {
+        try { client.connectionPool.evictAll() } catch (_: Exception) { /* best effort */ }
+    }
+
     suspend fun get(path: String, bearer: String? = null): HttpResult =
         execute(Request.Builder().url(BackendConfig.baseUrl + path).apply {
             if (bearer != null) header("Authorization", "Bearer $bearer")

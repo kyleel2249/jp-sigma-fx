@@ -8,12 +8,47 @@ backend returns.
 
 | File | Role |
 |---|---|
-| `BackendHealthMonitor` | Probes `/api/health`, classifies ONLINE / DEGRADED / OFFLINE, retries with exponential backoff (2 s to 64 s), re-probes when the network returns, announces a reconnect. |
+| `BackendHealthMonitor` | Probes `/api/health`, classifies ONLINE / DEGRADED / OFFLINE, retries with jittered exponential backoff (2 s to 64 s), re-probes when the network changes or the app returns to the foreground, announces a reconnect. |
 | `ExecutionRouter` | Chooses the route per order, runs the safety gate, keeps the ledger, reconciles and syncs in a background loop. |
 | `DirectExchange` / `DirectSigner` | Signed Bybit v5 and Bitget v2 order, lookup and position calls (mirrors `backend/functions/api/orders.js`). |
 | `OrderLedger` | Durable record of every live intent. One active order per symbol and venue, 20 s cooldown, one idempotency key for both routes. |
 | `SafetyGate` | Independent risk layer evaluated for every order whatever the route; critical failures suspend new trades. |
-| `ui/screens/ExecutionStatusBar` | Backend state, route, suspension and reconciliation status on every tab. |
+| `ui/screens/ExecutionStatusBar` | Backend state, route, suspension and reconciliation status on every tab, with a Retry button. |
+
+## Backend health monitoring
+
+The monitor runs one probe loop for the life of the process.
+
+- **What counts as healthy.** HTTP 200 with a JSON body that does not say `"ok": false`. An HTML 200 (captive portal, or a static
+  fallback served when the Functions are not deployed) is a failure.
+- **States.** One failed probe is DEGRADED (orders still use the backend). Two consecutive failures are OFFLINE. A 200 slower
+  than 2.5 s is DEGRADED. UNKNOWN (cold start) is treated as usable.
+- **Probe timeout.** 6 s, well under the HTTP client's 15 s call timeout, so an outage is noticed quickly.
+- **Polling.** ONLINE every 15-17 s, DEGRADED/UNKNOWN every 6 s, OFFLINE with exponential backoff 2 s, 4 s ... capped at 64 s plus up
+  to 20% jitter. With no backend configured the monitor checks once a minute (nothing to probe).
+- **Burst protection.** Probes are at least 1 s apart however many kicks arrive.
+
+### Reconnection triggers
+
+Besides the timer, the monitor re-probes immediately when:
+
+1. the device's default network becomes available or is lost (`ConnectivityManager` callback; needs the
+   `ACCESS_NETWORK_STATE` permission, declared in the manifest);
+2. any activity resumes and the last check is older than 5 s (timers are delayed in the background and under Doze);
+3. the router reports a network-level order failure, or a market-data request to the backend throws;
+4. the user taps Retry in the status bar.
+
+On a network change and when the backend is declared OFFLINE, idle pooled HTTP connections are evicted so the next attempt does
+not reuse a socket that died silently.
+
+When a probe succeeds after OFFLINE (or after two failures), `onReconnect` fires once and `reconnects` / `lastReconnectAt`
+are updated.
+
+### Market data while the backend is down
+
+`MarketRepository` skips the backend attempt entirely while the monitor says OFFLINE and reads the public Bybit/Bitget endpoints
+directly, so a dead backend does not add its connect timeout to every price, candle or depth request. Traffic returns to the
+backend as soon as the monitor reconnects.
 
 ## When does it fail over?
 
@@ -52,6 +87,8 @@ reconcile every 30 s:
 
 ## Known limits
 
+- **Process lifetime.** The monitor lives in the app process. It is not a foreground service, so when Android stops the process
+  it stops too; on the next launch it probes immediately and the maintenance pass reconciles anything left open.
 - **Two accounts.** The backend trades with server-side keys; the direct route uses the keys on the device. They may be different exchange accounts. Each order records its route (`backend` or `direct-<exchange>`) and reconciliation checks the matching account.
 - **Realised PnL** of positions closed by TP/SL is not read back, so the daily-loss and loss-streak limits only see PnL recorded elsewhere in the app.
 - **MT5** has no live execution: there is no bridge protocol in this repository and the router refuses MT5 live orders with a clear message. A proposed bridge contract (JSON over `wss`, `place`/`status`/`positions` with the client order id as idempotency key) is the next step and needs the bridge's real message format.
