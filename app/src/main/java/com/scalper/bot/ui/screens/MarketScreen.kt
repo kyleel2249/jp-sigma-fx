@@ -33,6 +33,9 @@ import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
 import com.scalper.bot.data.Ticker
+import com.scalper.bot.trading.MarketCandle
+import com.scalper.bot.trading.SessionAmdIntelligence
+import com.scalper.bot.trading.OrderBookStrategy
 import com.scalper.bot.engine.*
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -82,7 +85,8 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                 StrategyModule.SUPPORT_RESISTANCE,
                 StrategyModule.TRENDLINE,
                 StrategyModule.ROLLING_24H_HL,
-                StrategyModule.SESSION_HL_FORECAST
+                StrategyModule.SESSION_HL_FORECAST,
+                StrategyModule.ORDERBOOK_IMBALANCE
             )
         )
     }
@@ -155,6 +159,11 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 
     val rawCandles = remember(klines) { LiveCandleAnalyzer.analyze(klines) }
 
+    // Shared live session/AMD and order-flow assessments for the candle overlay and HUD.
+    val sessionCandles = remember(klines) { klines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) } }
+    val sessionAmd = remember(sessionCandles, ticker) { SessionAmdIntelligence.evaluate(sessionCandles) }
+    val orderFlowAssessment = remember(book, ticker) { OrderBookStrategy.evaluate(book, ticker?.last) }
+
     val intelSnapshot = remember(ticker, book, mtf, smt, corr, crossDelta, rawCandles) {
         val last = rawCandles.lastOrNull()
         LiquidityIntelSnapshot(
@@ -168,8 +177,20 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         )
     }
 
-    val engineOutput = remember(rawCandles, activeEngines, enabledModules, intelSnapshot) {
-        QuantitativeEngine.processMarketData(rawCandles, activeEngines, enabledModules, intelSnapshot)
+    val engineOutput = remember(rawCandles, activeEngines, enabledModules, intelSnapshot, sessionAmd, orderFlowAssessment) {
+        val base = QuantitativeEngine.processMarketData(rawCandles, activeEngines, enabledModules, intelSnapshot)
+        val taggedCandles = base.analyzedCandles.toMutableList()
+        if (taggedCandles.isNotEmpty()) {
+            val latest = taggedCandles.last()
+            val amdTag = "AMD ${sessionAmd.phase} ${sessionAmd.direction}"
+            val bookTag = "ORDER FLOW ${orderFlowAssessment.direction} ${String.format(Locale.US, "%+.1f", orderFlowAssessment.imbalancePct)}%"
+            taggedCandles[taggedCandles.lastIndex] = latest.copy(strategyTags = (latest.strategyTags + amdTag + bookTag).distinct())
+        }
+        val amdLines = buildList {
+            sessionAmd.asiaHigh?.let { add(StructureLine(0, (taggedCandles.size - 1).coerceAtLeast(0), it.toFloat(), "ASIA HIGH", false)) }
+            sessionAmd.asiaLow?.let { add(StructureLine(0, (taggedCandles.size - 1).coerceAtLeast(0), it.toFloat(), "ASIA LOW", true)) }
+        }
+        base.copy(analyzedCandles = taggedCandles, structureLines = base.structureLines + amdLines)
     }
 
     val candles = engineOutput.analyzedCandles
@@ -322,6 +343,13 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                             IntelMetric("Funding", String.format(Locale.US, "%+.4f%%", intelSnapshot.fundingRatePct), true)
                             IntelMetric("RVOL / ATR", if (hasCandles) String.format(Locale.US, "%.2fx / %.2f", activeCandle.rvol, activeCandle.atr) else "—", true)
                         }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            IntelMetric("SESSION / AMD", "${sessionAmd.session} • ${sessionAmd.phase}", sessionAmd.phase == com.scalper.bot.trading.AmdPhase.DISTRIBUTION)
+                            IntelMetric("BOOK BIAS", "${orderFlowAssessment.direction} • ${String.format(Locale.US, "%+.1f%%", orderFlowAssessment.imbalancePct)}", orderFlowAssessment.direction != com.scalper.bot.trading.SetupDirection.SHORT)
+                            IntelMetric("BOOK QUALITY", "${orderFlowAssessment.quality}/100", orderFlowAssessment.executable)
+                        }
+                        Text(sessionAmd.explanation, color = TextSecondary, fontSize = 10.sp)
+                        Text("Order book: ${orderFlowAssessment.warning}", color = if (orderFlowAssessment.executable) BullCyan else BearRed, fontSize = 10.sp)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(intelSnapshot.smtDivergenceStatus, color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text(intelSnapshot.sessionBandForecast, color = TextSecondary, fontSize = 10.sp)
