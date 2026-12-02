@@ -11,7 +11,7 @@ class IntelligentTrailingStopTest {
 
     @Test fun longMovesToBreakEvenThenTrailsAndNeverLoosens() {
         val first = IntelligentTrailingStop.update(
-            TrailingStopInput("LONG", 100.0, 101.0, 99.0, 0.3, candles())
+            TrailingStopInput("LONG", 100.0, 100.6, 99.0, 0.3, candles())
         )!!
         assertTrue(first.breakEvenLocked)
         assertTrue(first.stopPrice > 100.0)
