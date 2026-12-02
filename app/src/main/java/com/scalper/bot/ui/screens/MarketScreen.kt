@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +39,7 @@ import java.util.Locale
 import com.scalper.bot.ui.theme.*
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +91,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     var showStrategySheet by remember { mutableStateOf(false) }
     var selectedCandleIdx by remember { mutableIntStateOf(-1) }
     var visibleChartBars by remember { mutableIntStateOf(60) }
+    var chartOffsetBars by remember { mutableIntStateOf(0) }
 
     var klines by remember { mutableStateOf<List<Kline>>(emptyList()) }
     var ticker by remember { mutableStateOf<Ticker?>(null) }
@@ -104,7 +107,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 
     // Fast loop: candles, quote and depth for the selected market (backend first, direct exchange fallback).
     LaunchedEffect(selectedAsset, selectedBroker, selectedTimeframe) {
-        klines = emptyList(); ticker = null; book = null; selectedCandleIdx = -1
+        klines = emptyList(); ticker = null; book = null; selectedCandleIdx = -1; chartOffsetBars = 0
         if (!feedSupported) { feedStatus = "NO FEED"; return@LaunchedEffect }
         feedStatus = "CONNECTING"
         while (true) {
@@ -416,6 +419,13 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                         output = engineOutput,
                         enabledModules = enabledModules,
                         visibleBars = visibleChartBars,
+                        offsetBars = chartOffsetBars,
+                        onChartGesture = { panX, zoom, width ->
+                            if (width > 0f) {
+                                if (kotlin.math.abs(panX) > 1f) chartOffsetBars = (chartOffsetBars + (panX / width * visibleChartBars).roundToInt()).coerceIn(0, (candles.size - visibleChartBars).coerceAtLeast(0))
+                                if (zoom.isFinite() && zoom > 0f && kotlin.math.abs(zoom - 1f) > 0.015f) visibleChartBars = (visibleChartBars / zoom).roundToInt().coerceIn(20, 200)
+                            }
+                        },
                         onCandleTapped = { selectedCandleIdx = it },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -506,11 +516,14 @@ fun AdvancedQuantCanvas(
     output: QuantitativeEngine.EngineOutput,
     enabledModules: Set<StrategyModule>,
     visibleBars: Int = 60,
+    offsetBars: Int = 0,
+    onChartGesture: (Float, Float, Float) -> Unit = { _, _, _ -> },
     onCandleTapped: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val allCandles = output.analyzedCandles
-    val firstVisible = (allCandles.size - visibleBars.coerceIn(20, 200)).coerceAtLeast(0)
+    val barCount = visibleBars.coerceIn(20, 200)
+    val firstVisible = (allCandles.size - barCount - offsetBars).coerceIn(0, (allCandles.size - barCount).coerceAtLeast(0))
     val candles = allCandles.drop(firstVisible).filter {
         it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() &&
             it.open > 0f && it.high >= max(it.open, it.close) && it.low <= min(it.open, it.close) && it.low > 0f
@@ -526,6 +539,8 @@ fun AdvancedQuantCanvas(
             val slot = size.width / candles.size.coerceAtLeast(1)
             onCandleTapped((firstVisible + (offset.x / slot).toInt()).coerceIn(0, allCandles.lastIndex))
         }
+    }.pointerInput(candles, firstVisible, visibleBars) {
+        detectTransformGestures { _, pan, zoom, _ -> onChartGesture(pan.x, zoom, size.width.toFloat()) }
     }) {
         var minP = candles.minOf { it.low }
         var maxP = candles.maxOf { it.high }
