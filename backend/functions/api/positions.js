@@ -102,9 +102,10 @@ export async function onRequestPost({ request, env }) {
     const improves = side === 'LONG' ? stopLoss > (p.stopLoss || 0) && stopLoss < (p.markPrice || Infinity)
       : stopLoss < (p.stopLoss || Infinity) && stopLoss > (p.markPrice || 0);
     if (!improves) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
-    const path = '/api/v2/mix/position/set-stop-loss';
+    const path = '/api/v2/mix/order/place-tpsl-order';
     const payload = JSON.stringify({ productType: 'USDT-FUTURES', symbol, marginCoin: 'USDT',
-      holdSide: side.toLowerCase(), stopLoss: String(stopLoss), stopLossTriggerType: 'mark_price', stopLossExecutePrice: '0' });
+      planType: 'pos_loss', holdSide: side.toLowerCase(), triggerPrice: String(stopLoss),
+      triggerType: 'mark_price', executePrice: '0', clientOid: 'trail_' + crypto.randomUUID().replaceAll('-', '').slice(0, 24) });
     const headers = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
       passphrase: env.BITGET_API_PASSPHRASE, method: 'POST', requestPath: path, body: payload });
     const res = await fetch(`${endpoint.base}${path}`, { method: 'POST', headers, body: payload });
