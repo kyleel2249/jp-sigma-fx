@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,7 +42,6 @@ import com.scalper.bot.trading.IntelligenceRefreshWorker
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
 
@@ -53,7 +53,6 @@ fun TradeScreen(
     initialBroker: String = "Bybit"
 ) {
     val context = LocalContext.current
-    val weekendNow = remember { AutonomousTradeEngine.isWeekend(LocalDate.now()) }
 
     var topMode by remember { mutableStateOf("Perps") }
     var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
@@ -255,15 +254,15 @@ fun TradeScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (weekendNow) "Sat/Sun Lock" else if (isAutoRunning) "Auto ON" else "Auto OFF",
-                        color = if (weekendNow) BearRed else if (isAutoRunning) BullCyan else TextSecondary,
+                        text = if (isAutoRunning) "24/7 AUTO ON" else "AUTO OFF",
+                        color = if (isAutoRunning) BullCyan else TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.width(6.dp))
                     Switch(
-                        checked = isAutoRunning && !weekendNow,
-                        enabled = !weekendNow,
+                        checked = isAutoRunning,
+                        enabled = true,
                         onCheckedChange = { enabled ->
                             if (enabled) {
                                 if (Build.VERSION.SDK_INT >= 33 &&
@@ -304,10 +303,9 @@ fun TradeScreen(
                         }
                     }
                     Text(
-                        text = if (weekendNow) "Weekend Pause (Sat/Sun) • Capital Guard Active"
-                        else if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
-                        else "Random 1-Pair Scanner • Favorable Regime Required",
-                        color = if (weekendNow) BearRed else BullCyan,
+                        text = if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
+                        else "Profit-first ranked perpetual scalper • 24/7 opportunity scanning",
+                        color = BullCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
