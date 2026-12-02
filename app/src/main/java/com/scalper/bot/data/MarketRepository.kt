@@ -3,7 +3,7 @@ package com.scalper.bot.data
 import kotlinx.coroutines.CancellationException
 
 /**
- * Read-only market data. The backend (Cloudflare Pages /api/market/*) is tried first; if it is not configured, unreachable
+ * Read-only market data. The backend (Cloudflare Pages market endpoints under /api/market/) is tried first; if it is not configured, unreachable
  * or returns something unusable, the same public Bybit/Bitget endpoints are read directly. Either way Demo and Live both see
  * live market data; nothing here is simulated. Returns null/empty only when no source answered.
  */
