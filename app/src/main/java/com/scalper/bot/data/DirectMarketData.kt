@@ -24,6 +24,43 @@ object DirectMarketData {
         }
     }
 
+    /** Public exchange contract catalogues. Only active USDT-settled perpetual contracts are returned. */
+    fun instrumentsUrl(exchange: String): String? = when (exchange) {
+        "bybit" -> "https://api.bybit.com/v5/market/instruments-info?category=linear&limit=1000"
+        "bitget" -> "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES"
+        else -> null
+    }
+
+    fun parseInstruments(exchange: String, body: String): List<String> {
+        val root = JSONObject(body)
+        val symbols = linkedSetOf<String>()
+        when (exchange) {
+            "bybit" -> {
+                if (root.optInt("retCode", -1) != 0) return emptyList()
+                val rows = root.optJSONObject("result")?.optJSONArray("list") ?: return emptyList()
+                for (i in 0 until rows.length()) {
+                    val item = rows.optJSONObject(i) ?: continue
+                    val symbol = item.optString("symbol")
+                    if (item.optString("status") == "Trading" &&
+                        item.optString("quoteCoin") == "USDT" &&
+                        item.optString("settleCoin") == "USDT" && isValidSymbol(symbol)) symbols += symbol
+                }
+            }
+            "bitget" -> {
+                if (root.optString("code") != "00000") return emptyList()
+                val rows = root.optJSONArray("data") ?: return emptyList()
+                for (i in 0 until rows.length()) {
+                    val item = rows.optJSONObject(i) ?: continue
+                    val symbol = item.optString("symbol")
+                    if (item.optString("symbolStatus") == "normal" &&
+                        item.optString("quoteCoin") == "USDT" && symbol.endsWith("USDT") &&
+                        isValidSymbol(symbol)) symbols += symbol
+                }
+            }
+        }
+        return symbols.sorted()
+    }
+
     fun tickersUrl(exchange: String): String? = when (exchange) {
         "bybit" -> "$BYBIT/v5/market/tickers?category=linear"
         "bitget" -> "https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES"
