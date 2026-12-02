@@ -76,7 +76,7 @@ export async function onRequestPost({ request, env }) {
       const currentRes = await fetch(`${endpoint.base}/v5/position/list?${query}`, { headers: readHeaders });
       const current = normalizeBybitPositions(await currentRes.json().catch(() => null));
       const p = current?.find(x => x.symbol === symbol && x.side === side);
-      if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
+      if (!currentRes.ok || !p || !(p.markPrice > 0) || !(p.stopLoss > 0) || !(p.takeProfit > 0)) return error(409, 'position_not_found_or_protection_unverified');
       const improves = side === 'LONG' ? stopLoss > (p.stopLoss || 0) && stopLoss < (p.markPrice || Infinity)
         : stopLoss < (p.stopLoss || Infinity) && stopLoss > (p.markPrice || 0);
       if (!improves) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
