@@ -170,6 +170,26 @@ object AdvancedIntelligenceEngines {
         return PortfolioAssessment(valid.size, gross, if (gross > 0) largest / gross * 100.0 else 0.0, directional, warnings)
     }
 
+    /** Historical walk-forward proxy: every signal sees only prior bars; the next three bars are held out. */
+    fun validateCandles(bars: List<MarketCandle>): List<Double> {
+        if (bars.size < 120) return emptyList()
+        val outcomes = mutableListOf<Double>()
+        var i = 60
+        while (i + 3 < bars.size) {
+            val history = bars.subList(i - 60, i)
+            val signal = InstitutionalCandleIntelligence.analyze(history)
+            if (signal.score >= 55 && signal.direction != SetupDirection.NEUTRAL) {
+                val entry = bars[i].open
+                val exit = bars[i + 3].close
+                if (entry > 0.0 && exit > 0.0) {
+                    val raw = (exit / entry - 1.0) * 100.0
+                    outcomes += if (signal.direction == SetupDirection.LONG) raw else -raw
+                }
+            }
+            i += 3
+        }
+        return outcomes
+    }
     fun validate(returns: List<Double>): ValidationAssessment {
         val data = returns.filter { it.isFinite() }
         if (data.size < 30) return ValidationAssessment(data.size, null, null, null, null, "INSUFFICIENT SAMPLE — NO ADAPTATION")
