@@ -362,9 +362,9 @@ object AutoTradeController {
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
-        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd)
-        val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime, amd)
-        val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime, amd)
+        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow)
+        val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
+        val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
         if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Indicator history invalid or insufficient; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
