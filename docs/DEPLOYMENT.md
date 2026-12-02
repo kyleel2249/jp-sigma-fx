@@ -27,7 +27,8 @@ A Live order is placed only when **all** of these are true; anything else is sim
 1. The client explicitly sends `requestedMode: "live"` (a request without a mode is treated as paper, never Live).
 2. `TRADING_MODE=live` **and** `LIVE_TRADING_ENABLED=true`.
 3. The caller is signed in with a valid Firebase ID token for `FIREBASE_PROJECT_ID`.
-4. The order passes the server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, reward-to-risk, weekend guard) and the exchange contract rules (quantity step, tick size, minimums, leverage cap).
+4. The order passes server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, reward-to-risk and weekend guard), and a fresh signed exchange-position query confirms current portfolio exposure is within limits.
+5. The exchange contract rules (quantity step, tick size, minimums and leverage cap) accept the order.
 
 **Who may place Live orders:** `LIVE_TRADING_UIDS` must explicitly contain the Firebase UID(s) authorized to use the server-held exchange keys. An empty value authorizes nobody. Setting `*` is an explicit opt-in to every signed-in account and is not recommended for a funded account. Find a UID in Firebase console → Authentication → Users; everyone not listed receives `live_not_authorized_for_user`.
 
