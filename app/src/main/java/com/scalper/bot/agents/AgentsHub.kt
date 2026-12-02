@@ -46,6 +46,11 @@ class AgentsHub(
         try { journal?.add(reports) } catch (e: Exception) { status = "Could not save trade journal: ${e.message}" }
     }
 
+    @Volatile var observer: IdeaObserver? = null
+
+    /** Saves strategies and the ledger after work done outside a full cycle. */
+    fun saveMemory() = persist()
+
     fun fullJournal(): List<TradeReport> = journal?.all() ?: tradeReports.toList()
 
     fun attachStore(s: AgentStore) {
@@ -105,7 +110,7 @@ class AgentsHub(
             val ctx = CycleContext(
                 symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
                 if (requireProven) liveRisk else risk, requireProven, market, label,
-                gates = gates, strategyLibrary = sharedStrategies
+                gates = gates, strategyLibrary = sharedStrategies, observer = observer
             )
             AgentActivityBus.cycleStarted(symbol, broker, label)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }

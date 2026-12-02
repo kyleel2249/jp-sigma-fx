@@ -1,0 +1,74 @@
+package com.scalper.bot.agents
+
+import com.scalper.bot.strategy.BacktestConfig
+import com.scalper.bot.strategy.Backtester
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.strategy.StrategySpec
+
+data class Attempt(val change: CriticChange, val adopted: Boolean, val verdict: String)
+
+data class LabResult(val attempts: List<Attempt>, val adopted: StrategySpec?, val note: String)
+
+/**
+ * Works on a strategy behind a losing trade: rewrites one rule at a time, chaining improvements, until a version
+ * passes both the gates and the Breaker on sealed data or no further single-rule change helps. Every rejected
+ * version goes to the ledger, so the next session explores different rewrites.
+ */
+object CriticLab {
+    const val MAX_ROUNDS = 4
+
+    fun improve(
+        series: Series,
+        spec: StrategySpec,
+        symbol: String,
+        book: StrategyBook,
+        ledger: HypothesisLedger,
+        nowMs: Long,
+        gates: Gates = Gates(),
+        cfg: BacktestConfig = BacktestConfig()
+    ): LabResult {
+        val research = AgentCycle.research(series)
+        val designSize = series.size - AgentCycle.sealedBars(series.size, gates)
+        if (research == null || designSize < 120) return LabResult(emptyList(), null, "Not enough clean candles to rewrite.")
+        val regime = research.regime.name
+        val design = series.slice(0, designSize)
+        val isEnd = (design.size * gates.inSampleFraction).toInt()
+        val attempts = ArrayList<Attempt>()
+        var current = spec
+        repeat(MAX_ROUNDS) {
+            val change = Critic.rewrite(design, current, cfg, isEnd, ledger, symbol, regime, nowMs)
+                ?: return LabResult(attempts, null, "No further single-rule rewrite improves ${current.id} on this data.")
+            val (passed, failed) = AgentCycle.evaluate(design, listOf(change.newSpec), gates, cfg)
+            if (passed.isEmpty()) {
+                val why = failed.firstOrNull()?.second ?: "failed gates"
+                ledger.record(change.newSpec, symbol, regime, "CRITIC", why, change.parentId, nowMs)
+                attempts += Attempt(change, false, "Failed gates: $why")
+            } else {
+                val verdict = Breaker.test(series, designSize, change.newSpec, cfg, gates)
+                if (verdict.passed) {
+                    book.register(change.newSpec, Backtester.run(design, change.newSpec, cfg, 0, isEnd))
+                    attempts += Attempt(change, true, "Passed gates and the Breaker on sealed data.")
+                    return LabResult(attempts, change.newSpec, "Adopted ${change.newSpec.id}.")
+                }
+                val why = verdict.reasons.joinToString("; ")
+                ledger.record(change.newSpec, symbol, regime, "BREAKER", why, change.parentId, nowMs)
+                attempts += Attempt(change, false, "Broken on sealed data: $why")
+            }
+            current = change.newSpec
+        }
+        return LabResult(attempts, null, "Still not good enough after $MAX_ROUNDS rewrites; it will be retried.")
+    }
+
+    /** For losses that came from the fixed indicator library: the agent-authored ideas closest to working on this market. */
+    fun seeds(series: Series, count: Int = 3, cfg: BacktestConfig = BacktestConfig()): List<StrategySpec> {
+        val research = AgentCycle.research(series) ?: return emptyList()
+        val designSize = series.size - AgentCycle.sealedBars(series.size, Gates())
+        val design = series.slice(0, designSize)
+        return AgentCycle.generate(research)
+            .map { it to Backtester.run(design, it, cfg) }
+            .filter { it.second.trades >= 8 }
+            .sortedByDescending { it.second.profitFactor }
+            .take(count)
+            .map { it.first }
+    }
+}

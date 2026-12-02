@@ -56,6 +56,12 @@ object TradeReporter {
             }
             if (!won) notes += "Critic: this loss is queued; the next cycle re-examines this strategy's exact losing trades and may rewrite one rule."
         }
+        val used = strategyId?.let { book.get(it) }
+        notes += when {
+            used != null -> "Strategy used: ${RuleText.describe(used.spec)}"
+            strategyId != null -> "Strategy used: $strategyId"
+            else -> "Strategy used: manual order (no strategy)."
+        }
         val panel = cycle?.panel?.notes?.map { "${it.agent}: ${it.stance}${if (it.veto) " (VETO)" else ""} - ${it.reasons.joinToString("; ").ifEmpty { "no objections" }}" } ?: emptyList()
         val mode = when {
             cycle == null -> "NO_STRATEGY"

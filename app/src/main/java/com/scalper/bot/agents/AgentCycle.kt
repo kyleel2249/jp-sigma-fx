@@ -87,7 +87,8 @@ data class CycleContext(
     val gates: Gates = Gates(),
     val cfg: BacktestConfig = BacktestConfig(),
     /** Shared OHLCV indicator/strategy consensus supplied by the market-data layer. */
-    val strategyLibrary: StrategyLibraryResult? = null
+    val strategyLibrary: StrategyLibraryResult? = null,
+    val observer: IdeaObserver? = null
 )
 
 data class CycleReport(
@@ -240,6 +241,8 @@ object AgentCycle {
         }
         say(AgentRole.CODER, "Authored ${generated.size} sandboxed strategies, pulled ${reused.size} saved ones for re-testing. Ledger/book blocked $skipped known-bad ideas; testing ${fresh.size}.")
 
+        c.observer?.authored(c.symbol, regime, fresh)
+
         // Gates on design data
         val (passed0, failed0) = evaluate(design, fresh, g, c.cfg)
         failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs) }
@@ -255,8 +258,10 @@ object AgentCycle {
             val (vp, vf) = evaluate(design, listOf(ch.newSpec), g, c.cfg)
             if (vp.isNotEmpty()) {
                 variants += vp[0]; changes += ch; parents[ch.newSpec.id] = ch.parentId
+                c.observer?.rewritten(c.symbol, ch, true, "Passed gates; goes to the Breaker.")
                 say(AgentRole.CRITIC, "${ch.parentId}: ${ch.targeted.size} exact losing trades examined; rewrote ${ch.ruleDescription} ${ch.before} -> ${ch.after}, avoiding ${ch.avoidedLosers} of them (PF ${f2(ch.pfBefore)} -> ${f2(ch.pfAfter)}). Passed gates.")
             } else {
+                c.observer?.rewritten(c.symbol, ch, false, "Failed gates: " + (vf.firstOrNull()?.second ?: "unknown"))
                 c.ledger.record(ch.newSpec, c.symbol, regime, "CRITIC", vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs)
                 say(AgentRole.CRITIC, "${ch.parentId}: rewrite of ${ch.ruleDescription} failed the gates and was written to the ledger.")
             }
@@ -273,6 +278,7 @@ object AgentCycle {
             if (v.passed) {
                 approved += p to v
                 c.book.register(p.spec, p.inSample)
+                c.observer?.approved(c.symbol, p.spec, "Survived 2x costs on sealed data.")
             } else {
                 c.ledger.record(p.spec, c.symbol, regime, "BREAKER", v.reasons.joinToString("; "), parents[p.spec.id], c.nowMs)
             }
