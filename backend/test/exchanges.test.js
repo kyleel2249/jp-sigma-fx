@@ -31,6 +31,9 @@ test('invalid OHLC rows and zero-price tickers are rejected', () => {
   assert.deepEqual(ex.normalizeBybitTickers({ retCode: 0, result: { list: [
     { symbol: 'BTCUSDT', lastPrice: '0' }, { symbol: 'ETHUSDT', lastPrice: '100' },
   ] } }).map((x) => x.symbol), ['ETHUSDT']);
+  assert.deepEqual(ex.normalizeBitgetTickers({ code: '00000', data: [
+    { symbol: 'BTCUSDT', lastPr: '0' }, { symbol: 'ETHUSDT', lastPr: '100' },
+  ] }).map((x) => x.symbol), ['ETHUSDT']);
 });
 test('tickers normalised and error envelopes return null', () => {
   const t = ex.normalizeBybitTickers({ retCode: 0, result: { list: [{ symbol: 'BTCUSDT', lastPrice: '94000.5', price24hPcnt: '0.012', fundingRate: '0.0001', volume24h: '5' }] } });
