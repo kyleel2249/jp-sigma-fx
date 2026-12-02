@@ -1,5 +1,10 @@
 package com.scalper.bot.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,14 +19,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.scalper.bot.AppGraph
-import com.scalper.bot.agents.AgentCycleRunner
-import com.scalper.bot.agents.CycleDecision
-import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
@@ -29,13 +33,15 @@ import com.scalper.bot.data.Ticker
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.engine.*
 import com.scalper.bot.risk.OrderIntent
+import com.scalper.bot.trading.AutoConfig
+import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.BackgroundRunSupport
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
-import kotlin.random.Random
 
 private data class BookLevel(val price: String, val qty: String, val isAsk: Boolean)
 
@@ -44,50 +50,80 @@ fun TradeScreen(
     initialSymbol: String = "BTCUSDT",
     initialBroker: String = "Bybit"
 ) {
+    val context = LocalContext.current
     val weekendNow = remember { AutonomousTradeEngine.isWeekend(LocalDate.now()) }
 
     var topMode by remember { mutableStateOf("Perps") }
     var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
-    var liveOrderNotice by remember { mutableStateOf(TradingModeStore.pendingLiveOrder().orEmpty()) }
-    var isAutoRunning by remember { mutableStateOf(false) }
-    var capitalInput by remember { mutableStateOf("1") }
+
+    // The autonomous loop, its open position, its log and the Live-order notice live in AutoTradeController (app-wide,
+    // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
+    // observes them and sends commands.
+    val isAutoRunning = AutoTradeController.isRunning
+    val activePosition = AutoTradeController.activePosition
+    val liveOrderNotice = AutoTradeController.liveOrderNotice
+    val logs = AutoTradeController.logs
+
+    // Editable settings start from what the running bot is actually using, never from fresh defaults, so coming back to
+    // this tab cannot silently change a bot that is already trading.
+    val saved = remember { AutoTradeController.config }
+    var capitalInput by remember { mutableStateOf(formatCapital(saved.capitalUsd)) }
     val selectedCapital = remember(capitalInput) {
         max(1.0, capitalInput.toDoubleOrNull() ?: 1.0)
     }
 
-    var marginMode by remember { mutableStateOf("Cross") }
-    var leverage by remember { mutableIntStateOf(20) }
+    var marginMode by remember { mutableStateOf(saved.marginMode) }
+    var leverage by remember { mutableIntStateOf(saved.leverage) }
     var sideTab by remember { mutableStateOf("Open") }
-    var orderType by remember { mutableStateOf("Limit") }
+    var orderType by remember { mutableStateOf(saved.orderType) }
     var limitPrice by remember { mutableStateOf("") }
-    var tpSlEnabled by remember { mutableStateOf(true) }
-    var tpPct by remember { mutableStateOf("0.45") }
-    var slPct by remember { mutableStateOf("0.20") }
-    var protectCapital by remember { mutableStateOf(true) }
+    var tpSlEnabled by remember { mutableStateOf(saved.tpSlEnabled) }
+    var tpPct by remember { mutableStateOf(saved.tpPercent.toString()) }
+    var slPct by remember { mutableStateOf(saved.slPercent.toString()) }
+    var protectCapital by remember { mutableStateOf(saved.protectCapital) }
 
-    var selectedBot by remember { mutableStateOf(ScalperBotPersona.CIPHER) }
-    var selectedAlphaAgent by remember { mutableStateOf(AlphaAgentPersona.ATLAS) }
+    var selectedBot by remember { mutableStateOf(saved.bot) }
+    var selectedAlphaAgent by remember { mutableStateOf(saved.alphaAgent) }
     var activePair by remember { mutableStateOf(initialSymbol) }
     var activeBroker by remember { mutableStateOf(initialBroker) }
-    var activePosition by remember { mutableStateOf<ActiveScalpPosition?>(null) }
     var bottomPanelTab by remember { mutableStateOf("Positions") }
 
-    val logs = remember {
-        mutableStateListOf(
-            "[INIT] Capital floor set to $1.00 minimum with capital-protection guard.",
-            if (weekendNow) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
-            else "[SCANNER READY] Weekday session active: random 1-pair-at-a-time scalper ready."
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { /* the service runs either way; the permission only controls whether its notification is visible */ }
+
+    // Push the settings to the controller whenever they change.
+    val tpValue = tpPct.toDoubleOrNull() ?: 0.45
+    val slValue = slPct.toDoubleOrNull() ?: 0.20
+    LaunchedEffect(selectedCapital, leverage, marginMode, orderType, tpSlEnabled, tpValue, slValue, protectCapital, selectedBot, selectedAlphaAgent) {
+        AutoTradeController.updateConfig(
+            AutoConfig(
+                capitalUsd = selectedCapital,
+                leverage = leverage,
+                marginMode = marginMode,
+                orderType = orderType,
+                tpSlEnabled = tpSlEnabled,
+                tpPercent = tpValue,
+                slPercent = slValue,
+                protectCapital = protectCapital,
+                bot = selectedBot,
+                alphaAgent = selectedAlphaAgent
+            )
         )
     }
 
-    var activeStrategyId by remember { mutableStateOf<String?>(null) }
-    var activeCycle by remember { mutableStateOf<CycleReport?>(null) }
-    var activeTpSl by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    // Mirror the pair the background bot picked into the header and price field.
+    val pickedPair = AutoTradeController.pickedPair
+    LaunchedEffect(pickedPair) {
+        pickedPair?.let {
+            activePair = it.symbol
+            activeBroker = it.broker
+            limitPrice = it.price.toString()
+        }
+    }
 
     fun submitManualOrder(side: String) {
-        if (activePosition != null) { logs.add(0, "[ORDER BLOCKED] Close the existing Demo position first."); return }
+        if (AutoTradeController.activePosition != null) { logs.add(0, "[ORDER BLOCKED] Close the existing Demo position first."); return }
         if (submittingManual) return
         if (executionMode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) {
             logs.add(0, "[LIVE SAFETY] Reconcile the previous Live order in the broker terminal before submitting another.")
@@ -115,14 +151,13 @@ fun TradeScreen(
                 if (executionMode == TradingModeStore.DEMO) {
                     val candidate = TradableCandidate(activePair, activeBroker, "Perp", price, true, true, if (side == "LONG") TradeSignalType.BUY else TradeSignalType.SELL, 88, "Live broker quote")
                     val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = protectCapital, activeBot = selectedBot)
-                    activeTpSl = tp to sl
-                    activePosition = AutonomousTradeEngine.openScalpPosition(state, candidate, side)
+                    AutoTradeController.registerManualDemoPosition(AutonomousTradeEngine.openScalpPosition(state, candidate, side), tp, sl, leverage)
                     logs.add(0, "[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
                 } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
                     TradingModeStore.setPendingLiveOrder(summary)
-                    liveOrderNotice = summary
-                    isAutoRunning = false
+                    AutoTradeController.liveOrderNotice = summary
+                    AutoTradeController.stop()
                     logs.add(0, "[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; no local simulated position or synthetic close will be reported.")
                 }
             } catch (e: Exception) { logs.add(0, "[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
@@ -141,163 +176,6 @@ fun TradeScreen(
             }
             MarketRepository.orderBook(activePair, activeBroker, 5)?.let { liveBook = it }
             delay(3000)
-        }
-    }
-
-    val candidates = remember {
-        listOf(
-            TradableCandidate("BTCUSDT", "Bybit", "Perp", 94357.0, true, true, TradeSignalType.ALPHA_BUY, 89, "-0.012% / 4h"),
-            TradableCandidate("ETHUSDT", "Bitget", "Perp", 3312.4, true, true, TradeSignalType.BUY, 84, "+0.008% / 4h"),
-            TradableCandidate("XAUUSD", "MT5", "Metal", 2656.87, true, true, TradeSignalType.LIQ_SWEEP_LONG, 88, "Swap Long -4.2"),
-            TradableCandidate("EURUSD", "MT5", "Forex", 1.0842, true, true, TradeSignalType.BUY, 81, "Swap Long -1.8"),
-            TradableCandidate("US100", "MT5", "Index", 21147.4, true, true, TradeSignalType.ALPHA_BUY, 86, "Index CFD"),
-            TradableCandidate("SOLUSDT", "Bybit", "Perp", 238.15, true, true, TradeSignalType.BUY, 85, "+0.010% / 4h")
-        )
-    }
-
-    LaunchedEffect(isAutoRunning, activePosition, selectedCapital, executionMode) {
-        while (isAutoRunning) {
-            if (executionMode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) { isAutoRunning = false; logs.add(0, "[LIVE SAFETY] Auto trading paused pending broker reconciliation."); break }
-            delay(3000L)
-            if (AutonomousTradeEngine.isWeekend()) {
-                isAutoRunning = false
-                logs.add(0, "[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
-                break
-            }
-
-            if (activePosition == null) {
-                val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
-                val picked = pickedCandidate?.let { candidate -> MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { candidate.copy(price = it) } }
-                if (picked != null) {
-                    // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
-                    val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, selectedCapital, leverage, selectedBot.botName)
-                    var strategySide: String? = null
-                    var proceed = true
-                    if (cycle == null) {
-                        logs.add(0, "[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Demo requires live market data.")
-                        proceed = false
-                    } else {
-                        cycle.phases.asReversed().forEach { logs.add(0, "[${it.role.label.uppercase()}] ${it.text}") }
-                        if (cycle.decision == CycleDecision.TRADE) {
-                            strategySide = cycle.side
-                            activeTpSl = cycle.intent?.let { it.tpPercent to it.slPercent }
-                            activeStrategyId = cycle.chosen?.spec?.id
-                            activeCycle = cycle
-                        } else {
-                            proceed = false
-                        }
-                    }
-                    if (proceed) {
-                    val side = strategySide ?: if (picked.signal in setOf(
-                            TradeSignalType.BUY,
-                            TradeSignalType.ALPHA_BUY,
-                            TradeSignalType.LIQ_SWEEP_LONG
-                        )
-                    ) "LONG" else "SHORT"
-
-                    activePair = picked.symbol
-                    activeBroker = picked.broker
-                    limitPrice = picked.price.toString()
-
-                    val tradeState = AutonomousTradeState(
-                        isAutoExecutionEnabled = true,
-                        isWeekendBlocked = false,
-                        selectedCapitalUsd = selectedCapital,
-                        leverage = leverage,
-                        marginMode = marginMode,
-                        orderType = orderType,
-                        tpSlEnabled = tpSlEnabled,
-                        tpPercent = tpPct.toDoubleOrNull() ?: 0.45,
-                        slPercent = slPct.toDoubleOrNull() ?: 0.20,
-                        protectCapitalMode = protectCapital,
-                        activeBot = selectedBot,
-                        activeAlphaAgent = selectedAlphaAgent,
-                        currentlySelectedPair = picked.symbol,
-                        currentlySelectedBroker = picked.broker
-                    )
-
-                    val intent = OrderIntent(
-                        symbol = picked.symbol,
-                        broker = picked.broker,
-                        side = side,
-                        capitalUsd = selectedCapital,
-                        leverage = leverage,
-                        tpPercent = activeTpSl?.first ?: (tpPct.toDoubleOrNull() ?: 0.45),
-                        slPercent = activeTpSl?.second ?: (slPct.toDoubleOrNull() ?: 0.20)
-                    )
-                    if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
-                        logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
-                        isAutoRunning = false
-                        continue
-                    }
-                    val verdict = AppGraph.riskGuard.evaluate(intent)
-                    if (!verdict.allowed) {
-                        logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
-                        activeStrategyId = null
-                        activeTpSl = null
-                        activeCycle = null
-                        isAutoRunning = false
-                    } else {
-                        val exec = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
-                        if (!exec.accepted) {
-                            logs.add(0, "[ORDER REJECTED] ${exec.message}")
-                            activeStrategyId = null
-                            activeTpSl = null
-                            activeCycle = null
-                        } else if (executionMode == TradingModeStore.DEMO) {
-                            logs.add(0, "[ORDER DEMO] ${exec.message}")
-                            val opened = AutonomousTradeEngine.openScalpPosition(tradeState, picked, side)
-                            activePosition = opened
-                            logs.add(0, "[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format("%.2f", opened.allocatedCapitalUsd)}")
-                        } else {
-                            val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
-                            TradingModeStore.setPendingLiveOrder(summary)
-                            liveOrderNotice = summary
-                            isAutoRunning = false
-                            logs.add(0, "[LIVE ORDER ACCEPTED] $summary. Bot paused pending broker reconciliation; no synthetic position/PnL will be generated.")
-                        }
-                    }
-                    }
-                } else {
-                    logs.add(0, "[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
-                }
-            } else {
-                val pos = activePosition!!
-                val live = MarketRepository.lastPrice(pos.symbol, pos.broker)
-                val deltaPct = if (live != null && pos.entryPrice > 0.0) {
-                    val raw = (live / pos.entryPrice - 1.0) * 100.0
-                    if (pos.side == "SHORT") -raw else raw
-                } else {
-                    0.0 // Never fabricate a price move when the broker feed is unavailable.
-                }
-                if (live == null) logs.add(0, "[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
-                val nextPrice = live ?: pos.currentPrice
-                val pnlUsd = pos.allocatedCapitalUsd * (deltaPct / 100.0) * leverage
-
-                val hitTp = deltaPct >= (activeTpSl?.first ?: (tpPct.toDoubleOrNull() ?: 0.45))
-                val hitSl = deltaPct <= -(activeTpSl?.second ?: (slPct.toDoubleOrNull() ?: 0.20))
-
-                if (hitTp || hitSl) {
-                    val reason = if (hitTp) "TP HIT" else "CAPITAL GUARD SL"
-                    logs.add(
-                        0,
-                        "[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format("%+.4f", pnlUsd)} USDT"
-                    )
-                    AppGraph.riskGuardFor(executionMode).recordRealized(pnlUsd)
-                    if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
-                    val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, executionMode)
-                    logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
-                    activeCycle = null
-                    activeStrategyId = null
-                    activeTpSl = null
-                    activePosition = null
-                } else {
-                    activePosition = pos.copy(
-                        currentPrice = nextPrice,
-                        unrealizedPnlUsd = pnlUsd
-                    )
-                }
-            }
         }
     }
 
@@ -331,7 +209,7 @@ fun TradeScreen(
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
                             Text("Acknowledge broker check", color = BullCyan, fontSize = 10.sp, modifier = Modifier.clickable {
-                                TradingModeStore.clearPendingLiveOrder(); liveOrderNotice = ""
+                                TradingModeStore.clearPendingLiveOrder(); AutoTradeController.liveOrderNotice = ""
                                 logs.add(0, "[LIVE SAFETY] Broker reconciliation acknowledged; new orders may be submitted.")
                             })
                         }
@@ -383,12 +261,16 @@ fun TradeScreen(
                         checked = isAutoRunning && !weekendNow,
                         enabled = !weekendNow,
                         onCheckedChange = { enabled ->
-                            isAutoRunning = enabled
-                            logs.add(
-                                0,
-                                if (enabled) "[AUTO STARTED] Scanning favorable pairs one at a time (min $1 capital)."
-                                else "[AUTO STOPPED] Autonomous execution paused."
-                            )
+                            if (enabled) {
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                AutoTradeController.start()
+                            } else {
+                                AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
+                            }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -400,6 +282,8 @@ fun TradeScreen(
                 }
             }
         }
+
+        item { BackgroundRunCard(running = isAutoRunning) }
 
         item {
             Row(
@@ -417,7 +301,7 @@ fun TradeScreen(
                     }
                     Text(
                         text = if (weekendNow) "Weekend Pause (Sat/Sun) • Capital Guard Active"
-                        else if (activePosition != null) "Active Scalp: ${activePosition!!.symbol} (${activePosition!!.side})"
+                        else if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
                         else "Random 1-Pair Scanner • Favorable Regime Required",
                         color = if (weekendNow) BearRed else BullCyan,
                         fontSize = 11.sp,
@@ -757,20 +641,7 @@ fun TradeScreen(
                         color = BearRed,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable {
-                            val p = activePosition!!
-                            val dir = if (p.side == "SHORT") -1.0 else 1.0
-                            val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
-                            logs.add(0, "[MANUAL CLOSE] Closed ${p.symbol}")
-                            val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId, executionMode)
-                            logs.add(0, "[REPORT] " + rep.notes.joinToString(" "))
-                            AppGraph.riskGuardFor(executionMode).recordRealized(p.unrealizedPnlUsd)
-                            if (executionMode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(p.unrealizedPnlUsd)
-                            activeStrategyId = null
-                            activeTpSl = null
-                            activeCycle = null
-                            activePosition = null
-                        }
+                        modifier = Modifier.clickable { AutoTradeController.closeActiveManually() }
                     )
                 }
             }
@@ -882,6 +753,48 @@ fun TradeScreen(
         }
     }
 }
+
+/** Tells the user the bots keep trading off-screen, and offers the battery exemption that makes it reliable on locked phones. */
+@Composable
+private fun BackgroundRunCard(running: Boolean) {
+    val context = LocalContext.current
+    var exempt by remember { mutableStateOf(BackgroundRunSupport.isIgnoringBatteryOptimizations(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            exempt = BackgroundRunSupport.isIgnoringBatteryOptimizations(context)
+            delay(2000)
+        }
+    }
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = if (running) "Background run ON — the bots keep trading when you switch tabs, leave the app or lock the phone. Stop here or from the notification."
+                else "Once Auto is on, the bots keep trading when you switch tabs, leave the app or lock the phone.",
+                color = if (running) BullCyan else TextSecondary,
+                fontSize = 10.sp
+            )
+            if (!exempt) {
+                Text(
+                    text = "Allow unrestricted battery use (recommended)",
+                    color = BullCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        try {
+                            context.startActivity(BackgroundRunSupport.requestIntent(context))
+                        } catch (e: Exception) {
+                            try { context.startActivity(BackgroundRunSupport.fallbackIntent()) } catch (_: Exception) { /* no settings screen available */ }
+                        }
+                    }
+                )
+                Text("Without it, some phones pause the network while the screen is locked.", color = TextSecondary, fontSize = 9.sp)
+            }
+        }
+    }
+}
+
+private fun formatCapital(value: Double): String =
+    if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 
 private fun bookPriceText(p: Double): String = when {
     p >= 1000.0 -> String.format(Locale.US, "%,.1f", p)
