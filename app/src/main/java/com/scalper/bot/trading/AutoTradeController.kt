@@ -318,7 +318,35 @@ object AutoTradeController {
         cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
         if (cycle.decision != CycleDecision.TRADE) return
 
-        val side = cycle.side ?: if (picked.signal in setOf(TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG)) "LONG" else "SHORT"
+        // Independent candle-intelligence confirmation is applied after the agent cycle and before any order intent
+        // is constructed. Both 5m and 15m feeds must agree; 1h may be neutral but may not contradict them.
+        val candles5m = MarketRepository.klines(picked.symbol, picked.broker, "5m", 120)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val candles15m = MarketRepository.klines(picked.symbol, picked.broker, "15m", 120)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val candles1h = MarketRepository.klines(picked.symbol, picked.broker, "1h", 80)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
+        val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
+        val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
+        val minScore = if (mode == TradingModeStore.LIVE) 65 else 55
+        val aligned = intelligence5m.direction != SetupDirection.NEUTRAL &&
+            intelligence5m.direction == intelligence15m.direction &&
+            (intelligence1h.direction == SetupDirection.NEUTRAL || intelligence1h.direction == intelligence5m.direction)
+        if (!aligned || intelligence5m.score < minScore || intelligence15m.score < minScore) {
+            log("[INTELLIGENCE BLOCK] ${picked.symbol}: 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
+                "15m=${intelligence15m.direction}/${intelligence15m.score}, 1h=${intelligence1h.direction}/${intelligence1h.score}. " +
+                "Multi-timeframe confluence is insufficient; no order was sent.")
+            return
+        }
+        val side = if (intelligence5m.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
+            log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
+            return
+        }
+        log("[INTELLIGENCE APPROVED] ${picked.symbol} ${side} score=${intelligence5m.score}/100; " +
+            "regime=${intelligence5m.regime}; 5m/15m aligned; 1h=${intelligence1h.direction}. " +
+            intelligence5m.reasons.joinToString("; "))
         val tp = cycle.intent?.tpPercent ?: cfg.tpPercent
         val sl = cycle.intent?.slPercent ?: cfg.slPercent
 
