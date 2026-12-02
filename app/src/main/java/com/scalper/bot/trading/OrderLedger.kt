@@ -154,7 +154,7 @@ object OrderLedger {
         .put("xid", e.exchangeOrderId ?: JSONObject.NULL).put("entry", e.entryPrice ?: JSONObject.NULL)
         .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
-        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated)
+        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
