@@ -307,7 +307,7 @@ object ExecutionRouter {
 
     private suspend fun tick(full: Boolean) = maintenance.withLock {
         val now = System.currentTimeMillis()
-        if (full || now - lastReconcileTry >= 30_000L) {
+        if (full || now - lastReconcileTry >= 10_000L) {
             lastReconcileTry = now
             reconcile()
             syncDirectOrders()
