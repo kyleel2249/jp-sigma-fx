@@ -48,3 +48,30 @@ object MarketParsers {
 }
 
 data class OrderResult(val accepted: Boolean, val mode: String, val message: String, val exchangeOrderId: String?)
+
+data class BookEntry(val price: Double, val qty: Double)
+data class OrderBook(val bids: List<BookEntry>, val asks: List<BookEntry>) {
+    /** (bid depth - ask depth) / total depth in percent over the levels supplied; 0 when the book is empty. */
+    fun imbalancePct(levels: Int = 10): Double {
+        val b = bids.take(levels).sumOf { it.qty }
+        val a = asks.take(levels).sumOf { it.qty }
+        val t = b + a
+        return if (t > 0.0) (b - a) / t * 100.0 else 0.0
+    }
+}
+
+/** Parses the backend's /api/market/orderbook JSON. */
+fun MarketParsers.parseOrderBook(body: String): OrderBook? {
+    val root = JSONObject(body)
+    if (!root.optBoolean("ok", false)) return null
+    fun levels(key: String): List<BookEntry> {
+        val arr = root.optJSONArray(key) ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val p = o.optDouble("p", Double.NaN); val q = o.optDouble("q", Double.NaN)
+            if (p.isFinite() && q.isFinite() && p > 0.0) BookEntry(p, q) else null
+        }
+    }
+    val bids = levels("bids"); val asks = levels("asks")
+    return if (bids.isEmpty() && asks.isEmpty()) null else OrderBook(bids, asks)
+}

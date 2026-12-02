@@ -67,3 +67,37 @@ export function normalizeBitgetKlines(body) {
     .filter((c) => Object.values(c).every((x) => x !== null))
     .sort((a, b) => a.t - b.t);
 }
+
+// ---- Order book (public depth) ----
+export function bybitOrderbookUrl({ symbol, limit }, base = 'https://api.bybit.com') {
+  return `${base}/v5/market/orderbook?category=linear&symbol=${symbol}&limit=${limit}`;
+}
+export function bitgetOrderbookUrl({ symbol, limit }) {
+  return `https://api.bitget.com/api/v2/mix/market/merge-depth?symbol=${symbol}&productType=USDT-FUTURES&limit=${limit}`;
+}
+
+const normaliseLevels = (rows) => {
+  if (!Array.isArray(rows)) return null;
+  const out = rows
+    .map((r) => ({ p: num(r && r[0]), q: num(r && r[1]) }))
+    .filter((l) => l.p !== null && l.q !== null && l.p > 0 && l.q >= 0);
+  return out;
+};
+
+/** Bybit v5 orderbook: result.b = bids (best first), result.a = asks (best first); entries are [price, size]. */
+export function normalizeBybitOrderbook(body) {
+  if (!body || body.retCode !== 0 || !body.result) return null;
+  const bids = normaliseLevels(body.result.b);
+  const asks = normaliseLevels(body.result.a);
+  if (!bids || !asks) return null;
+  return { bids, asks };
+}
+
+/** Bitget v2 merge-depth: data.bids / data.asks, entries are [price, size]. */
+export function normalizeBitgetOrderbook(body) {
+  if (!body || body.code !== '00000' || !body.data) return null;
+  const bids = normaliseLevels(body.data.bids);
+  const asks = normaliseLevels(body.data.asks);
+  if (!bids || !asks) return null;
+  return { bids, asks };
+}

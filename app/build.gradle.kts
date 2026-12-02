@@ -21,9 +21,11 @@ android {
         versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 2
         versionName = (project.findProperty("APP_VERSION_NAME") as String?) ?: "1.1.0"
 
-        // Cloudflare Pages origin that hosts /api/* (e.g. https://bots.example.com).
-        // Set with -PBACKEND_BASE_URL=... or in ~/.gradle/gradle.properties. Empty = simulation mode.
-        val backendUrl = (project.findProperty("BACKEND_BASE_URL") as String?) ?: ""
+        // Cloudflare Pages origin that hosts /api/* (project "jp-bots" -> https://jp-bots.pages.dev).
+        // Override with -PBACKEND_BASE_URL=... (CI passes the BACKEND_BASE_URL repository variable, which may be empty;
+        // a blank value falls back to the default so the app never ships without a backend).
+        val backendUrl = (project.findProperty("BACKEND_BASE_URL") as String?)?.trim()?.trimEnd('/')
+            ?.takeIf { it.isNotEmpty() } ?: "https://jp-bots.pages.dev"
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendUrl\"")
     }
 

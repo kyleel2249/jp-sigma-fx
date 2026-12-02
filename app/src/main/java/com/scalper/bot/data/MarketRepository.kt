@@ -1,6 +1,12 @@
 package com.scalper.bot.data
 
-/** Read-only market data from the backend. Returns null/empty when the backend is not configured or unreachable. */
+import kotlinx.coroutines.CancellationException
+
+/**
+ * Read-only market data. The backend (Cloudflare Pages /api/market/*) is tried first; if it is not configured, unreachable
+ * or returns something unusable, the same public Bybit/Bitget endpoints are read directly. Either way Demo and Live both see
+ * live market data; nothing here is simulated. Returns null/empty only when no source answered.
+ */
 object MarketRepository {
     private fun exchangeParam(broker: String): String? = when (broker.lowercase()) {
         "bybit" -> "bybit"
@@ -8,37 +14,65 @@ object MarketRepository {
         else -> null // MT5 has no public HTTP market API; needs a bridge
     }
 
-    suspend fun lastPrice(symbol: String, broker: String): Double? {
-        if (!BackendConfig.isConfigured) return null
-        val ex = exchangeParam(broker) ?: return null
-        return try {
-            val r = ApiClient.get("/api/market/tickers?exchange=$ex&symbol=$symbol")
-            if (r.code != 200) null else MarketParsers.parseTickers(r.body).firstOrNull { it.symbol == symbol }?.last
-        } catch (e: Exception) {
-            null
+    private suspend fun <T> backendThenDirect(
+        backendPath: String,
+        directUrl: String?,
+        parseBackend: (String) -> T?,
+        parseDirect: (String) -> T?
+    ): T? {
+        if (BackendConfig.isConfigured) {
+            try {
+                val r = ApiClient.get(backendPath)
+                if (r.code == 200) parseBackend(r.body)?.let { return it }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { /* fall through to direct */ }
         }
+        if (directUrl == null) return null
+        return try {
+            val r = ApiClient.getUrl(directUrl)
+            if (r.code == 200) parseDirect(r.body) else null
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     }
+
+    suspend fun tickers(broker: String): List<Ticker> {
+        val ex = exchangeParam(broker) ?: return emptyList()
+        return backendThenDirect(
+            "/api/market/tickers?exchange=$ex", DirectMarketData.tickersUrl(ex),
+            { MarketParsers.parseTickers(it).takeIf { l -> l.isNotEmpty() } },
+            { DirectMarketData.parseTickers(ex, it).takeIf { l -> l.isNotEmpty() } }
+        ) ?: emptyList()
+    }
+
+    suspend fun ticker(symbol: String, broker: String): Ticker? {
+        val ex = exchangeParam(broker) ?: return null
+        if (!DirectMarketData.isValidSymbol(symbol)) return null
+        return backendThenDirect(
+            "/api/market/tickers?exchange=$ex&symbol=$symbol", DirectMarketData.tickersUrl(ex),
+            { MarketParsers.parseTickers(it).firstOrNull { t -> t.symbol == symbol } },
+            { DirectMarketData.parseTickers(ex, it).firstOrNull { t -> t.symbol == symbol } }
+        )
+    }
+
+    suspend fun lastPrice(symbol: String, broker: String): Double? = ticker(symbol, broker)?.last
 
     suspend fun klines(symbol: String, broker: String, interval: String, limit: Int = 200): List<Kline> {
-        if (!BackendConfig.isConfigured) return emptyList()
         val ex = exchangeParam(broker) ?: return emptyList()
-        return try {
-            val r = ApiClient.get("/api/market/klines?exchange=$ex&symbol=$symbol&interval=$interval&limit=$limit")
-            if (r.code != 200) emptyList() else MarketParsers.parseKlines(r.body)
-        } catch (e: Exception) {
-            emptyList()
-        }
+        if (!DirectMarketData.isValidSymbol(symbol)) return emptyList()
+        return backendThenDirect(
+            "/api/market/klines?exchange=$ex&symbol=$symbol&interval=$interval&limit=$limit",
+            DirectMarketData.klinesUrl(ex, symbol, interval, limit),
+            { MarketParsers.parseKlines(it).takeIf { l -> l.isNotEmpty() } },
+            { DirectMarketData.parseKlines(ex, it).takeIf { l -> l.isNotEmpty() } }
+        ) ?: emptyList()
     }
 
-    /** All perps on a venue (used for market breadth). Empty when unavailable. */
-    suspend fun tickers(broker: String): List<Ticker> {
-        if (!BackendConfig.isConfigured) return emptyList()
-        val ex = exchangeParam(broker) ?: return emptyList()
-        return try {
-            val r = ApiClient.get("/api/market/tickers?exchange=$ex")
-            if (r.code != 200) emptyList() else MarketParsers.parseTickers(r.body)
-        } catch (e: Exception) {
-            emptyList()
-        }
+    suspend fun orderBook(symbol: String, broker: String, limit: Int = 10): OrderBook? {
+        val ex = exchangeParam(broker) ?: return null
+        if (!DirectMarketData.isValidSymbol(symbol)) return null
+        return backendThenDirect(
+            "/api/market/orderbook?exchange=$ex&symbol=$symbol&limit=$limit",
+            DirectMarketData.orderBookUrl(ex, symbol, limit),
+            { MarketParsers.parseOrderBook(it) },
+            { DirectMarketData.parseOrderBook(ex, it) }
+        )
     }
 }

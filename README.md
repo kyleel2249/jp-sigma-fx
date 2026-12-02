@@ -38,4 +38,5 @@ This table states what the repository itself shows. Test results are not recorde
 | Live market data from Bybit/Bitget | Implemented; normalisers tested against hand-written fixtures, **not against live endpoints** |
 | Live order placement (Bybit and Bitget) | Implemented with exchange contract checks and explicit leverage; tested with **mocked** exchange responses only, **never against a real exchange**. Needs an explicit Live request and both server flags; by default any signed-in user may place Live orders, and `LIVE_TRADING_UIDS` can restrict this — see `docs/DEPLOYMENT.md` |
 | MT5 live execution | **Not implemented** in this repository (the vault can store MT5 credentials only) |
-| Trade screen without a backend URL | Simulated; Demo orders never reach an exchange |
+| Market data without a reachable backend | The app falls back to the public Bybit/Bitget endpoints directly, so Demo and Live both read live prices, candles and depth; Demo orders never reach an exchange. The default backend is `https://jp-bots.pages.dev` (override with `-PBACKEND_BASE_URL`) |
+| Market chart indicators | Computed on-device from real klines (`LiveCandleAnalyzer`); unit-tested on synthetic series, not validated against a charting platform |
