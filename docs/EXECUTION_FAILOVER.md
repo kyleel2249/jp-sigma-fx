@@ -137,3 +137,17 @@ Strategy families and votes currently include:
 - ATR volatility guard
 
 For automatic entries, the fast, intermediate and higher timeframe strategy results are checked for directional conflict and volatility. The live path still requires the agent-generated strategy to pass its in-sample, out-of-sample, sealed-data 2x-cost Breaker, analyst panel and risk checks. The shared library cannot send an order.
+
+
+## Auction, ICT, Wyckoff and liquidity confluence
+
+The shared library now also runs `AuctionMarketStrategyEngine` on each real OHLCV timeframe supplied to the bot:
+- **Volume Profile:** estimated POC, 70% value area (VAH/VAL), nearest HVN and LVN.
+- **POC behavior:** reclaim/rejection vote; POC is context, not a guaranteed support/resistance level.
+- **ICT liquidity:** previous UTC day high/low sweep and reclaim/rejection. If the prior UTC day is not present in the fetched candles, a rolling 48-bar level is used and explicitly labelled as a fallback.
+- **Wyckoff:** spring/upthrust proxy requiring range penetration, close back inside, wick proportion and relative-volume confirmation.
+- **Auction context:** HVN/LVN location vote.
+
+**Data-quality limitation:** the profile is a 48-bin typical-price allocation of candle volume. It is not exchange trade-print volume-at-price and must not be represented as a true tick-level footprint. Session highs/lows are not yet independently reconstructed for exchange-specific sessions; UTC prior-day and rolling levels are used. Missing/invalid candle history or zero volume fails closed.
+
+These signals are added to the shared strategy consensus and therefore feed both the autonomous scan qualification and the AgentsHub strategy cycle. They do not place orders or bypass OOS/sealed-data tests, analyst vetoes, SafetyGate, order ledger, exchange protection or execution routing. Live remains available through the existing Bitget/Bybit execution path; no execution mode or live setting is changed by this strategy work.
