@@ -333,6 +333,27 @@ object AutoTradeController {
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
+        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime)
+        val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
+        if (!strategies5m.indicators.valid || !strategies15m.indicators.valid) {
+            log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
+            return
+        }
+        val strategyAligned = strategies5m.direction != SetupDirection.NEUTRAL &&
+            strategies5m.direction == strategies15m.direction &&
+            strategies5m.direction == intelligenceDecision.direction &&
+            strategies5m.confidence >= 60 && strategies15m.confidence >= 60 &&
+            strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
+            strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction }
+        if (!strategyAligned) {
+            log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
+                "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, SMC=${intelligence5m.direction}. " +
+                "Eligible 5m=${strategies5m.eligibleStrategies.joinToString(",")}; rejected=${strategies5m.rejectedStrategies.joinToString("; ")}. No order was sent.")
+            return
+        }
+        log("[STRATEGY CONSENSUS] ${picked.symbol}: ${strategies5m.eligibleStrategies.joinToString(", ")} " +
+            "agree ${strategies5m.direction}; indicators=${strategies5m.indicators.values.size}; " +
+            "5m/15m confidence=${strategies5m.confidence}/${strategies15m.confidence}.")
         if (!intelligenceDecision.allowed) {
             log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
                 ". 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
