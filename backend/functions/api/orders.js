@@ -1,6 +1,7 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
-import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
+import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
+import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
@@ -32,6 +33,42 @@ export function resolveExecution(env, requestedMode, uid) {
     return { mode: 'live', denied: 'live_not_authorized_for_user', status: 403, message: 'This account is not authorized for Live trading.' };
   }
   return { mode: 'live' };
+}
+
+/** Fetches the authenticated server account's current open USDT-perpetual positions for portfolio risk checks. */
+export async function fetchLivePositions(exchange, env, fetchImpl = fetch) {
+  try {
+    if (exchange === 'bybit') {
+      if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return { ok: false, error: 'bybit_credentials_not_configured' };
+      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
+      if (!endpoint.ok) return { ok: false, error: endpoint.error };
+      const query = 'category=linear&settleCoin=USDT&limit=200';
+      const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: query });
+      const response = await fetchImpl(`${endpoint.base}/v5/position/list?${query}`, { headers });
+      const payload = await response.json().catch(() => null);
+      const positions = normalizeBybitPositions(payload);
+      return response.ok && positions ? { ok: true, positions } : { ok: false, error: 'bybit_positions_unavailable' };
+    }
+    if (exchange === 'bitget') {
+      if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
+        return { ok: false, error: 'bitget_credentials_not_configured' };
+      }
+      const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+      if (!endpoint.ok) return { ok: false, error: endpoint.error };
+      const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+      const headers = await bitgetHeaders({
+        apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
+        passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
+      });
+      const response = await fetchImpl(`${endpoint.base}${requestPath}`, { headers });
+      const payload = await response.json().catch(() => null);
+      const positions = normalizeBitgetPositions(payload);
+      return response.ok && positions ? { ok: true, positions } : { ok: false, error: 'bitget_positions_unavailable' };
+    }
+    return { ok: false, error: 'unsupported_exchange' };
+  } catch {
+    return { ok: false, error: 'portfolio_positions_unavailable' };
+  }
 }
 
 export function resolveBybitBaseUrl(value) {
@@ -247,7 +284,8 @@ export async function onRequestPost({ request, env }) {
     return error(400, 'invalid_json');
   }
 
-  const v = validateOrder(body, limitsFromEnv(env));
+  const limits = limitsFromEnv(env);
+  const v = validateOrder(body, limits);
   if (!v.ok) {
     log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
     return json({ ok: false, mode: tradingMode(env), error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
@@ -270,6 +308,17 @@ export async function onRequestPost({ request, env }) {
 
   if (!['bybit', 'bitget'].includes(v.order.exchange)) {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Unsupported live exchange.' }, 400, cors);
+  }
+
+  // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.
+  const account = await fetchLivePositions(v.order.exchange, env);
+  if (!account.ok) {
+    return json({ ok: false, mode, error: account.error, message: 'Unable to verify current exchange positions; live order was not sent.' }, 503, cors);
+  }
+  const portfolioVerdict = validatePortfolioExposure(v.order, account.positions, limits);
+  if (!portfolioVerdict.ok) {
+    log('order_rejected_portfolio_risk', { uid: auth.uid, exchange: v.order.exchange, symbol: v.order.symbol, errors: portfolioVerdict.errors });
+    return json({ ok: false, mode, error: portfolioVerdict.errors.join('; '), message: portfolioVerdict.errors.join('; ') }, 422, cors);
   }
 
   try {
