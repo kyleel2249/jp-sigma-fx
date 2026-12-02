@@ -58,7 +58,7 @@ jobs:
       FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'jp-sigma-fx' }}
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -272,7 +272,7 @@ jobs:
       RECONCILE_INTERVAL_SECONDS: ${{ vars.RECONCILE_INTERVAL_SECONDS }}
       REQUIRE_FRESH_DATA_FOR_TRADING: ${{ vars.REQUIRE_FRESH_DATA_FOR_TRADING }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -347,7 +347,7 @@ jobs:
         run: |
           set -euo pipefail
           has_project() {
-            printf '%s\\n' "$1" | tr '│|' '\\n\\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -Fx 'jp-bots' >/dev/null
+            printf '%s\n' "$1" | tr '│|' '\n\n' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | grep -Fx 'jp-bots' >/dev/null
           }
           projects="$(npx wrangler pages project list 2>&1)"
           if has_project "$projects"; then
