@@ -439,7 +439,7 @@ object ExecutionRouter {
             stopPrice = oldStop,
             bestPrice = oldBest,
             activated = entry.trailingActivated,
-            breakEvenLocked = entry.trailingActivated,
+            breakEvenLocked = entry.trailingBreakEvenLocked,
             stage = if (entry.trailingActivated) "ATR_STRUCTURE_TRAILING" else "INITIAL",
             favorableR = 0.0,
             initialRiskDistance = initialRisk
@@ -453,7 +453,7 @@ object ExecutionRouter {
             else next.stopPrice < (position.stopLoss ?: Double.POSITIVE_INFINITY)
         val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
         if (!tightensExchangeStop) {
-            if (bestImproved) OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = oldStop, trailingActivated = next.activated) }
+            if (bestImproved) OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = oldStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
             return
         }
         val updated = if (isDirect) {
@@ -469,7 +469,7 @@ object ExecutionRouter {
         }
         if (updated) {
             OrderLedger.update(entry.clientOrderId) {
-                it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = next.stopPrice, trailingActivated = next.activated,
+                it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = next.stopPrice, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked,
                     note = "Exchange trailing SL updated to " + next.stopPrice)
             }
             AgentActivityBus.operation(entry.symbol, "LIVE TRAILING STOP", next.stage + "; exchange-side stop tightened to " + next.stopPrice +
