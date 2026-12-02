@@ -32,7 +32,8 @@ data class LedgerEntry(
     val synced: Boolean,
     val trailingBestPrice: Double? = null,
     val trailingStopPrice: Double? = null,
-    val trailingActivated: Boolean = false
+    val trailingActivated: Boolean = false,
+    val trailingBreakEvenLocked: Boolean = false
 ) {
     /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
@@ -154,7 +155,7 @@ object OrderLedger {
         .put("xid", e.exchangeOrderId ?: JSONObject.NULL).put("entry", e.entryPrice ?: JSONObject.NULL)
         .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
-        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
+        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked).put("trailBe", e.trailingBreakEvenLocked)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
@@ -164,7 +165,10 @@ object OrderLedger {
             if (o.isNull("xid")) null else o.optString("xid"), if (o.isNull("entry")) null else o.optDouble("entry"),
             o.optDouble("notional", 0.0), o.optLong("created"), o.optLong("updated"),
             o.optString("note"), o.optBoolean("prot"), o.optString("bot"),
-            if (o.isNull("strat")) null else o.optString("strat"), o.optBoolean("synced")
+            if (o.isNull("strat")) null else o.optString("strat"), o.optBoolean("synced"),
+            if (o.isNull("trailBest")) null else o.optDouble("trailBest").takeIf { it.isFinite() && it > 0.0 },
+            if (o.isNull("trailStop")) null else o.optDouble("trailStop").takeIf { it.isFinite() && it > 0.0 },
+            o.optBoolean("trailActive"), o.optBoolean("trailBe")
         )
     } catch (_: Exception) { null }
 }
