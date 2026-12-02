@@ -72,7 +72,8 @@ internal data class AutoTradeSnapshot(
     val tpPercent: Double?,
     val slPercent: Double?,
     val strategyId: String?,
-    val leverage: Int?
+    val leverage: Int?,
+    val trailingState: TrailingStopState? = null
 ) {
     fun toJson(): String {
         val o = JSONObject()
@@ -93,7 +94,12 @@ internal data class AutoTradeSnapshot(
                 .put("unrealizedPnlUsd", p.unrealizedPnlUsd)
                 .put("capitalProtected", p.capitalProtected))
         }
-        if (tpPercent != null && slPercent != null) o.put("tpPercent", tpPercent).put("slPercent", slPercent)\n        trailingState?.let { t -> o.put("trailing", JSONObject().put("stopPrice", t.stopPrice).put("bestPrice", t.bestPrice).put("activated", t.activated).put("breakEvenLocked", t.breakEvenLocked).put("stage", t.stage).put("favorableR", t.favorableR).put("initialRiskDistance", t.initialRiskDistance)) }
+        if (tpPercent != null && slPercent != null) o.put("tpPercent", tpPercent).put("slPercent", slPercent)
+        trailingState?.let { t ->
+            o.put("trailing", JSONObject().put("stopPrice", t.stopPrice).put("bestPrice", t.bestPrice)
+                .put("activated", t.activated).put("breakEvenLocked", t.breakEvenLocked).put("stage", t.stage)
+                .put("favorableR", t.favorableR).put("initialRiskDistance", t.initialRiskDistance))
+        }
         strategyId?.let { o.put("strategyId", it) }
         leverage?.let { o.put("leverage", it) }
         return o.toString()
@@ -130,7 +136,13 @@ internal data class AutoTradeSnapshot(
                     tpPercent = if (o.has("tpPercent")) o.optDouble("tpPercent").takeIf { it.isFinite() } else null,
                     slPercent = if (o.has("slPercent")) o.optDouble("slPercent").takeIf { it.isFinite() } else null,
                     strategyId = if (o.has("strategyId")) o.getString("strategyId") else null,
-                    leverage = if (o.has("leverage")) o.optInt("leverage").takeIf { it in 1..125 } else null
+                    leverage = if (o.has("leverage")) o.optInt("leverage").takeIf { it in 1..125 } else null,
+                    trailingState = o.optJSONObject("trailing")?.let { t ->
+                        val nums = listOf("stopPrice", "bestPrice", "favorableR", "initialRiskDistance").map { t.optDouble(it, Double.NaN) }
+                        if (nums.all { it.isFinite() } && nums[0] > 0.0 && nums[1] > 0.0 && nums[3] > 0.0)
+                            TrailingStopState(nums[0], nums[1], t.optBoolean("activated"), t.optBoolean("breakEvenLocked"), t.optString("stage", "INITIAL"), nums[2], nums[3])
+                        else null
+                    }
                 )
             } catch (e: Exception) {
                 null
