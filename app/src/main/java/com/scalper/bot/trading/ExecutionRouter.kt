@@ -453,11 +453,14 @@ object ExecutionRouter {
         val tickUnits = next.stopPrice / instrument.tickSize
         val roundedStop = (if (long) kotlin.math.ceil(tickUnits) else kotlin.math.floor(tickUnits)) * instrument.tickSize
         if (!roundedStop.isFinite() || roundedStop <= 0.0 || (long && roundedStop >= mark) || (!long && roundedStop <= mark)) return
-        val tightensExchangeStop = if (long) roundedStop > (position.stopLoss ?: 0.0)
-            else roundedStop < (position.stopLoss ?: Double.POSITIVE_INFINITY)
+        val effectiveExchangeStop = if (long) maxOf(position.stopLoss ?: 0.0, entry.trailingStopPrice ?: 0.0)
+            else minOf(position.stopLoss ?: Double.POSITIVE_INFINITY, entry.trailingStopPrice ?: Double.POSITIVE_INFINITY)
+        val tightensExchangeStop = if (long) roundedStop > effectiveExchangeStop else roundedStop < effectiveExchangeStop
         val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
         if (!tightensExchangeStop) {
-            if (bestImproved) OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = oldStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
+            if (bestImproved || next.breakEvenLocked != entry.trailingBreakEvenLocked || next.activated != entry.trailingActivated) {
+                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = effectiveExchangeStop.takeIf { v -> v.isFinite() && v > 0.0 }, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
+            }
             return
         }
         val updated = if (isDirect) {
