@@ -49,7 +49,7 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
         val error = j.optString("error")
         // These responses are generated before the order-create request is sent, so a direct retry is safe.
         val definitelyNotSent = setOf(
-            "live_execution_not_enabled", "live_not_authorized_for_user",
+            "live_not_authorized_for_user",
             "bybit_credentials_not_configured", "bitget_credentials_not_configured",
             "bybit_base_url_not_configured", "invalid_bybit_base_url", "untrusted_bybit_base_url",
             "no_price_for_sizing", "bybit_ticker_unavailable", "bitget_ticker_unavailable",
@@ -60,7 +60,7 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
             "bitget_order_size_outside_contract_limits", "bitget_contract_price_rules_invalid"
         )
         if (error in definitelyNotSent || error.startsWith("bybit_leverage_rejected:") ||
-            error.startsWith("bitget_leverage_rejected:") || error == "rate_limited") {
+            error.startsWith("bitget_leverage_rejected:")) {
             return BackendAttempt.NotSent("Backend confirmed the order was not submitted: $error")
         }
         if (error == "bybit_positions_unavailable" || error == "bitget_positions_unavailable" ||
@@ -83,7 +83,7 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
     }
     return when {
         code == 401 -> BackendAttempt.Done(OrderResult(false, "none", "The backend rejected the sign-in token. Sign in again.", null), false)
-        code == 429 -> BackendAttempt.NotSent("Backend rate limit rejected the request before order processing.")
+        code == 429 -> BackendAttempt.Done(OrderResult(false, "none", "Backend rate limit reached; direct fallback is not allowed to bypass the throttle.", null), false)
         code == 504 || code == 524 || code >= 500 ->
             BackendAttempt.Ambiguous("Backend infrastructure returned HTTP $code without a definitive order result; the order may have been placed.")
         else -> BackendAttempt.Done(OrderResult(false, "none", "Unexpected backend response (HTTP $code).", null), false)
