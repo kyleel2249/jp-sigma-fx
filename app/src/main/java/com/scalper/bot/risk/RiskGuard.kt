@@ -28,7 +28,9 @@ data class RiskVerdict(val allowed: Boolean, val reasons: List<String>)
 
 class RiskGuard(
     private val limits: RiskLimits = RiskLimits(),
-    private val today: () -> LocalDate = { LocalDate.now() }
+    private val today: () -> LocalDate = { LocalDate.now() },
+    /** When true the portfolio limits are switched off. Wired only to the Demo guard; the Live guard never sets it. */
+    private val bypass: () -> Boolean = { false }
 ) {
     @Volatile var killSwitch: Boolean = false
     private var realizedTodayUsd: Double = 0.0
@@ -52,6 +54,16 @@ class RiskGuard(
         rollDay()
         val reasons = mutableListOf<String>()
         if (killSwitch) reasons += "Kill switch is engaged."
+        if (bypass()) {
+            // Only refuse orders that are not computable; every limit below is deactivated.
+            if (intent.side != "LONG" && intent.side != "SHORT") reasons += "Side must be LONG or SHORT."
+            if (intent.symbol.isBlank()) reasons += "Symbol is required."
+            if (!intent.capitalUsd.isFinite() || intent.capitalUsd <= 0.0) reasons += "Capital must be a finite value above 0."
+            if (intent.leverage < 1) reasons += "Leverage must be at least 1x."
+            if (!intent.slPercent.isFinite() || intent.slPercent <= 0.0) reasons += "Stop-loss must be a finite value above 0%."
+            if (!intent.tpPercent.isFinite() || intent.tpPercent <= 0.0) reasons += "Take-profit must be a finite value above 0%."
+            return RiskVerdict(reasons.isEmpty(), reasons)
+        }
         if (limits.blockWeekends && today().dayOfWeek.let { it == DayOfWeek.SATURDAY || it == DayOfWeek.SUNDAY }) {
             reasons += "Weekend guard: auto-execution is paused on Saturday/Sunday."
         }

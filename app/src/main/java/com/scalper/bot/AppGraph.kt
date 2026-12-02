@@ -12,13 +12,14 @@ import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.IntelligenceRefreshWorker
+import com.scalper.bot.trading.PureStrategyStore
 import java.io.File
 
 /** Tiny service locator so existing Compose screens can reach shared services without a DI framework. */
 object AppGraph {
     @Volatile var secureStore: SecureStore? = null
         private set
-    val riskGuard: RiskGuard = RiskGuard() // Demo account risk ledger
+    val riskGuard: RiskGuard = RiskGuard(bypass = { PureStrategyStore.enabled }) // Demo account; gateway off during a Pure Strategy Test
     val liveRiskGuard: RiskGuard = RiskGuard() // Independent Live account risk ledger
     fun riskGuardFor(mode: String): RiskGuard = if (mode == TradingModeStore.LIVE) liveRiskGuard else riskGuard
     val strategyBook: StrategyBook = StrategyBook()
@@ -30,6 +31,7 @@ object AppGraph {
     fun init(context: Context) {
         AuthRepository.init(context)
         TradingModeStore.init(context)
+        PureStrategyStore.init(context)
         if (secureStore == null) secureStore = SecureStore(context)
         if (!storeAttached) {
             storeAttached = true
