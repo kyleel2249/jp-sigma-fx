@@ -37,6 +37,7 @@ import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.AutoConfig
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.BackgroundRunSupport
+import com.scalper.bot.trading.IntelligenceRefreshWorker
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -172,6 +173,7 @@ fun TradeScreen(
     var liveTicker by remember { mutableStateOf<Ticker?>(null) }
     // Live quote + depth for the active pair. Demo and Live both read real market data; nothing here is simulated.
     LaunchedEffect(activePair, activeBroker) {
+        IntelligenceRefreshWorker.selectInstrument(activePair, activeBroker)
         liveBook = null; liveTicker = null
         while (true) {
             MarketRepository.ticker(activePair, activeBroker)?.let { t ->
