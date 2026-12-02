@@ -1,0 +1,21 @@
+# Sessions and the learning loop
+
+## Sessions (on by default, switch on the Trade tab)
+| Session | Local hours | UTC in December |
+|---|---|---|
+| Asia (Tokyo) | 09:00-18:00 | 00:00-09:00 |
+| London | 08:00-17:00 | 08:00-17:00 |
+| New York | 08:00-17:00 | 13:00-22:00 |
+
+Daylight saving is applied automatically. Sessions run every day (perpetuals trade at weekends too). New entries happen only inside a session, in Demo and Live. Open positions are always managed. Manual orders are not limited. Auto must be on.
+
+## Study hour
+For 60 minutes before each open the agents research, write, test and review strategies on up to 30 ranked pairs, one every 20 seconds, without placing orders. Pairs with a validated strategy are watched when the session trades.
+
+## Loop
+Research, code, test, trade, review. After a losing trade the Critic rewrites one rule at a time (up to 4 per review). A rewrite is adopted only if it passes the gates and the Breaker on sealed data. Unsolved losses are retried, up to 12 reviews. Rewrites are judged on backtests of current candles; this cannot guarantee profit.
+
+With the Pure Strategy Test on, studied and rewritten strategies that are signalling take priority, then the indicator library. The library's own rules are fixed code; after its losses the Critic works on agent-written strategies for that pair.
+
+## Records
+Trade journal (TXT/PDF): reports with the strategy used, entries, trade activity, session and study notes, new ideas, rewrites (old and new rule), approvals and discards. Hypothesis Ledger (TXT/PDF): every discarded idea with rules and reason.

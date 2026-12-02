@@ -1,0 +1,92 @@
+package com.scalper.bot
+
+import com.scalper.bot.agents.AgentCycle
+import com.scalper.bot.agents.CriticLab
+import com.scalper.bot.agents.HypothesisLedger
+import com.scalper.bot.agents.LossQueue
+import com.scalper.bot.agents.PendingLoss
+import com.scalper.bot.agents.Regime
+import com.scalper.bot.agents.Research
+import com.scalper.bot.agents.SimulatedMarket
+import com.scalper.bot.agents.StrategyBook
+import com.scalper.bot.history.EventArchive
+import com.scalper.bot.history.EventType
+import com.scalper.bot.history.LearningRecorder
+import com.scalper.bot.history.ReportFormat
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.SessionSchedule
+import com.scalper.bot.trading.TradingSession
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+
+class SessionAndLearningTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
+
+    @Test fun winterSessionsAndStudyHour() {
+        val gap = SessionSchedule.status(ms("2026-12-02T22:30:00Z"))
+        assertFalse(gap.canTrade)
+        assertTrue(gap.studying.isEmpty())
+        val study = SessionSchedule.status(ms("2026-12-02T23:00:00Z"))
+        assertFalse(study.canTrade)
+        assertEquals(listOf(TradingSession.ASIA), study.studying)
+        val asia = SessionSchedule.status(ms("2026-12-03T07:30:00Z"))
+        assertEquals(listOf(TradingSession.ASIA), asia.open)
+        assertEquals(listOf(TradingSession.LONDON), asia.studying)
+        assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), SessionSchedule.status(ms("2026-12-03T14:00:00Z")).open)
+        assertFalse(SessionSchedule.status(ms("2026-12-03T22:00:00Z")).canTrade)
+    }
+
+    @Test fun daylightSavingShiftsLondon() {
+        assertTrue(SessionSchedule.isOpen(TradingSession.LONDON, ms("2026-06-03T07:00:00Z")))
+        assertFalse(SessionSchedule.isOpen(TradingSession.LONDON, ms("2026-12-03T07:00:00Z")))
+    }
+
+    @Test fun discardedAndNewIdeasAreRecordedPermanently() {
+        val dir = tmp.newFolder()
+        val archive = EventArchive(File(dir, "e.jsonl"))
+        val recorder = LearningRecorder(File(dir, "seen.txt"), archive::append) { 5L }
+        val specs = AgentCycle.generate(Research(Regime.RANGING, 0.3, 0.0)).take(3)
+        recorder.authored("BTCUSDT", "RANGING", specs)
+        recorder.authored("BTCUSDT", "RANGING", specs)
+        val ledger = HypothesisLedger(cap = 1)
+        ledger.listener = { e, s -> recorder.discarded(e, s.id) }
+        specs.forEach { ledger.record(it, "BTCUSDT", "RANGING", "GATES", "weak", null, 6L) }
+        val events = archive.read { it.toList() }
+        assertEquals(1, events.count { it.type == EventType.NEW_IDEA })
+        assertEquals(3, events.count { it.type == EventType.DISCARDED })
+        val text = ReportFormat.ledger(events.asSequence().filter { it.type == EventType.DISCARDED }, ZoneOffset.UTC).joinToString("\n")
+        assertTrue(text.contains("Total discarded ideas: 3"))
+    }
+
+    @Test fun criticLabOnlyAdoptsVersionsThatPass() {
+        val series = Series.from(SimulatedMarket.candles(600, seed = 7L))
+        val book = StrategyBook()
+        val ledger = HypothesisLedger()
+        CriticLab.seeds(series).forEach { spec ->
+            val result = CriticLab.improve(series, spec, "BTCUSDT", book, ledger, 1L)
+            assertTrue(result.attempts.size <= CriticLab.MAX_ROUNDS)
+            val adopted = result.adopted
+            if (adopted == null) assertTrue(result.attempts.none { it.adopted }) else assertTrue(book.get(adopted.id) != null)
+        }
+    }
+
+    @Test fun lossQueuePersistsAndRetires() {
+        val f = File(tmp.newFolder(), "q.tsv")
+        LossQueue.init(f)
+        LossQueue.add(PendingLoss("BTCUSDT", "Bybit", null))
+        LossQueue.init(f)
+        val item = LossQueue.take()!!
+        assertNull(item.strategyId)
+        assertFalse(LossQueue.retry(item.copy(tries = LossQueue.MAX_TRIES - 1)))
+        assertEquals(0, LossQueue.size())
+    }
+}

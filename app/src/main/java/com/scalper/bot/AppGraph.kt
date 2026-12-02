@@ -4,6 +4,10 @@ import android.content.Context
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.AgentStore
 import com.scalper.bot.agents.JournalArchive
+import com.scalper.bot.agents.LossQueue
+import com.scalper.bot.agents.RuleText
+import com.scalper.bot.history.LearningRecorder
+import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.agents.AgentsHub
 import com.scalper.bot.agents.HypothesisLedger
@@ -35,12 +39,20 @@ object AppGraph {
         AuthRepository.init(context)
         TradingModeStore.init(context)
         PureStrategyStore.init(context)
+        SessionStore.init(context)
         if (secureStore == null) secureStore = SecureStore(context)
         if (!storeAttached) {
             storeAttached = true
             TradeHistory.init(context)
+            val recorder = LearningRecorder(File(context.applicationContext.filesDir, "history/ideas_seen.txt"), TradeHistory::event)
+            val firstRun = !TradeHistory.hasEvents
             AgentActivityBus.sink = { TradeHistory.record("[FLOOR] ${it.title} ${it.symbol}: ${it.text}", it.atMs) }
             hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
+            // Keep ledger entries saved by earlier versions, then record every new discard as it happens.
+            if (firstRun) ledger.entries().forEach { recorder.discarded(it, it.fingerprint) }
+            ledger.listener = { entry, spec -> recorder.discarded(entry, RuleText.describe(spec)) }
+            hub.observer = recorder
+            LossQueue.init(File(context.applicationContext.filesDir, "history/loss_queue.tsv"))
             hub.attachJournal(JournalArchive(File(context.applicationContext.filesDir, "history/trade_journal.jsonl")))
         }
         // Backend health monitoring, order ledger, safety gate and the reconcile loop. Idempotent.

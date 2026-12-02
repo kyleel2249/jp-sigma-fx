@@ -25,11 +25,16 @@ class HypothesisLedger(
 ) {
     private val items = ArrayList<LedgerEntry>()
 
+    /** Receives every newly discarded idea with its full rules, for the permanent record. */
+    @Volatile var listener: ((LedgerEntry, StrategySpec) -> Unit)? = null
+
     @Synchronized
     fun record(spec: StrategySpec, symbol: String, regime: String, stage: String, reason: String, parentId: String?, nowMs: Long) {
         val fp = StrategyCodec.fingerprint(spec)
         if (items.any { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && nowMs - it.atMs < ttlMs }) return
-        items += LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId)
+        val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId)
+        items += entry
+        listener?.invoke(entry, spec)
         while (items.size > cap) items.removeAt(0)
     }
 

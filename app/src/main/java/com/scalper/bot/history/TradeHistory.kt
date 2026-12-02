@@ -8,7 +8,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Executors
 
-enum class ExportKind(val label: String, val slug: String) { LOGS("Trade logs", "trade-logs"), JOURNAL("Trade journal", "trade-journal") }
+enum class ExportKind(val label: String, val slug: String) { LOGS("Trade logs", "trade-logs"), JOURNAL("Trade journal", "trade-journal"), LEDGER("Hypothesis Ledger", "hypothesis-ledger") }
 enum class ExportFormat(val extension: String, val mime: String) { TXT("txt", "text/plain"), PDF("pdf", "application/pdf") }
 enum class ExportRange(val label: String, val days: Long?) { TODAY("Today", 1), WEEK("7 days", 7), ALL("All", null) }
 
@@ -17,9 +17,22 @@ object TradeHistory {
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "trade-history").apply { isDaemon = true } }
     @Volatile private var archive: LogArchive? = null
 
+    @Volatile private var events: EventArchive? = null
+
     @Synchronized
     fun init(context: Context) {
-        if (archive == null) archive = LogArchive(File(context.applicationContext.filesDir, "history"))
+        val dir = File(context.applicationContext.filesDir, "history")
+        if (archive == null) archive = LogArchive(dir)
+        if (events == null) events = EventArchive(File(dir, "journal_events.jsonl"))
+    }
+
+    val hasEvents: Boolean get() = events?.exists == true
+
+    fun event(e: JournalEvent) {
+        val a = events ?: return
+        writer.execute {
+            try { a.append(e) } catch (x: Exception) { Log.w("TradeHistory", "Could not save a journal event", x) }
+        }
     }
 
     fun record(message: String, atMs: Long = System.currentTimeMillis()) {
@@ -70,7 +83,15 @@ object TradeHistory {
             ExportKind.JOURNAL -> {
                 val (reports, orders) = journal()
                 val from = since?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
-                emit(ReportFormat.journal(reports.filter { it.atMs >= from }, orders, zone))
+                val a = checkNotNull(events) { "History is not initialised" }
+                flush()
+                a.read { all -> emit(ReportFormat.journal(reports.filter { it.atMs >= from }, orders, zone) + ReportFormat.events(all.filter { it.atMs >= from }, zone)) }
+            }
+            ExportKind.LEDGER -> {
+                val a = checkNotNull(events) { "History is not initialised" }
+                val from = since?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
+                flush()
+                a.read { all -> emit(ReportFormat.ledger(all.filter { it.atMs >= from && it.type == EventType.DISCARDED }, zone)) }
             }
         }
     }

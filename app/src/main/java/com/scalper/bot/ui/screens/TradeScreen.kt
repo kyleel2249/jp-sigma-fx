@@ -254,7 +254,7 @@ fun TradeScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (isAutoRunning) "24/7 AUTO ON" else "AUTO OFF",
+                        text = if (isAutoRunning) "AUTO ON" else "AUTO OFF",
                         color = if (isAutoRunning) BullCyan else TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -288,6 +288,8 @@ fun TradeScreen(
 
         item { BackgroundRunCard(running = isAutoRunning) }
 
+        item { SessionCard() }
+
         if (executionMode == TradingModeStore.DEMO) {
             item { PureStrategyCard(canChange = !isAutoRunning && activePosition == null && !submittingManual) }
         }
@@ -308,7 +310,7 @@ fun TradeScreen(
                     }
                     Text(
                         text = if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
-                        else "Profit-first ranked perpetual scalper • 24/7 opportunity scanning",
+                        else "Profit-first ranked perpetual scalper • Asia, London and New York",
                         color = BullCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium

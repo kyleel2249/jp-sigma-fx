@@ -22,6 +22,15 @@ import com.scalper.bot.engine.AutonomousTradeState
 import com.scalper.bot.engine.TradableCandidate
 import com.scalper.bot.engine.TradeSignalType
 import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.history.EventType
+import com.scalper.bot.history.JournalEvent
+import com.scalper.bot.agents.CriticLab
+import com.scalper.bot.agents.LossQueue
+import com.scalper.bot.agents.PendingLoss
+import com.scalper.bot.agents.RuleText
+import com.scalper.bot.strategy.CompiledStrategy
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.risk.OrderIntent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +99,17 @@ object AutoTradeController {
     @Volatile private var trailingState: TrailingStopState? = null
     @Volatile private var liveCooldownUntilMs = 0L
     private var pureCursor = 0
+    private var lastSessionLabel = ""
+    private var lastStudyMs = 0L
+    private var lastCriticMs = 0L
+    private var studyKey = ""
+    private val studied = HashSet<String>()
+    private var briefCursor = 0
+
+    private const val STUDY_INTERVAL_MS = 20_000L
+    private const val CRITIC_INTERVAL_MS = 60_000L
+    private const val STUDY_PAIRS = 30
+    private val JOURNAL_TAGS = listOf("[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
     /** Wall-clock time of the last completed loop pass; shown in the notification so a stalled loop is visible. */
     @Volatile var lastTickAtMs: Long = 0L
@@ -124,8 +144,8 @@ object AutoTradeController {
             log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
         }
         liveOrderNotice = ""
-        log("[OBJECTIVE] PROFIT-FIRST AGGRESSIVE SCALPING active. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
-        log("[SCANNER READY] 24/7 profit-first ranker active: highest-scoring Bybit/Bitget perpetual scalping opportunities.")
+        log("[OBJECTIVE] PROFIT-FIRST SCALPING in the Asia, London and New York sessions, with study one hour before each. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
+        log("[SCANNER READY] Profit-first ranker ready: highest-scoring Bybit/Bitget perpetual scalping opportunities.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
     }
@@ -218,8 +238,9 @@ object AutoTradeController {
         val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
         log("[MANUAL CLOSE] Closed ${p.symbol}")
         val realized = bookRealized(p, p.unrealizedPnlUsd, mode, liquidated = false)
-        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, realized, "MANUAL", activeCycle, activeStrategyId, mode)
+        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, realized, "MANUAL", activeCycle, bookId(), mode)
         log("[REPORT] " + rep.notes.joinToString(" "))
+        queueIfLost(p, realized)
         clearPosition()
     }
 
@@ -228,6 +249,7 @@ object AutoTradeController {
         val mode = TradingModeStore.current().uppercase(Locale.US)
         val p = activePosition
         val liveOpen = if (TradingModeStore.current() == TradingModeStore.LIVE) OrderLedger.openLive().size else 0
+        val session = if (SessionStore.sessionsOnly) " • " + SessionSchedule.status(System.currentTimeMillis()).label else ""
         val base = if (p != null) {
             "$mode • ${p.symbol} ${p.side} ${String.format(Locale.US, "%+.4f", p.unrealizedPnlUsd)} USDT"
         } else if (liveOpen > 0) {
@@ -236,7 +258,7 @@ object AutoTradeController {
             "$mode • scanning markets"
         }
         val age = if (lastTickAtMs > 0L) ((System.currentTimeMillis() - lastTickAtMs) / 1000L).coerceAtLeast(0L) else null
-        return if (age != null) "$base • checked ${age}s ago" else base
+        return (if (age != null) "$base • checked ${age}s ago" else base) + session
     }
 
     // ---- Loop --------------------------------------------------------------------------------------------------------
@@ -276,12 +298,116 @@ object AutoTradeController {
     }
 
     private suspend fun tick(cfg: AutoConfig, mode: String) {
+        val now = System.currentTimeMillis()
+        val status = SessionSchedule.status(now)
+        if (SessionStore.sessionsOnly) announce(status)
+        // Open positions are always managed, in or out of session, so stops and targets keep working.
         val pos = activePosition
-        if (pos == null) {
-            scanAndEnter(cfg, mode)
-        } else {
-            managePosition(pos, cfg, mode)
+        if (pos != null) managePosition(pos, cfg, mode)
+        if (now - lastCriticMs >= CRITIC_INTERVAL_MS) {
+            lastCriticMs = now
+            reviseNextLoss()
         }
+        if (status.studying.isNotEmpty() && now - lastStudyMs >= STUDY_INTERVAL_MS) {
+            lastStudyMs = now
+            study(status, cfg)
+        }
+        if (pos == null && activePosition == null && entriesAllowed()) scanAndEnter(cfg, mode)
+    }
+
+    private fun entriesAllowed(): Boolean = !SessionStore.sessionsOnly || SessionSchedule.status(System.currentTimeMillis()).canTrade
+
+    private fun announce(status: SessionStatus) {
+        if (status.label == lastSessionLabel) return
+        lastSessionLabel = status.label
+        val (next, at) = SessionSchedule.upcoming(System.currentTimeMillis())
+        val minutes = (at - System.currentTimeMillis()) / 60_000L
+        val text = "${status.label}. Next open: ${next.label} in ${minutes / 60}h ${minutes % 60}m."
+        log("[SESSION] $text")
+        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.SESSION, "MARKET", text,
+            SessionStore.opportunities.map { "watching ${it.symbol} (${it.broker}): ${it.note}" }))
+    }
+
+    /** One pair per step during the hour before a session: research, code, test and review without placing orders. */
+    private suspend fun study(status: SessionStatus, cfg: AutoConfig) {
+        val key = status.studying.joinToString("+") { "${it.name}@${SessionSchedule.nextOpen(it, System.currentTimeMillis())}" }
+        if (key != studyKey) {
+            studyKey = key
+            studied.clear()
+            SessionStore.clear()
+        }
+        if (studied.size >= STUDY_PAIRS) return
+        val candidate = PerpetualUniverseScanner.scan()
+            .sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
+            .firstOrNull { "${it.broker}:${it.symbol}" !in studied } ?: return
+        studied += "${candidate.broker}:${candidate.symbol}"
+        val report = AgentCycleRunner.run(candidate.symbol, candidate.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName)
+        if (report == null) {
+            log("[STUDY] ${candidate.symbol}: no fresh candles.")
+            return
+        }
+        val chosen = report.chosen
+        val summary = "regime ${report.research?.regime ?: "unknown"}, decision ${report.decision}" +
+            (chosen?.let { ", strategy ${it.spec.id} (design PF ${String.format(Locale.US, "%.2f", it.score)})" } ?: ", no validated edge")
+        if (chosen != null) SessionStore.add(Opportunity(candidate.symbol, candidate.broker, chosen.spec.id, report.side, summary))
+        log("[STUDY ${studied.size}/$STUDY_PAIRS] ${candidate.symbol} for ${status.studying.joinToString(" + ") { it.label }}: $summary")
+        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.STUDY, candidate.symbol, summary,
+            report.phases.map { "${it.role.label}: ${it.text}" } + listOfNotNull(chosen?.let { "strategy rules: ${RuleText.describe(it.spec)}" })))
+    }
+
+    /** Critic: rewrites the rules behind a queued losing trade and records every version tried. */
+    private suspend fun reviseNextLoss() {
+        val loss = LossQueue.take() ?: return
+        var settled = false
+        try {
+            val klines = MarketRepository.klines(loss.symbol, loss.broker, "5m", 600)
+            if (klines.size < 200) return
+            val series = Series.from(klines)
+            val own = loss.strategyId?.let { AppGraph.strategyBook.get(it)?.spec }
+            val adopted = withContext(Dispatchers.Default) {
+                val specs = if (own != null) listOf(own) else CriticLab.seeds(series)
+                var found: StrategySpec? = null
+                for (spec in specs) {
+                    val result = CriticLab.improve(series, spec, loss.symbol, AppGraph.strategyBook, AppGraph.ledger, System.currentTimeMillis())
+                    result.attempts.forEach { AppGraph.hub.observer?.rewritten(loss.symbol, it.change, it.adopted, it.verdict) }
+                    TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.REWRITE, loss.symbol, "Critic review after a loss: ${result.note}",
+                        listOf("losing trade used: ${loss.strategyId ?: "manual or unrecorded"}", "worked on: ${RuleText.describe(spec)}",
+                            "rewrites tried: ${result.attempts.size}", "attempt ${loss.tries + 1} of ${LossQueue.MAX_TRIES}")))
+                    found = result.adopted
+                    if (found != null) break
+                }
+                found
+            }
+            AppGraph.hub.saveMemory()
+            if (adopted != null) {
+                settled = true
+                SessionStore.add(Opportunity(loss.symbol, loss.broker, adopted.id, null, "rewritten by Critic after a loss: ${adopted.id}"))
+                log("[CRITIC] ${loss.symbol}: rewritten strategy adopted: ${RuleText.describe(adopted)}")
+            } else {
+                log("[CRITIC] ${loss.symbol}: no rewrite passed yet.")
+            }
+        } finally {
+            if (!settled && !LossQueue.retry(loss)) log("[CRITIC] ${loss.symbol}: retired after ${LossQueue.MAX_TRIES} reviews without a passing rewrite.")
+        }
+    }
+
+    private fun queueIfLost(pos: ActiveScalpPosition, realized: Double) {
+        if (realized >= 0.0) return
+        val id = activeStrategyId?.removePrefix(PureStrategy.ID_PREFIX)
+        LossQueue.add(PendingLoss(pos.symbol, pos.broker, id))
+        lastCriticMs = 0L
+    }
+
+    /** Strategy id as the strategy book knows it (pure-test trades of a learned strategy carry a prefix). */
+    private fun bookId(): String? = activeStrategyId?.let { id ->
+        val plain = id.removePrefix(PureStrategy.ID_PREFIX)
+        if (AppGraph.strategyBook.get(plain) != null) plain else id
+    }
+
+    private fun journalEntry(symbol: String, side: String, price: Double, how: String, spec: StrategySpec?, details: List<String> = emptyList()) {
+        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.ENTRY, symbol, "$side entry @ $price ($how)",
+            listOfNotNull(spec?.let { "strategy rules: ${RuleText.describe(it)}" }) + details +
+                "session: ${SessionSchedule.status(System.currentTimeMillis()).label}"))
     }
 
     private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
@@ -304,7 +430,9 @@ object AutoTradeController {
             ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
                 candidate.spreadScoreOk && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
         }
-        val pickedCandidate = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }.take(8).firstOrNull()
+        val ranked = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
+        val briefed = briefedFirst(ranked)
+        val pickedCandidate = briefed.firstOrNull()
         val picked = pickedCandidate?.let { candidate ->
             MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { price ->
                 candidate.copy(price = price)
@@ -481,6 +609,12 @@ object AutoTradeController {
             return
         }
 
+        if (!entriesAllowed()) {
+            pickedPair = null
+            log("[SESSION] ${picked.symbol}: the session closed during analysis; no order was sent.")
+            return
+        }
+
         // The order and the bookkeeping that records it must not be torn apart by a stop request: a Live order whose
         // outcome was never recorded would be an unreconciled position.
         withContext(NonCancellable) {
@@ -520,6 +654,7 @@ object AutoTradeController {
                     trailingState = null
                     persist()
                     AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
+                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels"))
                     log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
                 }
                 else -> {
@@ -529,10 +664,70 @@ object AutoTradeController {
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                     AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP/SL protection submitted; awaiting exchange reconciliation.", side, CycleDecision.TRADE)
+                    journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%"))
                     log("[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; auto-trading continues scanning.")
                 }
             }
         }
+    }
+
+    /** Rotates through studied opportunities, alternating with the live ranking so fresh movers are still seen. */
+    private fun briefedFirst(ranked: List<TradableCandidate>): List<TradableCandidate> {
+        val watch = SessionStore.opportunities
+        briefCursor++
+        if (watch.isEmpty() || ranked.isEmpty()) return ranked
+        if (briefCursor % 2 == 0) return PureStrategy.window(ranked, briefCursor / 2, ranked.size)
+        val target = watch[Math.floorMod(briefCursor / 2, watch.size)]
+        val match = ranked.firstOrNull { it.symbol == target.symbol && it.broker == target.broker } ?: return ranked
+        return listOf(match) + (ranked - match)
+    }
+
+    /** Opens a Demo trade from a studied or Critic-rewritten strategy that is signalling now. */
+    private suspend fun enterLearned(cfg: AutoConfig, scanned: List<TradableCandidate>, capital: Double): Boolean {
+        for (o in SessionStore.opportunities) {
+            val id = o.strategyId ?: continue
+            val entry = AppGraph.strategyBook.get(id) ?: continue
+            if (AppGraph.strategyBook.isDemoted(id)) continue
+            val candidate = scanned.firstOrNull { it.symbol == o.symbol && it.broker == o.broker } ?: continue
+            val klines = MarketRepository.klines(o.symbol, o.broker, "5m", 600)
+            if (klines.size < 200) continue
+            val signal = withContext(Dispatchers.Default) { Series.from(klines).let { CompiledStrategy(entry.spec, it).signalAt(it.size - 2) } }
+            if (signal == 0) continue
+            val price = MarketRepository.lastPrice(o.symbol, o.broker)
+            if (price == null || !price.isFinite() || price <= 0.0) continue
+            if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current()) || activePosition != null || !entriesAllowed()) return true
+            openPure(cfg, candidate.copy(price = price), if (signal > 0) "LONG" else "SHORT", capital, PureStrategy.ID_PREFIX + id, entry.spec.tpPct, entry.spec.slPct)
+            journalEntry(o.symbol, if (signal > 0) "LONG" else "SHORT", price, "learned strategy, Demo", entry.spec, listOf("study note: ${o.note}"))
+            return true
+        }
+        return false
+    }
+
+    private fun openPure(cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, strategyId: String, tp: Double, sl: Double) {
+        val state = AutonomousTradeState(
+            isAutoExecutionEnabled = true,
+            selectedCapitalUsd = capital,
+            leverage = cfg.leverage,
+            marginMode = cfg.marginMode,
+            orderType = cfg.orderType,
+            tpPercent = tp,
+            slPercent = sl,
+            activeBot = cfg.bot,
+            activeAlphaAgent = cfg.alphaAgent,
+            currentlySelectedPair = candidate.symbol,
+            currentlySelectedBroker = candidate.broker
+        )
+        val opened = AutonomousTradeEngine.openScalpPosition(state, candidate, side)
+        activeTpSl = tp to sl
+        activeStrategyId = strategyId
+        activeCycle = null
+        activeLeverage = cfg.leverage
+        trailingState = null
+        staleLogged = false
+        pickedPair = PickedPair(opened.symbol, opened.broker, candidate.price)
+        activePosition = opened
+        persist()
+        log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
     }
 
     /**
@@ -545,6 +740,7 @@ object AutoTradeController {
             halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Reset the test to run again.")
             return
         }
+        if (enterLearned(cfg, scanned, capital)) return
         val batch = PureStrategy.window(scanned, pureCursor, PURE_BATCH)
         pureCursor += batch.size
         for (candidate in batch) {
@@ -561,31 +757,13 @@ object AutoTradeController {
             if (price == null || !price.isFinite() || price <= 0.0) continue
             // The user may have changed account or switched the test off while market data was loading.
             if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current()) || activePosition != null) return
-            val state = AutonomousTradeState(
-                isAutoExecutionEnabled = true,
-                selectedCapitalUsd = capital,
-                leverage = cfg.leverage,
-                marginMode = cfg.marginMode,
-                orderType = cfg.orderType,
-                tpPercent = cfg.tpPercent,
-                slPercent = cfg.slPercent,
-                activeBot = cfg.bot,
-                activeAlphaAgent = cfg.alphaAgent,
-                currentlySelectedPair = candidate.symbol,
-                currentlySelectedBroker = candidate.broker
-            )
-            val opened = AutonomousTradeEngine.openScalpPosition(state, candidate.copy(price = price), side)
-            activeTpSl = cfg.tpPercent to cfg.slPercent
-            activeStrategyId = PureStrategy.strategyId(result, side)
-            activeCycle = null
-            activeLeverage = cfg.leverage
-            trailingState = null
-            staleLogged = false
-            pickedPair = PickedPair(opened.symbol, opened.broker, price)
-            activePosition = opened
-            persist()
-            AgentActivityBus.operation(opened.symbol, "PURE ENTRY", "$side from strategies: ${result.eligibleStrategies.joinToString(", ")}; confidence=${result.confidence}.", side, CycleDecision.TRADE)
-            log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ $price | long=${result.longScore} short=${result.shortScore} | ${PureStrategy.strategiesOf(activeStrategyId.orEmpty()).joinToString(", ")}")
+            if (!entriesAllowed()) return
+            val id = PureStrategy.strategyId(result, side)
+            openPure(cfg, candidate.copy(price = price), side, capital, id, cfg.tpPercent, cfg.slPercent)
+            AgentActivityBus.operation(candidate.symbol, "PURE ENTRY", "$side from strategies: ${result.eligibleStrategies.joinToString(", ")}; confidence=${result.confidence}.", side, CycleDecision.TRADE)
+            journalEntry(candidate.symbol, side, price, "indicator library, Demo", null,
+                listOf("strategies voting: ${PureStrategy.strategiesOf(id).joinToString(", ")}", "long score ${result.longScore}, short score ${result.shortScore}", "TP ${cfg.tpPercent}% SL ${cfg.slPercent}%") +
+                    result.signals.filter { it.direction.name == side && it.score >= 55 }.map { "${it.strategyId}: ${it.explanation}" })
             return
         }
         log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
@@ -660,8 +838,9 @@ object AutoTradeController {
             AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
             log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
             val realized = bookRealized(pos, pnlUsd, mode, liquidated)
-            val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, realized, reason, activeCycle, activeStrategyId, mode)
+            val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, realized, reason, activeCycle, bookId(), mode)
             log("[REPORT] " + rep.notes.joinToString(" "))
+            queueIfLost(pos, realized)
             clearPosition()
             // New entries are not allowed on Sat/Sun; once the last position is closed there is nothing left to run.
         } else {
@@ -693,6 +872,10 @@ object AutoTradeController {
 
     fun log(message: String) {
         TradeHistory.record(message)
+        if (JOURNAL_TAGS.any { message.startsWith(it) }) {
+            val type = if (message.startsWith("[REPORT")) EventType.REPORT else EventType.ACTIVITY
+            TradeHistory.event(JournalEvent(System.currentTimeMillis(), type, activePosition?.symbol ?: pickedPair?.symbol ?: "MARKET", message))
+        }
         logs.add(0, message)
         while (logs.size > MAX_LOG_LINES) logs.removeAt(logs.size - 1)
     }

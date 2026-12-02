@@ -16,6 +16,24 @@ object ReportFormat {
 
     fun log(line: LogLine, zone: ZoneId): String = "${time(line.atMs, zone)}  ${line.message}"
 
+    private fun event(e: JournalEvent, zone: ZoneId): Sequence<String> = sequence {
+        yield("${time(e.atMs, zone)}  [${e.type}] ${e.symbol}  ${e.summary}")
+        e.details.forEach { yield("    $it") }
+    }
+
+    fun events(events: Sequence<JournalEvent>, zone: ZoneId): Sequence<String> = sequence {
+        yield("")
+        yield("ACTIVITY AND LEARNING TIMELINE (sessions, study, entries, reports, new ideas, rewrites, discards)")
+        events.forEach { yieldAll(event(it, zone)) }
+    }
+
+    fun ledger(discarded: Sequence<JournalEvent>, zone: ZoneId): Sequence<String> = sequence {
+        yield("JP SIGMA FX - HYPOTHESIS LEDGER (every discarded idea)")
+        var n = 0
+        discarded.forEach { n++; yieldAll(event(it, zone)) }
+        yield("Total discarded ideas: $n")
+    }
+
     /** [reports] in any order; printed oldest first, Demo and Live totalled separately. */
     fun journal(reports: List<TradeReport>, orders: List<String>, zone: ZoneId): Sequence<String> = sequence {
         yield("JP SIGMA FX - TRADE JOURNAL")
