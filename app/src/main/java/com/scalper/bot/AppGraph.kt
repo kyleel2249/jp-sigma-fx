@@ -9,6 +9,7 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.SecureStore
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
+import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.ExecutionRouter
 import java.io.File
 
@@ -35,5 +36,9 @@ object AppGraph {
         }
         // Backend health monitoring, order ledger, safety gate and the reconcile loop. Idempotent.
         ExecutionRouter.start(context)
+        // Owns the autonomous trading loop so it survives tab switches, backgrounding and screen lock. Idempotent; it also
+        // restores (and resumes) a running Demo session after the process was killed, which is why this runs last and
+        // is also reached from AutoTradeService when Android restarts the app with no Activity.
+        AutoTradeController.init(context)
     }
 }

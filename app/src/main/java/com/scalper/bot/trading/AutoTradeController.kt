@@ -1,0 +1,445 @@
+package com.scalper.bot.trading
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import com.scalper.bot.AppGraph
+import com.scalper.bot.agents.AgentCycleRunner
+import com.scalper.bot.agents.CycleDecision
+import com.scalper.bot.agents.CycleReport
+import com.scalper.bot.data.ExecutionRepository
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.engine.ActiveScalpPosition
+import com.scalper.bot.engine.AutonomousTradeEngine
+import com.scalper.bot.engine.AutonomousTradeState
+import com.scalper.bot.engine.TradableCandidate
+import com.scalper.bot.engine.TradeSignalType
+import com.scalper.bot.risk.OrderIntent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+/** The pair the auto-trader most recently committed to; the Trade screen mirrors it into its price/header fields. */
+data class PickedPair(val symbol: String, val broker: String, val price: Double)
+
+/**
+ * Process-wide owner of the autonomous trading loop.
+ *
+ * The loop used to live inside the Trade screen's composition, so it stopped (and its open Demo position and settings were
+ * lost) whenever the user switched tabs, and Android froze it when the app was backgrounded or the phone was locked.
+ * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
+ * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
+ *
+ * Safety rules carried over unchanged: no new trades on Saturday/Sunday, Live mode places at most one order and then pauses
+ * until the user reconciles it in the broker terminal, and prices/PnL are never fabricated when the feed is down.
+ */
+object AutoTradeController {
+    private const val PREFS = "jp_sigma_autotrade"
+    private const val KEY_SNAPSHOT = "snapshot"
+    private const val TICK_MS = 3000L
+    private const val MAX_CONSECUTIVE_ERRORS = 10
+    private const val MAX_LOG_LINES = 500
+
+    /** After a process kill, Demo auto-trading resumes by itself; Live needs the user to switch it back on. */
+    private const val RESUME_LIVE_AFTER_PROCESS_DEATH = false
+
+    private val candidates = listOf(
+        TradableCandidate("BTCUSDT", "Bybit", "Perp", 94357.0, true, true, TradeSignalType.ALPHA_BUY, 89, "-0.012% / 4h"),
+        TradableCandidate("ETHUSDT", "Bitget", "Perp", 3312.4, true, true, TradeSignalType.BUY, 84, "+0.008% / 4h"),
+        TradableCandidate("XAUUSD", "MT5", "Metal", 2656.87, true, true, TradeSignalType.LIQ_SWEEP_LONG, 88, "Swap Long -4.2"),
+        TradableCandidate("EURUSD", "MT5", "Forex", 1.0842, true, true, TradeSignalType.BUY, 81, "Swap Long -1.8"),
+        TradableCandidate("US100", "MT5", "Index", 21147.4, true, true, TradeSignalType.ALPHA_BUY, 86, "Index CFD"),
+        TradableCandidate("SOLUSDT", "Bybit", "Perp", 238.15, true, true, TradeSignalType.BUY, 85, "+0.010% / 4h")
+    )
+
+    // ---- Observable state (Compose reads these directly) -------------------------------------------------------------
+    var isRunning by mutableStateOf(false)
+        private set
+    var activePosition by mutableStateOf<ActiveScalpPosition?>(null)
+        private set
+    var pickedPair by mutableStateOf<PickedPair?>(null)
+        private set
+    var config by mutableStateOf(AutoConfig())
+        private set
+    /** Summary of a Live order awaiting the user's broker-terminal reconciliation; blank when none. */
+    var liveOrderNotice by mutableStateOf("")
+    val logs: SnapshotStateList<String> = mutableStateListOf()
+
+    // ---- Per-position bookkeeping (read by the loop, persisted in the snapshot) --------------------------------------
+    @Volatile private var activeTpSl: Pair<Double, Double>? = null
+    @Volatile private var activeStrategyId: String? = null
+    @Volatile private var activeLeverage: Int? = null
+    @Volatile private var activeCycle: CycleReport? = null
+
+    /** Wall-clock time of the last completed loop pass; shown in the notification so a stalled loop is visible. */
+    @Volatile var lastTickAtMs: Long = 0L
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val tickMutex = Mutex()
+    private var job: Job? = null
+    @Volatile private var generation = 0
+    private var consecutiveErrors = 0
+    private var staleLogged = false
+
+    @Volatile private var appContext: Context? = null
+    private var prefs: SharedPreferences? = null
+
+    // ---- Lifecycle ---------------------------------------------------------------------------------------------------
+
+    /** Idempotent. Call after [TradingModeStore.init] and after the agents hub store is attached (AppGraph does). */
+    @Synchronized
+    fun init(context: Context) {
+        if (appContext != null) return
+        val app = context.applicationContext
+        appContext = app
+        prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        liveOrderNotice = TradingModeStore.pendingLiveOrder().orEmpty()
+        log("[INIT] Capital floor set to $1.00 minimum with capital-protection guard.")
+        log(
+            if (AutonomousTradeEngine.isWeekend()) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
+            else "[SCANNER READY] Weekday session active: random 1-pair-at-a-time scalper ready."
+        )
+        restore()
+    }
+
+    private fun restore() {
+        val snap = AutoTradeSnapshot.fromJson(prefs?.getString(KEY_SNAPSHOT, null)) ?: return
+        config = snap.config
+        activePosition = snap.position
+        activeTpSl = if (snap.tpPercent != null && snap.slPercent != null) snap.tpPercent to snap.slPercent else null
+        activeStrategyId = snap.strategyId
+        activeLeverage = snap.leverage
+        snap.position?.let {
+            pickedPair = PickedPair(it.symbol, it.broker, it.entryPrice)
+            log("[RESTORED] Open Demo position ${it.symbol} ${it.side} recovered after the app was restarted.")
+        }
+        if (!snap.wasRunning) return
+        val mode = TradingModeStore.current()
+        when {
+            mode == TradingModeStore.LIVE && !RESUME_LIVE_AFTER_PROCESS_DEATH -> {
+                log("[AUTO] The app restarted while Live auto-trading was on. It was NOT resumed; switch Auto on again when ready.")
+                persist(running = false)
+            }
+            AutonomousTradeEngine.isWeekend() && snap.position == null -> persist(running = false)
+            else -> {
+                log("[AUTO RESUMED] Background auto-trading resumed after the app was restarted.")
+                begin()
+            }
+        }
+    }
+
+    /** Turn auto-trading on. Returns false (with a log line) when it is not allowed right now. */
+    fun start(): Boolean {
+        if (appContext == null) return false
+        if (isRunning) return true
+        if (AutonomousTradeEngine.isWeekend() && activePosition == null) {
+            log("[AUTO BLOCKED] Saturday/Sunday restriction active — no new auto trades.")
+            return false
+        }
+        log("[AUTO STARTED] Scanning favorable pairs one at a time (min $1 capital). Keeps running in the background.")
+        begin()
+        return true
+    }
+
+    private fun begin() {
+        consecutiveErrors = 0
+        staleLogged = false
+        isRunning = true
+        persist()
+        val ctx = appContext
+        if (ctx != null && !AutoTradeService.start(ctx)) {
+            log("[BACKGROUND] Android refused to start the keep-alive service; auto-trading will pause when the app is minimised.")
+        }
+        val gen = ++generation
+        job?.cancel()
+        job = scope.launch { runLoop(gen) }
+    }
+
+    /** Turn auto-trading off. An open Demo position stays recorded; nothing is closed implicitly. */
+    fun stop(reason: String? = null) {
+        if (reason != null) log(reason)
+        generation++
+        isRunning = false
+        job?.cancel()
+        job = null
+        persist()
+        appContext?.let { AutoTradeService.stop(it) }
+    }
+
+    fun updateConfig(next: AutoConfig) {
+        config = next.sanitized()
+        if (isRunning || activePosition != null) persist()
+    }
+
+    // ---- Manual-order hooks used by the Trade screen -----------------------------------------------------------------
+
+    fun registerManualDemoPosition(position: ActiveScalpPosition, tpPercent: Double, slPercent: Double, leverage: Int) {
+        activeTpSl = tpPercent to slPercent
+        activeLeverage = leverage
+        activeStrategyId = null
+        activeCycle = null
+        activePosition = position
+        pickedPair = PickedPair(position.symbol, position.broker, position.entryPrice)
+        persist()
+    }
+
+    fun closeActiveManually() {
+        val p = activePosition ?: return
+        val mode = TradingModeStore.current()
+        val dir = if (p.side == "SHORT") -1.0 else 1.0
+        val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
+        log("[MANUAL CLOSE] Closed ${p.symbol}")
+        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId, mode)
+        log("[REPORT] " + rep.notes.joinToString(" "))
+        AppGraph.riskGuardFor(mode).recordRealized(p.unrealizedPnlUsd)
+        if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(p.unrealizedPnlUsd)
+        clearPosition()
+    }
+
+    /** One-line status for the foreground notification. */
+    fun statusLine(): String {
+        val mode = TradingModeStore.current().uppercase(Locale.US)
+        val p = activePosition
+        val base = if (p != null) {
+            "$mode • ${p.symbol} ${p.side} ${String.format(Locale.US, "%+.4f", p.unrealizedPnlUsd)} USDT"
+        } else {
+            "$mode • scanning markets"
+        }
+        val age = if (lastTickAtMs > 0L) ((System.currentTimeMillis() - lastTickAtMs) / 1000L).coerceAtLeast(0L) else null
+        return if (age != null) "$base • checked ${age}s ago" else base
+    }
+
+    // ---- Loop --------------------------------------------------------------------------------------------------------
+
+    private suspend fun runLoop(gen: Int) {
+        while (isRunning && gen == generation) {
+            val mode = TradingModeStore.current()
+            if (mode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) {
+                halt("[LIVE SAFETY] Auto trading paused pending broker reconciliation.")
+                return
+            }
+            delay(TICK_MS + backoffMs())
+            if (!isRunning || gen != generation) return
+            try {
+                tickMutex.withLock {
+                    if (isRunning && gen == generation) tick(config, TradingModeStore.current())
+                }
+                consecutiveErrors = 0
+                lastTickAtMs = System.currentTimeMillis()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                consecutiveErrors++
+                log("[AUTO ERROR] ${e.message ?: e.javaClass.simpleName} ($consecutiveErrors/$MAX_CONSECUTIVE_ERRORS)")
+                if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+                    halt("[AUTO HALTED] Too many consecutive errors. Auto-trading stopped for safety; review the logs.")
+                    return
+                }
+            }
+        }
+    }
+
+    private fun backoffMs(): Long = (consecutiveErrors * TICK_MS).coerceAtMost(30_000L)
+
+    /** Stops from inside the loop. Does not cancel the running coroutine, so an in-flight step finishes cleanly. */
+    private fun halt(message: String) {
+        log(message)
+        generation++
+        isRunning = false
+        persist()
+        appContext?.let { AutoTradeService.stop(it) }
+    }
+
+    private suspend fun tick(cfg: AutoConfig, mode: String) {
+        val pos = activePosition
+        if (pos == null) {
+            if (AutonomousTradeEngine.isWeekend()) {
+                halt("[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
+                return
+            }
+            scanAndEnter(cfg, mode)
+        } else {
+            managePosition(pos, cfg, mode)
+        }
+    }
+
+    private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
+        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
+        val picked = pickedCandidate?.let { c -> MarketRepository.lastPrice(c.symbol, c.broker)?.let { c.copy(price = it) } }
+        if (picked == null) {
+            log("[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
+            return
+        }
+        // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
+        val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName)
+        if (cycle == null) {
+            log("[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Demo requires live market data.")
+            return
+        }
+        cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
+        if (cycle.decision != CycleDecision.TRADE) return
+
+        val side = cycle.side ?: if (picked.signal in setOf(TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG)) "LONG" else "SHORT"
+        val tp = cycle.intent?.tpPercent ?: cfg.tpPercent
+        val sl = cycle.intent?.slPercent ?: cfg.slPercent
+
+        pickedPair = PickedPair(picked.symbol, picked.broker, picked.price)
+
+        val intent = OrderIntent(
+            symbol = picked.symbol,
+            broker = picked.broker,
+            side = side,
+            capitalUsd = cfg.capitalUsd,
+            leverage = cfg.leverage,
+            tpPercent = tp,
+            slPercent = sl
+        )
+        if (mode == TradingModeStore.DEMO && cfg.capitalUsd > TradingModeStore.demoBalanceUsd()) {
+            pickedPair = null
+            halt("[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+            return
+        }
+        val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
+        if (!verdict.allowed) {
+            pickedPair = null
+            halt("[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
+            return
+        }
+
+        // The order and the bookkeeping that records it must not be torn apart by a stop request: a Live order whose
+        // outcome was never recorded would be an unreconciled position.
+        withContext(NonCancellable) {
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode)
+            when {
+                !exec.accepted -> {
+                    log("[ORDER REJECTED] ${exec.message}")
+                    pickedPair = null
+                }
+                mode == TradingModeStore.DEMO -> {
+                    log("[ORDER DEMO] ${exec.message}")
+                    val state = AutonomousTradeState(
+                        isAutoExecutionEnabled = true,
+                        isWeekendBlocked = false,
+                        selectedCapitalUsd = cfg.capitalUsd,
+                        leverage = cfg.leverage,
+                        marginMode = cfg.marginMode,
+                        orderType = cfg.orderType,
+                        tpSlEnabled = cfg.tpSlEnabled,
+                        tpPercent = tp,
+                        slPercent = sl,
+                        protectCapitalMode = cfg.protectCapital,
+                        activeBot = cfg.bot,
+                        activeAlphaAgent = cfg.alphaAgent,
+                        currentlySelectedPair = picked.symbol,
+                        currentlySelectedBroker = picked.broker
+                    )
+                    val opened = AutonomousTradeEngine.openScalpPosition(state, picked, side)
+                    activeTpSl = tp to sl
+                    activeStrategyId = cycle.chosen?.spec?.id
+                    activeCycle = cycle
+                    activeLeverage = cfg.leverage
+                    staleLogged = false
+                    activePosition = opened
+                    persist()
+                    log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
+                }
+                else -> {
+                    val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
+                    TradingModeStore.setPendingLiveOrder(summary)
+                    liveOrderNotice = summary
+                    pickedPair = null
+                    halt("[LIVE ORDER ACCEPTED] $summary. Bot paused pending broker reconciliation; no synthetic position/PnL will be generated.")
+                }
+            }
+        }
+    }
+
+    private suspend fun managePosition(pos: ActiveScalpPosition, cfg: AutoConfig, mode: String) {
+        val live = MarketRepository.lastPrice(pos.symbol, pos.broker)
+        val deltaPct = if (live != null && pos.entryPrice > 0.0) {
+            val raw = (live / pos.entryPrice - 1.0) * 100.0
+            if (pos.side == "SHORT") -raw else raw
+        } else {
+            0.0 // Never fabricate a price move when the broker feed is unavailable.
+        }
+        if (live == null) {
+            if (!staleLogged) {
+                log("[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
+                staleLogged = true
+            }
+        } else {
+            staleLogged = false
+        }
+        val nextPrice = live ?: pos.currentPrice
+        val leverage = activeLeverage ?: cfg.leverage
+        val pnlUsd = pos.allocatedCapitalUsd * (deltaPct / 100.0) * leverage
+
+        val hitTp = deltaPct >= (activeTpSl?.first ?: cfg.tpPercent)
+        val hitSl = deltaPct <= -(activeTpSl?.second ?: cfg.slPercent)
+
+        if (hitTp || hitSl) {
+            val reason = if (hitTp) "TP HIT" else "CAPITAL GUARD SL"
+            log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
+            AppGraph.riskGuardFor(mode).recordRealized(pnlUsd)
+            if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
+            val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, mode)
+            log("[REPORT] " + rep.notes.joinToString(" "))
+            clearPosition()
+            // New entries are not allowed on Sat/Sun; once the last position is closed there is nothing left to run.
+            if (AutonomousTradeEngine.isWeekend()) halt("[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
+        } else {
+            activePosition = pos.copy(currentPrice = nextPrice, unrealizedPnlUsd = pnlUsd)
+            persist()
+        }
+    }
+
+    private fun clearPosition() {
+        activeCycle = null
+        activeStrategyId = null
+        activeTpSl = null
+        activeLeverage = null
+        activePosition = null
+        pickedPair = null
+        persist()
+    }
+
+    // ---- Helpers -----------------------------------------------------------------------------------------------------
+
+    fun log(message: String) {
+        logs.add(0, message)
+        while (logs.size > MAX_LOG_LINES) logs.removeAt(logs.size - 1)
+    }
+
+    private fun persist(running: Boolean = isRunning) {
+        val p = prefs ?: return
+        try {
+            val snap = AutoTradeSnapshot(
+                wasRunning = running,
+                config = config,
+                position = activePosition,
+                tpPercent = activeTpSl?.first,
+                slPercent = activeTpSl?.second,
+                strategyId = activeStrategyId,
+                leverage = activeLeverage
+            )
+            p.edit().putString(KEY_SNAPSHOT, snap.toJson()).apply()
+        } catch (e: Exception) {
+            // Persistence is best effort; trading must not stop because a snapshot could not be written.
+        }
+    }
+}

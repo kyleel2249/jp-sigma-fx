@@ -7,6 +7,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Background auto-trading: foreground service (no 6-hour cap), CPU wake lock with the screen off,
+         the status notification (Android 13+), and the battery-optimisation exemption prompt. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- allowBackup is off: Android Keystore-backed API credentials remain device-bound. -->
     <application
@@ -28,12 +34,23 @@
         </provider>
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Keeps the autonomous trading loop alive when the app is minimised or the phone is locked.
+             dataSync is declared for Android 10-13; Android 14+ starts it as specialUse, which has no run-time cap. -->
+        <service
+            android:name=".trading.AutoTradeService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="autonomous_trading_bot" />
+        </service>
     </application>
 
 </manifest>
