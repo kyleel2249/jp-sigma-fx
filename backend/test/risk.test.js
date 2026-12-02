@@ -23,7 +23,7 @@ test('env limits override defaults', () => {
 
 
 test('server-side per-order notional ceiling is enforced', () => {
-  const tooLarge = { ...base, capitalUsd: 20, leverage: 20 };
+  const tooLarge = { ...base, capitalUsd: 30, leverage: 20 };
   assert.equal(validateOrder(tooLarge, limits, weekday).ok, false);
   assert.ok(validateOrder(tooLarge, limits, weekday).errors.some((e) => e.includes('order notional')));
 });
@@ -35,10 +35,10 @@ test('server-side portfolio exposure checks open positions, total and symbol lim
   ];
   const ok = validatePortfolioExposure({ ...base, capitalUsd: 10, leverage: 5 }, current, limits);
   assert.equal(ok.ok, true);
-  const total = validatePortfolioExposure({ ...base, capitalUsd: 20, leverage: 20 }, current, limits);
+  const total = validatePortfolioExposure({ ...base, capitalUsd: 100, leverage: 20 }, current, limits);
   assert.equal(total.ok, false);
   assert.ok(total.errors.some((e) => e.includes('total exposure')));
-  const symbol = validatePortfolioExposure({ ...base, capitalUsd: 15, leverage: 20 }, current, limits);
+  const symbol = validatePortfolioExposure({ ...base, capitalUsd: 40, leverage: 20 }, current, limits);
   assert.ok(symbol.errors.some((e) => e.includes('symbol exposure')));
 });
 
@@ -54,4 +54,14 @@ test('portfolio exposure blocks when open-position count has reached its cap', (
   }));
   const result = validatePortfolioExposure(base, positions, limits);
   assert.ok(result.errors.some((e) => e.includes('position count')));
+});
+
+
+test('default server limits permit the profit-first scalping profile', () => {
+  assert.equal(limits.maxLeverage, 50);
+  assert.equal(limits.maxSlPercent, 2.5);
+  assert.equal(limits.maxOrderNotionalUsd, 500);
+  assert.equal(limits.maxOpenPositions, 8);
+  assert.equal(limits.maxTotalExposureUsd, 2500);
+  assert.equal(limits.maxSymbolExposureUsd, 1000);
 });
