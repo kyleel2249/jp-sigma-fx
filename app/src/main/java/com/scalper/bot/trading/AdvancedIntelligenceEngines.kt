@@ -102,7 +102,6 @@ object AdvancedIntelligenceEngines {
         val path = data.zipWithNext().sumOf { (_, c) -> abs(c.close - data[data.indexOf(c)].close) }
         val net = abs(last.close - data.first().close)
         val efficiency = if (path > 0.0) (net / path).coerceIn(0.0, 1.0) else 0.0
-        val mean = data.map { it.close }.average()
         val slope = last.close - data.first().close
         val regime = when {
             atrPct >= 2.5 -> "HIGH VOLATILITY"
