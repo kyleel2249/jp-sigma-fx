@@ -2,6 +2,7 @@ package com.scalper.bot.trading
 
 import android.content.Context
 import com.scalper.bot.AppGraph
+import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
@@ -169,10 +170,22 @@ object ExecutionRouter {
         )
     }
 
-    private fun resolve(entry: LedgerEntry, state: OrderState, route: String, id: String?, note: String, price: Double?, protectedNow: Boolean = false) =
+    private fun resolve(entry: LedgerEntry, state: OrderState, route: String, id: String?, note: String, price: Double?, protectedNow: Boolean = false) {
         OrderLedger.update(entry.clientOrderId) {
             it.copy(state = state, route = route, exchangeOrderId = id ?: it.exchangeOrderId, entryPrice = price ?: it.entryPrice, note = note.take(200), protectionVerified = protectedNow)
         }
+        if (entry.state != state) {
+            val stage = when (state) {
+                OrderState.CONFIRMED -> "LIVE ORDER CONFIRMED"
+                OrderState.REJECTED -> "LIVE ORDER REJECTED"
+                OrderState.AMBIGUOUS -> "LIVE ORDER AMBIGUOUS"
+                OrderState.CLOSED -> "LIVE ORDER CLOSED"
+                OrderState.PENDING -> "LIVE ORDER PENDING"
+                OrderState.SENT -> "LIVE ORDER SENT"
+            }
+            AgentActivityBus.operation(entry.symbol, stage, "$stage via $route; $note", entry.side)
+        }
+    }
 
     // ---------------------------------------------------------------------------------------------------------------
     // Order placement
@@ -388,6 +401,7 @@ object ExecutionRouter {
                     }
                 } else if (now - e.createdAt > 15_000L) {
                     OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }
+                    AgentActivityBus.operation(e.symbol, "LIVE POSITION CLOSED", "Exchange no longer reports this position; likely exchange TP/SL or manual close. Realized PnL is not inferred.", e.side)
                 }
             }
         }

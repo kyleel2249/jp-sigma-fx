@@ -65,6 +65,16 @@ class AgentActivityBusTest {
     }
 
     @Test
+    fun operationalActionsArePublishedToTheVisualFeed() {
+        AgentActivityBus.operation("BTCUSDT", "RISK VETO", "Daily loss limit reached; no order sent.", "LONG", CycleDecision.BLOCKED)
+        val event = AgentActivityBus.events.single()
+        assertEquals(FloorEventKind.OPERATION, event.kind)
+        assertEquals("BTCUSDT", event.symbol)
+        assertTrue(event.text.contains("RISK VETO"))
+        assertEquals(CycleDecision.BLOCKED, event.decision)
+    }
+
+    @Test
     fun feedIsCappedAndIdsKeepIncreasing() {
         repeat(250) { AgentActivityBus.cycleSkipped("BTCUSDT", "skip $it") }
         val ev = AgentActivityBus.events

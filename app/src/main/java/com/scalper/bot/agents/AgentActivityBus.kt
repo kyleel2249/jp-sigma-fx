@@ -6,7 +6,7 @@ import androidx.compose.runtime.setValue
 import java.util.Locale
 import kotlin.math.abs
 
-enum class FloorEventKind { CYCLE_START, PHASE, DECISION, POSITION_OPENED, POSITION_CLOSED, SKIPPED }
+enum class FloorEventKind { CYCLE_START, PHASE, DECISION, POSITION_OPENED, POSITION_CLOSED, SKIPPED, OPERATION }
 
 /** One real thing an agent did. Nothing here is generated for show: every event comes from a cycle report or a trade open/close. */
 data class FloorEvent(
@@ -28,6 +28,7 @@ data class FloorEvent(
             FloorEventKind.POSITION_CLOSED -> "Closed"
             FloorEventKind.SKIPPED -> "Skipped"
             FloorEventKind.PHASE -> "Agent"
+            FloorEventKind.OPERATION -> "Activity"
         }
 }
 
@@ -85,6 +86,11 @@ object AgentActivityBus {
 
     fun cycleStarted(symbol: String, broker: String, dataLabel: String) {
         emit(FloorEventKind.CYCLE_START, null, symbol, "Cycle started on $symbol ($broker) with $dataLabel candles.")
+    }
+
+    /** Publishes a real scanner, strategy, risk, execution or recovery action to the visual activity timeline. */
+    fun operation(symbol: String = "MARKET", stage: String, detail: String, side: String? = null, decision: CycleDecision? = null) {
+        emit(FloorEventKind.OPERATION, AgentRole.TRADER, symbol, "[$stage] $detail", side, null, decision)
     }
 
     fun cycleSkipped(symbol: String, reason: String) {

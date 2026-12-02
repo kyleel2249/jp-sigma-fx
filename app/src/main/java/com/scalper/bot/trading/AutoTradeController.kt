@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentCycleRunner
+import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.ExecutionRepository
@@ -158,6 +159,7 @@ object AutoTradeController {
             log("[AUTO BLOCKED] Saturday/Sunday restriction active — no new auto trades.")
             return false
         }
+        AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] Scanning favorable pairs one at a time (min $1 capital). Keeps running in the background.")
         begin()
         return true
@@ -180,6 +182,7 @@ object AutoTradeController {
 
     /** Turn auto-trading off. An open Demo position stays recorded; nothing is closed implicitly. */
     fun stop(reason: String? = null) {
+        AgentActivityBus.operation(stage = "BOT STOPPED", detail = reason ?: "Autonomous loop stopped by user.")
         if (reason != null) log(reason)
         generation++
         isRunning = false
@@ -289,7 +292,9 @@ object AutoTradeController {
         if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
         // Refresh the complete cached Bybit + Bitget USDT perpetual universe. The scanner returns ranked
         // candidates from the exchange catalogues; no fixed symbol shortlist or MT5 pseudo-markets remain.
+        AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bybit and Bitget USDT perpetual universe; mode=$mode.")
         val scanned = PerpetualUniverseScanner.scan()
+        AgentActivityBus.operation(stage = "UNIVERSE", detail = "${PerpetualUniverseScanner.status.instruments} instruments, ${PerpetualUniverseScanner.status.tickers} tickers, ${PerpetualUniverseScanner.status.eligible} eligible; source=${PerpetualUniverseScanner.status.source}.")
         val busy = if (live) OrderLedger.all()
             .filter { it.mode == TradingModeStore.LIVE && it.active }
             .map { it.exchange.lowercase(Locale.US) to it.symbol }.toSet() else emptySet()
@@ -309,9 +314,11 @@ object AutoTradeController {
         }
         log("[SCANNER] universe=${PerpetualUniverseScanner.status.instruments}, tickers=${PerpetualUniverseScanner.status.tickers}, eligible=${PerpetualUniverseScanner.status.eligible}, source=${PerpetualUniverseScanner.status.source}")
         if (picked == null) {
+            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = "No eligible candidate had a fresh executable price; no order attempted.")
             log("[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
             return
         }
+        AgentActivityBus.operation(picked.symbol, "CANDIDATE", "Selected ${picked.symbol} on ${picked.broker} at ${picked.price}; confidence ${picked.confidence}.")
         // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
         val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName)
         if (cycle == null) {
@@ -319,6 +326,7 @@ object AutoTradeController {
             return
         }
         cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
+        AgentActivityBus.operation(picked.symbol, "AGENT DECISION", "Agent cycle returned ${cycle.decision}; side=${cycle.side ?: "none"}.", cycle.side, cycle.decision)
         if (cycle.decision != CycleDecision.TRADE) return
 
         // Independent candle-intelligence confirmation is applied after the agent cycle and before any order intent
@@ -340,6 +348,7 @@ object AutoTradeController {
         val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
         val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
         if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
+            AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Indicator history invalid or insufficient; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
             return
         }
@@ -354,15 +363,18 @@ object AutoTradeController {
             strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
             strategies1h.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
         if (!strategyAligned) {
+            AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
                 "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, 1h strategy=${strategies1h.direction}/${strategies1h.confidence}, SMC=${intelligence5m.direction}. " +
                 "Eligible 5m=${strategies5m.eligibleStrategies.joinToString(",")}; rejected=${strategies5m.rejectedStrategies.joinToString("; ")}. No order was sent.")
             return
         }
+        AgentActivityBus.operation(picked.symbol, "STRATEGY CONSENSUS", "5m/15m/1h validation passed; direction=${strategies5m.direction}, confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
         log("[STRATEGY CONSENSUS] ${picked.symbol}: ${strategies5m.eligibleStrategies.joinToString(", ")} " +
             "agree ${strategies5m.direction}; indicators=${strategies5m.indicators.values.size}; " +
             "5m/15m/1h confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
         if (!intelligenceDecision.allowed) {
+            AgentActivityBus.operation(picked.symbol, "INTELLIGENCE VETO", intelligenceDecision.reasons.joinToString("; "), decision = CycleDecision.BLOCKED)
             log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
                 ". 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
                 "15m=${intelligence15m.direction}/${intelligence15m.score}, 1h=${intelligence1h.direction}/${intelligence1h.score}. " +
@@ -374,6 +386,7 @@ object AutoTradeController {
             log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
             return
         }
+        AgentActivityBus.operation(picked.symbol, "INTELLIGENCE APPROVED", "Direction=$side, score=${intelligence5m.score}/100, regime=${intelligence5m.regime}.", side, CycleDecision.TRADE)
         log("[INTELLIGENCE APPROVED] ${picked.symbol} ${side} score=${intelligence5m.score}/100; " +
             "regime=${intelligence5m.regime}; 5m/15m aligned; 1h=${intelligence1h.direction}. " +
             intelligence5m.reasons.joinToString("; "))
@@ -403,6 +416,7 @@ object AutoTradeController {
         if (cycle.intent != null && (cycle.intent.tpPercent != tp || cycle.intent.slPercent != sl)) {
             log("[TARGET PLAN] Agent percentage targets were superseded by structural liquidity/auction levels.")
         }
+        AgentActivityBus.operation(picked.symbol, "TARGET PLAN", "${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.", side)
         log("[INSTITUTIONAL TARGET PLAN] ${picked.symbol}: ${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.")
 
         pickedPair = PickedPair(picked.symbol, picked.broker, entryPrice)
@@ -427,6 +441,7 @@ object AutoTradeController {
             if (live) {
                 // Live keeps running: a blocked entry (for example the daily loss limit) is re-checked after a pause.
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
+                AgentActivityBus.operation(picked.symbol, "RISK VETO", verdict.reasons.joinToString(" ") + " Live remains enabled; retry after cooldown.", side, CycleDecision.BLOCKED)
                 log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ") + " Live auto-trading stays on and re-checks in ${LIVE_RISK_BLOCK_COOLDOWN_MS / 1000}s.")
             } else {
                 halt("[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
@@ -440,6 +455,7 @@ object AutoTradeController {
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode)
             when {
                 !exec.accepted -> {
+                    AgentActivityBus.operation(picked.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
                     log("[ORDER REJECTED] ${exec.message}")
                     pickedPair = null
                     if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
@@ -470,6 +486,7 @@ object AutoTradeController {
                     staleLogged = false
                     activePosition = opened
                     persist()
+                    AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
                     log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
                 }
                 else -> {
@@ -478,6 +495,7 @@ object AutoTradeController {
                     // The order ledger tracks it and ExecutionRouter reconciles it against the exchange in the background;
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
+                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP/SL protection submitted; awaiting exchange reconciliation.", side, CycleDecision.TRADE)
                     log("[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; auto-trading continues scanning.")
                 }
             }
@@ -494,6 +512,7 @@ object AutoTradeController {
         }
         if (live == null) {
             if (!staleLogged) {
+                AgentActivityBus.operation(pos.symbol, "QUOTE STALE", "Waiting for the next broker quote; PnL and exit decisions are not simulated.")
                 log("[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
                 staleLogged = true
             }
@@ -509,6 +528,7 @@ object AutoTradeController {
 
         if (hitTp || hitSl) {
             val reason = if (hitTp) "TP HIT" else "CAPITAL GUARD SL"
+            AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
             log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
             AppGraph.riskGuardFor(mode).recordRealized(pnlUsd)
             if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
