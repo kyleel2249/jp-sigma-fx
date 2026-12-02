@@ -56,17 +56,23 @@ The backend is tried first whenever it is configured and not OFFLINE. The router
 the order **provably did not reach the exchange**:
 
 - the backend is OFFLINE, not configured, or the request failed with a DNS, connect or TLS error;
-- the backend returned a non-JSON 5xx or 429 (a gateway error page rather than a trading decision);
+- the backend returned HTTP 429 (rate-limited before order processing), or a structured preflight response that proves no order-create request was sent (for example missing server credentials, invalid venue endpoint, unavailable ticker, or rejected contract sizing);
 - the user is not signed in to the backend (direct needs no sign-in).
 
 It never falls back when:
 
-- the backend answered with a JSON decision (a risk refusal, `live_execution_not_enabled`, an exchange rejection): that is
-  an answer, not an outage;
-- the outcome is **ambiguous**: a timeout after the request was sent, HTTP 504/524, or `exchange_unreachable`. The order
+- the backend answered with an authoritative risk or authorization decision, including portfolio exposure refusal or an inability to verify open positions. These conditions must not be bypassed by a direct route;
+- the backend reports an exchange order-create rejection or any other response whose execution stage is not provably pre-submit;
+- the outcome is **ambiguous**: any unstructured HTTP 5xx (including HTML 500/502/503), HTTP 504/524, a timeout after the request was sent, or `exchange_unreachable`. A generic 5xx is not proof that the exchange side-effect did not happen. The order
   may exist. It is marked `AMBIGUOUS`, trading pauses (safety gate: unresolved orders) and it is resolved by looking the
   client order id up on the exchange (`/api/orders/status` for the backend route, a signed lookup for the direct route).
   It is never resubmitted.
+
+## Server-side portfolio risk
+
+Before a backend Live order is submitted, the server fetches the exchange account's current open USDT-perpetual positions using its authenticated venue credentials. It enforces a per-order notional ceiling, maximum open-position count, total account notional and per-symbol notional. If the exchange position query fails or any open position has unknown notional, the backend refuses the order rather than assuming exposure is zero. The direct route continues to apply the local `SafetyGate` and exchange reconciliation.
+
+Default server limits: `$250` per order notional, `5` open positions, `$1,000` total notional exposure and `$500` per-symbol notional exposure. They can be overridden with `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD` and `MAX_SYMBOL_EXPOSURE_USD`.
 
 ## Direct-route rules
 
@@ -98,7 +104,7 @@ reconcile every 30 s:
 
 This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget or Bybit credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
 
-The fallback boundary is deliberately strict: HTTP gateway timeouts and any response that could mean an order reached the exchange are treated as AMBIGUOUS. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
+The fallback boundary is deliberately strict: every unstructured HTTP 5xx, gateway timeout and any response that could mean an order reached the exchange are treated as AMBIGUOUS. Only explicit pre-submit failures and HTTP 429 can safely trigger direct failover. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
 
 ### Live execution release gate
 
