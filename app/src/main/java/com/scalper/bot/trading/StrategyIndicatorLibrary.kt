@@ -181,6 +181,9 @@ object StrategyIndicatorLibrary {
             if (volatilitySafe) 100 else 0,
             if (volatilitySafe) "ATR percentage within standard volatility guard" else "ATR percentage too high; require reduced risk or no entry")
 
+        // Auction/ICT/Wyckoff confluence is a separate vote layer, not an order command.
+        signals += AuctionMarketStrategyEngine.evaluate(c).signals
+
         val eligible = signals.filter { it.score >= 60 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
             if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
