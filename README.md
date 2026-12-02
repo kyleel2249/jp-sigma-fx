@@ -33,6 +33,7 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 - **Smart Money Concepts / ICT:** market structure, FVG, BOS/MSS, liquidity sweeps, prior-day high/low raids and reclaim/rejection.
 - **Auction / Volume Profile:** estimated POC, 70% VAH/VAL, nearest HVN/LVN and POC reclaim/rejection.
 - **Wyckoff / AMD:** spring, upthrust, sweep/reclaim and distribution proxies.
+- **Institutional target planning:** auto entries target the nearest opposing POC/value-area/HVN/LVN or prior-day liquidity level that provides at least 1.5R; stops sit beyond the 20-bar swing with an ATR buffer. Entries are blocked if no valid target exists or structural stop distance exceeds 2%.
 - **Order blocks and structure:** confirmation proxies integrated into multi-timeframe confluence.
 
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
