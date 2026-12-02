@@ -31,6 +31,11 @@ class ExecutionFailoverClassificationTest {
         assertTrue(result is BackendAttempt.Done)
     }
 
+    @Test fun backendLiveUidRefusalDoesNotTriggerDirectFallback() {
+        val result = classifyBackendResponse(403, """{"ok":false,"error":"live_not_authorized_for_user"}""")
+        assertTrue(result is BackendAttempt.Done)
+    }
+
     @Test fun globalLiveKillSwitchDoesNotTriggerDirectFallback() {
         val result = classifyBackendResponse(403, """{"ok":false,"error":"live_execution_not_enabled"}""")
         assertTrue(result is BackendAttempt.Done)
