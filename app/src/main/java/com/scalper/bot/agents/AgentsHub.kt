@@ -71,7 +71,7 @@ class AgentsHub(
         running = true
         status = "Running cycle for $symbol..."
         try {
-            var klines = MarketRepository.klines(symbol, broker, interval, 500)
+            var klines = MarketRepository.klines(symbol, broker, interval, 600)
             var label = "REAL"
             var market = MarketContext(null, null, null, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
             if (klines.size >= 120) {
