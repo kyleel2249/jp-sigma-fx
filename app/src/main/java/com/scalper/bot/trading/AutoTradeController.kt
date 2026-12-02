@@ -47,8 +47,8 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
  * Live and Demo run the same continuous loop: Live no longer stops after one order or waits for a manual broker
- * acknowledgement. Safety that stays in place: no new trades on Saturday/Sunday, every Live order still passes the
- * [SafetyGate], the order ledger (one active order per symbol) and exchange-side TP/SL, and prices/PnL are never
+ * acknowledgement. Profit-first policy trades crypto perpetuals 24/7; every Live order still passes the [SafetyGate],
+ * the order ledger (one active order per symbol) and exchange-side TP/SL, and prices/PnL are never
  * fabricated when the feed is down.
  */
 object AutoTradeController {
@@ -302,8 +302,8 @@ object AutoTradeController {
         }
         log("[SCANNER] universe=${PerpetualUniverseScanner.status.instruments}, tickers=${PerpetualUniverseScanner.status.tickers}, eligible=${PerpetualUniverseScanner.status.eligible}, source=${PerpetualUniverseScanner.status.source}")
         if (picked == null) {
-            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = "No eligible candidate had a fresh executable price; no order attempted.")
-            log("[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
+            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = "No candidate cleared spread, signal and confidence filters with a fresh executable price; no order attempted.")
+            log("[SCAN] No candidate cleared the profit-first opportunity filters with a fresh broker price; re-scanning...")
             return
         }
         AgentActivityBus.operation(picked.symbol, "CANDIDATE", "Selected ${picked.symbol} on ${picked.broker} at ${picked.price}; confidence ${picked.confidence}.")
