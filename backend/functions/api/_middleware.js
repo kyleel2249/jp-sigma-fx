@@ -1,0 +1,52 @@
+// Runs in front of every /api route. It adds what the individual handlers lack and records the order ledger.
+//  1. CORS + security headers on EVERY response (error() responses such as 401/429 previously had no CORS headers,
+//     so browser callers could not read them).
+//  2. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
+//     afterwards. Ledger problems are swallowed; order handling itself is never changed by this file.
+import { corsHeaders } from '../_lib/http.js';
+import { requireUser } from '../_lib/auth.js';
+import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
+import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
+
+const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
+
+function withHeaders(response, extra) {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(extra)) if (!headers.has(k) || k.startsWith('access-control')) headers.set(k, v);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+export async function onRequest(context) {
+  const { request, env, next } = context;
+  const extra = { ...SECURITY_HEADERS, ...corsHeaders(request, env) };
+  const path = new URL(request.url).pathname.replace(/\/+$/, '');
+
+  if (request.method !== 'POST' || path !== '/api/orders' || !ledgerBound(env)) {
+    return withHeaders(await next(), extra);
+  }
+
+  let uid = null;
+  let order = null;
+  let requestedMode;
+  try {
+    const auth = await requireUser(request, env);
+    const body = await request.clone().json();
+    const v = validateOrder(body, limitsFromEnv(env));
+    if (!auth.error && v.ok) {
+      uid = auth.uid;
+      order = v.order;
+      requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : 'paper';
+      await recordIntent(env, uid, order, requestedMode);
+    }
+  } catch {
+    // Unauthenticated or malformed requests are answered (and rejected) by the handler itself.
+  }
+
+  const response = await next();
+  if (uid && order) {
+    const write = response.clone().json().catch(() => null)
+      .then((payload) => recordOutcome(env, uid, order.clientOrderId, outcomeFromResponse(response.status, payload)));
+    if (typeof context.waitUntil === 'function') context.waitUntil(write); else await write;
+  }
+  return withHeaders(response, extra);
+}
