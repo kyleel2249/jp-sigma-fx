@@ -1,42 +1,103 @@
-# Scalper Bot Android Project (Jetpack Compose)
+# JP SIGMA FX
 
-This archive contains the complete, compilable Android Studio project files developed across our conversation for the multi-market trading scalper bot (**Home**, **Market**, **Trade**, and **Assets** tabs) targeting **Bitget**, **Bybit**, and **MT5**.
+JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
-## Included Components
-- **Gradle & Manifest Setup (`app/build.gradle.kts`, `app/src/main/AndroidManifest.xml`)**: Required dependencies and foreground/internet permissions for compiling an APK.
-- **Theme (`app/src/main/java/com/scalper/bot/ui/theme/Theme.kt`)**: Dark trading terminal color palette (`#0D0E10` background, `#1A1B1E` cards, `#00C087` bullish cyan/green, `#F6465D` bearish crimson).
-- **Strategy & Quantitative Engine (`app/src/main/java/com/scalper/bot/engine/StrategyModels.kt`, `QuantitativeEngine.kt`)**:
-  - 4 Engines (`Liquidity + FVG`, `Smart Money Concepts`, `GainzAlgo V2`, `GainzAlgo V2 Alpha`, `Liquidity Market Intelligence`).
-  - 28 Strategy & Indicator modules (SMC structure, FVG, Liquidity Sweep, BOS, CHoCH, MSS, Order Blocks, FVG + Liquidity Confluence, MTF Confluence, SMT Divergence, Momentum, RVOL, Order-Book Imbalance, Funding-Rate, Cross-Exchange Pressure, VWAP, EMA 20/50, Bollinger Bands, RSI, StochRSI, MACD, OBV, ATR, Support/Resistance, Two-Point Trendline, Rolling 24h High/Low, Session High/Low Forecast, Correlated-Market Analysis).
-- **Specialized Scalper Bots & Alpha Agents (`SpecializedBots.kt`, `SpecializedBotEngine.kt`, `AgentSquadModels.kt`, `AlphaAgentEngine.kt`)**:
-  - **First Squad**: Nyx, Vega, Cipher, Razor, Pulse, Wraith, Vector, Shade.
-  - **Second Squad**: Atlas, Lyra, Kestrel, Morpheus, Oracle, Titan, Solstice, Meridian.
-- **Autonomous Trade Engine (`AutonomousTradeEngine.kt`)**:
-  - Automatically skips Saturdays and Sundays for autonomous execution.
-  - Scans markets for favorable conditions and picks **one pair at random** at a time.
-  - Supports selectable capital starting from **$1.00** with capital protection guardrails.
-- **Screens & Navigation (`MainActivity.kt`, `HomeScreen.kt`, `MarketScreen.kt`, `BotSquadSection.kt`, `AlphaAgentSquadSection.kt`, `TradeScreen.kt`, `AssetsScreen.kt`)**:
-  - **Home**: Total asset value toggle, 2x2 ticker grid, active scalping watchlist.
-  - **Market**: Live candlestick chart with indicator overlays, SMC/FVG zones, GainzAlgo signals, multi-pane oscillators, and 28-module matrix sheet.
-  - **Trade**: Autonomous one-pair-at-a-time execution terminal, `$1+` capital selector, order book depth, positions/bots/logs tabs.
-  - **Assets**: Multi-venue balances (Bitget, Bybit, MT5), quick actions (`Add funds`, `Withdraw`, `Transfer`), balance visibility toggle, safety cards, and API vault sheet.
+## Project identity
 
-## How to Build the APK
-1. Open this folder in **Android Studio** (or place the files into a new **Empty Activity (Jetpack Compose)** project with package `com.scalper.bot`).
-2. Sync Gradle dependencies.
-3. Click **Build > Build Bundle(s) / APK(s) > Build APK(s)** to generate the installable APK.
+- Android application ID: `com.scalper.bot`
+- Firebase project ID: `jp-sigma-fx`
+- Cloudflare Pages backend project: `jp-bots`
+- Default backend URL: `https://jp-bots.pages.dev`
+- D1 order-audit database: `jp-sigma-fx-ledger`
 
+## Current exchange support
 
-## Status — what is verified and what is not
-This table states what the repository itself shows. Test results are not recorded here: read the real outcome in the Actions tab.
-
-| Area | Status |
+| Capability | Status |
 |---|---|
-| Backend unit tests (`cd backend && npm test`) | Run by the `backend` CI job on every push and pull request |
-| Android compile, unit tests, debug and release APK build | Run by the `android` CI job |
-| Firestore rules | Emulator tests in `firebase/rules-test`; run automatically in the active `firestore-rules` CI job |
-| Live market data from Bybit/Bitget | Implemented; normalisers tested against hand-written fixtures, **not against live endpoints** |
-| Live order placement (Bybit and Bitget) | Implemented with exchange contract checks and explicit leverage; tested with **mocked** exchange responses only, **never against a real exchange**. Needs an explicit Live request and both server flags; Live access requires an explicit `LIVE_TRADING_UIDS` allowlist (or deliberate `*` opt-in) — see `docs/DEPLOYMENT.md` |
-| MT5 live execution | **Not implemented** in this repository (the vault can store MT5 credentials only) |
-| Market data without a reachable backend | The app falls back to the public Bybit/Bitget endpoints directly, so Demo and Live both read live prices, candles and depth; Demo orders never reach an exchange. The default backend is `https://jp-bots.pages.dev` (override with `-PBACKEND_BASE_URL`) |
-| Market chart indicators | Computed on-device from real klines (`LiveCandleAnalyzer`); unit-tested on synthetic series, not validated against a charting platform |
+| Bybit linear USDT perpetual market data | Implemented |
+| Bitget USDT perpetual market data | Implemented |
+| Bybit Live order route | Implemented; defaults to testnet until `BYBIT_BASE_URL=https://api.bybit.com` is configured |
+| Bitget Live order route | Implemented through the Bitget USDT-Futures API |
+| Demo/Paper execution | Implemented; does not submit exchange orders |
+| MT5 / MetaApi live execution | **Not implemented or verified** |
+| Binance execution | Not part of the current supported execution router |
+
+The MT5-related feature branches are divergent and are not integrated into the current mainline/PR implementation. Do not treat MT5 credentials stored in the vault as proof of a working MT5 execution adapter.
+
+## Trading intelligence
+
+The shared strategy library is used by the autonomous scan-to-entry controller and agent cycles. It includes:
+
+- **Trend and momentum:** EMA 9/21/50, SMA20, RSI14, MACD12/26/9, VWAP, Stochastic, CCI, OBV and ROC.
+- **Breakout and volatility:** Donchian highs/lows, Bollinger Bands, volume SMA and true-range ATR.
+- **Smart Money Concepts / ICT:** market structure, FVG, BOS/MSS, liquidity sweeps, prior-day high/low raids and reclaim/rejection.
+- **Auction / Volume Profile:** estimated POC, 70% VAH/VAL, nearest HVN/LVN and POC reclaim/rejection.
+- **Wyckoff / AMD:** spring, upthrust, sweep/reclaim and distribution proxies.
+- **Order blocks and structure:** confirmation proxies integrated into multi-timeframe confluence.
+
+**Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
+
+## Live execution and risk controls
+
+Live execution remains available through the existing Bybit and Bitget routes. The app uses backend-first execution with guarded direct-exchange fallback.
+
+- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and an explicit `LIVE_TRADING_UIDS` Firebase UID allowlist. An empty allowlist authorizes nobody; `*` is an explicit all-authenticated-users opt-in and is not recommended.
+- Before a backend Live order, the server queries signed exchange positions and checks current exposure.
+- Default backend limits: $250 order notional, five open positions, $1,000 total exposure and $500 per-symbol exposure.
+- Unknown exchange positions or unverified portfolio state block the backend order.
+- Generic HTTP 5xx responses and exchange timeouts are treated as ambiguous. The app must reconcile the existing client order ID rather than blindly resubmit.
+- Client-side SafetyGate, order ledger, stop/target checks and exchange protection verification remain active.
+
+These controls reduce execution and risk errors; they do not guarantee profitable trades. CI uses mocked exchange responses and does not submit real orders.
+
+## Background trading
+
+The app includes a foreground service, notification, wake lock, optional Wi-Fi lock and battery-optimisation guidance. Android and OEM battery policies can still stop or restrict background execution. Continuous trading while locked is not guaranteed on every device and must be validated on the target handset.
+
+## Build and verification
+
+### Android
+
+Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds.
+
+A release APK built with the temporary fallback key is **test-only**. It cannot update an installation signed with a different production keystore. Production distribution requires a valid persistent keystore and matching signing secrets.
+
+### Backend and Firestore rules
+
+```bash
+cd backend
+npm install
+npm test
+npx wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions
+```
+
+Firestore emulator tests require Java 21+:
+
+```bash
+cd firebase/rules-test
+npm install
+npm test
+```
+
+The CI workflow performs backend tests, Pages Functions compilation, Firestore rules emulator tests, Android tests and APK builds. On main-branch deployment it applies D1 migrations and checks `/api/health` for configured Firebase auth and a ready D1 ledger.
+
+### Deployment requirements
+
+Configure GitHub Actions secrets/variables for the Cloudflare API token/account, Firebase project configuration, venue credentials and deployment settings. The Cloudflare token needs Pages and D1 access.
+
+Important variables include:
+
+- `FIREBASE_PROJECT_ID=jp-sigma-fx`
+- `TRADING_MODE=live` and `LIVE_TRADING_ENABLED=true` to expose Live mode
+- `LIVE_TRADING_UIDS` with the Firebase UID(s) authorized to use server-held venue keys
+- `BYBIT_BASE_URL=https://api.bybit.com` for Bybit mainnet (the safe default is testnet)
+- `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`
+
+See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules](docs/EXECUTION_FAILOVER.md).
+
+## Current limitations
+
+- MT5 and MetaApi adapters are not implemented or verified.
+- Exchange market-data and order routes have fixture/mock coverage, not end-to-end real-account certification.
+- No guarantee is made about profitability, continuous background operation, or execution availability during exchange/network outages.
+- The production Android signing key currently needs repair/validation before production updates can be signed.
