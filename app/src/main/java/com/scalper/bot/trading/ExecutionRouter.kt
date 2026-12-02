@@ -63,6 +63,13 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
             error.startsWith("bitget_leverage_rejected:") || error == "rate_limited") {
             return BackendAttempt.NotSent("Backend confirmed the order was not submitted: $error")
         }
+        if (error == "bybit_positions_unavailable" || error == "bitget_positions_unavailable" ||
+            error == "portfolio_positions_unavailable") {
+            return BackendAttempt.Done(
+                OrderResult(false, "none", "The backend could not verify current exchange exposure; no live order was sent.", null),
+                serverFailure = false
+            )
+        }
         if (error == "exchange_unreachable" || code == 504 || code == 524) {
             return BackendAttempt.Ambiguous("The backend could not confirm the exchange response; the order may have been placed.")
         }
