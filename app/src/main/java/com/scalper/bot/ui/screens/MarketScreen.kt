@@ -422,8 +422,15 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                         offsetBars = chartOffsetBars,
                         onChartGesture = { panX, zoom, width ->
                             if (width > 0f) {
-                                if (kotlin.math.abs(panX) > 1f) chartOffsetBars = (chartOffsetBars + (panX / width * visibleChartBars).roundToInt()).coerceIn(0, (candles.size - visibleChartBars).coerceAtLeast(0))
-                                if (zoom.isFinite() && zoom > 0f && kotlin.math.abs(zoom - 1f) > 0.015f) visibleChartBars = (visibleChartBars / zoom).roundToInt().coerceIn(20, 200)
+                                val maxOffset = (candles.size - visibleChartBars).coerceAtLeast(0)
+                                if (kotlin.math.abs(panX) > 1f) {
+                                    // Drag right to inspect older candles; drag left to return toward live.
+                                    chartOffsetBars = (chartOffsetBars + (panX / width * visibleChartBars).roundToInt()).coerceIn(0, maxOffset)
+                                }
+                                if (zoom.isFinite() && zoom > 0f && kotlin.math.abs(zoom - 1f) > 0.015f) {
+                                    visibleChartBars = (visibleChartBars / zoom).roundToInt().coerceIn(20, 200)
+                                    chartOffsetBars = chartOffsetBars.coerceIn(0, (candles.size - visibleChartBars).coerceAtLeast(0))
+                                }
                             }
                         },
                         onCandleTapped = { selectedCandleIdx = it },
@@ -431,6 +438,29 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                             .fillMaxWidth()
                             .height(360.dp)
                     )
+
+                    val maxChartOffset = (candles.size - visibleChartBars).coerceAtLeast(0)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("OLDER", color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Slider(
+                            value = (maxChartOffset - chartOffsetBars.coerceIn(0, maxChartOffset)).toFloat(),
+                            onValueChange = { chartOffsetBars = (maxChartOffset - it.roundToInt()).coerceIn(0, maxChartOffset) },
+                            valueRange = 0f..maxChartOffset.coerceAtLeast(1).toFloat(),
+                            enabled = maxChartOffset > 0,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "LIVE",
+                            color = if (chartOffsetBars == 0) BullCyan else TextSecondary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable { chartOffsetBars = 0 }
+                        )
+                    }
 
                     Spacer(Modifier.height(8.dp))
 
@@ -561,13 +591,32 @@ fun AdvancedQuantCanvas(
         val paddedMax = maxP + range * 0.10f
         val topY = size.height * 0.04f
         val bottomY = size.height * 0.96f
+        val priceAxisWidth = 70f
+        val plotRight = (size.width - priceAxisWidth).coerceAtLeast(size.width * 0.70f)
         fun yOf(price: Float): Float = (bottomY - (price - paddedMin) / (paddedMax - paddedMin) * (bottomY - topY)).coerceIn(topY, bottomY)
-        val slotW = size.width / candles.size.coerceAtLeast(1)
+        val slotW = plotRight / candles.size.coerceAtLeast(1)
         val bodyW = (slotW * 0.68f).coerceIn(3f, 16f)
         val lastVisible = firstVisible + candles.size - 1
-        for (i in 1..4) {
+        drawRect(Color(0xFF111317), Offset(plotRight, 0f), Size(size.width - plotRight, size.height))
+        drawLine(Color.White.copy(alpha = 0.12f), Offset(plotRight, 0f), Offset(plotRight, size.height), 1f)
+        val axisPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(174, 181, 191)
+            textSize = 10f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL)
+            textAlign = android.graphics.Paint.Align.LEFT
+        }
+        fun priceLabel(value: Float): String = when {
+            value >= 10000f -> String.format(Locale.US, "%,.1f", value)
+            value >= 100f -> String.format(Locale.US, "%,.2f", value)
+            value >= 1f -> String.format(Locale.US, "%.4f", value)
+            value >= 0.01f -> String.format(Locale.US, "%.5f", value)
+            else -> String.format(Locale.US, "%.7f", value)
+        }
+        for (i in 0..5) {
             val y = topY + (bottomY - topY) * i / 5f
-            drawLine(Color.White.copy(alpha = 0.055f), Offset(0f, y), Offset(size.width, y), 1f)
+            val price = paddedMax - (paddedMax - paddedMin) * i / 5f
+            drawLine(Color.White.copy(alpha = 0.075f), Offset(0f, y), Offset(plotRight, y), 1f)
+            drawContext.canvas.nativeCanvas.drawText(priceLabel(price), plotRight + 6f, y + 3.5f, axisPaint)
         }
         output.fvgAndObZones.forEach { zone ->
             if (zone.endIndex < firstVisible || zone.startIndex > lastVisible) return@forEach
@@ -584,10 +633,10 @@ fun AdvancedQuantCanvas(
             if (line.endIndex < firstVisible || line.startIndex > lastVisible || !line.price.isFinite() || line.price <= 0f) return@forEach
             val x1 = (line.startIndex - firstVisible).coerceAtLeast(0) * slotW
             val x2 = (line.endIndex - firstVisible + 1).coerceAtMost(candles.size) * slotW
-            drawLine((if (line.isBullish) BullCyan else BearRed).copy(alpha = 0.55f), Offset(x1, yOf(line.price)), Offset(x2, yOf(line.price)), 1.4f, pathEffect = dash)
+            drawLine((if (line.isBullish) BullCyan else BearRed).copy(alpha = 0.55f), Offset(x1, yOf(line.price)), Offset(x2.coerceAtMost(plotRight), yOf(line.price)), 1.4f, pathEffect = dash)
         }
-        output.supportLevels.filter { it.isFinite() && it > 0f }.forEach { drawLine(BullCyan.copy(alpha = 0.35f), Offset(0f, yOf(it)), Offset(size.width, yOf(it)), 1.4f) }
-        output.resistanceLevels.filter { it.isFinite() && it > 0f }.forEach { drawLine(BearRed.copy(alpha = 0.35f), Offset(0f, yOf(it)), Offset(size.width, yOf(it)), 1.4f) }
+        output.supportLevels.filter { it.isFinite() && it > 0f }.forEach { drawLine(BullCyan.copy(alpha = 0.35f), Offset(0f, yOf(it)), Offset(plotRight, yOf(it)), 1.4f) }
+        output.resistanceLevels.filter { it.isFinite() && it > 0f }.forEach { drawLine(BearRed.copy(alpha = 0.35f), Offset(0f, yOf(it)), Offset(plotRight, yOf(it)), 1.4f) }
 
         val ema20 = Path(); val ema50 = Path(); val vwap = Path(); val bbUp = Path(); val bbLow = Path()
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -638,6 +687,27 @@ fun AdvancedQuantCanvas(
         if (StrategyModule.BOLLINGER_BANDS in enabledModules) {
             drawPath(bbUp, Color(0xFFA855F7), style = Stroke(1.3f))
             drawPath(bbLow, Color(0xFFA855F7), style = Stroke(1.3f))
+        }
+
+        // Current traded price is highlighted on both the plot and the readable price scale.
+        val lastPrice = candles.last().close
+        if (lastPrice.isFinite() && lastPrice > 0f) {
+            val liveY = yOf(lastPrice)
+            drawLine(BullCyan.copy(alpha = 0.85f), Offset(0f, liveY), Offset(plotRight, liveY), 1.2f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 4f), 0f))
+            val livePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(0, 192, 135)
+                textSize = 10f
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                textAlign = android.graphics.Paint.Align.LEFT
+            }
+            val label = priceLabel(lastPrice)
+            val labelWidth = livePaint.measureText(label) + 10f
+            drawContext.canvas.nativeCanvas.drawRoundRect(
+                plotRight + 3f, liveY - 9f, size.width - 2f, liveY + 9f, 4f, 4f, livePaint.apply { alpha = 255 }
+            )
+            livePaint.color = android.graphics.Color.WHITE
+            drawContext.canvas.nativeCanvas.drawText(label, plotRight + 7f, liveY + 3.5f, livePaint)
         }
     }
 }
