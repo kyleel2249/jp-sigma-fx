@@ -363,7 +363,7 @@ object AutoTradeController {
             strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
             (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction) &&
             strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
-            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
+            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
 
         if (!strategyAligned) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
