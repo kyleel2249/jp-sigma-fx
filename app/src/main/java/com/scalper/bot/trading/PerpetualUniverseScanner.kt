@@ -85,21 +85,31 @@ object PerpetualUniverseScanner {
                     .thenByDescending { abs(it.fundingOrSwapInfo.substringAfter("24h ").substringBefore("%").toDoubleOrNull() ?: 0.0) }
             )
 
-            // Do not replace a usable cache with an empty/partial network response.
-            if (candidates.isNotEmpty()) {
-                cached = candidates
+            // Preserve the last good snapshot for an exchange whose ticker feed failed, while still
+            // incorporating fresh data from the exchange that answered successfully.
+            val freshExchanges = buildSet {
+                if (bybit.isNotEmpty()) add("Bybit")
+                if (bitget.isNotEmpty()) add("Bitget")
+            }
+            val merged = if (freshExchanges.size == 2) candidates else {
+                val retained = cached.filter { it.broker !in freshExchanges }
+                (candidates + retained).distinctBy { it.broker.lowercase(Locale.US) to it.symbol }
+                    .sortedWith(compareByDescending<TradableCandidate> { it.regimeFavorable }.thenByDescending { it.confidence })
+            }
+            if (merged.isNotEmpty() && freshExchanges.isNotEmpty()) {
+                cached = merged
                 cachedAt = now
             }
             status = Status(
                 instruments = instruments.size,
                 tickers = bybit.size + bitget.size,
-                eligible = candidates.count { it.regimeFavorable && it.confidence >= MIN_CONFIDENCE },
-                refreshedAt = if (candidates.isNotEmpty()) now else cachedAt,
-                source = listOfNotNull(if (bybit.isNotEmpty()) "Bybit" else null, if (bitget.isNotEmpty()) "Bitget" else null).joinToString("+").ifEmpty { "cache" },
+                eligible = merged.count { it.regimeFavorable && it.confidence >= MIN_CONFIDENCE },
+                refreshedAt = if (freshExchanges.isNotEmpty()) now else cachedAt,
+                source = freshExchanges.joinToString("+").ifEmpty { "cache" },
                 warning = when {
                     bybit.isEmpty() && bitget.isEmpty() -> "Ticker endpoints unavailable; retained last valid scanner snapshot."
-                    bybit.isEmpty() || bitget.isEmpty() -> "Partial ticker refresh; unavailable exchange was excluded from this pass."
-                    candidates.isEmpty() -> "No valid ticker matched the synced perpetual catalogue."
+                    bybit.isEmpty() || bitget.isEmpty() -> "Partial ticker refresh; retained the last good snapshot for the unavailable exchange."
+                    merged.isEmpty() -> "No valid ticker matched the synced perpetual catalogue."
                     else -> null
                 }
             )
