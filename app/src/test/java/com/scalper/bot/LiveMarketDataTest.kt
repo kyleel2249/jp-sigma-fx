@@ -25,6 +25,13 @@ class LiveMarketDataTest {
         assertEquals(2.5, out[1].c, 1e-9)
     }
 
+    @Test fun directKlineParserRejectsZeroAndMalformedOhlc() {
+        val body = """{"retCode":0,"result":{"list":[["1000","0","0","0","0","0"],["2000","10","8","9","11","5"],["3000","10","12","9","11","5"]]}}"""
+        val out = DirectMarketData.parseKlines("bybit", body)
+        assertEquals(1, out.size)
+        assertEquals(3000L, out.single().t)
+    }
+
     @Test fun bitgetKlinesAndErrorEnvelope() {
         val ok = """{"code":"00000","data":[["1000","1","2","0.5","1.5","8","12"]]}"""
         assertEquals(1, DirectMarketData.parseKlines("bitget", ok).size)

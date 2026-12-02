@@ -20,6 +20,13 @@ class MarketParsersTest {
         assertTrue(MarketParsers.parseTickers("""{"ok":false}""").isEmpty())
     }
 
+    @Test fun rejectsZeroAndMalformedOhlcCandles() {
+        val body = """{"ok":true,"candles":[{"t":1,"o":0,"h":0,"l":0,"c":0,"v":0},{"t":2,"o":10,"h":12,"l":9,"c":11,"v":5},{"t":3,"o":10,"h":8,"l":9,"c":11,"v":5}]}"""
+        val candles = MarketParsers.parseKlines(body)
+        assertEquals(1, candles.size)
+        assertEquals(2L, candles.single().t)
+    }
+
     @Test fun parsesTickersWithNulls() {
         val t = MarketParsers.parseTickers("""{"ok":true,"tickers":[{"symbol":"BTCUSDT","last":94000.5,"change24hPct":null,"fundingRate":0.0001}]}""")
         assertEquals("BTCUSDT", t[0].symbol)

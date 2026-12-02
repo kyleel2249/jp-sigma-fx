@@ -1,6 +1,7 @@
 package com.scalper.bot.engine
 
 import com.scalper.bot.data.Kline
+import com.scalper.bot.data.MarketParsers
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,9 +18,10 @@ import kotlin.math.sqrt
  */
 object LiveCandleAnalyzer {
     fun analyze(klines: List<Kline>): List<CandleAnalysis> {
-        if (klines.isEmpty()) return emptyList()
-        val n = klines.size
-        val close = DoubleArray(n) { klines[it].c }
+        val valid = klines.filter { MarketParsers.isValidOhlc(it.t, it.o, it.h, it.l, it.c, it.v) }.distinctBy { it.t }.sortedBy { it.t }
+        if (valid.isEmpty()) return emptyList()
+        val n = valid.size
+        val close = DoubleArray(n) { valid[it].c }
         val ema20 = ema(close, 20)
         val ema50 = ema(close, 50)
         val rsi = wilderRsi(close, 14)
@@ -28,17 +30,17 @@ object LiveCandleAnalyzer {
         val ema26 = ema(close, 26)
         val macdLine = DoubleArray(n) { ema12[it] - ema26[it] }
         val signal = ema(macdLine, 9)
-        val atr = wilderAtr(klines, 14)
+        val atr = wilderAtr(valid, 14)
         val fmt = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
         var cumPv = 0.0; var cumV = 0.0; var obv = 0.0
         val out = ArrayList<CandleAnalysis>(n)
         for (i in 0 until n) {
-            val k = klines[i]
+            val k = valid[i]
             val typical = (k.h + k.l + k.c) / 3.0
             cumPv += typical * k.v; cumV += k.v
             val vwap = if (cumV > 0.0) cumPv / cumV else k.c
-            if (i > 0) obv += when { k.c > klines[i - 1].c -> k.v; k.c < klines[i - 1].c -> -k.v; else -> 0.0 }
+            if (i > 0) obv += when { k.c > valid[i - 1].c -> k.v; k.c < klines[i - 1].c -> -k.v; else -> 0.0 }
 
             val from = max(0, i - 19)
             val win = close.copyOfRange(from, i + 1)
@@ -47,7 +49,7 @@ object LiveCandleAnalyzer {
 
             val volFrom = max(0, i - 20)
             val rvol = if (i == 0) 1.0 else {
-                val prior = (volFrom until i).map { klines[it].v }.average()
+                val prior = (volFrom until i).map { valid[it].v }.average()
                 if (prior > 0.0) k.v / prior else 1.0
             }
 
