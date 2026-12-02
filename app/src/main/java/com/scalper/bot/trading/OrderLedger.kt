@@ -1,0 +1,167 @@
+package com.scalper.bot.trading
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+enum class OrderState { PENDING, SENT, CONFIRMED, REJECTED, AMBIGUOUS, CLOSED }
+
+data class LedgerEntry(
+    val clientOrderId: String,
+    val symbol: String,
+    val exchange: String,
+    val side: String,
+    val capitalUsd: Double,
+    val leverage: Int,
+    val tpPercent: Double,
+    val slPercent: Double,
+    val mode: String,
+    val route: String,
+    val state: OrderState,
+    val exchangeOrderId: String?,
+    val entryPrice: Double?,
+    val notionalUsd: Double,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val note: String,
+    val protectionVerified: Boolean,
+    val botName: String,
+    val strategyId: String?,
+    val synced: Boolean
+) {
+    /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
+    val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
+    /** Order whose outcome on the exchange is not yet known. */
+    val unresolved: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.AMBIGUOUS
+}
+
+sealed interface BeginResult {
+    data class Allowed(val entry: LedgerEntry) : BeginResult
+    data class Duplicate(val reason: String) : BeginResult
+}
+
+/**
+ * Durable record of every live order intent. Its job is duplicate prevention: one active order per symbol and venue,
+ * a short cooldown against retry storms, and a single idempotency key (clientOrderId) that stays the same across the
+ * backend attempt and any direct-exchange fallback, so the exchange itself rejects a second submission.
+ */
+object OrderLedger {
+    private const val COOLDOWN_MS = 20_000L
+    private const val MAX_ENTRIES = 400
+    private const val KEEP_FINISHED_MS = 7L * 24 * 3600 * 1000
+
+    private val entries = ArrayList<LedgerEntry>()
+    @Volatile private var file: File? = null
+
+    fun init(context: Context) = initDir(context.applicationContext.filesDir)
+
+    @Synchronized
+    fun initDir(dir: File) {
+        if (file != null) return
+        file = File(dir, "order_ledger.json")
+        entries.clear()
+        try {
+            val f = file
+            if (f != null && f.isFile) {
+                val arr = JSONArray(f.readText())
+                for (i in 0 until arr.length()) fromJson(arr.getJSONObject(i))?.let { entries += it }
+            }
+        } catch (_: Exception) { /* unreadable ledger starts empty; exchange reconciliation re-discovers positions */ }
+    }
+
+    @Synchronized
+    fun begin(
+        symbol: String, exchange: String, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double,
+        mode: String, botName: String, strategyId: String?, now: Long = System.currentTimeMillis()
+    ): BeginResult {
+        val ex = exchange.lowercase()
+        val clash = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.active }
+        if (clash != null) {
+            return BeginResult.Duplicate("Duplicate prevented: $symbol on $exchange already has an order that is ${clash.state.name.lowercase()} (${clash.clientOrderId.take(8)}).")
+        }
+        val recent = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.side == side && now - it.createdAt < COOLDOWN_MS && it.state != OrderState.REJECTED }
+        if (recent != null) return BeginResult.Duplicate("Duplicate prevented: $symbol $side was submitted ${(now - recent.createdAt) / 1000}s ago.")
+        val entry = LedgerEntry(
+            UUID.randomUUID().toString(), symbol, ex, side, capitalUsd, leverage, tpPercent, slPercent, mode, "pending", OrderState.PENDING,
+            null, null, capitalUsd * leverage, now, now, "", false, botName, strategyId, false
+        )
+        entries += entry
+        prune(now)
+        persist()
+        return BeginResult.Allowed(entry)
+    }
+
+    @Synchronized
+    fun update(id: String, change: (LedgerEntry) -> LedgerEntry): LedgerEntry? {
+        val i = entries.indexOfFirst { it.clientOrderId == id }
+        if (i < 0) return null
+        val next = change(entries[i]).copy(updatedAt = System.currentTimeMillis())
+        entries[i] = next
+        persist()
+        return next
+    }
+
+    @Synchronized fun get(id: String): LedgerEntry? = entries.firstOrNull { it.clientOrderId == id }
+    @Synchronized fun all(): List<LedgerEntry> = entries.toList()
+    @Synchronized fun unresolved(): List<LedgerEntry> = entries.filter { it.unresolved }
+    @Synchronized fun openLive(): List<LedgerEntry> = entries.filter { it.mode == "live" && it.state == OrderState.CONFIRMED }
+    @Synchronized fun unsynced(): List<LedgerEntry> = entries.filter { it.mode == "live" && !it.synced && it.route.startsWith("direct") && (it.state == OrderState.CONFIRMED || it.state == OrderState.CLOSED) }
+
+    /** User confirmed in the broker terminal that these unknown orders are resolved. */
+    @Synchronized
+    fun acknowledgeUnresolved(): Int {
+        var n = 0
+        for (i in entries.indices) {
+            val e = entries[i]
+            if (e.state == OrderState.AMBIGUOUS || e.state == OrderState.PENDING || e.state == OrderState.SENT) {
+                entries[i] = e.copy(state = OrderState.REJECTED, note = "Acknowledged by user after broker check", updatedAt = System.currentTimeMillis())
+                n++
+            }
+        }
+        if (n > 0) persist()
+        return n
+    }
+
+    private fun prune(now: Long) {
+        entries.removeAll { !it.active && now - it.updatedAt > KEEP_FINISHED_MS }
+        while (entries.size > MAX_ENTRIES) {
+            val idx = entries.indexOfFirst { !it.active }
+            if (idx < 0) break
+            entries.removeAt(idx)
+        }
+    }
+
+    private fun persist() {
+        val f = file ?: return
+        try {
+            val arr = JSONArray()
+            entries.forEach { arr.put(toJson(it)) }
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            tmp.writeText(arr.toString())
+            if (!tmp.renameTo(f)) { f.writeText(arr.toString()); tmp.delete() }
+        } catch (_: Exception) { /* best effort: the in-memory ledger still protects this session */ }
+    }
+
+    private fun toJson(e: LedgerEntry): JSONObject = JSONObject()
+        .put("id", e.clientOrderId).put("sym", e.symbol).put("ex", e.exchange).put("side", e.side)
+        .put("cap", e.capitalUsd).put("lev", e.leverage).put("tp", e.tpPercent).put("sl", e.slPercent)
+        .put("mode", e.mode).put("route", e.route).put("state", e.state.name)
+        .put("xid", e.exchangeOrderId ?: JSONObject.NULL).put("entry", e.entryPrice ?: JSONObject.NULL)
+        .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
+        .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
+        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced)
+
+    private fun fromJson(o: JSONObject): LedgerEntry? = try {
+        LedgerEntry(
+            o.getString("id"), o.getString("sym"), o.getString("ex"), o.getString("side"),
+            o.getDouble("cap"), o.getInt("lev"), o.getDouble("tp"), o.getDouble("sl"),
+            o.getString("mode"), o.optString("route", "pending"), OrderState.valueOf(o.getString("state")),
+            if (o.isNull("xid")) null else o.optString("xid"), if (o.isNull("entry")) null else o.optDouble("entry"),
+            o.optDouble("notional", 0.0), o.optLong("created"), o.optLong("updated"),
+            o.optString("note"), o.optBoolean("prot"), o.optString("bot"),
+            if (o.isNull("strat")) null else o.optString("strat"), o.optBoolean("synced")
+        )
+    } catch (_: Exception) { null }
+}

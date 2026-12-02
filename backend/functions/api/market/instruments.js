@@ -1,55 +1,47 @@
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
+import { normalizeBitgetInstruments, normalizeBybitInstruments } from '../../_lib/instruments.js';
 
-const BYBIT = 'https://api.bybit.com';
-const BITGET = 'https://api.bitget.com';
+const MAX_BYBIT_PAGES = 6;
 
-async function bybitInstruments(fetchImpl) {
-  const symbols = new Set();
-  let cursor = '';
-  for (let page = 0; page < 5; page++) {
-    const url = new URL('/v5/market/instruments-info', BYBIT);
-    url.searchParams.set('category', 'linear');
-    url.searchParams.set('limit', '1000');
-    if (cursor) url.searchParams.set('cursor', cursor);
-    const res = await fetchImpl(url.toString(), { cf: { cacheTtl: 300, cacheEverything: true } });
-    if (!res.ok) throw new Error('bybit_upstream_error');
-    const body = await res.json();
-    if (body?.retCode !== 0 || !Array.isArray(body.result?.list)) throw new Error('bybit_unexpected_response');
-    for (const item of body.result.list) {
-      if (item.status === 'Trading' && item.quoteCoin === 'USDT' && item.settleCoin === 'USDT' && /^[A-Z0-9]{3,20}$/.test(item.symbol || '')) symbols.add(item.symbol);
-    }
-    cursor = body.result.nextPageCursor || '';
-    if (!cursor) break;
-  }
-  return [...symbols].sort();
+function bybitBase(env) {
+  const v = String(env.BYBIT_PUBLIC_BASE_URL || '');
+  return v.startsWith('https://') ? v.replace(/\/+$/, '') : 'https://api.bybit.com';
 }
 
-async function bitgetInstruments(fetchImpl) {
-  const url = new URL('/api/v2/mix/market/contracts', BITGET);
-  url.searchParams.set('productType', 'USDT-FUTURES');
-  const res = await fetchImpl(url.toString(), { cf: { cacheTtl: 300, cacheEverything: true } });
-  if (!res.ok) throw new Error('bitget_upstream_error');
-  const body = await res.json();
-  if (body?.code !== '00000' || !Array.isArray(body.data)) throw new Error('bitget_unexpected_response');
-  return [...new Set(body.data
-    .filter(x => x.symbolStatus === 'normal' && x.quoteCoin === 'USDT' && x.symbol?.endsWith('USDT'))
-    .map(x => x.symbol)
-    .filter(s => /^[A-Z0-9]{3,20}$/.test(s)))].sort();
-}
-
+/** GET /api/market/instruments?exchange=bybit|bitget : every tradable USDT perpetual with its contract rules. */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`i:${clientKey(request)}`, 30, 60_000)) return error(429, 'rate_limited');
   const exchange = (new URL(request.url).searchParams.get('exchange') || '').toLowerCase();
   if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
+
   try {
-    const symbols = exchange === 'bybit' ? await bybitInstruments(fetch) : await bitgetInstruments(fetch);
-    return new Response(JSON.stringify({ ok: true, exchange, category: 'USDT perpetual', count: symbols.length, symbols }), {
-      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=300', ...cors },
+    let instruments = [];
+    if (exchange === 'bybit') {
+      let cursor = null;
+      for (let page = 0; page < MAX_BYBIT_PAGES; page += 1) {
+        const url = `${bybitBase(env)}/v5/market/instruments-info?category=linear&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+        const res = await fetch(url, { cf: { cacheTtl: 300, cacheEverything: true } });
+        if (!res.ok) return error(502, 'upstream_error');
+        const parsed = normalizeBybitInstruments(await res.json().catch(() => null));
+        if (!parsed) return error(502, 'upstream_unexpected_response');
+        instruments = instruments.concat(parsed.instruments);
+        cursor = parsed.nextCursor;
+        if (!cursor) break;
+      }
+    } else {
+      const res = await fetch('https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES', { cf: { cacheTtl: 300, cacheEverything: true } });
+      if (!res.ok) return error(502, 'upstream_error');
+      const parsed = normalizeBitgetInstruments(await res.json().catch(() => null));
+      if (!parsed) return error(502, 'upstream_unexpected_response');
+      instruments = parsed.instruments;
+    }
+    return new Response(JSON.stringify({ ok: true, exchange, count: instruments.length, instruments }), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...cors },
     });
   } catch (e) {
-    log('instruments_failed', { exchange, message: String(e?.message || e) });
-    return error(502, 'instrument_catalog_unavailable');
+    log('instruments_failed', { exchange, message: String(e.message || e) });
+    return error(502, 'upstream_unreachable');
   }
 }
 
