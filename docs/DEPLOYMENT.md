@@ -8,10 +8,10 @@
 5. Run rules tests locally with `cd firebase/rules-test && npm install && npm test` (needs Java 21+). The active CI workflow runs the same emulator suite in its `firestore-rules` job.
 
 ## 2. Cloudflare Pages (API)
-The `deploy-backend` CI job deploys from `main` after the backend tests pass. Manual setup:
+The `deploy-backend` CI job deploys from `main` after backend tests and Firestore rules tests pass. Manual setup:
 1. Pages project `jp-bots`, root directory `backend`, build command empty, output directory `public`.
 2. Variables live in `backend/wrangler.toml` (CI rewrites them from GitHub repository variables). Secrets are uploaded with `wrangler pages secret put NAME`.
-3. Verify: `curl https://<domain>/api/health` (reports `tradingMode`, `authConfigured` and `ledger`). When the `BACKEND_BASE_URL` repository variable is set, CI performs this check after every deploy.
+3. Verify: `curl https://<domain>/api/health` (reports `tradingMode`, `authConfigured` and `ledger`). CI performs this check after every deploy using `BACKEND_BASE_URL` or the default `https://jp-bots.pages.dev`.
 4. `BACKEND_BASE_URL` must be the **deployed API origin** (normally `https://jp-bots.pages.dev`, or your custom domain), never the GitHub repository URL: the Android app and the CI health check call `<BACKEND_BASE_URL>/api/...`, which GitHub does not serve.
 
 ### How GitHub is connected to Cloudflare
@@ -32,13 +32,13 @@ A Live order is placed only when **all** of these are true; anything else is sim
 
 **Who may place Live orders:** `LIVE_TRADING_UIDS` must explicitly contain the Firebase UID(s) authorized to use the server-held exchange keys. An empty value authorizes nobody. Setting `*` is an explicit opt-in to every signed-in account and is not recommended for a funded account. Find a UID in Firebase console → Authentication → Users; everyone not listed receives `live_not_authorized_for_user`.
 
-Use exchange keys with **trade-only permission, no withdrawals**, and an IP allow-list where supported. Bybit also needs an explicit `BYBIT_BASE_URL` (`https://api-testnet.bybit.com` or `https://api.bybit.com`).
+Use exchange keys with **position/account read + futures trade permission, no withdrawals**, and an IP allow-list where supported. The backend must read open positions before a Live order; keys without read permission will be refused. Bybit defaults to testnet (`https://api-testnet.bybit.com`); set `BYBIT_BASE_URL=https://api.bybit.com` to use mainnet.
 
 ## 4. GitHub Actions configuration
 | Kind | Names |
 |---|---|
 | Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit and Account → D1 → Edit), `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
-| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (optional), `BYBIT_BASE_URL`, `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
+| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (required to authorize any Live user), `BYBIT_BASE_URL`, `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
 
 ## 5. Android
 The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots` Pages project that CI deploys). A blank `BACKEND_BASE_URL` repository variable no longer produces a backend-less build. `https://*.workers.dev` hosts are not produced by anything in this repository (it deploys Pages Functions, not a Worker script), so do not point the app at one unless you have separately deployed an API that serves the same `/api/*` routes.
