@@ -8,7 +8,7 @@ const limits = limitsFromEnv({});
 const base = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', exchange: 'bybit', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.45, slPercent: 0.2 };
 
 test('valid order passes', () => assert.equal(validateOrder(base, limits, weekday).ok, true));
-test('weekend blocked', () => assert.equal(validateOrder(base, limits, saturday).ok, false));
+test('crypto perpetual orders remain eligible on weekends', () => assert.equal(validateOrder(base, limits, saturday).ok, true));
 test('bad fields collected', () => {
   const r = validateOrder({ ...base, symbol: 'btc usdt', side: 'X', capitalUsd: 0.5, leverage: 100, slPercent: 9 }, limits, weekday);
   assert.equal(r.ok, false);
