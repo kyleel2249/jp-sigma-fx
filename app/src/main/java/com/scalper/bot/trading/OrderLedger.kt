@@ -29,7 +29,10 @@ data class LedgerEntry(
     val protectionVerified: Boolean,
     val botName: String,
     val strategyId: String?,
-    val synced: Boolean
+    val synced: Boolean,
+    val trailingBestPrice: Double? = null,
+    val trailingStopPrice: Double? = null,
+    val trailingActivated: Boolean = false
 ) {
     /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
@@ -151,7 +154,7 @@ object OrderLedger {
         .put("xid", e.exchangeOrderId ?: JSONObject.NULL).put("entry", e.entryPrice ?: JSONObject.NULL)
         .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
-        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced)
+        .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
