@@ -479,6 +479,10 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                                 color = Color(0xFFF0B90B), fontSize = 10.sp
                             )
                             Text(
+                                "BB U " + quoteText(activeCandle.bbUpper.toDouble()) + " • BB L " + quoteText(activeCandle.bbLower.toDouble()),
+                                color = Color(0xFFA855F7), fontSize = 10.sp
+                            )
+                            Text(
                                 "RSI " + "%.1f".format(Locale.US, activeCandle.rsi) + " • Stoch " + "%.1f".format(Locale.US, activeCandle.stochRsiK) +
                                     " • MACD " + "%.5f".format(Locale.US, activeCandle.macdHist),
                                 color = TextSecondary, fontSize = 10.sp
