@@ -18,11 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scalper.bot.AppGraph
 import com.scalper.bot.data.AppUpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,6 +48,7 @@ fun AssetsScreen(
     var expandBreakdown by remember { mutableStateOf(false) }
     var activeSection by remember { mutableStateOf("Assets") }
     var showApiSheet by remember { mutableStateOf(false) }
+    val vaultDrafts = remember { VaultDrafts() }
     var activeModalAction by remember { mutableStateOf<String?>(null) }
     var amountInput by remember { mutableStateOf("10.00") }
     var updateStatus by remember { mutableStateOf<String?>(null) }
@@ -533,104 +531,7 @@ fun AssetsScreen(
     }
 
     if (showApiSheet) {
-        var selectedVenue by remember { mutableStateOf("Bitget") }
-        var keyText by remember { mutableStateOf("") }
-        var secretText by remember { mutableStateOf("") }
-        var extraText by remember { mutableStateOf("") }
-        var savedNotice by remember { mutableStateOf<String?>(null) }
-
-        ModalBottomSheet(
-            onDismissRequest = { showApiSheet = false },
-            containerColor = CardDark
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Exchange & MT5 API Vault", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Bitget", "Bybit", "MT5").forEach { venue ->
-                        val sel = selectedVenue == venue
-                        Surface(
-                            color = if (sel) BullCyan else SurfacePill,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable {
-                                selectedVenue = venue
-                                savedNotice = null
-                            }
-                        ) {
-                            Text(
-                                text = venue,
-                                color = if (sel) BgBlack else TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-
-                VaultField(
-                    value = keyText,
-                    onValueChange = { keyText = it },
-                    label = if (selectedVenue == "MT5") "MT5 Login ID" else "$selectedVenue API Key",
-                    hidden = false
-                )
-                VaultField(
-                    value = secretText,
-                    onValueChange = { secretText = it },
-                    label = if (selectedVenue == "MT5") "MT5 Password / Token" else "$selectedVenue API Secret",
-                    hidden = true
-                )
-                if (selectedVenue != "Bybit") {
-                    VaultField(
-                        value = extraText,
-                        onValueChange = { extraText = it },
-                        label = if (selectedVenue == "Bitget") "Bitget Passphrase" else "MT5 Bridge URL (wss://...)",
-                        hidden = selectedVenue == "Bitget"
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        val store = AppGraph.secureStore
-                        val ok = store?.save(selectedVenue, keyText, secretText, extraText) ?: false
-                        savedNotice = when {
-                            ok -> "$selectedVenue credentials saved and verified in Android Keystore (${store?.maskedKey(selectedVenue)})."
-                            store == null -> "Secure vault is not initialized. Close and reopen the app, then try again."
-                            else -> store.lastError ?: "Credentials could not be saved. Please check the required fields and try again."
-                        }
-                        if (ok) { keyText = ""; secretText = ""; extraText = "" }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(42.dp)
-                ) {
-                    Text("Save Credentials", fontWeight = FontWeight.Bold)
-                }
-
-                val store = AppGraph.secureStore
-                if (store?.has(selectedVenue) == true) {
-                    Text(
-                        "Saved on this device: ${store.maskedKey(selectedVenue)}",
-                        color = BullCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                savedNotice?.let {
-                    Text(
-                        it,
-                        color = if (it.contains("saved and verified")) BullCyan else BearRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                Spacer(Modifier.height(24.dp))
-            }
-        }
+        ApiVaultDialog(drafts = vaultDrafts, onClose = { showApiSheet = false })
     }
 }
 
@@ -648,25 +549,4 @@ private fun VenueRow(title: String, value: String, connected: Boolean) {
         }
         Text(value, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     }
-}
-
-@Composable
-private fun VaultField(value: String, onValueChange: (String) -> Unit, label: String, hidden: Boolean) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label, color = TextSecondary, fontSize = 11.sp) },
-        singleLine = true,
-        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
-        shape = RoundedCornerShape(10.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = BgBlack,
-            unfocusedContainerColor = BgBlack,
-            focusedBorderColor = BullCyan,
-            unfocusedBorderColor = SurfacePill,
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
 }
