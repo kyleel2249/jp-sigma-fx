@@ -1,0 +1,116 @@
+package com.scalper.bot.trading
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Independent portfolio-level limits. They apply to every order, whichever route (backend or direct) carries it. */
+data class RiskConfig(
+    val maxOpenPositions: Int = 1,
+    val maxTotalExposureUsd: Double = 1000.0,   // sum of notional (capital x leverage) across open positions
+    val maxSymbolExposureUsd: Double = 500.0,
+    val dailyLossLimitUsd: Double = 25.0,       // realised loss per UTC day; new trades stop when reached
+    val maxConsecutiveLosses: Int = 5,
+    val maxPriceAgeMs: Long = 20_000L
+)
+
+/** Everything the always-on trading runtime needs to survive a process restart: on/off state, parameters and risk limits. */
+object TradingSettings {
+    @Volatile private var prefs: SharedPreferences? = null
+
+    fun init(context: Context) {
+        if (prefs == null) synchronized(this) {
+            if (prefs == null) prefs = context.applicationContext.getSharedPreferences("jp_sigma_autotrade", Context.MODE_PRIVATE)
+        }
+    }
+
+    private fun str(key: String, default: String): String = prefs?.getString(key, default) ?: default
+    private fun put(key: String, value: String) { prefs?.edit()?.putString(key, value)?.apply() }
+
+    var autoEnabled: Boolean
+        get() = prefs?.getBoolean("auto_enabled", false) ?: false
+        set(v) { prefs?.edit()?.putBoolean("auto_enabled", v)?.apply() }
+
+    var directFallback: Boolean
+        get() = prefs?.getBoolean("direct_fallback", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("direct_fallback", v)?.apply() }
+
+    var capitalUsd: Double
+        get() = str("capital", "1").toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(1.0) ?: 1.0
+        set(v) = put("capital", v.toString())
+
+    var leverage: Int
+        get() = str("leverage", "20").toIntOrNull()?.coerceIn(1, 125) ?: 20
+        set(v) = put("leverage", v.toString())
+
+    var tpPercent: Double
+        get() = str("tp", "0.45").toDoubleOrNull() ?: 0.45
+        set(v) = put("tp", v.toString())
+
+    var slPercent: Double
+        get() = str("sl", "0.20").toDoubleOrNull() ?: 0.20
+        set(v) = put("sl", v.toString())
+
+    var marginMode: String
+        get() = str("margin", "Cross")
+        set(v) = put("margin", v)
+
+    var botName: String
+        get() = str("bot", "")
+        set(v) = put("bot", v)
+
+    var alphaName: String
+        get() = str("alpha", "")
+        set(v) = put("alpha", v)
+
+    var protectCapital: Boolean
+        get() = prefs?.getBoolean("protect", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("protect", v)?.apply() }
+
+    /** Pairs the bots may trade, as "exchange:SYMBOL" keys (for example "bybit:SOLUSDT"). Empty means the default watchlist. */
+    var watchlist: Set<String>
+        get() = str("watchlist", "").split('|').filter { it.isNotBlank() }.toSet()
+        set(v) = put("watchlist", v.joinToString("|"))
+
+    var risk: RiskConfig
+        get() {
+            val d = RiskConfig()
+            return RiskConfig(
+                maxOpenPositions = str("r_open", d.maxOpenPositions.toString()).toIntOrNull()?.coerceIn(1, 20) ?: d.maxOpenPositions,
+                maxTotalExposureUsd = str("r_total", d.maxTotalExposureUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.maxTotalExposureUsd,
+                maxSymbolExposureUsd = str("r_symbol", d.maxSymbolExposureUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.maxSymbolExposureUsd,
+                dailyLossLimitUsd = str("r_daily", d.dailyLossLimitUsd.toString()).toDoubleOrNull()?.takeIf { it > 0 } ?: d.dailyLossLimitUsd,
+                maxConsecutiveLosses = str("r_streak", d.maxConsecutiveLosses.toString()).toIntOrNull()?.coerceIn(1, 50) ?: d.maxConsecutiveLosses,
+                maxPriceAgeMs = str("r_age", d.maxPriceAgeMs.toString()).toLongOrNull()?.coerceIn(5_000L, 120_000L) ?: d.maxPriceAgeMs
+            )
+        }
+        set(v) {
+            prefs?.edit()
+                ?.putString("r_open", v.maxOpenPositions.toString())
+                ?.putString("r_total", v.maxTotalExposureUsd.toString())
+                ?.putString("r_symbol", v.maxSymbolExposureUsd.toString())
+                ?.putString("r_daily", v.dailyLossLimitUsd.toString())
+                ?.putString("r_streak", v.maxConsecutiveLosses.toString())
+                ?.putString("r_age", v.maxPriceAgeMs.toString())
+                ?.apply()
+        }
+
+    // --- Persisted realised PnL (so a restart cannot reset the daily loss limit) ---
+    fun dailyRealized(mode: String, epochDay: Long): Double {
+        if (str("pnl_day_$mode", "") != epochDay.toString()) return 0.0
+        return str("pnl_$mode", "0").toDoubleOrNull() ?: 0.0
+    }
+
+    fun addRealized(mode: String, epochDay: Long, pnlUsd: Double): Double {
+        val next = dailyRealized(mode, epochDay) + pnlUsd
+        prefs?.edit()?.putString("pnl_day_$mode", epochDay.toString())?.putString("pnl_$mode", next.toString())?.apply()
+        return next
+    }
+
+    fun consecutiveLosses(mode: String): Int = str("streak_$mode", "0").toIntOrNull() ?: 0
+    fun setConsecutiveLosses(mode: String, n: Int) = put("streak_$mode", n.toString())
+
+    // --- Latched suspension (survives restarts until the user resumes) ---
+    var latchedReason: String?
+        get() = str("latched_reason", "").takeIf { it.isNotEmpty() }
+        set(v) = put("latched_reason", v ?: "")
+}
