@@ -137,15 +137,17 @@ object OrderBookStrategy {
         if (book == null || book.bids.isEmpty() || book.asks.isEmpty()) {
             return OrderBookStrategyAssessment(SetupDirection.NEUTRAL, 0.0, null, 0.0, 0, false, "Two-sided order book unavailable.")
         }
-        val bid = book.bids.filter { it.price.isFinite() && it.qty.isFinite() && it.price > 0 && it.qty > 0 }.maxByOrNull { it.price }
-        val ask = book.asks.filter { it.price.isFinite() && it.qty.isFinite() && it.price > 0 && it.qty > 0 }.minByOrNull { it.price }
+        val bidLevels = book.bids.take(10).filter { it.price.isFinite() && it.qty.isFinite() && it.price > 0 && it.qty > 0 }
+        val askLevels = book.asks.take(10).filter { it.price.isFinite() && it.qty.isFinite() && it.price > 0 && it.qty > 0 }
+        val bid = bidLevels.maxByOrNull { it.price }
+        val ask = askLevels.minByOrNull { it.price }
         if (bid == null || ask == null || ask.price <= bid.price) {
             return OrderBookStrategyAssessment(SetupDirection.NEUTRAL, 0.0, null, 0.0, 0, false, "Invalid or crossed order book.")
         }
         val mid = (bid.price + ask.price) / 2.0
         val spread = (ask.price - bid.price) / mid * 10_000.0
-        val bids = book.bids.take(10).sumOf { it.price * it.qty }
-        val asks = book.asks.take(10).sumOf { it.price * it.qty }
+        val bids = bidLevels.sumOf { it.price * it.qty }
+        val asks = askLevels.sumOf { it.price * it.qty }
         val depth = bids + asks
         val imbalance = if (depth > 0.0) (bids - asks) / depth * 100.0 else 0.0
         val direction = when {
