@@ -26,6 +26,12 @@ object TradingModeStore {
         prefs?.edit()?.putFloat("demo_balance_usd", next.toFloat())?.apply()
     }
 
+    /** Restores the paper account to its starting equity for a fresh test run. */
+    @Synchronized
+    fun resetDemoBalance() {
+        prefs?.edit()?.putFloat("demo_balance_usd", 1000f)?.apply()
+    }
+
     fun pendingLiveOrder(): String? = prefs?.getString("pending_live_order", null)
 
     fun setPendingLiveOrder(orderSummary: String) {

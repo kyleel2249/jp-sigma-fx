@@ -288,6 +288,10 @@ fun TradeScreen(
 
         item { BackgroundRunCard(running = isAutoRunning) }
 
+        if (executionMode == TradingModeStore.DEMO) {
+            item { PureStrategyCard(canChange = !isAutoRunning && activePosition == null && !submittingManual) }
+        }
+
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),

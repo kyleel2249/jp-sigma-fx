@@ -57,6 +57,7 @@ object AutoTradeController {
     private const val TICK_MS = 3000L
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
+    private const val PURE_BATCH = 8
 
     /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
@@ -87,6 +88,7 @@ object AutoTradeController {
     @Volatile private var activeCycle: CycleReport? = null
     @Volatile private var trailingState: TrailingStopState? = null
     @Volatile private var liveCooldownUntilMs = 0L
+    private var pureCursor = 0
 
     /** Wall-clock time of the last completed loop pass; shown in the notification so a stalled loop is visible. */
     @Volatile var lastTickAtMs: Long = 0L
@@ -120,6 +122,7 @@ object AutoTradeController {
         liveOrderNotice = ""
         log("[OBJECTIVE] PROFIT-FIRST AGGRESSIVE SCALPING active. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
         log("[SCANNER READY] 24/7 profit-first ranker active: highest-scoring Bybit/Bitget perpetual scalping opportunities.")
+        if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
     }
 
@@ -210,10 +213,9 @@ object AutoTradeController {
         val dir = if (p.side == "SHORT") -1.0 else 1.0
         val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
         log("[MANUAL CLOSE] Closed ${p.symbol}")
-        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, p.unrealizedPnlUsd, "MANUAL", activeCycle, activeStrategyId, mode)
+        val realized = bookRealized(p, p.unrealizedPnlUsd, mode, liquidated = false)
+        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, p.currentPrice, pct, realized, "MANUAL", activeCycle, activeStrategyId, mode)
         log("[REPORT] " + rep.notes.joinToString(" "))
-        AppGraph.riskGuardFor(mode).recordRealized(p.unrealizedPnlUsd)
-        if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(p.unrealizedPnlUsd)
         clearPosition()
     }
 
@@ -289,6 +291,10 @@ object AutoTradeController {
         val busy = if (live) OrderLedger.all()
             .filter { it.mode == TradingModeStore.LIVE && it.active }
             .map { it.exchange.lowercase(Locale.US) to it.symbol }.toSet() else emptySet()
+        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
+            scanAndEnterPure(cfg, scanned)
+            return
+        }
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
@@ -525,6 +531,79 @@ object AutoTradeController {
         }
     }
 
+    /**
+     * Demo Pure Strategy Test entry: the shared strategy/indicator library alone decides. No risk gateway, agent
+     * gates, session/order-flow vetoes, multi-timeframe gate or target planner. Never reachable in Live.
+     */
+    private suspend fun scanAndEnterPure(cfg: AutoConfig, scanned: List<TradableCandidate>) {
+        val capital = PureStrategy.capital(cfg.capitalUsd, TradingModeStore.demoBalanceUsd())
+        if (capital == null) {
+            halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Reset the test to run again.")
+            return
+        }
+        val batch = PureStrategy.window(scanned, pureCursor, PURE_BATCH)
+        pureCursor += batch.size
+        for (candidate in batch) {
+            val candles = MarketRepository.klines(candidate.symbol, candidate.broker, "5m", 250)
+                .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+            if (candles.size < 55) continue
+            val book = MarketRepository.orderBook(candidate.symbol, candidate.broker, 20)
+            val result = withContext(Dispatchers.Default) {
+                val regime = InstitutionalCandleIntelligence.analyze(candles).regime
+                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close))
+            }
+            val side = PureStrategy.side(result) ?: continue
+            val price = MarketRepository.lastPrice(candidate.symbol, candidate.broker)
+            if (price == null || !price.isFinite() || price <= 0.0) continue
+            // The user may have changed account or switched the test off while market data was loading.
+            if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current()) || activePosition != null) return
+            val state = AutonomousTradeState(
+                isAutoExecutionEnabled = true,
+                selectedCapitalUsd = capital,
+                leverage = cfg.leverage,
+                marginMode = cfg.marginMode,
+                orderType = cfg.orderType,
+                tpPercent = cfg.tpPercent,
+                slPercent = cfg.slPercent,
+                activeBot = cfg.bot,
+                activeAlphaAgent = cfg.alphaAgent,
+                currentlySelectedPair = candidate.symbol,
+                currentlySelectedBroker = candidate.broker
+            )
+            val opened = AutonomousTradeEngine.openScalpPosition(state, candidate.copy(price = price), side)
+            activeTpSl = cfg.tpPercent to cfg.slPercent
+            activeStrategyId = PureStrategy.strategyId(result, side)
+            activeCycle = null
+            activeLeverage = cfg.leverage
+            trailingState = null
+            staleLogged = false
+            pickedPair = PickedPair(opened.symbol, opened.broker, price)
+            activePosition = opened
+            persist()
+            AgentActivityBus.operation(opened.symbol, "PURE ENTRY", "$side from strategies: ${result.eligibleStrategies.joinToString(", ")}; confidence=${result.confidence}.", side, CycleDecision.TRADE)
+            log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ $price | long=${result.longScore} short=${result.shortScore} | ${PureStrategy.strategiesOf(activeStrategyId.orEmpty()).joinToString(", ")}")
+            return
+        }
+        log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
+    }
+
+    /** Books a closed position into the account ledgers and returns the realised PnL (net of fees for pure-test trades). */
+    private fun bookRealized(pos: ActiveScalpPosition, grossUsd: Double, mode: String, liquidated: Boolean): Double {
+        val id = activeStrategyId
+        val pure = mode == TradingModeStore.DEMO && id != null && id.startsWith(PureStrategy.ID_PREFIX)
+        var realized = grossUsd
+        if (pure) {
+            val leverage = activeLeverage ?: config.leverage
+            val fees = PureStrategy.fees(pos.allocatedCapitalUsd, leverage)
+            realized = PureStrategy.netPnl(grossUsd, pos.allocatedCapitalUsd, leverage)
+            PureStrategyStore.record(pos.botName, PureStrategy.strategiesOf(id.orEmpty()), realized, fees, liquidated)
+            log("[PURE RESULT] gross ${String.format(Locale.US, "%+.4f", grossUsd)}, est. fees ${String.format(Locale.US, "%.4f", fees)}, net ${String.format(Locale.US, "%+.4f", realized)} USDT")
+        }
+        AppGraph.riskGuardFor(mode).recordRealized(realized)
+        if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(realized)
+        return realized
+    }
+
     private suspend fun managePosition(pos: ActiveScalpPosition, cfg: AutoConfig, mode: String) {
         val live = MarketRepository.lastPrice(pos.symbol, pos.broker)
         val deltaPct = if (live != null && pos.entryPrice > 0.0) {
@@ -570,13 +649,14 @@ object AutoTradeController {
         val hitTrailingSl = live != null && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
         val hitSl = hitInitialSl || hitTrailingSl
 
-        if (hitTp || hitSl) {
-            val reason = if (hitTp) "TP HIT" else if (hitTrailingSl) "TRAILING SL HIT" else "CAPITAL GUARD SL"
+        val liquidated = activeStrategyId?.startsWith(PureStrategy.ID_PREFIX) == true && PureStrategy.isLiquidated(deltaPct, leverage)
+
+        if (hitTp || hitSl || liquidated) {
+            val reason = if (liquidated) "LIQUIDATED" else if (hitTp) "TP HIT" else if (hitTrailingSl) "TRAILING SL HIT" else "CAPITAL GUARD SL"
             AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
             log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
-            AppGraph.riskGuardFor(mode).recordRealized(pnlUsd)
-            if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
-            val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, pnlUsd, reason, activeCycle, activeStrategyId, mode)
+            val realized = bookRealized(pos, pnlUsd, mode, liquidated)
+            val rep = AppGraph.hub.onTradeClosed(pos.symbol, pos.broker, pos.side, pos.entryPrice, nextPrice, deltaPct, realized, reason, activeCycle, activeStrategyId, mode)
             log("[REPORT] " + rep.notes.joinToString(" "))
             clearPosition()
             // New entries are not allowed on Sat/Sun; once the last position is closed there is nothing left to run.
