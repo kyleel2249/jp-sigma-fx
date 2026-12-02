@@ -49,7 +49,6 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
         val error = j.optString("error")
         // These responses are generated before the order-create request is sent, so a direct retry is safe.
         val definitelyNotSent = setOf(
-            "live_not_authorized_for_user",
             "bybit_credentials_not_configured", "bitget_credentials_not_configured",
             "bybit_base_url_not_configured", "invalid_bybit_base_url", "untrusted_bybit_base_url",
             "no_price_for_sizing", "bybit_ticker_unavailable", "bitget_ticker_unavailable",
