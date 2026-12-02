@@ -85,6 +85,7 @@ object AutoTradeController {
     @Volatile private var activeStrategyId: String? = null
     @Volatile private var activeLeverage: Int? = null
     @Volatile private var activeCycle: CycleReport? = null
+    @Volatile private var trailingState: TrailingStopState? = null
     @Volatile private var liveCooldownUntilMs = 0L
 
     /** Wall-clock time of the last completed loop pass; shown in the notification so a stalled loop is visible. */
@@ -129,6 +130,7 @@ object AutoTradeController {
         activeTpSl = if (snap.tpPercent != null && snap.slPercent != null) snap.tpPercent to snap.slPercent else null
         activeStrategyId = snap.strategyId
         activeLeverage = snap.leverage
+        trailingState = snap.trailingState
         snap.position?.let {
             pickedPair = PickedPair(it.symbol, it.broker, it.entryPrice)
             log("[RESTORED] Open Demo position ${it.symbol} ${it.side} recovered after the app was restarted.")
@@ -197,6 +199,7 @@ object AutoTradeController {
         activeStrategyId = null
         activeCycle = null
         activePosition = position
+        trailingState = null
         pickedPair = PickedPair(position.symbol, position.broker, position.entryPrice)
         persist()
     }
@@ -504,6 +507,7 @@ object AutoTradeController {
                     activeLeverage = cfg.leverage
                     staleLogged = false
                     activePosition = opened
+                    trailingState = null
                     persist()
                     AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
                     log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
@@ -542,11 +546,32 @@ object AutoTradeController {
         val leverage = activeLeverage ?: cfg.leverage
         val pnlUsd = pos.allocatedCapitalUsd * (deltaPct / 100.0) * leverage
 
+        // Refresh ATR/structure on the management loop. Preserve original risk so R does not shrink as SL tightens.
+        if (live != null) {
+            val bars = MarketRepository.klines(pos.symbol, pos.broker, "5m", 32)
+                .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+            val atr = averageTrueRange(bars)
+            val nextTrail = IntelligentTrailingStop.update(
+                TrailingStopInput(pos.side, pos.entryPrice, live, pos.stopLossPrice, atr, bars),
+                trailingState
+            )
+            if (nextTrail != null) {
+                val oldStop = pos.stopLossPrice
+                trailingState = nextTrail
+                if (nextTrail.stopPrice != oldStop) {
+                    log("[TRAILING SL] " + pos.symbol + ": " + nextTrail.stage + "; stop " + oldStop + " -> " + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R.")
+                    AgentActivityBus.operation(pos.symbol, "TRAILING STOP", nextTrail.stage + "; stop=" + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R; stop only tightens.", pos.side)
+                }
+            }
+        }
+        val currentStop = trailingState?.stopPrice ?: pos.stopLossPrice
         val hitTp = deltaPct >= (activeTpSl?.first ?: cfg.tpPercent)
-        val hitSl = deltaPct <= -(activeTpSl?.second ?: cfg.slPercent)
+        val hitInitialSl = deltaPct <= -(activeTpSl?.second ?: cfg.slPercent)
+        val hitTrailingSl = live != null && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
+        val hitSl = hitInitialSl || hitTrailingSl
 
         if (hitTp || hitSl) {
-            val reason = if (hitTp) "TP HIT" else "CAPITAL GUARD SL"
+            val reason = if (hitTp) "TP HIT" else if (hitTrailingSl) "TRAILING SL HIT" else "CAPITAL GUARD SL"
             AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
             log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
             AppGraph.riskGuardFor(mode).recordRealized(pnlUsd)
@@ -556,13 +581,22 @@ object AutoTradeController {
             clearPosition()
             // New entries are not allowed on Sat/Sun; once the last position is closed there is nothing left to run.
         } else {
-            activePosition = pos.copy(currentPrice = nextPrice, unrealizedPnlUsd = pnlUsd)
+            activePosition = pos.copy(currentPrice = nextPrice, stopLossPrice = currentStop, unrealizedPnlUsd = pnlUsd)
             persist()
         }
     }
 
+    private fun averageTrueRange(bars: List<MarketCandle>): Double {
+        if (bars.size < 2) return 0.0
+        val ranges = bars.takeLast(15).zipWithNext().map { (a, b) ->
+            maxOf(b.high - b.low, kotlin.math.abs(b.high - a.close), kotlin.math.abs(b.low - a.close))
+        }.filter { it.isFinite() && it > 0.0 }
+        return ranges.average().takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    }
+
     private fun clearPosition() {
         activeCycle = null
+        trailingState = null
         activeStrategyId = null
         activeTpSl = null
         activeLeverage = null
@@ -588,7 +622,8 @@ object AutoTradeController {
                 tpPercent = activeTpSl?.first,
                 slPercent = activeTpSl?.second,
                 strategyId = activeStrategyId,
-                leverage = activeLeverage
+                leverage = activeLeverage,
+                trailingState = trailingState
             )
             p.edit().putString(KEY_SNAPSHOT, snap.toJson()).apply()
         } catch (e: Exception) {

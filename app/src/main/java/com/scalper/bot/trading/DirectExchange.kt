@@ -274,4 +274,29 @@ class DirectExchange(
         val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
         return if (reply is Reply.Got && reply.r.code == 200) ExchangePositions.fromBitget(reply.r.body) else null
     }
+
+    /** Tightens an existing exchange-side stop without touching take-profit. Caller must verify monotonicity. */
+    suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
+        if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
+        val long = position.side == "LONG"
+        if (exchange.equals("bybit", true)) {
+            val body = JSONObject().put("category", "linear").put("symbol", position.symbol)
+                .put("tpslMode", "Full").put("positionIdx", 0).put("stopLoss", stopPrice.toString())
+                .put("slTriggerBy", "MarkPrice").toString()
+            return when (val r = call("POST", "$BYBIT/v5/position/trading-stop", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
+                is Reply.Got -> json(r.r.body)?.optInt("retCode", -1) == 0
+                is Reply.Failed -> false
+            }
+        }
+        if (!exchange.equals("bitget", true) || c.extra.isBlank()) return false
+        val path = "/api/v2/mix/order/place-tpsl-order"
+        val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", position.symbol)
+            .put("marginCoin", "USDT").put("planType", "pos_loss").put("holdSide", if (long) "long" else "short")
+            .put("triggerPrice", stopPrice.toString()).put("triggerType", "mark_price")
+            .put("executePrice", "0").put("clientOid", "trail_" + java.util.UUID.randomUUID().toString().replace("-", "").take(24)).toString()
+        return when (val r = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
+            is Reply.Got -> json(r.r.body)?.optString("code") == "00000"
+            is Reply.Failed -> false
+        }
+    }
 }
