@@ -14,10 +14,21 @@ object MarketParsers {
         val out = ArrayList<Kline>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            out += Kline(o.getLong("t"), o.getDouble("o"), o.getDouble("h"), o.getDouble("l"), o.getDouble("c"), o.optDouble("v", 0.0))
+            val t = o.optLong("t", 0L)
+            val open = o.optDouble("o", Double.NaN)
+            val high = o.optDouble("h", Double.NaN)
+            val low = o.optDouble("l", Double.NaN)
+            val close = o.optDouble("c", Double.NaN)
+            val volume = o.optDouble("v", 0.0)
+            if (isValidOhlc(t, open, high, low, close, volume)) out += Kline(t, open, high, low, close, volume)
         }
         return out
     }
+
+    internal fun isValidOhlc(t: Long, open: Double, high: Double, low: Double, close: Double, volume: Double): Boolean =
+        t > 0L && open.isFinite() && high.isFinite() && low.isFinite() && close.isFinite() &&
+            volume.isFinite() && open > 0.0 && high > 0.0 && low > 0.0 && close > 0.0 &&
+            volume >= 0.0 && high >= maxOf(open, close, low) && low <= minOf(open, close, high)
 
     fun parseTickers(body: String): List<Ticker> {
         val root = JSONObject(body)
@@ -26,9 +37,10 @@ object MarketParsers {
         val out = ArrayList<Ticker>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            out += Ticker(
+            val last = o.optDouble("last", 0.0)
+            if (last.isFinite() && last > 0.0) out += Ticker(
                 symbol = o.getString("symbol"),
-                last = o.getDouble("last"),
+                last = last,
                 change24hPct = if (o.isNull("change24hPct")) null else o.optDouble("change24hPct"),
                 fundingRate = if (o.isNull("fundingRate")) null else o.optDouble("fundingRate")
             )
