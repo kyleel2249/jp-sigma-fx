@@ -97,7 +97,11 @@ data class CandleAnalysis(
     val atr: Float,
     val rvol: Float,
     val signal: TradeSignalType = TradeSignalType.NONE,
-    val confidenceScore: Int = 0
+    val confidenceScore: Int = 0,
+    /** Per-candle evidence produced by enabled indicators and strategy engines. */
+    val strategyTags: List<String> = emptyList(),
+    val bullishScore: Int = 0,
+    val bearishScore: Int = 0
 )
 
 data class LiquidityIntelSnapshot(
