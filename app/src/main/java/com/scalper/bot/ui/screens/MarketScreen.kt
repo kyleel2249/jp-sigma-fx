@@ -505,91 +505,92 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 fun AdvancedQuantCanvas(
     output: QuantitativeEngine.EngineOutput,
     enabledModules: Set<StrategyModule>,
+    visibleBars: Int = 60,
     onCandleTapped: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val candles = output.analyzedCandles
-    if (candles.isEmpty()) return
-
-    Canvas(
-        modifier = modifier.pointerInput(candles) {
-            detectTapGestures { offset ->
-                val slot = size.width / candles.size
-                onCandleTapped((offset.x / slot).toInt().coerceIn(0, candles.lastIndex))
+    val allCandles = output.analyzedCandles
+    val firstVisible = (allCandles.size - visibleBars.coerceIn(20, 200)).coerceAtLeast(0)
+    val candles = allCandles.drop(firstVisible).filter {
+        it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() &&
+            it.open > 0f && it.high >= max(it.open, it.close) && it.low <= min(it.open, it.close) && it.low > 0f
+    }
+    if (candles.isEmpty()) {
+        Box(modifier = modifier.background(BgBlack, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+            Text("Waiting for valid OHLC market data…", color = TextSecondary, fontSize = 12.sp)
+        }
+        return
+    }
+    Canvas(modifier = modifier.background(BgBlack, RoundedCornerShape(8.dp)).pointerInput(candles, firstVisible) {
+        detectTapGestures { offset ->
+            val slot = size.width / candles.size.coerceAtLeast(1)
+            onCandleTapped((firstVisible + (offset.x / slot).toInt()).coerceIn(0, allCandles.lastIndex))
+        }
+    }) {
+        var minP = candles.minOf { it.low }
+        var maxP = candles.maxOf { it.high }
+        val baseRange = (maxP - minP).coerceAtLeast(kotlin.math.abs(maxP) * 0.0005f).coerceAtLeast(0.000001f)
+        val overlays = buildList {
+            candles.forEach { c ->
+                if (StrategyModule.EMA_20_50 in enabledModules) { add(c.ema20); add(c.ema50) }
+                if (StrategyModule.VWAP in enabledModules) add(c.vwap)
+                if (StrategyModule.BOLLINGER_BANDS in enabledModules) { add(c.bbUpper); add(c.bbLower) }
             }
+        }.filter { it.isFinite() && it > 0f && it in (minP - baseRange * 0.5f)..(maxP + baseRange * 0.5f) }
+        if (overlays.isNotEmpty()) {
+            minP = min(minP, overlays.minOrNull() ?: minP)
+            maxP = max(maxP, overlays.maxOrNull() ?: maxP)
         }
-    ) {
-        val maxP = candles.maxOf { max(it.high, it.bbUpper) }
-        val minP = candles.minOf { min(it.low, it.bbLower) }
-        val range = (maxP - minP).coerceAtLeast(0.01f)
-        fun yOf(price: Float): Float = size.height - ((price - minP) / range) * size.height
-
-        val slotW = size.width / candles.size
-        val bodyW = slotW * 0.60f
-
+        val range = (maxP - minP).coerceAtLeast(0.000001f)
+        val paddedMin = minP - range * 0.10f
+        val paddedMax = maxP + range * 0.10f
+        val topY = size.height * 0.04f
+        val bottomY = size.height * 0.96f
+        fun yOf(price: Float): Float = (bottomY - (price - paddedMin) / (paddedMax - paddedMin) * (bottomY - topY)).coerceIn(topY, bottomY)
+        val slotW = size.width / candles.size.coerceAtLeast(1)
+        val bodyW = (slotW * 0.68f).coerceIn(3f, 16f)
+        val lastVisible = firstVisible + candles.size - 1
+        for (i in 1..4) {
+            val y = topY + (bottomY - topY) * i / 5f
+            drawLine(Color.White.copy(alpha = 0.055f), Offset(0f, y), Offset(size.width, y), 1f)
+        }
         output.fvgAndObZones.forEach { zone ->
-            val left = zone.startIndex * slotW
-            val right = (zone.endIndex + 1) * slotW
-            val top = yOf(zone.topPrice)
-            val bottom = yOf(zone.bottomPrice)
-            val zoneColor = if (zone.isBullish) BullCyan else BearRed
-            drawRect(
-                color = zoneColor.copy(alpha = if (zone.isFvg) 0.18f else 0.28f),
-                topLeft = Offset(left, top),
-                size = Size((right - left).coerceAtLeast(4f), (bottom - top).coerceAtLeast(3f))
-            )
+            if (zone.endIndex < firstVisible || zone.startIndex > lastVisible) return@forEach
+            val left = (zone.startIndex - firstVisible).coerceAtLeast(0)
+            val right = (zone.endIndex - firstVisible + 1).coerceAtMost(candles.size)
+            val col = if (zone.isBullish) BullCyan else BearRed
+            val upper = max(zone.topPrice, zone.bottomPrice)
+            val lower = min(zone.topPrice, zone.bottomPrice)
+            drawRect(col.copy(alpha = if (zone.isFvg) 0.12f else 0.20f), Offset(left * slotW, yOf(upper)),
+                Size(((right - left) * slotW).coerceAtLeast(2f), (yOf(lower) - yOf(upper)).coerceAtLeast(2f)))
         }
-
-        val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f)
+        val dash = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
         output.structureLines.forEach { line ->
-            val y = yOf(line.price)
-            val x1 = line.startIndex * slotW
-            val x2 = (line.endIndex + 1) * slotW
-            val c = if (line.isBullish) BullCyan else BearRed
-            drawLine(c.copy(alpha = 0.75f), Offset(x1, y), Offset(x2, y), strokeWidth = 2f, pathEffect = dash)
+            if (line.endIndex < firstVisible || line.startIndex > lastVisible || !line.price.isFinite() || line.price <= 0f) return@forEach
+            val x1 = (line.startIndex - firstVisible).coerceAtLeast(0) * slotW
+            val x2 = (line.endIndex - firstVisible + 1).coerceAtMost(candles.size) * slotW
+            drawLine((if (line.isBullish) BullCyan else BearRed).copy(alpha = 0.55f), Offset(x1, yOf(line.price)), Offset(x2, yOf(line.price)), 1.4f, pathEffect = dash)
         }
+        output.supportLevels.filter { it.isFinite() && it > 0f }.forEach { drawLine(BullCyan.copy(alpha = 0.35f), Offset(0f, yOf(it)), Offset(size.width, yOf(it)), 1.4f) }
+        output.resistanceLevels.filter { it.isFinite() && it > 0f }.forEach { drawLine(BearRed.copy(alpha = 0.35f), Offset(0f, yOf(it)), Offset(size.width, yOf(it)), 1.4f) }
 
-        output.supportLevels.forEach { sup ->
-            drawLine(BullCyan.copy(alpha = 0.4f), Offset(0f, yOf(sup)), Offset(size.width, yOf(sup)), strokeWidth = 2f)
-        }
-        output.resistanceLevels.forEach { res ->
-            drawLine(BearRed.copy(alpha = 0.4f), Offset(0f, yOf(res)), Offset(size.width, yOf(res)), strokeWidth = 2f)
-        }
-        if (StrategyModule.TRENDLINE in enabledModules && candles.size >= 4) {
-            val lowIdx = candles.indices.minByOrNull { candles[it].low } ?: 0
-            val endIdx = candles.lastIndex
-            drawLine(
-                color = Color(0xFFF0B90B).copy(alpha = 0.7f),
-                start = Offset(lowIdx * slotW + slotW / 2f, yOf(candles[lowIdx].low)),
-                end = Offset(endIdx * slotW + slotW / 2f, yOf(candles[endIdx].low)),
-                strokeWidth = 2.5f
-            )
-        }
-
-        val ema20Path = Path()
-        val ema50Path = Path()
-        val vwapPath = Path()
-        val bbUpPath = Path()
-        val bbLowPath = Path()
-
-        val textPaint = android.graphics.Paint().apply {
-            textSize = 22f
-            isFakeBoldText = true
+        val ema20 = Path(); val ema50 = Path(); val vwap = Path(); val bbUp = Path(); val bbLow = Path()
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 10f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             textAlign = android.graphics.Paint.Align.CENTER
         }
-
+        var lastLabel = -100
+        var lastLabelY = Float.NaN
         candles.forEachIndexed { i, c ->
-            val cx = i * slotW + slotW / 2f
-            val bull = c.close >= c.open
-            val col = if (bull) BullCyan else BearRed
-
-            drawLine(col, Offset(cx, yOf(c.high)), Offset(cx, yOf(c.low)), strokeWidth = 2.5f)
-            val top = yOf(max(c.open, c.close))
-            val bot = yOf(min(c.open, c.close))
-            drawRect(col, Offset(cx - bodyW / 2f, top), Size(bodyW, (bot - top).coerceAtLeast(2f)))
-
-            if (c.signal != TradeSignalType.NONE) {
-                val isBuy = c.signal in setOf(TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG)
+            val x = i * slotW + slotW / 2f
+            val color = if (c.close >= c.open) BullCyan else BearRed
+            drawLine(color, Offset(x, yOf(c.high)), Offset(x, yOf(c.low)), 1.6f)
+            val bodyTop = yOf(max(c.open, c.close))
+            val bodyBottom = yOf(min(c.open, c.close))
+            drawRect(color, Offset(x - bodyW / 2f, bodyTop), Size(bodyW, (bodyBottom - bodyTop).coerceAtLeast(2.5f)))
+            if (c.signal != TradeSignalType.NONE && i - lastLabel >= 6) {
+                val buy = c.signal in setOf(TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG)
                 val label = when (c.signal) {
                     TradeSignalType.ALPHA_BUY -> "ALPHA+"
                     TradeSignalType.ALPHA_SELL -> "ALPHA-"
@@ -598,36 +599,30 @@ fun AdvancedQuantCanvas(
                     TradeSignalType.LIQ_SWEEP_LONG -> "SWEEP"
                     else -> ""
                 }
-                textPaint.color = if (isBuy) android.graphics.Color.parseColor("#00C087") else android.graphics.Color.parseColor("#F6465D")
-                val labelY = if (isBuy) yOf(c.low) + 26f else yOf(c.high) - 10f
-                drawContext.canvas.nativeCanvas.drawText(label, cx, labelY, textPaint)
+                val y = (if (buy) yOf(c.low) + 13f else yOf(c.high) - 6f).coerceIn(topY + 10f, bottomY - 3f)
+                if (label.isNotEmpty() && (!lastLabelY.isFinite() || kotlin.math.abs(y - lastLabelY) > 15f)) {
+                    paint.color = if (buy) android.graphics.Color.rgb(0, 192, 135) else android.graphics.Color.rgb(246, 70, 93)
+                    drawContext.canvas.nativeCanvas.drawText(label, x, y, paint)
+                    lastLabel = i
+                    lastLabelY = y
+                }
             }
-
-            if (i == 0) {
-                ema20Path.moveTo(cx, yOf(c.ema20))
-                ema50Path.moveTo(cx, yOf(c.ema50))
-                vwapPath.moveTo(cx, yOf(c.vwap))
-                bbUpPath.moveTo(cx, yOf(c.bbUpper))
-                bbLowPath.moveTo(cx, yOf(c.bbLower))
-            } else {
-                ema20Path.lineTo(cx, yOf(c.ema20))
-                ema50Path.lineTo(cx, yOf(c.ema50))
-                vwapPath.lineTo(cx, yOf(c.vwap))
-                bbUpPath.lineTo(cx, yOf(c.bbUpper))
-                bbLowPath.lineTo(cx, yOf(c.bbLower))
+            val first = i == 0
+            fun add(path: Path, value: Float) {
+                if (value.isFinite() && value > 0f && value in (paddedMin - range)..(paddedMax + range)) {
+                    if (first) path.moveTo(x, yOf(value)) else path.lineTo(x, yOf(value))
+                }
             }
+            add(ema20, c.ema20); add(ema50, c.ema50); add(vwap, c.vwap); add(bbUp, c.bbUpper); add(bbLow, c.bbLower)
         }
-
         if (StrategyModule.EMA_20_50 in enabledModules) {
-            drawPath(ema20Path, Color(0xFFF0B90B), style = Stroke(2.5f))
-            drawPath(ema50Path, Color(0xFFEC4899), style = Stroke(2.5f))
+            drawPath(ema20, Color(0xFFF0B90B), style = Stroke(1.8f))
+            drawPath(ema50, Color(0xFFEC4899), style = Stroke(1.8f))
         }
-        if (StrategyModule.VWAP in enabledModules) {
-            drawPath(vwapPath, Color(0xFF3861FB), style = Stroke(2.5f))
-        }
+        if (StrategyModule.VWAP in enabledModules) drawPath(vwap, Color(0xFF3861FB), style = Stroke(1.8f))
         if (StrategyModule.BOLLINGER_BANDS in enabledModules) {
-            drawPath(bbUpPath, Color(0xFFA855F7), style = Stroke(1.8f))
-            drawPath(bbLowPath, Color(0xFFA855F7), style = Stroke(1.8f))
+            drawPath(bbUp, Color(0xFFA855F7), style = Stroke(1.3f))
+            drawPath(bbLow, Color(0xFFA855F7), style = Stroke(1.3f))
         }
     }
 }
