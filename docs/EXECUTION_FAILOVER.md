@@ -93,3 +93,22 @@ reconcile every 30 s:
 - **Realised PnL** of positions closed by TP/SL is not read back, so the daily-loss and loss-streak limits only see PnL recorded elsewhere in the app.
 - **MT5** has no live execution: there is no bridge protocol in this repository and the router refuses MT5 live orders with a clear message. A proposed bridge contract (JSON over `wss`, `place`/`status`/`positions` with the client order id as idempotency key) is the next step and needs the bridge's real message format.
 - Not yet exercised against live exchanges. Unit tests use fake HTTP and hand-written payloads only; run on testnet or with the minimum size before relying on it.
+
+## Live trading is a supported mode
+
+This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget or Bybit credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
+
+The fallback boundary is deliberately strict: HTTP gateway timeouts and any response that could mean an order reached the exchange are treated as AMBIGUOUS. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
+
+### Live execution release gate
+
+- [x] Backend-first live order route exists.
+- [x] Signed direct Bitget and Bybit live route exists when device credentials are present and direct fallback is enabled.
+- [x] Shared client order ID, durable ledger, duplicate guard, ambiguous-outcome suspension and reconciliation exist.
+- [x] Independent risk gate is applied before live submissions.
+- [ ] MT5 live route: not implemented. The MT5 vault fields alone do not constitute an executable bridge.
+- [ ] MetaApi live route: not implemented.
+- [ ] End-to-end testnet verification for Bitget and Bybit: not yet recorded.
+- [ ] Production live trading approval: requires testnet verification, account-specific risk configuration and explicit user activation.
+
+**Do not describe MT5 or MetaApi as live-capable until their authenticated place/status/positions/protection flows are implemented and tested.** Live trading must remain opt-in; this change does not enable or submit real orders.
