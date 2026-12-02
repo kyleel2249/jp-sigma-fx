@@ -49,7 +49,7 @@ object InstrumentParsers {
             val tick = d(o.optJSONObject("priceFilter")?.opt("tickSize")) ?: continue
             val lot = o.optJSONObject("lotSizeFilter")
             val step = d(lot?.opt("qtyStep")) ?: continue
-            if (symbol.isEmpty() || tick <= 0.0 || step <= 0.0) continue
+            if (symbol.isEmpty() || o.optString("quote").ifEmpty { "USDT" } != "USDT" || !symbol.endsWith("USDT") || tick <= 0.0 || step <= 0.0) continue
             out += Instrument(
                 symbol, "bybit", o.optString("baseCoin"), "USDT", tick, step,
                 d(lot?.opt("minOrderQty")) ?: 0.0, d(lot?.opt("maxMktOrderQty")) ?: 0.0, d(lot?.opt("minNotionalValue")) ?: 0.0,
@@ -72,7 +72,7 @@ object InstrumentParsers {
             if (type.isNotEmpty() && type != "perpetual") continue
             val symbol = o.optString("symbol")
             val pricePlace = o.optString("pricePlace").toIntOrNull() ?: continue
-            if (symbol.isEmpty() || pricePlace !in 0..12) continue
+            if (symbol.isEmpty() || !symbol.endsWith("USDT") || o.optString("quoteCoin").ifEmpty { "USDT" } != "USDT" || pricePlace !in 0..12) continue
             val endStep = d(o.opt("priceEndStep")) ?: 1.0
             val tick = endStep / Math.pow(10.0, pricePlace.toDouble())
             val multiplier = d(o.opt("sizeMultiplier"))
