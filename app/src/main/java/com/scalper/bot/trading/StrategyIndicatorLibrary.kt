@@ -48,7 +48,7 @@ object StrategyIndicatorLibrary {
     val availableIndicators = IndicatorId.values().toList()
     val availableFamilies = StrategyFamily.values().toList()
 
-    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime): StrategyLibraryResult {
+    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null): StrategyLibraryResult {
         val c = candles.takeLast(250)
         if (c.size < 55 || c.any { !it.isValid() }) {
             return StrategyLibraryResult(
@@ -157,15 +157,18 @@ object StrategyIndicatorLibrary {
         val smc = InstitutionalCandleIntelligence.analyze(c)
         add("smc_fvg_sweep_bos", StrategyFamily.SMART_MONEY_CONCEPTS, smc.direction, smc.score,
             smc.reasons.joinToString("; ").ifBlank { "FVG, liquidity sweep and BOS confluence" })
-        // AMD: require a liquidity raid followed by a reclaim/rejection; this is a setup vote, not a prediction.
-        val amdDirection = when {
+        // Session-aware AMD is a first-class strategy vote; legacy candle sweep remains the fallback.
+        val amdDirection = sessionAmd?.takeIf {
+            it.phase == AmdPhase.DISTRIBUTION || (it.phase == AmdPhase.MANIPULATION && it.liquiditySweep != null)
+        }?.direction ?: when {
             smc.bullishSweep && last.close > last.open -> SetupDirection.LONG
             smc.bearishSweep && last.close < last.open -> SetupDirection.SHORT
             else -> SetupDirection.NEUTRAL
         }
-        add("amd_sweep_reclaim_distribution", StrategyFamily.SMART_MONEY_CONCEPTS, amdDirection,
-            if (amdDirection != SetupDirection.NEUTRAL) 72 else 0,
-            "Accumulation/manipulation/distribution proxy: sweep and directional reclaim required")
+        val amdScore = sessionAmd?.confidence ?: if (amdDirection != SetupDirection.NEUTRAL) 72 else 0
+        add("session_amd_accumulation_manipulation_distribution", StrategyFamily.SMART_MONEY_CONCEPTS, amdDirection,
+            if (amdDirection != SetupDirection.NEUTRAL) amdScore else 0,
+            sessionAmd?.explanation ?: "Candle-only AMD proxy: liquidity sweep and directional reclaim required")
         // Order-block proxy: last opposing candle before a structure break, with close-through confirmation.
         val recent = c.dropLast(1).takeLast(8)
         val bullishOb = recent.lastOrNull { it.close < it.open }
