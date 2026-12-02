@@ -17,8 +17,8 @@ export function liveTradingUids(env) {
 
 /**
  * Decides how an order is executed. Live is never inferred: it must be requested explicitly and both server
- * flags must be set. By default (LIVE_TRADING_UIDS empty or "*") any signed-in user may place Live orders;
- * a list of UIDs restricts Live trading to those users.
+ * flags must be set. Live access requires an explicit Firebase UID allowlist; '*' is an explicit
+ * opt-in to all authenticated users and an empty list authorizes nobody.
  */
 export function resolveExecution(env, requestedMode, uid) {
   if (requestedMode === 'demo') return { mode: 'demo' };
@@ -27,7 +27,7 @@ export function resolveExecution(env, requestedMode, uid) {
     return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server. Demo remains available.' };
   }
   const allowed = liveTradingUids(env);
-  const open = allowed.length === 0 || allowed.includes('*');
+  const open = allowed.includes('*');
   if (!open && !allowed.includes(uid)) {
     return { mode: 'live', denied: 'live_not_authorized_for_user', status: 403, message: 'This account is not authorized for Live trading.' };
   }
