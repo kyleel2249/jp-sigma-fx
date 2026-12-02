@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 data class IntelligenceRefreshStatus(
     val state: String = "STARTING",
@@ -84,7 +85,8 @@ object IntelligenceRefreshWorker {
                     payload.symbol, payload.exchange, payload.candles, payload.book, payload.peers,
                     payload.exposures, AdvancedIntelligenceEngines.validateCandles(payload.candles)
                 )
-                val hasData = payload.candles.isNotEmpty() || (payload.book?.bids?.isNotEmpty() == true && payload.book.asks.isNotEmpty())
+                val bookAvailable = payload.book?.let { it.bids.isNotEmpty() && it.asks.isNotEmpty() } == true
+                val hasData = payload.candles.isNotEmpty() || bookAvailable
                 val nextFailures = if (hasData) 0 else status.consecutiveFailures + 1
                 val message = when {
                     payload.candles.size >= 60 -> "Live analysis refreshed. ${payload.candles.size} valid 5m candles; ${payload.peers.size} peer feeds."
@@ -108,7 +110,7 @@ object IntelligenceRefreshWorker {
     }
 
     fun formatTimestamp(value: Long): String =
-        if (value <= 0L) "Not yet" else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(value)) + " UTC"
+        if (value <= 0L) "Not yet" else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(value)) + " UTC"
 
     private data class RefreshPayload(
         val symbol: String, val exchange: String, val candles: List<MarketCandle>,
