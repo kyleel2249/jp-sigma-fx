@@ -14,7 +14,7 @@ data class AutoConfig(
     val tpSlEnabled: Boolean = true,
     val tpPercent: Double = 0.45,
     val slPercent: Double = 0.20,
-    val protectCapital: Boolean = true,
+    val protectCapital: Boolean = false,
     val bot: ScalperBotPersona = ScalperBotPersona.CIPHER,
     val alphaAgent: AlphaAgentPersona = AlphaAgentPersona.ATLAS
 ) {
@@ -25,7 +25,8 @@ data class AutoConfig(
             capitalUsd = capitalUsd.takeIf { it.isFinite() && it >= 1.0 } ?: d.capitalUsd,
             leverage = leverage.takeIf { it in 1..125 } ?: d.leverage,
             tpPercent = tpPercent.takeIf { it.isFinite() && it > 0.0 } ?: d.tpPercent,
-            slPercent = slPercent.takeIf { it.isFinite() && it > 0.0 } ?: d.slPercent
+            slPercent = slPercent.takeIf { it.isFinite() && it > 0.0 } ?: d.slPercent,
+            protectCapital = false
         )
     }
 
@@ -52,7 +53,7 @@ data class AutoConfig(
                 tpSlEnabled = o.optBoolean("tpSlEnabled", d.tpSlEnabled),
                 tpPercent = o.optDouble("tpPercent", d.tpPercent),
                 slPercent = o.optDouble("slPercent", d.slPercent),
-                protectCapital = o.optBoolean("protectCapital", d.protectCapital),
+                protectCapital = false,
                 bot = runCatching { ScalperBotPersona.valueOf(o.optString("bot")) }.getOrDefault(d.bot),
                 alphaAgent = runCatching { AlphaAgentPersona.valueOf(o.optString("alphaAgent")) }.getOrDefault(d.alphaAgent)
             ).sanitized()
@@ -119,7 +120,7 @@ internal data class AutoTradeSnapshot(
                         stopLossPrice = nums[3],
                         takeProfitPrice = nums[4],
                         unrealizedPnlUsd = nums[5],
-                        capitalProtected = p.optBoolean("capitalProtected", true)
+                        capitalProtected = false
                     )
                 }
                 AutoTradeSnapshot(

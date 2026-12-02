@@ -5,12 +5,12 @@ import android.content.SharedPreferences
 
 /** Independent portfolio-level limits. They apply to every order, whichever route (backend or direct) carries it. */
 data class RiskConfig(
-    val maxOpenPositions: Int = 5,
-    val maxTotalExposureUsd: Double = 1000.0,   // sum of notional (capital x leverage) across open positions
-    val maxSymbolExposureUsd: Double = 500.0,
-    val maxSingleOrderNotionalUsd: Double = 250.0,
-    val dailyLossLimitUsd: Double = 25.0,       // realised loss per UTC day; new trades stop when reached
-    val maxConsecutiveLosses: Int = 5,
+    val maxOpenPositions: Int = 8,
+    val maxTotalExposureUsd: Double = 2500.0,   // sum of notional (capital x leverage) across open positions
+    val maxSymbolExposureUsd: Double = 1000.0,
+    val maxSingleOrderNotionalUsd: Double = 500.0,
+    val dailyLossLimitUsd: Double = Double.POSITIVE_INFINITY, // profit-first: no daily drawdown stop; still tracked
+    val maxConsecutiveLosses: Int = Int.MAX_VALUE, // loss streak is analytics, not an auto-stop
     val maxPriceAgeMs: Long = 20_000L
 )
 
@@ -63,9 +63,10 @@ object TradingSettings {
         get() = str("alpha", "")
         set(v) = put("alpha", v)
 
+    /** Legacy compatibility only: capital preservation is no longer the bot objective. */
     var protectCapital: Boolean
-        get() = prefs?.getBoolean("protect", true) ?: true
-        set(v) { prefs?.edit()?.putBoolean("protect", v)?.apply() }
+        get() = false
+        set(@Suppress("UNUSED_PARAMETER") v) { prefs?.edit()?.putBoolean("protect", false)?.apply() }
 
     /** Pairs the bots may trade, as "exchange:SYMBOL" keys (for example "bybit:SOLUSDT"). Empty means the default watchlist. */
     var watchlist: Set<String>
@@ -80,8 +81,8 @@ object TradingSettings {
                 maxTotalExposureUsd = str("r_total", d.maxTotalExposureUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxTotalExposureUsd,
                 maxSymbolExposureUsd = str("r_symbol", d.maxSymbolExposureUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxSymbolExposureUsd,
                 maxSingleOrderNotionalUsd = str("r_order", d.maxSingleOrderNotionalUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxSingleOrderNotionalUsd,
-                dailyLossLimitUsd = str("r_daily", d.dailyLossLimitUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.dailyLossLimitUsd,
-                maxConsecutiveLosses = str("r_streak", d.maxConsecutiveLosses.toString()).toIntOrNull()?.coerceIn(1, 50) ?: d.maxConsecutiveLosses,
+                dailyLossLimitUsd = Double.POSITIVE_INFINITY, // legacy saved daily limits are intentionally non-blocking in profit-first mode
+                maxConsecutiveLosses = Int.MAX_VALUE, // streaks remain observable but do not suspend scalping
                 maxPriceAgeMs = str("r_age", d.maxPriceAgeMs.toString()).toLongOrNull()?.coerceIn(5_000L, 120_000L) ?: d.maxPriceAgeMs
             )
         }
@@ -97,7 +98,7 @@ object TradingSettings {
                 ?.apply()
         }
 
-    // --- Persisted realised PnL (so a restart cannot reset the daily loss limit) ---
+    // --- Persisted realised PnL and losing streak for performance analytics (not automatic trading stops) ---
     fun dailyRealized(mode: String, epochDay: Long): Double {
         if (str("pnl_day_$mode", "") != epochDay.toString()) return 0.0
         return str("pnl_$mode", "0").toDoubleOrNull() ?: 0.0

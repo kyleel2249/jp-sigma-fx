@@ -47,8 +47,8 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
  * Live and Demo run the same continuous loop: Live no longer stops after one order or waits for a manual broker
- * acknowledgement. Safety that stays in place: no new trades on Saturday/Sunday, every Live order still passes the
- * [SafetyGate], the order ledger (one active order per symbol) and exchange-side TP/SL, and prices/PnL are never
+ * acknowledgement. Profit-first policy trades crypto perpetuals 24/7; every Live order still passes the [SafetyGate],
+ * the order ledger (one active order per symbol) and exchange-side TP/SL, and prices/PnL are never
  * fabricated when the feed is down.
  */
 object AutoTradeController {
@@ -62,7 +62,7 @@ object AutoTradeController {
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
 
     /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
-    private const val LIVE_ENTRY_COOLDOWN_MS = 30_000L
+    private const val LIVE_ENTRY_COOLDOWN_MS = 10_000L
     private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 60_000L
 
 
@@ -117,11 +117,8 @@ object AutoTradeController {
             log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
         }
         liveOrderNotice = ""
-        log("[INIT] Capital floor set to $1.00 minimum with capital-protection guard.")
-        log(
-            if (AutonomousTradeEngine.isWeekend()) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
-            else "[SCANNER READY] Weekday session active: random 1-pair-at-a-time scalper ready."
-        )
+        log("[OBJECTIVE] PROFIT-FIRST AGGRESSIVE SCALPING active. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
+        log("[SCANNER READY] 24/7 profit-first ranker active: highest-scoring Bybit/Bitget perpetual scalping opportunities.")
         restore()
     }
 
@@ -143,7 +140,6 @@ object AutoTradeController {
                 log("[AUTO] The app restarted while Live auto-trading was on. It was NOT resumed; switch Auto on again when ready.")
                 persist(running = false)
             }
-            AutonomousTradeEngine.isWeekend() && snap.position == null -> persist(running = false)
             else -> {
                 log("[AUTO RESUMED] Background auto-trading resumed after the app was restarted.")
                 begin()
@@ -155,10 +151,6 @@ object AutoTradeController {
     fun start(): Boolean {
         if (appContext == null) return false
         if (isRunning) return true
-        if (AutonomousTradeEngine.isWeekend() && activePosition == null) {
-            log("[AUTO BLOCKED] Saturday/Sunday restriction active — no new auto trades.")
-            return false
-        }
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] Scanning favorable pairs one at a time (min $1 capital). Keeps running in the background.")
         begin()
@@ -277,10 +269,6 @@ object AutoTradeController {
     private suspend fun tick(cfg: AutoConfig, mode: String) {
         val pos = activePosition
         if (pos == null) {
-            if (AutonomousTradeEngine.isWeekend()) {
-                halt("[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
-                return
-            }
             scanAndEnter(cfg, mode)
         } else {
             managePosition(pos, cfg, mode)
@@ -301,9 +289,9 @@ object AutoTradeController {
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
-                candidate.regimeFavorable && candidate.confidence >= 58
+                candidate.spreadScoreOk && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
         }
-        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(pool.take(8))
+        val pickedCandidate = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }.take(8).firstOrNull()
         val picked = pickedCandidate?.let { candidate ->
             MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { price ->
                 candidate.copy(price = price)
@@ -314,8 +302,8 @@ object AutoTradeController {
         }
         log("[SCANNER] universe=${PerpetualUniverseScanner.status.instruments}, tickers=${PerpetualUniverseScanner.status.tickers}, eligible=${PerpetualUniverseScanner.status.eligible}, source=${PerpetualUniverseScanner.status.source}")
         if (picked == null) {
-            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = "No eligible candidate had a fresh executable price; no order attempted.")
-            log("[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
+            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = "No candidate cleared spread, signal and confidence filters with a fresh executable price; no order attempted.")
+            log("[SCAN] No candidate cleared the profit-first opportunity filters with a fresh broker price; re-scanning...")
             return
         }
         AgentActivityBus.operation(picked.symbol, "CANDIDATE", "Selected ${picked.symbol} on ${picked.broker} at ${picked.price}; confidence ${picked.confidence}.")
@@ -343,7 +331,7 @@ object AutoTradeController {
         val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
         val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
         val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
-        val minScore = if (mode == TradingModeStore.LIVE) 65 else 55
+        val minScore = ProfitFirstScalpingPolicy.MIN_MTF_SCORE
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
@@ -358,13 +346,11 @@ object AutoTradeController {
         val strategyAligned = strategies5m.direction != SetupDirection.NEUTRAL &&
             strategies5m.direction == strategies15m.direction &&
             strategies5m.direction == intelligenceDecision.direction &&
-            strategies5m.confidence >= 60 && strategies15m.confidence >= 60 &&
+            strategies5m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE && strategies15m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
             strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
             strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
-            (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction) &&
-            strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
-            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
-            strategies1h.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+            (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction)
+
         if (!strategyAligned) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
@@ -385,6 +371,10 @@ object AutoTradeController {
             return
         }
         val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        val tradeCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(
+            cfg.capitalUsd, minOf(strategies5m.confidence, strategies15m.confidence)
+        )
+        log("[PROFIT-FIRST SIZING] ${String.format(Locale.US, "%.2f", tradeCapitalUsd)} USDT allocated from configured ${String.format(Locale.US, "%.2f", cfg.capitalUsd)} USDT; confidence=${minOf(strategies5m.confidence, strategies15m.confidence)}%.")
         if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
             log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
             return
@@ -405,8 +395,8 @@ object AutoTradeController {
             auction = auctionSnapshot,
             direction = intelligenceDecision.direction,
             entryPrice = entryPrice,
-            maxStopLossPercent = 2.0,
-            minRewardToRisk = 1.5
+            maxStopLossPercent = ProfitFirstScalpingPolicy.MAX_STRUCTURAL_STOP_PERCENT,
+            minRewardToRisk = ProfitFirstScalpingPolicy.MIN_REWARD_TO_RISK
         )
         val targetPlan = targetResult.plan
         if (targetPlan == null) {
@@ -428,12 +418,12 @@ object AutoTradeController {
             symbol = picked.symbol,
             broker = picked.broker,
             side = side,
-            capitalUsd = cfg.capitalUsd,
+            capitalUsd = tradeCapitalUsd,
             leverage = cfg.leverage,
             tpPercent = tp,
             slPercent = sl
         )
-        if (mode == TradingModeStore.DEMO && cfg.capitalUsd > TradingModeStore.demoBalanceUsd()) {
+        if (mode == TradingModeStore.DEMO && tradeCapitalUsd > TradingModeStore.demoBalanceUsd()) {
             pickedPair = null
             halt("[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
             return
@@ -442,7 +432,7 @@ object AutoTradeController {
         if (!verdict.allowed) {
             pickedPair = null
             if (live) {
-                // Live keeps running: a blocked entry (for example the daily loss limit) is re-checked after a pause.
+                // Live keeps running after a policy veto; no daily-loss or loss-streak stop is configured.
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
                 AgentActivityBus.operation(picked.symbol, "RISK VETO", verdict.reasons.joinToString(" ") + " Live remains enabled; retry after cooldown.", side, CycleDecision.BLOCKED)
                 log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ") + " Live auto-trading stays on and re-checks in ${LIVE_RISK_BLOCK_COOLDOWN_MS / 1000}s.")
@@ -468,7 +458,7 @@ object AutoTradeController {
                     val state = AutonomousTradeState(
                         isAutoExecutionEnabled = true,
                         isWeekendBlocked = false,
-                        selectedCapitalUsd = cfg.capitalUsd,
+                        selectedCapitalUsd = tradeCapitalUsd,
                         leverage = cfg.leverage,
                         marginMode = cfg.marginMode,
                         orderType = cfg.orderType,
@@ -539,7 +529,6 @@ object AutoTradeController {
             log("[REPORT] " + rep.notes.joinToString(" "))
             clearPosition()
             // New entries are not allowed on Sat/Sun; once the last position is closed there is nothing left to run.
-            if (AutonomousTradeEngine.isWeekend()) halt("[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
         } else {
             activePosition = pos.copy(currentPrice = nextPrice, unrealizedPnlUsd = pnlUsd)
             persist()

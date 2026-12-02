@@ -4,12 +4,12 @@ export function limitsFromEnv(env) {
   return {
     minCapitalUsd: 1,
     maxCapitalUsd: n(env.MAX_CAPITAL_USD, 1000),
-    maxLeverage: n(env.MAX_LEVERAGE, 20),
-    maxSlPercent: n(env.MAX_SL_PERCENT, 2),
-    maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 250),
-    maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 5))),
-    maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 1000),
-    maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 500),
+    maxLeverage: n(env.MAX_LEVERAGE, 50),
+    maxSlPercent: n(env.MAX_SL_PERCENT, 2.5),
+    maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 500),
+    maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 8))),
+    maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 2500),
+    maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 1000),
     minRewardToRisk: 1,
   };
 }
@@ -45,7 +45,7 @@ export function validateOrder(body, limits, now = new Date()) {
   if (!(order.slPercent > 0) || order.slPercent > limits.maxSlPercent) errors.push(`slPercent must be >0 and <= ${limits.maxSlPercent}`);
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
   if (order.slPercent > 0 && order.tpPercent / order.slPercent < limits.minRewardToRisk) errors.push(`reward-to-risk must be >= ${limits.minRewardToRisk}`);
-  if (isWeekendUtc(now)) errors.push('weekend guard: no auto-execution on Saturday/Sunday');
+  // USDT perpetual futures trade 24/7; weekends are valid scalping sessions.
   return { ok: errors.length === 0, errors, order };
 }
 

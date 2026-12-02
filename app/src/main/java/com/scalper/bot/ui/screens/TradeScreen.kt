@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,7 +42,6 @@ import com.scalper.bot.trading.IntelligenceRefreshWorker
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.max
 
@@ -53,7 +53,6 @@ fun TradeScreen(
     initialBroker: String = "Bybit"
 ) {
     val context = LocalContext.current
-    val weekendNow = remember { AutonomousTradeEngine.isWeekend(LocalDate.now()) }
 
     var topMode by remember { mutableStateOf("Perps") }
     var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
@@ -84,7 +83,6 @@ fun TradeScreen(
     var tpSlEnabled by remember { mutableStateOf(saved.tpSlEnabled) }
     var tpPct by remember { mutableStateOf(saved.tpPercent.toString()) }
     var slPct by remember { mutableStateOf(saved.slPercent.toString()) }
-    var protectCapital by remember { mutableStateOf(saved.protectCapital) }
 
     var selectedBot by remember { mutableStateOf(saved.bot) }
     var selectedAlphaAgent by remember { mutableStateOf(saved.alphaAgent) }
@@ -106,7 +104,7 @@ fun TradeScreen(
     // Push the settings to the controller whenever they change.
     val tpValue = tpPct.toDoubleOrNull() ?: 0.45
     val slValue = slPct.toDoubleOrNull() ?: 0.20
-    LaunchedEffect(selectedCapital, leverage, marginMode, orderType, tpSlEnabled, tpValue, slValue, protectCapital, selectedBot, selectedAlphaAgent) {
+    LaunchedEffect(selectedCapital, leverage, marginMode, orderType, tpSlEnabled, tpValue, slValue, selectedBot, selectedAlphaAgent) {
         AutoTradeController.updateConfig(
             AutoConfig(
                 capitalUsd = selectedCapital,
@@ -116,7 +114,6 @@ fun TradeScreen(
                 tpSlEnabled = tpSlEnabled,
                 tpPercent = tpValue,
                 slPercent = slValue,
-                protectCapital = protectCapital,
                 bot = selectedBot,
                 alphaAgent = selectedAlphaAgent
             )
@@ -157,7 +154,7 @@ fun TradeScreen(
                 if (!result.accepted) { logs.add(0, "[ORDER REJECTED] ${result.message}"); return@launch }
                 if (executionMode == TradingModeStore.DEMO) {
                     val candidate = TradableCandidate(activePair, activeBroker, "Perp", price, true, true, if (side == "LONG") TradeSignalType.BUY else TradeSignalType.SELL, 88, "Live broker quote")
-                    val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = protectCapital, activeBot = selectedBot)
+                    val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = false, activeBot = selectedBot)
                     AutoTradeController.registerManualDemoPosition(AutonomousTradeEngine.openScalpPosition(state, candidate, side), tp, sl, leverage)
                     logs.add(0, "[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
                 } else {
@@ -257,15 +254,15 @@ fun TradeScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (weekendNow) "Sat/Sun Lock" else if (isAutoRunning) "Auto ON" else "Auto OFF",
-                        color = if (weekendNow) BearRed else if (isAutoRunning) BullCyan else TextSecondary,
+                        text = if (isAutoRunning) "24/7 AUTO ON" else "AUTO OFF",
+                        color = if (isAutoRunning) BullCyan else TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.width(6.dp))
                     Switch(
-                        checked = isAutoRunning && !weekendNow,
-                        enabled = !weekendNow,
+                        checked = isAutoRunning,
+                        enabled = true,
                         onCheckedChange = { enabled ->
                             if (enabled) {
                                 if (Build.VERSION.SDK_INT >= 33 &&
@@ -306,10 +303,9 @@ fun TradeScreen(
                         }
                     }
                     Text(
-                        text = if (weekendNow) "Weekend Pause (Sat/Sun) • Capital Guard Active"
-                        else if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
-                        else "Random 1-Pair Scanner • Favorable Regime Required",
-                        color = if (weekendNow) BearRed else BullCyan,
+                        text = if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
+                        else "Profit-first ranked perpetual scalper • 24/7 opportunity scanning",
+                        color = BullCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
@@ -503,32 +499,21 @@ fun TradeScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Shield, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.Bolt, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("TP/SL protection required", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("PROFIT-FIRST AGGRESSIVE SCALPING", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { protectCapital = !protectCapital }
-                        ) {
-                            Checkbox(
-                                checked = protectCapital,
-                                onCheckedChange = { protectCapital = it },
-                                colors = CheckboxDefaults.colors(checkedColor = BullCyan)
-                            )
-                            Text("CapGuard", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Text(
+                            "No daily drawdown or losing-streak stop. Trade sizing follows setup confidence and never exceeds your configured capital. Exchange-side TP/SL and execution-integrity checks remain mandatory.",
+                            color = TextSecondary,
+                            fontSize = 10.sp
+                        )
                     }
 
                     Text(
-                        "Manual orders use these percentages. Auto bots calculate targets from opposing POC, value-area, HVN/LVN and liquidity levels, with ATR-buffered swing stops (minimum 1.5R).",
+                        "Manual orders use these percentages. Auto bots calculate targets from opposing POC, value-area, HVN/LVN and liquidity levels, with ATR-buffered swing stops (minimum 1.2R).",
                         color = TextSecondary,
                         fontSize = 10.sp
                     )
@@ -714,7 +699,7 @@ fun TradeScreen(
                                     fontSize = 11.sp
                                 )
                                 Text(
-                                    text = "SL: ${String.format("%.2f", pos.stopLossPrice)} | TP: ${String.format("%.2f", pos.takeProfitPrice)} | Capital Guard: ${if (pos.capitalProtected) "ON" else "OFF"}",
+                                    text = "SL: ${String.format("%.2f", pos.stopLossPrice)} | TP: ${String.format("%.2f", pos.takeProfitPrice)} | Objective: PROFIT-FIRST",
                                     color = BullCyan,
                                     fontSize = 11.sp
                                 )

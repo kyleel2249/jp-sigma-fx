@@ -30,7 +30,7 @@ data class ActiveScalpPosition(
     val stopLossPrice: Double,
     val takeProfitPrice: Double,
     val unrealizedPnlUsd: Double,
-    val capitalProtected: Boolean = true
+    val capitalProtected: Boolean = false
 )
 
 data class AutonomousTradeState(
@@ -43,13 +43,13 @@ data class AutonomousTradeState(
     val tpSlEnabled: Boolean = true,
     val tpPercent: Double = 0.45,
     val slPercent: Double = 0.20,
-    val protectCapitalMode: Boolean = true,
+    val protectCapitalMode: Boolean = false,
     val activeBot: ScalperBotPersona = ScalperBotPersona.CIPHER,
     val activeAlphaAgent: AlphaAgentPersona = AlphaAgentPersona.ATLAS,
     val currentlySelectedPair: String = "SOPHUSDT",
     val currentlySelectedBroker: String = "Bybit",
     val activePosition: ActiveScalpPosition? = null,
-    val statusBanner: String = "Standby • Capital protection active (min $1)"
+    val statusBanner: String = "Standby • Profit-first aggressive scalping active"
 )
 
 object AutonomousTradeEngine {

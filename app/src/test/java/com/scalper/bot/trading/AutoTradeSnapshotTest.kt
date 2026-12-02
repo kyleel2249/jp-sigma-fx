@@ -13,7 +13,7 @@ class AutoTradeSnapshotTest {
     private val position = ActiveScalpPosition(
         id = "SCALP-1", symbol = "BTCUSDT", broker = "Bybit", side = "SHORT", botName = "Cipher",
         allocatedCapitalUsd = 25.0, entryPrice = 94357.5, currentPrice = 94300.0,
-        stopLossPrice = 94546.2, takeProfitPrice = 93932.9, unrealizedPnlUsd = 0.3, capitalProtected = true
+        stopLossPrice = 94546.2, takeProfitPrice = 93932.9, unrealizedPnlUsd = 0.3, capitalProtected = false
     )
 
     @Test
@@ -30,6 +30,13 @@ class AutoTradeSnapshotTest {
         assertEquals(0.3, back.slPercent!!, 1e-12)
         assertEquals("strat-7", back.strategyId)
         assertEquals(50, back.leverage)
+    }
+
+    @Test
+    fun legacyCapitalProtectionFlagIsDisabledWhenRestoringSettings() {
+        val legacy = """{"wasRunning":false,"config":{"capitalUsd":5,"leverage":20,"protectCapital":true}}"""
+        val back = AutoTradeSnapshot.fromJson(legacy)!!
+        assertFalse(back.config.protectCapital)
     }
 
     @Test

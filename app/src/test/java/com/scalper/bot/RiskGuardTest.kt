@@ -20,10 +20,8 @@ class RiskGuardTest {
         assertTrue(RiskGuard(today = { weekday }).evaluate(intent()).allowed)
     }
 
-    @Test fun blocksWeekend() {
-        val v = RiskGuard(today = { saturday }).evaluate(intent())
-        assertFalse(v.allowed)
-        assertTrue(v.reasons.any { it.contains("Weekend") })
+    @Test fun allowsCryptoPerpetualScalpingOnWeekends() {
+        assertTrue(RiskGuard(today = { saturday }).evaluate(intent()).allowed)
     }
 
     @Test fun blocksBelowMinimumCapital() {
@@ -55,6 +53,13 @@ class RiskGuardTest {
         day = weekday.plusDays(1)
         assertTrue(g.evaluate(intent()).allowed)
         assertEquals(0.0, g.realizedToday(), 0.0)
+    }
+
+    @Test fun defaultProfitFirstPolicyDoesNotApplyDailyDrawdownStop() {
+        val g = RiskGuard(today = { weekday })
+        g.recordRealized(-1_000_000.0)
+        assertTrue(g.evaluate(intent()).allowed)
+        assertEquals(-1_000_000.0, g.realizedToday(), 0.0)
     }
 
     @Test fun blocksNonFiniteTakeProfitAndStopLoss() {

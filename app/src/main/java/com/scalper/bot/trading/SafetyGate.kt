@@ -37,8 +37,8 @@ data class SafetyContext(
 
 /**
  * Independent risk layer, evaluated for every order whatever route carries it. Critical failures automatically suspend
- * new trades: transient ones (stale data, no route, unreconciled orders, daily loss) lift by themselves once the checks
- * have passed twice in a row; latched ones (missing exchange-side protection, repeated order failures, a loss streak)
+ * new trades: transient ones (stale data, no route, unreconciled orders) lift by themselves once the checks
+ * have passed twice in a row; latched ones (missing exchange-side protection, repeated order failures)
  * stay until the user resumes. Open positions are never touched by a suspension: their exchange-side SL/TP remain.
  */
 object SafetyGate {
@@ -52,12 +52,18 @@ object SafetyGate {
 
     /** Restores a latched suspension after a restart. */
     fun restore() {
-        TradingSettings.latchedReason?.let { _suspension.value = SuspensionState(SuspendKind.LATCHED, it, System.currentTimeMillis()) }
+        TradingSettings.latchedReason?.let { reason ->
+            if (reason.startsWith("Loss streak:") || reason.startsWith("Daily loss limit:")) {
+                TradingSettings.latchedReason = null // retire legacy capital-preservation stop from older builds
+            } else {
+                _suspension.value = SuspensionState(SuspendKind.LATCHED, reason, System.currentTimeMillis())
+            }
+        }
     }
 
     fun dailyRealized(mode: String): Double = TradingSettings.dailyRealized(mode, epochDay())
 
-    /** Records a closed trade for the daily-loss limit and the loss streak. */
+    /** Records realised PnL and loss streak for performance analytics; neither stops profit-first scalping. */
     fun recordRealized(mode: String, pnlUsd: Double) {
         if (!pnlUsd.isFinite()) return
         TradingSettings.addRealized(mode, epochDay(), pnlUsd)
@@ -101,11 +107,11 @@ object SafetyGate {
                 "${c.consecutiveOrderFailures} consecutive order failures")
         }
         val realized = dailyRealized(c.mode)
-        checks += SafetyCheck("Daily loss limit", realized > -c.config.dailyLossLimitUsd, true, false,
-            "realised ${"%.2f".format(realized)} USDT today reached the ${c.config.dailyLossLimitUsd} USDT limit")
         val streak = TradingSettings.consecutiveLosses(c.mode)
-        checks += SafetyCheck("Loss streak", streak < c.config.maxConsecutiveLosses, true, true,
-            "$streak consecutive losing trades (limit ${c.config.maxConsecutiveLosses})")
+        checks += SafetyCheck("Daily PnL monitor", true, false, false,
+            "${"%.2f".format(realized)} USDT realised today; tracked for reporting, not used as a drawdown stop")
+        checks += SafetyCheck("Loss-streak monitor", true, false, false,
+            "$streak consecutive losses; tracked for reporting, not used to suspend entries")
         val intent = c.intent
         if (intent != null) {
             val notional = intent.capitalUsd * intent.leverage

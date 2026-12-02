@@ -20,6 +20,20 @@ class InstitutionalCandleIntelligenceTest {
         assertEquals(MarketRegime.INSUFFICIENT_DATA, InstitutionalCandleIntelligence.analyze(candles).regime)
     }
 
+    @Test fun higherTimeframeVolatilityDoesNotAutomaticallyVetoScalping() {
+        fun result(regime: MarketRegime, direction: SetupDirection) = IntelligenceResult(
+            regime, direction, 70, listOf("test"), null, null, false, false, false, false, 3.0, 2.0
+        )
+        val decision = MultiTimeframeIntelligenceGate.evaluate(
+            result(MarketRegime.TRENDING_UP, SetupDirection.LONG),
+            result(MarketRegime.TRENDING_UP, SetupDirection.LONG),
+            result(MarketRegime.HIGH_VOLATILITY, SetupDirection.NEUTRAL),
+            minimumScore = 50
+        )
+        assertTrue(decision.allowed)
+        assertEquals(SetupDirection.LONG, decision.direction)
+    }
+
     @Test fun returnsBoundedScoreAndExplainableResult() {
         val candles = (0 until 60).map { i ->
             val open = 100.0 + i * 0.15
