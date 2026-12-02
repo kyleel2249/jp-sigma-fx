@@ -7,6 +7,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
