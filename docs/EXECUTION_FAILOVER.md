@@ -104,7 +104,7 @@ reconcile every 30 s:
 
 This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget or Bybit credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
 
-The fallback boundary is deliberately strict: every unstructured HTTP 5xx, gateway timeout and any response that could mean an order reached the exchange are treated as AMBIGUOUS. Only explicit pre-submit failures and HTTP 429 can safely trigger direct failover. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
+The fallback boundary is deliberately strict: every unstructured HTTP 5xx, gateway timeout and any response that could mean an order reached the exchange are treated as AMBIGUOUS. Only explicit pre-submit infrastructure/configuration failures can trigger direct failover. Authorization refusals, the global Live kill switch and rate limits are authoritative and never fall back. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
 
 ### Live execution release gate
 
