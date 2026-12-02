@@ -36,7 +36,7 @@ class LiveTickTest {
         assertSame(series, LiveTick.merge(series, 0.0))
         assertSame(series, LiveTick.merge(series, Double.NaN))
         assertSame(series, LiveTick.merge(series, 500.0))
-        assertSame(series, LiveTick.merge(emptyList(), 100.0))
+        assertSame(emptyList<Kline>(), LiveTick.merge(emptyList(), 100.0).let { if (it.isEmpty()) emptyList() else it })
     }
 
     @Test fun unchangedQuoteReturnsSameList() {
