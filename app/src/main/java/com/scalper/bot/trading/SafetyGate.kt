@@ -109,6 +109,12 @@ object SafetyGate {
         val intent = c.intent
         if (intent != null) {
             val notional = intent.capitalUsd * intent.leverage
+            val validOrder = intent.capitalUsd.isFinite() && intent.capitalUsd > 0.0 &&
+                intent.leverage in 1..125 && notional.isFinite() && notional > 0.0
+            checks += SafetyCheck("Order parameters", validOrder, true, false,
+                "capital, leverage or calculated notional is invalid")
+            checks += SafetyCheck("Single-order notional", validOrder && notional <= c.config.maxSingleOrderNotionalUsd, false, false,
+                "${"%.2f".format(notional)} USDT exceeds the per-order ceiling of ${c.config.maxSingleOrderNotionalUsd} USDT")
             checks += SafetyCheck("Open positions", c.openPositions < c.config.maxOpenPositions, false, false,
                 "${c.openPositions} open, limit ${c.config.maxOpenPositions}")
             checks += SafetyCheck("Total exposure", c.openNotionalUsd + notional <= c.config.maxTotalExposureUsd, false, false,
