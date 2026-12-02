@@ -12,7 +12,7 @@ function fakeD1({ migrate = true } = {}) {
   if (migrate) db.exec(readFileSync(new URL('../migrations/0001_order_ledger.sql', import.meta.url), 'utf8'));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
-    run: async () => { db.prepare(sql).run(...args); return { success: true }; },
+    run: async () => { const result = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(result.changes || 0) } }; },
     all: async () => ({ results: db.prepare(sql).all(...args) }),
     first: async () => db.prepare(sql).get(...args) ?? null,
   });
@@ -31,7 +31,7 @@ test('intent then outcome is stored; a retry bumps attempts; another user cannot
   const env = { LEDGER_DB: fakeD1() };
   assert.equal(await recordIntent(env, 'u1', order, 'live', 1000), true);
   assert.equal(await recordIntent(env, 'u1', order, 'live', 2000), true);
-  assert.equal(await recordIntent(env, 'attacker', order, 'live', 3000), true); // conflict is ignored by the WHERE guard
+  assert.equal(await recordIntent(env, 'attacker', order, 'live', 3000), false); // foreign UID conflict is not reported as a successful write
   await recordOutcome(env, 'attacker', order.clientOrderId, { status: 'accepted' }, 4000); // wrong owner: no row matches
   let row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
   assert.equal(row.uid, 'u1');
@@ -55,7 +55,8 @@ test('outcomeFromResponse maps responses to statuses', () => {
   assert.equal(outcomeFromResponse(200, { ok: true, mode: 'live', exchangeOrderId: 'x' }).status, 'accepted');
   assert.equal(outcomeFromResponse(200, { ok: true, mode: 'demo' }).status, 'simulated');
   assert.equal(outcomeFromResponse(422, { ok: false, error: 'risk' }).status, 'rejected');
-  assert.equal(outcomeFromResponse(502, { ok: false, error: 'exchange_unreachable' }).status, 'failed');
+  assert.equal(outcomeFromResponse(502, { ok: false, error: 'exchange_unreachable' }).status, 'ambiguous');
+  assert.equal(outcomeFromResponse(504, { ok: false, error: 'gateway_timeout' }).status, 'ambiguous');
   assert.equal(outcomeFromResponse(500, null).error, 'http_500');
 });
 
