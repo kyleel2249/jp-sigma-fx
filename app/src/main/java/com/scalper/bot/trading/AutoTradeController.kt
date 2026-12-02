@@ -331,6 +331,33 @@ object AutoTradeController {
         val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
         val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
         val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
+
+        // Session AMD and live order-book intelligence participate in every bot entry decision.
+        val amd = SessionAmdIntelligence.evaluate(candles5m)
+        val liveBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
+        val orderFlow = OrderBookStrategy.evaluate(liveBook, picked.price)
+        AgentActivityBus.operation(picked.symbol, "SESSION AMD", "${amd.session} • ${amd.phase} • ${amd.direction} • confidence=${amd.confidence}; ${amd.explanation}")
+        AgentActivityBus.operation(picked.symbol, "ORDER FLOW", "imbalance=${String.format(Locale.US, "%+.1f", orderFlow.imbalancePct)}%, spread=${orderFlow.spreadBps?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a"} bps, depth=${String.format(Locale.US, "%.0f", orderFlow.depthUsd)} USDT, quality=${orderFlow.quality}/100.")
+        if (amd.phase == AmdPhase.MANIPULATION) {
+            AgentActivityBus.operation(picked.symbol, "AMD WAIT", "Manipulation/opening range detected. Wait for post-sweep displacement before entry.", decision = CycleDecision.BLOCKED)
+            log("[AMD WAIT] ${picked.symbol}: ${amd.explanation} No order sent until distribution is confirmed.")
+            return
+        }
+        if (amd.direction != SetupDirection.NEUTRAL && amd.phase == AmdPhase.DISTRIBUTION && amd.direction != intelligence5m.direction) {
+            AgentActivityBus.operation(picked.symbol, "AMD VETO", "Session distribution direction conflicts with 5m candle intelligence.", decision = CycleDecision.BLOCKED)
+            log("[AMD VETO] ${picked.symbol}: session distribution ${amd.direction} conflicts with candle direction ${intelligence5m.direction}.")
+            return
+        }
+        if (!orderFlow.executable) {
+            AgentActivityBus.operation(picked.symbol, "ORDER FLOW VETO", orderFlow.warning, decision = CycleDecision.BLOCKED)
+            log("[ORDER FLOW BLOCK] ${picked.symbol}: ${orderFlow.warning} No order was sent.")
+            return
+        }
+        if (OrderBookStrategy.conflicts(orderFlow, intelligence5m.direction)) {
+            AgentActivityBus.operation(picked.symbol, "ORDER FLOW VETO", "Strong order-book imbalance opposes the candle direction.", decision = CycleDecision.BLOCKED)
+            log("[ORDER FLOW BLOCK] ${picked.symbol}: strong ${orderFlow.direction} imbalance opposes ${intelligence5m.direction}.")
+            return
+        }
         val minScore = ProfitFirstScalpingPolicy.MIN_MTF_SCORE
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
@@ -371,10 +398,9 @@ object AutoTradeController {
             return
         }
         val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
-        val tradeCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(
-            cfg.capitalUsd, minOf(strategies5m.confidence, strategies15m.confidence)
-        )
-        log("[PROFIT-FIRST SIZING] ${String.format(Locale.US, "%.2f", tradeCapitalUsd)} USDT allocated from configured ${String.format(Locale.US, "%.2f", cfg.capitalUsd)} USDT; confidence=${minOf(strategies5m.confidence, strategies15m.confidence)}%.")
+        val combinedConfidence = (minOf(strategies5m.confidence, strategies15m.confidence) * 0.8 + orderFlow.quality * 0.2).toInt().coerceIn(0, 100)
+        val tradeCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, combinedConfidence)
+        log("[PROFIT-FIRST SIZING] ${String.format(Locale.US, "%.2f", tradeCapitalUsd)} USDT allocated from configured ${String.format(Locale.US, "%.2f", cfg.capitalUsd)} USDT; strategy/book confidence=${combinedConfidence}%.")
         if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
             log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
             return
