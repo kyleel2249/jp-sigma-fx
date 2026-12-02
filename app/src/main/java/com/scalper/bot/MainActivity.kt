@@ -41,6 +41,7 @@ fun MainAppScaffold() {
     var activeBotSymbol by remember { mutableStateOf("BTCUSDT") }
     var activeBotBroker by remember { mutableStateOf("Bybit") }
     // Live Floor is pinned above the Trade and Agents tabs. Collapsed on Trade so the order form keeps its room.
+    var floorExpandedHome by remember { mutableStateOf(false) }
     var floorExpandedTrade by remember { mutableStateOf(false) }
     var floorExpandedAgents by remember { mutableStateOf(true) }
     val tabs = listOf("Home", "Market", "Trade", "Agents", "Assets")
@@ -77,14 +78,14 @@ fun MainAppScaffold() {
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize().background(BgBlack)) {
             // Backend health, active execution route and any trading suspension, visible on every tab.
             ExecutionStatusBar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            if (selectedTab == 2 || selectedTab == 3) {
+            if (selectedTab == 0 || selectedTab == 2 || selectedTab == 3) {
                 TradingFloor(
-                    expanded = if (selectedTab == 2) floorExpandedTrade else floorExpandedAgents,
+                    expanded = when (selectedTab) { 0 -> floorExpandedHome; 2 -> floorExpandedTrade; else -> floorExpandedAgents },
                     onToggle = {
-                        if (selectedTab == 2) {
-                            floorExpandedTrade = !floorExpandedTrade
-                        } else {
-                            floorExpandedAgents = !floorExpandedAgents
+                        when (selectedTab) {
+                            0 -> floorExpandedHome = !floorExpandedHome
+                            2 -> floorExpandedTrade = !floorExpandedTrade
+                            else -> floorExpandedAgents = !floorExpandedAgents
                         }
                     },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
