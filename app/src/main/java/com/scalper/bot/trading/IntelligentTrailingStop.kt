@@ -1,0 +1,89 @@
+package com.scalper.bot.trading
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+data class TrailingStopState(
+    val stopPrice: Double,
+    val bestPrice: Double,
+    val activated: Boolean,
+    val breakEvenLocked: Boolean,
+    val stage: String,
+    val favorableR: Double
+)
+
+data class TrailingStopInput(
+    val side: String,
+    val entryPrice: Double,
+    val currentPrice: Double,
+    val currentStop: Double,
+    val atr: Double,
+    val recentCandles: List<MarketCandle>,
+    val feeBufferPct: Double = 0.08,
+    val breakEvenAtR: Double = 0.5,
+    val trailAtR: Double = 1.0,
+    val atrMultiple: Double = 1.5,
+    val minTrailDistancePct: Double = 0.15
+)
+
+/**
+ * Monotonic, volatility/structure-aware trailing protection.
+ * Initial risk is the distance from entry to the original protective stop. Stops only tighten.
+ * The fee buffer is a conservative price-move allowance, not a promise of net realised profit.
+ */
+object IntelligentTrailingStop {
+    fun update(input: TrailingStopInput, previous: TrailingStopState? = null): TrailingStopState? {
+        val long = input.side.equals("LONG", true)
+        if (!long && !input.side.equals("SHORT", true)) return null
+        val values = listOf(input.entryPrice, input.currentPrice, input.currentStop, input.atr)
+        if (values.any { !it.isFinite() || it <= 0.0 }) return null
+        val risk = if (long) input.entryPrice - input.currentStop else input.currentStop - input.entryPrice
+        if (risk <= 0.0) return null
+
+        val best = when {
+            previous == null -> input.currentPrice
+            long -> max(previous.bestPrice, input.currentPrice)
+            else -> min(previous.bestPrice, input.currentPrice)
+        }
+        val favorable = if (long) best - input.entryPrice else input.entryPrice - best
+        val r = favorable / risk
+        val feePrice = input.entryPrice * (input.feeBufferPct.coerceIn(0.0, 0.5) / 100.0)
+        val breakEven = if (long) input.entryPrice + feePrice else input.entryPrice - feePrice
+        val beReached = r >= input.breakEvenAtR || previous?.breakEvenLocked == true
+
+        val distance = max(input.atr * input.atrMultiple.coerceIn(0.5, 4.0),
+            input.currentPrice * input.minTrailDistancePct.coerceIn(0.05, 2.0) / 100.0)
+        val swing = input.recentCandles.takeLast(8).let { bars ->
+            if (bars.size < 3) null
+            else if (long) bars.minOfOrNull { it.low } else bars.maxOfOrNull { it.high }
+        }
+        val volatilityStop = if (long) input.currentPrice - distance else input.currentPrice + distance
+        val structureStop = swing?.let { if (long) it - input.atr * 0.15 else it + input.atr * 0.15 }
+        val trailCandidate = structureStop?.let { if (long) max(it, volatilityStop) else min(it, volatilityStop) } ?: volatilityStop
+        val trailReady = r >= input.trailAtR || previous?.activated == true
+        var next = input.currentStop
+        var stage = "INITIAL"
+        if (beReached) {
+            next = if (long) max(next, breakEven) else min(next, breakEven)
+            stage = "BREAK_EVEN_PROTECTED"
+        }
+        if (trailReady) {
+            next = if (long) max(next, trailCandidate) else min(next, trailCandidate)
+            stage = "ATR_STRUCTURE_TRAILING"
+        }
+        // Never place the stop on/through the current mark; exchange price rounding is handled by execution adapters.
+        if (long) next = min(next, input.currentPrice * 0.9995) else next = max(next, input.currentPrice * 1.0005)
+        // Monotonicity is absolute: a retracement must never loosen an already tightened stop.
+        previous?.let { next = if (long) max(next, it.stopPrice) else min(next, it.stopPrice) }
+        val changed = if (long) next > input.currentStop else next < input.currentStop
+        return TrailingStopState(
+            stopPrice = if (changed) next else input.currentStop,
+            bestPrice = best,
+            activated = trailReady || previous?.activated == true,
+            breakEvenLocked = beReached,
+            stage = if (changed) stage else previous?.stage ?: "INITIAL",
+            favorableR = r
+        )
+    }
+}
