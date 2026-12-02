@@ -4,12 +4,12 @@ export function limitsFromEnv(env) {
   return {
     minCapitalUsd: 1,
     maxCapitalUsd: n(env.MAX_CAPITAL_USD, 1000),
-    maxLeverage: n(env.MAX_LEVERAGE, 20),
-    maxSlPercent: n(env.MAX_SL_PERCENT, 2),
-    maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 250),
-    maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 5))),
-    maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 1000),
-    maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 500),
+    maxLeverage: n(env.MAX_LEVERAGE, 50),
+    maxSlPercent: n(env.MAX_SL_PERCENT, 2.5),
+    maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 500),
+    maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 8))),
+    maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 2500),
+    maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 1000),
     minRewardToRisk: 1,
   };
 }
