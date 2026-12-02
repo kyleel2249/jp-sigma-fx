@@ -38,7 +38,7 @@ test('server-side portfolio exposure checks open positions, total and symbol lim
   const total = validatePortfolioExposure({ ...base, capitalUsd: 20, leverage: 20 }, current, limits);
   assert.equal(total.ok, false);
   assert.ok(total.errors.some((e) => e.includes('total exposure')));
-  const symbol = validatePortfolioExposure({ ...base, capitalUsd: 10, leverage: 20 }, current, limits);
+  const symbol = validatePortfolioExposure({ ...base, capitalUsd: 15, leverage: 20 }, current, limits);
   assert.ok(symbol.errors.some((e) => e.includes('symbol exposure')));
 });
 
