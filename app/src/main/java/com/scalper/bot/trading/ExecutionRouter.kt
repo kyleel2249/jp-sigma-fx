@@ -46,18 +46,39 @@ sealed interface BackendAttempt {
 internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
     val j = try { JSONObject(body) } catch (_: Exception) { null }
     if (j != null && j.has("ok")) {
-        // The backend could not reach the exchange: the order may or may not have been placed.
-        if (j.optString("error") == "exchange_unreachable") {
+        val error = j.optString("error")
+        // These responses are generated before the order-create request is sent, so a direct retry is safe.
+        val definitelyNotSent = setOf(
+            "live_execution_not_enabled", "live_not_authorized_for_user",
+            "bybit_credentials_not_configured", "bitget_credentials_not_configured",
+            "bybit_base_url_not_configured", "invalid_bybit_base_url", "untrusted_bybit_base_url",
+            "no_price_for_sizing", "bybit_ticker_unavailable", "bitget_ticker_unavailable",
+            "bybit_contract_unavailable_or_not_trading", "bybit_contract_size_rules_invalid",
+            "bybit_contract_leverage_limit_exceeded", "bybit_order_size_outside_contract_limits",
+            "bybit_tp_sl_below_tick_resolution", "bitget_contract_unavailable_or_not_trading",
+            "bitget_contract_leverage_limit_exceeded", "bitget_contract_size_rules_invalid",
+            "bitget_order_size_outside_contract_limits", "bitget_contract_price_rules_invalid"
+        )
+        if (error in definitelyNotSent || error.startsWith("bybit_leverage_rejected:") ||
+            error.startsWith("bitget_leverage_rejected:") || error == "rate_limited") {
+            return BackendAttempt.NotSent("Backend confirmed the order was not submitted: $error")
+        }
+        if (error == "exchange_unreachable" || code == 504 || code == 524) {
             return BackendAttempt.Ambiguous("The backend could not confirm the exchange response; the order may have been placed.")
+        }
+        // A 5xx JSON response is not automatically proof that no exchange side-effect occurred.
+        if (code >= 500) {
+            return BackendAttempt.Ambiguous("Backend returned HTTP $code after the order request; the order outcome is uncertain.")
         }
         val parsed = MarketParsers.parseOrderResult(body)
         val accepted = code in 200..299 && parsed.accepted
-        return BackendAttempt.Done(parsed.copy(accepted = accepted), serverFailure = !accepted && code >= 500)
+        return BackendAttempt.Done(parsed.copy(accepted = accepted), serverFailure = false)
     }
     return when {
         code == 401 -> BackendAttempt.Done(OrderResult(false, "none", "The backend rejected the sign-in token. Sign in again.", null), false)
-        code == 504 || code == 524 -> BackendAttempt.Ambiguous("Backend gateway timed out (HTTP $code); the order may have been placed.")
-        code >= 500 || code == 429 -> BackendAttempt.NotSent("Backend unavailable (HTTP $code).")
+        code == 429 -> BackendAttempt.NotSent("Backend rate limit rejected the request before order processing.")
+        code == 504 || code == 524 || code >= 500 ->
+            BackendAttempt.Ambiguous("Backend infrastructure returned HTTP $code without a definitive order result; the order may have been placed.")
         else -> BackendAttempt.Done(OrderResult(false, "none", "Unexpected backend response (HTTP $code).", null), false)
     }
 }
