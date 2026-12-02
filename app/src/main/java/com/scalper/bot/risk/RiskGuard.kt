@@ -10,7 +10,7 @@ data class RiskLimits(
     val maxLeverage: Int = 20,
     val maxSlPercent: Double = 2.0,
     val minRewardToRisk: Double = 1.0,
-    val maxDailyLossUsd: Double = 25.0,
+    val maxDailyLossUsd: Double = Double.POSITIVE_INFINITY, // profit-first policy: no daily drawdown stop by default
     val blockWeekends: Boolean = true
 )
 
@@ -71,7 +71,7 @@ class RiskGuard(
         if (intent.slPercent.isFinite() && intent.slPercent > 0.0 && intent.tpPercent.isFinite() && intent.tpPercent > 0.0 && intent.tpPercent / intent.slPercent < limits.minRewardToRisk) {
             reasons += "Reward-to-risk must be at least ${limits.minRewardToRisk}."
         }
-        if (realizedTodayUsd <= -limits.maxDailyLossUsd) {
+        if (limits.maxDailyLossUsd.isFinite() && realizedTodayUsd <= -limits.maxDailyLossUsd) {
             reasons += "Daily loss limit of $${limits.maxDailyLossUsd} reached."
         }
         return RiskVerdict(reasons.isEmpty(), reasons)
