@@ -375,7 +375,7 @@ object AutoTradeController {
             strategies5m.direction == intelligenceDecision.direction &&
             strategies5m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE && strategies15m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
             strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
-            strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
+            strategies5m.signals.any { it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction } &&
             (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction)
 
         if (!strategyAligned) {
