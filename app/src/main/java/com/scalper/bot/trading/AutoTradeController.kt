@@ -117,7 +117,7 @@ object AutoTradeController {
             log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
         }
         liveOrderNotice = ""
-        log("[INIT] Capital floor set to $1.00 minimum with capital-protection guard.")
+        log("[OBJECTIVE] PROFIT-FIRST AGGRESSIVE SCALPING active. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
         log(
             if (AutonomousTradeEngine.isWeekend()) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
             else "[SCANNER READY] Weekday session active: random 1-pair-at-a-time scalper ready."
@@ -301,9 +301,9 @@ object AutoTradeController {
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
-                candidate.regimeFavorable && candidate.confidence >= 58
+                candidate.regimeFavorable && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
         }
-        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(pool.take(8))
+        val pickedCandidate = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }.take(8).firstOrNull()
         val picked = pickedCandidate?.let { candidate ->
             MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { price ->
                 candidate.copy(price = price)
@@ -343,7 +343,7 @@ object AutoTradeController {
         val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
         val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
         val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
-        val minScore = if (mode == TradingModeStore.LIVE) 65 else 55
+        val minScore = ProfitFirstScalpingPolicy.MIN_MTF_SCORE
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
@@ -358,13 +358,13 @@ object AutoTradeController {
         val strategyAligned = strategies5m.direction != SetupDirection.NEUTRAL &&
             strategies5m.direction == strategies15m.direction &&
             strategies5m.direction == intelligenceDecision.direction &&
-            strategies5m.confidence >= 60 && strategies15m.confidence >= 60 &&
+            strategies5m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE && strategies15m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
             strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
             strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
             (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction) &&
             strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
             strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
-            strategies1h.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+
         if (!strategyAligned) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
@@ -405,8 +405,8 @@ object AutoTradeController {
             auction = auctionSnapshot,
             direction = intelligenceDecision.direction,
             entryPrice = entryPrice,
-            maxStopLossPercent = 2.0,
-            minRewardToRisk = 1.5
+            maxStopLossPercent = ProfitFirstScalpingPolicy.MAX_STRUCTURAL_STOP_PERCENT,
+            minRewardToRisk = ProfitFirstScalpingPolicy.MIN_REWARD_TO_RISK
         )
         val targetPlan = targetResult.plan
         if (targetPlan == null) {
@@ -442,7 +442,7 @@ object AutoTradeController {
         if (!verdict.allowed) {
             pickedPair = null
             if (live) {
-                // Live keeps running: a blocked entry (for example the daily loss limit) is re-checked after a pause.
+                // Live keeps running after a policy veto; no daily-loss or loss-streak stop is configured.
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
                 AgentActivityBus.operation(picked.symbol, "RISK VETO", verdict.reasons.joinToString(" ") + " Live remains enabled; retry after cooldown.", side, CycleDecision.BLOCKED)
                 log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ") + " Live auto-trading stays on and re-checks in ${LIVE_RISK_BLOCK_COOLDOWN_MS / 1000}s.")
