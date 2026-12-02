@@ -90,7 +90,8 @@ object DirectMarketData {
         for (i in 0 until rows.length()) {
             val r = rows.optJSONArray(i) ?: continue
             val t = d(r.opt(0)); val o = d(r.opt(1)); val h = d(r.opt(2)); val l = d(r.opt(3)); val c = d(r.opt(4)); val v = d(r.opt(5))
-            if (t != null && o != null && h != null && l != null && c != null && v != null) out += Kline(t.toLong(), o, h, l, c, v)
+            if (t != null && o != null && h != null && l != null && c != null && v != null &&
+                MarketParsers.isValidOhlc(t.toLong(), o, h, l, c, v)) out += Kline(t.toLong(), o, h, l, c, v)
         }
         return out.sortedBy { it.t } // Bybit returns newest first
     }
@@ -109,7 +110,7 @@ object DirectMarketData {
             if (symbol.isEmpty()) continue
             val last = d(if (exchange == "bybit") o.opt("lastPrice") else o.opt("lastPr")) ?: continue
             val chg = d(if (exchange == "bybit") o.opt("price24hPcnt") else o.opt("change24h"))?.times(100.0)
-            out += Ticker(symbol, last, chg, d(o.opt("fundingRate")))
+            if (last > 0.0) out += Ticker(symbol, last, chg, d(o.opt("fundingRate")))
         }
         return out
     }
