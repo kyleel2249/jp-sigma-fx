@@ -1,5 +1,11 @@
 package com.scalper.bot.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -18,6 +25,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -30,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.Kline
+import com.scalper.bot.data.LiveTick
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
 import com.scalper.bot.data.Ticker
@@ -37,6 +46,9 @@ import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.SessionAmdIntelligence
 import com.scalper.bot.trading.OrderBookStrategy
 import com.scalper.bot.engine.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import java.util.Locale
 import com.scalper.bot.ui.theme.*
@@ -110,18 +122,37 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     val feedSupported = selectedBroker.equals("Bybit", true) || selectedBroker.equals("Bitget", true)
 
     // Fast loop: candles, quote and depth for the selected market (backend first, direct exchange fallback).
+    // The three requests run concurrently so one slow endpoint no longer delays the others, and failures back off
+    // gradually instead of hammering a struggling endpoint. If candles stop arriving the feed is reported as STALE.
     LaunchedEffect(selectedAsset, selectedBroker, selectedTimeframe) {
         klines = emptyList(); ticker = null; book = null; selectedCandleIdx = -1; chartOffsetBars = 0
         if (!feedSupported) { feedStatus = "NO FEED"; return@LaunchedEffect }
         feedStatus = "CONNECTING"
+        val asset = selectedAsset
+        val broker = selectedBroker
+        val tf = selectedTimeframe
+        var lastGoodMs = 0L
+        var misses = 0
         while (true) {
-            val k = MarketRepository.klines(selectedAsset, selectedBroker, selectedTimeframe, 120)
-            val t = MarketRepository.ticker(selectedAsset, selectedBroker)
-            val b = MarketRepository.orderBook(selectedAsset, selectedBroker, 10)
-            if (k.isNotEmpty()) { klines = k; feedStatus = "LIVE" } else if (klines.isEmpty()) feedStatus = "OFFLINE"
+            val (k, t, b) = coroutineScope {
+                val klinesDeferred = async { MarketRepository.klines(asset, broker, tf, 120) }
+                val tickerDeferred = async { MarketRepository.ticker(asset, broker) }
+                val bookDeferred = async { MarketRepository.orderBook(asset, broker, 10) }
+                Triple(klinesDeferred.await(), tickerDeferred.await(), bookDeferred.await())
+            }
+            val now = System.currentTimeMillis()
             if (t != null) ticker = t
             if (b != null) book = b
-            delay(3000)
+            if (k.isNotEmpty()) {
+                klines = k
+                feedStatus = "LIVE"
+                lastGoodMs = now
+                misses = 0
+            } else {
+                misses++
+                feedStatus = LiveTick.statusAfterMiss(klines.isNotEmpty(), lastGoodMs, now)
+            }
+            delay(if (k.isNotEmpty()) 2000L else (1500L * (misses + 1)).coerceAtMost(8000L))
         }
     }
 
@@ -130,37 +161,53 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         available = if (feedSupported) MarketRepository.instruments(selectedBroker).toSet() else emptySet()
     }
 
-    // Slow loop: multi-timeframe alignment, SMT divergence, correlation and cross-exchange comparison.
+    // Slow loop: multi-timeframe alignment, SMT divergence, correlation and cross-exchange comparison (fetched concurrently).
     LaunchedEffect(selectedAsset, selectedBroker) {
         if (!feedSupported) { related = emptyList(); mtf = "n/a"; smt = "n/a"; crossDelta = "n/a"; return@LaunchedEffect }
-        val refSymbol = if (selectedAsset == "BTCUSDT") "ETHUSDT" else "BTCUSDT"
+        val asset = selectedAsset
+        val broker = selectedBroker
+        val refSymbol = if (asset == "BTCUSDT") "ETHUSDT" else "BTCUSDT"
         while (true) {
-            mtf = MarketIntel.mtfAlignment(listOf("1m", "5m", "15m").map { tf ->
-                tf to MarketIntel.trendOf(LiveCandleAnalyzer.analyze(MarketRepository.klines(selectedAsset, selectedBroker, tf, 80)))
-            })
-            val own = MarketRepository.klines(selectedAsset, selectedBroker, "5m", 60)
-            val ref = MarketRepository.klines(refSymbol, selectedBroker, "5m", 60)
-            smt = MarketIntel.smtDivergence(own, ref, selectedAsset, refSymbol)
-            corr = (MarketIntel.returnCorrelation(own, ref) ?: 0.0).toFloat()
-            val onBybit = MarketRepository.ticker(selectedAsset, "Bybit")
-            val onBitget = MarketRepository.ticker(selectedAsset, "Bitget")
-            val refQuote = MarketRepository.ticker(refSymbol, selectedBroker)
-            crossDelta = if (onBybit != null && onBitget != null && onBybit.last > 0.0)
-                String.format(Locale.US, "Bybit %s | Bitget %s (Δ %+.3f%%)", quoteText(onBybit.last), quoteText(onBitget.last), (onBitget.last / onBybit.last - 1.0) * 100.0)
-            else "n/a"
-            related = listOfNotNull(
-                onBybit?.let { RelatedQuote(selectedAsset, "Perp • Bybit (Funding ${fundingText(it.fundingRate)})", "Bybit", it) },
-                onBitget?.let { RelatedQuote(selectedAsset, "Perp • Bitget (Funding ${fundingText(it.fundingRate)})", "Bitget", it) },
-                refQuote?.let { RelatedQuote(refSymbol, "Correlated • $selectedBroker (Corr ${String.format(Locale.US, "%+.2f", corr)})", selectedBroker, it) }
-            )
+            coroutineScope {
+                val tfDeferred = listOf("1m", "5m", "15m").map { tf ->
+                    async { tf to MarketRepository.klines(asset, broker, tf, 80) }
+                }
+                val ownDeferred = async { MarketRepository.klines(asset, broker, "5m", 60) }
+                val refDeferred = async { MarketRepository.klines(refSymbol, broker, "5m", 60) }
+                val bybitDeferred = async { MarketRepository.ticker(asset, "Bybit") }
+                val bitgetDeferred = async { MarketRepository.ticker(asset, "Bitget") }
+                val refQuoteDeferred = async { MarketRepository.ticker(refSymbol, broker) }
+
+                val tfSeries = tfDeferred.awaitAll()
+                mtf = MarketIntel.mtfAlignment(tfSeries.map { (tf, series) ->
+                    tf to MarketIntel.trendOf(LiveCandleAnalyzer.analyze(series))
+                })
+                val own = ownDeferred.await()
+                val ref = refDeferred.await()
+                smt = MarketIntel.smtDivergence(own, ref, asset, refSymbol)
+                corr = (MarketIntel.returnCorrelation(own, ref) ?: 0.0).toFloat()
+                val onBybit = bybitDeferred.await()
+                val onBitget = bitgetDeferred.await()
+                val refQuote = refQuoteDeferred.await()
+                crossDelta = if (onBybit != null && onBitget != null && onBybit.last > 0.0)
+                    String.format(Locale.US, "Bybit %s | Bitget %s (Δ %+.3f%%)", quoteText(onBybit.last), quoteText(onBitget.last), (onBitget.last / onBybit.last - 1.0) * 100.0)
+                else "n/a"
+                related = listOfNotNull(
+                    onBybit?.let { RelatedQuote(asset, "Perp • Bybit (Funding ${fundingText(it.fundingRate)})", "Bybit", it) },
+                    onBitget?.let { RelatedQuote(asset, "Perp • Bitget (Funding ${fundingText(it.fundingRate)})", "Bitget", it) },
+                    refQuote?.let { RelatedQuote(refSymbol, "Correlated • $broker (Corr ${String.format(Locale.US, "%+.2f", corr)})", broker, it) }
+                )
+            }
             delay(15000)
         }
     }
 
-    val rawCandles = remember(klines) { LiveCandleAnalyzer.analyze(klines) }
+    // The forming candle follows the live quote between kline refreshes, so the chart moves with the ticker API.
+    val liveKlines = remember(klines, ticker) { LiveTick.merge(klines, ticker?.last) }
+    val rawCandles = remember(liveKlines) { LiveCandleAnalyzer.analyze(liveKlines) }
 
     // Shared live session/AMD and order-flow assessments for the candle overlay and HUD.
-    val sessionCandles = remember(klines) { klines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) } }
+    val sessionCandles = remember(liveKlines) { liveKlines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) } }
     val sessionAmd = remember(sessionCandles, ticker) { SessionAmdIntelligence.evaluate(sessionCandles) }
     val orderFlowAssessment = remember(book, ticker) { OrderBookStrategy.evaluate(book, ticker?.last) }
 
@@ -197,6 +244,25 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     val hasCandles = candles.isNotEmpty()
     val activeCandle = if (selectedCandleIdx in candles.indices) candles[selectedCandleIdx] else (candles.lastOrNull() ?: EMPTY_CANDLE)
     val headlinePrice: Double? = ticker?.last ?: if (hasCandles) activeCandle.close.toDouble() else null
+
+    // The same visible window the main chart draws, so the oscillator pane lines up with the candles above it.
+    val visibleCount = visibleChartBars.coerceIn(20, 200)
+    val visibleStart = (candles.size - visibleCount - chartOffsetBars).coerceIn(0, (candles.size - visibleCount).coerceAtLeast(0))
+    val visibleCandles = candles.drop(visibleStart).take(visibleCount)
+
+    // Brief tint on the headline price whenever a new quote moves it up or down.
+    var prevPrice by remember { mutableStateOf<Double?>(null) }
+    var tickFlash by remember { mutableIntStateOf(0) }
+    val tickPrice = ticker?.last
+    LaunchedEffect(tickPrice) {
+        val previous = prevPrice
+        prevPrice = tickPrice
+        if (tickPrice != null && previous != null && tickPrice != previous) {
+            tickFlash = if (tickPrice > previous) 1 else -1
+            delay(450)
+            tickFlash = 0
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -381,15 +447,17 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
                                 }
+                                Spacer(Modifier.width(6.dp))
+                                FeedPulseDot(feedStatus)
                             }
                             Text(
                                 if (hasCandles) String.format(Locale.US, "O:%.2f H:%.2f L:%.2f C:%.2f • %s", activeCandle.open, activeCandle.high, activeCandle.low, activeCandle.close, feedStatus)
                                 else when (feedStatus) {
                                     "NO FEED" -> "No public market feed for $selectedBroker (needs the MT5 bridge)"
-                                    "OFFLINE" -> "Live feed unreachable, retrying every 3s"
+                                    "OFFLINE" -> "Live feed unreachable, retrying automatically"
                                     else -> "Connecting to live market data…"
                                 },
-                                color = TextSecondary,
+                                color = if (feedStatus == "STALE") Color(0xFFF0B90B) else TextSecondary,
                                 fontSize = 10.sp
                             )
                         }
@@ -398,7 +466,17 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                                 headlinePrice?.let { quoteText(it) } ?: "—",
                                 color = if (!hasCandles || activeCandle.close >= activeCandle.open) BullCyan else BearRed,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp
+                                fontSize = 18.sp,
+                                modifier = Modifier
+                                    .background(
+                                        when (tickFlash) {
+                                            1 -> BullCyan.copy(alpha = 0.22f)
+                                            -1 -> BearRed.copy(alpha = 0.22f)
+                                            else -> Color.Transparent
+                                        },
+                                        RoundedCornerShape(4.dp)
+                                    )
+                                    .padding(horizontal = 4.dp)
                             )
                             Text(if (hasCandles) String.format(Locale.US, "VWAP: %.2f", activeCandle.vwap) else "VWAP: —", color = Color(0xFF3861FB), fontSize = 10.sp)
                         }
@@ -547,7 +625,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                     Spacer(Modifier.height(6.dp))
 
                     OscillatorSubPane(
-                        candles = candles,
+                        candles = visibleCandles,
                         mode = activeSubPane,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -632,19 +710,31 @@ fun AdvancedQuantCanvas(
         it.open.isFinite() && it.high.isFinite() && it.low.isFinite() && it.close.isFinite() &&
             it.open > 0f && it.high >= max(it.open, it.close) && it.low <= min(it.open, it.close) && it.low > 0f
     }
+
+    // Gesture handlers must outlive data refreshes: keying pointerInput on the (rebuilt-every-refresh) candle list restarted
+    // the detectors on every live update and interrupted drags. The handlers read the latest values through these states.
+    val latestTap by rememberUpdatedState(onCandleTapped)
+    val latestGesture by rememberUpdatedState(onChartGesture)
+    val latestFirstVisible by rememberUpdatedState(firstVisible)
+    val latestCount by rememberUpdatedState(candles.size)
+    val latestLastIndex by rememberUpdatedState(allCandles.lastIndex)
+
     if (candles.isEmpty()) {
         Box(modifier = modifier.background(BgBlack, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
             Text("Waiting for valid OHLC market data…", color = TextSecondary, fontSize = 12.sp)
         }
         return
     }
-    Canvas(modifier = modifier.background(BgBlack, RoundedCornerShape(8.dp)).pointerInput(candles, firstVisible) {
+    Canvas(modifier = modifier.background(BgBlack, RoundedCornerShape(8.dp)).pointerInput(Unit) {
         detectTapGestures { offset ->
-            val slot = size.width / candles.size.coerceAtLeast(1)
-            onCandleTapped((firstVisible + (offset.x / slot).toInt()).coerceIn(0, allCandles.lastIndex))
+            // Same plot width the candles are drawn with (the price axis is excluded), so taps land on the right candle.
+            val plotRightPx = (size.width - 70f).coerceAtLeast(size.width * 0.70f)
+            val slot = plotRightPx / latestCount.coerceAtLeast(1)
+            val idx = (offset.x / slot).toInt().coerceIn(0, (latestCount - 1).coerceAtLeast(0))
+            latestTap((latestFirstVisible + idx).coerceIn(0, latestLastIndex.coerceAtLeast(0)))
         }
-    }.pointerInput(candles, firstVisible, visibleBars) {
-        detectTransformGestures { _, pan, zoom, _ -> onChartGesture(pan.x, zoom, size.width.toFloat()) }
+    }.pointerInput(Unit) {
+        detectTransformGestures { _, pan, zoom, _ -> latestGesture(pan.x, zoom, size.width.toFloat()) }
     }) {
         var minP = candles.minOf { it.low }
         var maxP = candles.maxOf { it.high }
@@ -840,6 +930,24 @@ fun OscillatorSubPane(candles: List<CandleAnalysis>, mode: String, modifier: Mod
             }
         }
     }
+}
+
+/** Pulsing status dot: green and breathing while LIVE, amber while connecting or STALE, red when offline. */
+@Composable
+private fun FeedPulseDot(status: String) {
+    val color = when (status) {
+        "LIVE" -> BullCyan
+        "STALE", "CONNECTING" -> Color(0xFFF0B90B)
+        else -> BearRed
+    }
+    val pulse = rememberInfiniteTransition(label = "feedPulse")
+    val breathing by pulse.animateFloat(
+        initialValue = if (status == "LIVE") 0.35f else 1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "feedPulseAlpha"
+    )
+    Box(Modifier.size(8.dp).alpha(breathing).background(color, CircleShape))
 }
 
 @Composable
