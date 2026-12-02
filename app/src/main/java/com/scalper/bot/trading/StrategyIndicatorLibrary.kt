@@ -48,7 +48,7 @@ object StrategyIndicatorLibrary {
     val availableIndicators = IndicatorId.values().toList()
     val availableFamilies = StrategyFamily.values().toList()
 
-    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null): StrategyLibraryResult {
+    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null, orderFlow: OrderBookStrategyAssessment? = null): StrategyLibraryResult {
         val c = candles.takeLast(250)
         if (c.size < 55 || c.any { !it.isValid() }) {
             return StrategyLibraryResult(
@@ -169,6 +169,11 @@ object StrategyIndicatorLibrary {
         add("session_amd_accumulation_manipulation_distribution", StrategyFamily.SMART_MONEY_CONCEPTS, amdDirection,
             if (amdDirection != SetupDirection.NEUTRAL) amdScore else 0,
             sessionAmd?.explanation ?: "Candle-only AMD proxy: liquidity sweep and directional reclaim required")
+        // Live top-of-book depth imbalance is an independent order-flow vote, not a candle substitute.
+        val bookDirection = orderFlow?.takeIf { it.executable }?.direction ?: SetupDirection.NEUTRAL
+        add("live_order_book_depth_imbalance", StrategyFamily.SMART_MONEY_CONCEPTS, bookDirection,
+            if (bookDirection != SetupDirection.NEUTRAL) (55 + kotlin.math.abs(orderFlow?.imbalancePct ?: 0.0) * 0.8).toInt().coerceAtMost(90) else 0,
+            orderFlow?.warning ?: "No current order-book snapshot supplied")
         // Order-block proxy: last opposing candle before a structure break, with close-through confirmation.
         val recent = c.dropLast(1).takeLast(8)
         val bullishOb = recent.lastOrNull { it.close < it.open }
