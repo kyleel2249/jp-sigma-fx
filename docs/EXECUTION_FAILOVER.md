@@ -93,3 +93,20 @@ reconcile every 30 s:
 - **Realised PnL** of positions closed by TP/SL is not read back, so the daily-loss and loss-streak limits only see PnL recorded elsewhere in the app.
 - **MT5** has no live execution: there is no bridge protocol in this repository and the router refuses MT5 live orders with a clear message. A proposed bridge contract (JSON over `wss`, `place`/`status`/`positions` with the client order id as idempotency key) is the next step and needs the bridge's real message format.
 - Not yet exercised against live exchanges. Unit tests use fake HTTP and hand-written payloads only; run on testnet or with the minimum size before relying on it.
+
+
+## Strategy-to-order qualification (added in the institutional intelligence branch)
+
+The autonomous scan now requires a real broker candle history and the existing agent-cycle decision before it can construct an order. It additionally evaluates 5m, 15m and 1h candles using `InstitutionalCandleIntelligence`:
+- 5m and 15m must produce the same non-neutral direction.
+- Both fast timeframes must meet a score threshold (65 for Live, 55 for Demo).
+- A directional 1h conflict vetoes the entry.
+- A 1h high-volatility regime vetoes the entry.
+- The agent-cycle side must agree with the independent candle direction.
+- The independent risk guard and (for Live) SafetyGate/OrderLedger/execution router still run after this qualification.
+
+The portfolio risk configuration also now enforces a persisted per-order notional ceiling (default 250 USDT) and rejects non-finite/non-positive capital or invalid leverage before execution. Existing total exposure, per-symbol exposure, open-position, daily-loss, loss-streak and protection checks remain.
+
+## MT5 / MetaApi status
+
+These adapters are not yet complete. The MT5 vault currently has login, password and a bridge URL, but the repository has no agreed bridge API contract or implementation. MetaApi needs an account ID and API/access token, plus account-region and symbol-specific volume/contract metadata. These are not currently represented by the vault or backend environment configuration. Until authenticated order submission, idempotent order lookup, open-position retrieval, exchange-side SL/TP verification and close/modify operations are implemented and tested, MT5/MetaApi must not be advertised as live-capable.
