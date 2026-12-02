@@ -171,9 +171,8 @@ object MultiTimeframeIntelligenceGate {
             oneHour.direction != fiveMinute.direction) {
             reasons += "1h structure contradicts the entry direction"
         }
-        if (oneHour.regime == MarketRegime.HIGH_VOLATILITY) {
-            reasons += "1h volatility regime requires a separate reduced-risk policy"
-        }
+        // Volatility is treated as an opportunity in profit-first scalping, not an automatic veto.
+        // Fast/intermediate direction agreement and executable order protection remain required.
         return MultiTimeframeDecision(
             allowed = reasons.isEmpty(),
             direction = if (reasons.isEmpty()) fiveMinute.direction else SetupDirection.NEUTRAL,
