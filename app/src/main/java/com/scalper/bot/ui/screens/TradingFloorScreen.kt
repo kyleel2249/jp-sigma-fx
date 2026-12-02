@@ -254,6 +254,21 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     coreColor = FloorDim
                     activeRole = null
                 }
+                FloorEventKind.OPERATION -> {
+                    val blocked = ev.text.contains("VETO") || ev.text.contains("BLOCK") || ev.text.contains("REJECT")
+                    val approved = ev.text.contains("APPROVED") || ev.text.contains("CONSENSUS") || ev.text.contains("ACCEPTED")
+                    val c = when {
+                        blocked -> BearRed
+                        approved -> floorSide(ev.side)
+                        else -> FloorNeutral
+                    }
+                    coreColor = c
+                    coreSymbol = ev.symbol
+                    activeRole = AgentRole.TRADER
+                    activeSince = now
+                    tints[AgentRole.TRADER] = c
+                    if (animate) bursts += FloorBurst(AgentRole.TRADER.ordinal, c, now, 650)
+                }
             }
             played.add(ev)
             while (played.size > 4) played.removeAt(0)
