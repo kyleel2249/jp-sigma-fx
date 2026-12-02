@@ -5,7 +5,7 @@
 #   * contents: read by default; only the Android job gets write access (needed to publish the release).
 #   * Runs on main are no longer cancelled part-way through a deploy or release.
 #   * deploy-backend needs the backend tests, so a failing test blocks the production deploy.
-#   * LIVE_TRADING_UIDS (owner allowlist) is passed to the Worker config and reported in the log.
+#   * LIVE_TRADING_UIDS (optional Live restriction) is passed to the Worker config and reported in the log.
 #   * TRADING_MODE / LIVE_TRADING_ENABLED can be overridden with repository variables (defaults unchanged).
 #   * Cloudflare project lookup matches the exact name (jp-bots), not a substring such as jp-bots-v2.
 #   * Post-deploy /api/health verification when the BACKEND_BASE_URL repository variable is set.
@@ -202,7 +202,7 @@ jobs:
       # Defaults keep the current behaviour (Live + Demo enabled); set the repository variables to override.
       TRADING_MODE: ${{ vars.TRADING_MODE || 'live' }}
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED || 'true' }}
-      # Comma-separated Firebase UID(s) allowed to place Live orders. Empty = every Live order is rejected (fail closed).
+      # Optional. Empty or * = any signed-in user may place Live orders; comma-separated Firebase UIDs restrict Live trading to them.
       LIVE_TRADING_UIDS: ${{ vars.LIVE_TRADING_UIDS }}
       BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
       BYBIT_PUBLIC_BASE_URL: ${{ vars.BYBIT_PUBLIC_BASE_URL }}
@@ -255,10 +255,11 @@ jobs:
         shell: bash
         run: |
           if [ "$TRADING_MODE" = "live" ] && [ "$LIVE_TRADING_ENABLED" = "true" ]; then
-            if [ -z "${LIVE_TRADING_UIDS:-}" ]; then
-              echo "::warning::Live trading is enabled but LIVE_TRADING_UIDS is empty. The backend fails closed: every Live order is rejected until the repository variable LIVE_TRADING_UIDS holds the owner's Firebase UID(s)."
+            uids="$(printf '%s' "${LIVE_TRADING_UIDS:-}" | tr -d '[:space:]')"
+            if [ -z "$uids" ] || printf '%s' "$uids" | tr ',' '\n' | grep -Fx '*' >/dev/null; then
+              echo "::warning::Live trading is OPEN: any signed-in Firebase user can place Live orders with the exchange keys stored in Cloudflare. Set LIVE_TRADING_UIDS to a comma-separated list of Firebase UIDs to restrict it."
             else
-              echo "Live trading is enabled for $(printf '%s' "$LIVE_TRADING_UIDS" | tr ',' '\n' | grep -c .) allow-listed Firebase UID(s)."
+              echo "Live trading is restricted to $(printf '%s' "$uids" | tr ',' '\n' | grep -c .) Firebase UID(s)."
             fi
           else
             echo "Live trading is disabled by configuration (paper and demo only)."
