@@ -159,6 +159,7 @@ object AutoTradeController {
             log("[AUTO BLOCKED] Saturday/Sunday restriction active — no new auto trades.")
             return false
         }
+        AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] Scanning favorable pairs one at a time (min $1 capital). Keeps running in the background.")
         begin()
         return true
@@ -181,6 +182,7 @@ object AutoTradeController {
 
     /** Turn auto-trading off. An open Demo position stays recorded; nothing is closed implicitly. */
     fun stop(reason: String? = null) {
+        AgentActivityBus.operation(stage = "BOT STOPPED", detail = reason ?: "Autonomous loop stopped by user.")
         if (reason != null) log(reason)
         generation++
         isRunning = false
@@ -510,6 +512,7 @@ object AutoTradeController {
         }
         if (live == null) {
             if (!staleLogged) {
+                AgentActivityBus.operation(pos.symbol, "QUOTE STALE", "Waiting for the next broker quote; PnL and exit decisions are not simulated.")
                 log("[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
                 staleLogged = true
             }
@@ -525,6 +528,7 @@ object AutoTradeController {
 
         if (hitTp || hitSl) {
             val reason = if (hitTp) "TP HIT" else "CAPITAL GUARD SL"
+            AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
             log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
             AppGraph.riskGuardFor(mode).recordRealized(pnlUsd)
             if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(pnlUsd)
