@@ -131,38 +131,38 @@ fun TradeScreen(
     }
 
     fun submitManualOrder(side: String) {
-        if (executionMode == TradingModeStore.DEMO && AutoTradeController.activePosition != null) { logs.add(0, "[ORDER BLOCKED] Close the existing Demo position first."); return }
+        if (executionMode == TradingModeStore.DEMO && AutoTradeController.activePosition != null) { AutoTradeController.log("[ORDER BLOCKED] Close the existing Demo position first."); return }
         if (submittingManual) return
         orderScope.launch {
             submittingManual = true
             try {
                 val price = MarketRepository.lastPrice(activePair, activeBroker)
                 if (price == null || !price.isFinite() || price <= 0.0) {
-                    logs.add(0, "[ORDER BLOCKED] No fresh broker price for $activePair ($activeBroker). No order was submitted.")
+                    AutoTradeController.log("[ORDER BLOCKED] No fresh broker price for $activePair ($activeBroker). No order was submitted.")
                     return@launch
                 }
                 val tp = tpPct.toDoubleOrNull() ?: 0.45
                 val sl = slPct.toDoubleOrNull() ?: 0.20
                 val intent = OrderIntent(activePair, activeBroker, side, selectedCapital, leverage, tp, sl)
                 if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
-                    logs.add(0, "[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+                    AutoTradeController.log("[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
                     return@launch
                 }
                 val verdict = AppGraph.riskGuardFor(executionMode).evaluate(intent)
-                if (!verdict.allowed) { logs.add(0, "[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
+                if (!verdict.allowed) { AutoTradeController.log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
                 val result = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
-                if (!result.accepted) { logs.add(0, "[ORDER REJECTED] ${result.message}"); return@launch }
+                if (!result.accepted) { AutoTradeController.log("[ORDER REJECTED] ${result.message}"); return@launch }
                 if (executionMode == TradingModeStore.DEMO) {
                     val candidate = TradableCandidate(activePair, activeBroker, "Perp", price, true, true, if (side == "LONG") TradeSignalType.BUY else TradeSignalType.SELL, 88, "Live broker quote")
                     val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = false, activeBot = selectedBot)
                     AutoTradeController.registerManualDemoPosition(AutonomousTradeEngine.openScalpPosition(state, candidate, side), tp, sl, leverage)
-                    logs.add(0, "[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
+                    AutoTradeController.log("[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
                 } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
                     // A manual Live order no longer stops auto-trading or waits for an acknowledgement; the order ledger tracks it.
-                    logs.add(0, "[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; no local simulated position or synthetic close will be reported.")
+                    AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; no local simulated position or synthetic close will be reported.")
                 }
-            } catch (e: Exception) { logs.add(0, "[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
+            } catch (e: Exception) { AutoTradeController.log("[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
             finally { submittingManual = false }
         }
     }
@@ -213,7 +213,7 @@ fun TradeScreen(
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
                             Text("Acknowledge broker check", color = BullCyan, fontSize = 10.sp, modifier = Modifier.clickable {
                                 TradingModeStore.clearPendingLiveOrder(); AutoTradeController.liveOrderNotice = ""
-                                logs.add(0, "[LIVE SAFETY] Broker reconciliation acknowledged; new orders may be submitted.")
+                                AutoTradeController.log("[LIVE SAFETY] Broker reconciliation acknowledged; new orders may be submitted.")
                             })
                         }
                     }
@@ -224,7 +224,7 @@ fun TradeScreen(
                             Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
                                 executionMode = mode
                                 TradingModeStore.set(mode)
-                                logs.add(0, "[ACCOUNT] Switched to ${mode.uppercase()} mode. Existing Live server settings were not changed.")
+                                AutoTradeController.log("[ACCOUNT] Switched to ${mode.uppercase()} mode. Existing Live server settings were not changed.")
                             }) {
                                 Text(mode.uppercase(), color = if (selected) BgBlack else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                             }
@@ -723,7 +723,7 @@ fun TradeScreen(
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.clickable {
                                     selectedBot = bot
-                                    logs.add(0, "[BOT] Switched active scalper to ${bot.botName}")
+                                    AutoTradeController.log("[BOT] Switched active scalper to ${bot.botName}")
                                 }
                             ) {
                                 Text(
@@ -746,7 +746,7 @@ fun TradeScreen(
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.clickable {
                                     selectedAlphaAgent = agent
-                                    logs.add(0, "[AGENT] Switched active risk/regime agent to ${agent.agentName}")
+                                    AutoTradeController.log("[AGENT] Switched active risk/regime agent to ${agent.agentName}")
                                 }
                             ) {
                                 Text(
@@ -763,6 +763,7 @@ fun TradeScreen(
             }
 
             else -> {
+                item { TradeHistoryCard() }
                 items(logs) { line ->
                     Text(
                         text = line,

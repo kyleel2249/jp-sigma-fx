@@ -30,7 +30,7 @@ class AgentStore(private val file: File) {
                 )
             }
         })
-        root.put("reports", JSONArray().also { a -> reports.take(200).forEach { a.put(reportToJson(it)) } })
+        root.put("reports", JSONArray().also { a -> reports.take(200).forEach { a.put(TradeReportJson.toJson(it)) } })
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(root.toString())
         if (!tmp.renameTo(file)) { file.writeText(root.toString()); tmp.delete() }
@@ -59,24 +59,9 @@ class AgentStore(private val file: File) {
                 } catch (e: Exception) { null }
             })
             val r = root.optJSONArray("reports") ?: JSONArray()
-            (0 until r.length()).mapNotNull { i -> try { reportFromJson(r.getJSONObject(i)) } catch (e: Exception) { null } }
+            (0 until r.length()).mapNotNull { i -> try { TradeReportJson.fromJson(r.getJSONObject(i)) } catch (e: Exception) { null } }
         } catch (e: Exception) {
             emptyList() // corrupt file: start clean rather than crash or trust it
         }
     }
-
-    private fun reportToJson(r: TradeReport) = JSONObject()
-        .put("id", r.id).put("at", r.atMs).put("sym", r.symbol).put("brk", r.broker).put("side", r.side)
-        .put("sid", r.strategyId ?: JSONObject.NULL).put("entry", r.entryPrice).put("exit", r.exitPrice)
-        .put("pct", r.pnlPct).put("usd", r.pnlUsd).put("why", r.exitReason).put("mode", r.dataMode)
-        .put("panel", JSONArray(r.panel)).put("pf", r.expectedPf ?: JSONObject.NULL).put("notes", JSONArray(r.notes)).put("executionMode", r.executionMode)
-
-    private fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
-
-    private fun reportFromJson(o: JSONObject) = TradeReport(
-        o.getString("id"), o.getLong("at"), o.getString("sym"), o.getString("brk"), o.getString("side"),
-        if (o.isNull("sid")) null else o.getString("sid"), o.getDouble("entry"), o.getDouble("exit"),
-        o.getDouble("pct"), o.getDouble("usd"), o.getString("why"), o.getString("mode"),
-        strings(o.getJSONArray("panel")), if (o.isNull("pf")) null else o.getDouble("pf"), strings(o.getJSONArray("notes")), o.optString("executionMode", "DEMO")
-    )
 }

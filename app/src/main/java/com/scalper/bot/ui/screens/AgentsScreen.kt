@@ -180,6 +180,8 @@ fun AgentsScreen() {
             }
         }
 
+        item { TradeHistoryCard() }
+
         item {
             Card("Trade reports (${hub.tradeReports.size})") {
                 if (hub.tradeReports.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)

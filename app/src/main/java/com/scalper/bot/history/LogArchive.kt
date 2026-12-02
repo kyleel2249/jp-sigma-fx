@@ -1,0 +1,64 @@
+package com.scalper.bot.history
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+data class LogLine(val atMs: Long, val message: String)
+
+/**
+ * Permanent, append-only log history: one file per calendar day, never trimmed or rewritten by the app.
+ * Pure Kotlin so it can be tested on the JVM.
+ */
+class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.systemDefault()) {
+    private val name = Regex("log-(\\d{4}-\\d{2}-\\d{2})\\.tsv")
+
+    @Synchronized
+    fun append(message: String, atMs: Long) {
+        dir.mkdirs()
+        val day = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate()
+        val clean = message.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
+        File(dir, "log-$day.tsv").appendText("$atMs\t$clean\n")
+    }
+
+    /** Day files, oldest first, optionally only from [since] onwards. */
+    private fun files(since: LocalDate? = null): List<File> = (dir.listFiles() ?: emptyArray())
+        .mapNotNull { f -> name.matchEntire(f.name)?.let { LocalDate.parse(it.groupValues[1]) to f } }
+        .filter { since == null || !it.first.isBefore(since) }
+        .sortedBy { it.first }
+        .map { it.second }
+
+    private fun parse(line: String): LogLine? {
+        val tab = line.indexOf('\t')
+        if (tab <= 0) return null
+        val at = line.substring(0, tab).toLongOrNull() ?: return null
+        return LogLine(at, line.substring(tab + 1))
+    }
+
+    /** Streams history oldest first without loading it all into memory. */
+    fun <T> read(since: LocalDate? = null, block: (Sequence<LogLine>) -> T): T =
+        block(files(since).asSequence().flatMap { f -> f.readLines().asSequence() }.mapNotNull(::parse))
+
+    /** Up to [limit] most recent lines, newest first. Only the tail of each file is read. */
+    fun recent(limit: Int, maxBytesPerFile: Int = 512 * 1024): List<LogLine> {
+        val out = ArrayList<LogLine>()
+        for (f in files().asReversed()) {
+            if (out.size >= limit) break
+            val text = RandomAccessFile(f, "r").use { raf ->
+                val start = (raf.length() - maxBytesPerFile).coerceAtLeast(0L)
+                raf.seek(start)
+                val bytes = ByteArray((raf.length() - start).toInt())
+                raf.readFully(bytes)
+                val s = String(bytes, Charsets.UTF_8)
+                if (start > 0L) s.substringAfter('\n') else s
+            }
+            text.split('\n').asReversed().asSequence().mapNotNull(::parse).take(limit - out.size).forEach { out += it }
+        }
+        return out
+    }
+
+    fun sizeBytes(): Long = files().sumOf { it.length() }
+    fun days(): Int = files().size
+}
