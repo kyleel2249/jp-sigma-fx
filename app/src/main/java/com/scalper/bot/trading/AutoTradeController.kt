@@ -341,7 +341,7 @@ object AutoTradeController {
         // Advanced explainable decision-support engines. They never submit orders or override RiskGuard.
         val orderBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
         val peerCandles = linkedMapOf<String, List<MarketCandle>>()
-        pool.asSequence().filter { it.symbol != picked.symbol && it.broker == picked.broker }
+        pool.asSequence().filter { it.symbol != picked.symbol }
             .distinctBy { it.symbol }.take(2).forEach { peer ->
                 val bars = MarketRepository.klines(peer.symbol, peer.broker, "5m", 120)
                     .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
@@ -351,7 +351,7 @@ object AutoTradeController {
             .filter { it.mode == mode && it.active && it.state == OrderState.CONFIRMED }
             .map { AdvancedIntelligenceEngines.Exposure(it.symbol, it.side, it.notionalUsd) }
         val advanced = AdvancedIntelligenceEngines.evaluate(
-            picked.symbol, picked.broker, candles5m, orderBook, peerCandles, portfolioExposure, emptyList()
+            picked.symbol, picked.broker, candles5m, orderBook, peerCandles, portfolioExposure, AdvancedIntelligenceEngines.validateCandles(candles5m)
         )
         AgentActivityBus.operation(picked.symbol, "ADVANCED INTELLIGENCE",
             "Regime=" + (advanced.regime?.regime ?: "unavailable") + "; liquidity=" + (advanced.liquidity?.nearestPool ?: "unavailable") +
