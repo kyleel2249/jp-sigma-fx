@@ -239,6 +239,10 @@ jobs:
       MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
       MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
+      MAX_ORDER_NOTIONAL_USD: ${{ vars.MAX_ORDER_NOTIONAL_USD }}
+      MAX_OPEN_POSITIONS: ${{ vars.MAX_OPEN_POSITIONS }}
+      MAX_TOTAL_EXPOSURE_USD: ${{ vars.MAX_TOTAL_EXPOSURE_USD }}
+      MAX_SYMBOL_EXPOSURE_USD: ${{ vars.MAX_SYMBOL_EXPOSURE_USD }}
       ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
       ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
       ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
@@ -302,6 +306,10 @@ jobs:
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '20',
             MAX_SL_PERCENT: process.env.MAX_SL_PERCENT || '2',
+            MAX_ORDER_NOTIONAL_USD: process.env.MAX_ORDER_NOTIONAL_USD || '250',
+            MAX_OPEN_POSITIONS: process.env.MAX_OPEN_POSITIONS || '5',
+            MAX_TOTAL_EXPOSURE_USD: process.env.MAX_TOTAL_EXPOSURE_USD || '1000',
+            MAX_SYMBOL_EXPOSURE_USD: process.env.MAX_SYMBOL_EXPOSURE_USD || '500',
             ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || '',
             ALPACA_BASE_URL: process.env.ALPACA_BASE_URL || '',
             ALPACA_PAPER: process.env.ALPACA_PAPER || 'true',
