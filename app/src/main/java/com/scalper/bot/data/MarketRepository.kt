@@ -1,6 +1,7 @@
 package com.scalper.bot.data
 
 import kotlinx.coroutines.CancellationException
+import org.json.JSONObject
 
 /**
  * Read-only market data. The backend (Cloudflare Pages market endpoints under /api/market/) is tried first; if it is not configured, unreachable
@@ -31,6 +32,29 @@ object MarketRepository {
             val r = ApiClient.getUrl(directUrl)
             if (r.code == 200) parseDirect(r.body) else null
         } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+    }
+
+
+    /** Complete active USDT perpetual universe, backend-first with public exchange fallback. */
+    suspend fun instruments(broker: String): List<String> {
+        val ex = exchangeParam(broker) ?: return emptyList()
+        val backend = if (BackendConfig.isConfigured) try {
+            val r = ApiClient.get("/api/market/instruments?exchange=$ex")
+            if (r.code == 200) {
+                val root = JSONObject(r.body)
+                if (root.optBoolean("ok")) {
+                    val rows = root.optJSONArray("symbols")
+                    if (rows != null) (0 until rows.length()).mapNotNull { rows.optString(it).takeIf(DirectMarketData::isValidSymbol) }.distinct().sorted()
+                    else emptyList()
+                } else emptyList()
+            } else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
+        if (backend.isNotEmpty()) return backend
+        val url = DirectMarketData.instrumentsUrl(ex) ?: return emptyList()
+        return try {
+            val r = ApiClient.getUrl(url)
+            if (r.code == 200) DirectMarketData.parseInstruments(ex, r.body) else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
     }
 
     suspend fun tickers(broker: String): List<Ticker> {
