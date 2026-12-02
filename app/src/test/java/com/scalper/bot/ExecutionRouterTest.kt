@@ -29,9 +29,10 @@ class ExecutionRouterTest {
         assertTrue(a is BackendAttempt.Ambiguous)
     }
 
-    @Test fun gatewayHtmlErrorsMeanTheOrderWasNotSent() {
-        assertTrue(classifyBackendResponse(502, "<html>Bad gateway</html>") is BackendAttempt.NotSent)
-        assertTrue(classifyBackendResponse(503, "") is BackendAttempt.NotSent)
+    @Test fun genericGateway5xxErrorsAreAmbiguousAndNeverTriggerBlindRetry() {
+        assertTrue(classifyBackendResponse(500, "<html>Internal server error</html>") is BackendAttempt.Ambiguous)
+        assertTrue(classifyBackendResponse(502, "<html>Bad gateway</html>") is BackendAttempt.Ambiguous)
+        assertTrue(classifyBackendResponse(503, "") is BackendAttempt.Ambiguous)
     }
 
     @Test fun gatewayTimeoutsAreAmbiguous() {
