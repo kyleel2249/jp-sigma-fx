@@ -51,7 +51,7 @@ export function normalizeBitgetTickers(body) {
       fundingRate: num(t.fundingRate),
       volume24h: num(t.baseVolume),
     }))
-    .filter((t) => t.symbol && t.last !== null);
+    .filter((t) => t.symbol && t.last !== null && t.last > 0);
 }
 
 /** Bybit returns newest-first arrays [startMs, o, h, l, c, vol, turnover]; output is ascending. */
@@ -68,7 +68,7 @@ export function normalizeBitgetKlines(body) {
   if (!body || body.code !== '00000' || !Array.isArray(body.data)) return null;
   return body.data
     .map((r) => ({ t: num(r[0]), o: num(r[1]), h: num(r[2]), l: num(r[3]), c: num(r[4]), v: num(r[5]) }))
-    .filter((c) => Object.values(c).every((x) => x !== null))
+    .filter(validCandle)
     .sort((a, b) => a.t - b.t);
 }
 
