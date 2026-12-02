@@ -1,0 +1,182 @@
+package com.scalper.bot.trading
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+enum class StrategyFamily {
+    TREND_FOLLOWING, MOMENTUM, MEAN_REVERSION, BREAKOUT, SMART_MONEY_CONCEPTS, VOLATILITY_FILTER
+}
+
+enum class IndicatorId {
+    EMA_9, EMA_21, EMA_50, SMA_20, RSI_14, MACD_12_26_9, BOLLINGER_20_2,
+    ATR_14, VWAP, STOCHASTIC_14_3, ADX_PROXY_14, VOLUME_SMA_20, DONCHIAN_20
+}
+
+data class StrategySignal(
+    val strategyId: String,
+    val family: StrategyFamily,
+    val direction: SetupDirection,
+    val score: Int,
+    val explanation: String
+)
+
+data class IndicatorSnapshot(
+    val values: Map<IndicatorId, Double>,
+    val valid: Boolean,
+    val warnings: List<String> = emptyList()
+)
+
+data class StrategyLibraryResult(
+    val indicators: IndicatorSnapshot,
+    val signals: List<StrategySignal>,
+    val longScore: Int,
+    val shortScore: Int,
+    val direction: SetupDirection,
+    val confidence: Int,
+    val eligibleStrategies: List<String>,
+    val rejectedStrategies: List<String>
+)
+
+/**
+ * Shared, deterministic strategy and indicator library. Strategies consume real OHLCV candles and emit explainable
+ * votes only; they never place orders or bypass the portfolio risk / execution layers.
+ */
+object StrategyIndicatorLibrary {
+    val availableIndicators = IndicatorId.values().toList()
+    val availableFamilies = StrategyFamily.values().toList()
+
+    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime): StrategyLibraryResult {
+        val c = candles.takeLast(250)
+        if (c.size < 55 || c.any { !it.isValid() }) {
+            return StrategyLibraryResult(
+                IndicatorSnapshot(emptyMap(), false, listOf("At least 55 valid OHLCV candles are required")),
+                emptyList(), 0, 0, SetupDirection.NEUTRAL, 0, emptyList(),
+                listOf("All strategies: insufficient or malformed candle history")
+            )
+        }
+        val closes = c.map { it.close }
+        val highs = c.map { it.high }
+        val lows = c.map { it.low }
+        val volumes = c.map { it.volume }
+        val last = c.last()
+        val ema9 = ema(closes, 9)
+        val ema21 = ema(closes, 21)
+        val ema50 = ema(closes, 50)
+        val sma20 = closes.takeLast(20).average()
+        val rsi = rsi(closes, 14)
+        val macdFast = ema(closes, 12)
+        val macdSlow = ema(closes, 26)
+        val macd = macdFast - macdSlow
+        val signalLine = ema(closes.takeLast(35).let { series ->
+            series.indices.map { i -> ema(series.take(i + 1), 12) - ema(series.take(i + 1), 26) }
+        }, 9)
+        val macdHist = macd - signalLine
+        val sd = sqrt(closes.takeLast(20).map { (it - sma20) * (it - sma20) }.average())
+        val atr = c.takeLast(14).map { it.high - it.low }.average()
+        val typical = c.takeLast(20).map { (it.high + it.low + it.close) / 3.0 }
+        val vwapVol = c.takeLast(20).sumOf { it.volume }
+        val vwap = if (vwapVol > 0.0) c.takeLast(20).sumOf { ((it.high + it.low + it.close) / 3.0) * it.volume } / vwapVol else sma20
+        val lowest = lows.takeLast(14).minOrNull() ?: last.low
+        val highest = highs.takeLast(14).maxOrNull() ?: last.high
+        val stoch = if (highest > lowest) (last.close - lowest) / (highest - lowest) * 100.0 else 50.0
+        val volMean = volumes.takeLast(20).average().coerceAtLeast(1e-12)
+        val volRatio = last.volume / volMean
+        val prevHigh = highs.dropLast(1).takeLast(20).maxOrNull() ?: last.high
+        val prevLow = lows.dropLast(1).takeLast(20).minOrNull() ?: last.low
+        val directionalMoves = c.takeLast(14).zipWithNext().map { (a,b) -> abs((b.high-b.low) - (a.high-a.low)) }
+        val adxProxy = if (atr > 0) (directionalMoves.average() / atr * 100.0).coerceIn(0.0,100.0) else 0.0
+
+        val values = mapOf(
+            IndicatorId.EMA_9 to ema9, IndicatorId.EMA_21 to ema21, IndicatorId.EMA_50 to ema50,
+            IndicatorId.SMA_20 to sma20, IndicatorId.RSI_14 to rsi, IndicatorId.MACD_12_26_9 to macdHist,
+            IndicatorId.BOLLINGER_20_2 to (sma20 + 2 * sd), IndicatorId.ATR_14 to atr,
+            IndicatorId.VWAP to vwap, IndicatorId.STOCHASTIC_14_3 to stoch,
+            IndicatorId.ADX_PROXY_14 to adxProxy, IndicatorId.VOLUME_SMA_20 to volMean,
+            IndicatorId.DONCHIAN_20 to max(prevHigh, prevLow)
+        )
+        val signals = mutableListOf<StrategySignal>()
+        fun add(id: String, family: StrategyFamily, dir: SetupDirection, score: Int, why: String) {
+            signals += StrategySignal(id, family, dir, score.coerceIn(0,100), why)
+        }
+
+        // Trend-following: EMA stack and price location.
+        add("ema_trend", StrategyFamily.TREND_FOLLOWING,
+            when { ema9 > ema21 && ema21 > ema50 && last.close > ema21 -> SetupDirection.LONG
+                   ema9 < ema21 && ema21 < ema50 && last.close < ema21 -> SetupDirection.SHORT
+                   else -> SetupDirection.NEUTRAL },
+            if (ema9 > ema21 && ema21 > ema50 || ema9 < ema21 && ema21 < ema50) 78 else 0,
+            "EMA 9/21/50 alignment and price confirmation")
+        // Momentum: MACD histogram and RSI regime.
+        add("macd_rsi_momentum", StrategyFamily.MOMENTUM,
+            when { macdHist > 0 && rsi in 52.0..72.0 -> SetupDirection.LONG
+                   macdHist < 0 && rsi in 28.0..48.0 -> SetupDirection.SHORT
+                   else -> SetupDirection.NEUTRAL },
+            if (abs(macdHist) > 0 && (rsi in 28.0..48.0 || rsi in 52.0..72.0)) 72 else 0,
+            "MACD histogram with RSI momentum regime")
+        // Mean reversion is only eligible in ranging conditions.
+        val upper = sma20 + 2 * sd
+        val lower = sma20 - 2 * sd
+        add("bollinger_rsi_reversion", StrategyFamily.MEAN_REVERSION,
+            when { regime == MarketRegime.RANGING && last.close < lower && rsi < 35 -> SetupDirection.LONG
+                   regime == MarketRegime.RANGING && last.close > upper && rsi > 65 -> SetupDirection.SHORT
+                   else -> SetupDirection.NEUTRAL },
+            if (regime == MarketRegime.RANGING && (last.close < lower && rsi < 35 || last.close > upper && rsi > 65)) 75 else 0,
+            "Bollinger band extreme and RSI exhaustion; disabled outside ranges")
+        // Breakout: Donchian close beyond prior range with volume confirmation.
+        add("donchian_volume_breakout", StrategyFamily.BREAKOUT,
+            when { last.close > prevHigh && volRatio >= 1.2 -> SetupDirection.LONG
+                   last.close < prevLow && volRatio >= 1.2 -> SetupDirection.SHORT
+                   else -> SetupDirection.NEUTRAL },
+            if (last.close > prevHigh && volRatio >= 1.2 || last.close < prevLow && volRatio >= 1.2) 80 else 0,
+            "20-candle Donchian breakout with volume confirmation")
+        // VWAP: intraday directional bias, not a standalone entry.
+        add("vwap_bias", StrategyFamily.TREND_FOLLOWING,
+            when { last.close > vwap && ema9 > ema21 -> SetupDirection.LONG
+                   last.close < vwap && ema9 < ema21 -> SetupDirection.SHORT
+                   else -> SetupDirection.NEUTRAL },
+            if (last.close > vwap && ema9 > ema21 || last.close < vwap && ema9 < ema21) 65 else 0,
+            "VWAP location confirmed by fast EMA alignment")
+        // Smart-money structure is supplied by the institutional candle engine, retained as a distinct vote.
+        val smc = InstitutionalCandleIntelligence.analyze(c)
+        add("smc_fvg_sweep_bos", StrategyFamily.SMART_MONEY_CONCEPTS, smc.direction, smc.score,
+            smc.reasons.joinToString("; ").ifBlank { "FVG, liquidity sweep and BOS confluence" })
+        val volatilitySafe = atr / last.close * 100.0 <= 2.5
+        add("atr_volatility_guard", StrategyFamily.VOLATILITY_FILTER,
+            if (volatilitySafe) SetupDirection.NEUTRAL else SetupDirection.NEUTRAL,
+            if (volatilitySafe) 100 else 0,
+            if (volatilitySafe) "ATR percentage within standard volatility guard" else "ATR percentage too high; require reduced risk or no entry")
+
+        val eligible = signals.filter { it.score >= 60 && it.direction != SetupDirection.NEUTRAL }
+        val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
+            if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
+        val longScore = eligible.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
+        val shortScore = eligible.filter { it.direction == SetupDirection.SHORT }.sumOf { it.score }
+        val direction = when {
+            longScore >= 120 && longScore > shortScore * 1.25 -> SetupDirection.LONG
+            shortScore >= 120 && shortScore > longScore * 1.25 -> SetupDirection.SHORT
+            else -> SetupDirection.NEUTRAL
+        }
+        val maxScore = max(longScore, shortScore)
+        val confidence = (maxScore / max(1, eligible.size)).coerceIn(0,100)
+        return StrategyLibraryResult(
+            IndicatorSnapshot(values, true), signals, longScore, shortScore, direction, confidence,
+            eligible.map { it.strategyId }, rejected
+        )
+    }
+
+    private fun ema(values: List<Double>, period: Int): Double {
+        if (values.isEmpty()) return 0.0
+        val alpha = 2.0 / (period + 1.0)
+        return values.drop(1).fold(values.first()) { acc, value -> alpha * value + (1 - alpha) * acc }
+    }
+
+    private fun rsi(values: List<Double>, period: Int): Double {
+        if (values.size <= period) return 50.0
+        val changes = values.zipWithNext { a,b -> b-a }.takeLast(period)
+        val gain = changes.filter { it > 0 }.sumOf { it } / period
+        val loss = -changes.filter { it < 0 }.sumOf { it } / period
+        return when { loss == 0.0 && gain == 0.0 -> 50.0; loss == 0.0 -> 100.0; else -> 100.0 - 100.0 / (1.0 + gain/loss) }
+    }
+}
