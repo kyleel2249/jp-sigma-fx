@@ -335,7 +335,8 @@ object AutoTradeController {
         )
         val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime)
         val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
-        if (!strategies5m.indicators.valid || !strategies15m.indicators.valid) {
+        val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
+        if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
             log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
             return
         }
@@ -345,17 +346,19 @@ object AutoTradeController {
             strategies5m.confidence >= 60 && strategies15m.confidence >= 60 &&
             strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
             strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
+            (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction) &&
             strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
-            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
+            strategies1h.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
         if (!strategyAligned) {
             log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
-                "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, SMC=${intelligence5m.direction}. " +
+                "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, 1h strategy=${strategies1h.direction}/${strategies1h.confidence}, SMC=${intelligence5m.direction}. " +
                 "Eligible 5m=${strategies5m.eligibleStrategies.joinToString(",")}; rejected=${strategies5m.rejectedStrategies.joinToString("; ")}. No order was sent.")
             return
         }
         log("[STRATEGY CONSENSUS] ${picked.symbol}: ${strategies5m.eligibleStrategies.joinToString(", ")} " +
             "agree ${strategies5m.direction}; indicators=${strategies5m.indicators.values.size}; " +
-            "5m/15m confidence=${strategies5m.confidence}/${strategies15m.confidence}.")
+            "5m/15m/1h confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
         if (!intelligenceDecision.allowed) {
             log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
                 ". 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
