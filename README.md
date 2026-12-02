@@ -34,8 +34,8 @@ This table states what the repository itself shows. Test results are not recorde
 |---|---|
 | Backend unit tests (`cd backend && npm test`) | Run by the `backend` CI job on every push and pull request |
 | Android compile, unit tests, debug and release APK build | Run by the `android` CI job |
-| Firestore rules | Emulator tests in `firebase/rules-test`, run by the `firestore-rules` CI job |
+| Firestore rules | Emulator tests in `firebase/rules-test`; they run in CI once the `firestore-rules` job from `docs/ci-proposed.yml` is added to the workflow |
 | Live market data from Bybit/Bitget | Implemented; normalisers tested against hand-written fixtures, **not against live endpoints** |
-| Live order placement (Bybit and Bitget) | Implemented with exchange contract checks and explicit leverage; tested with **mocked** exchange responses only, **never against a real exchange**. Needs an explicit Live request, both server flags and the owner allowlist (`LIVE_TRADING_UIDS`) — see `docs/DEPLOYMENT.md` |
+| Live order placement (Bybit and Bitget) | Implemented with exchange contract checks and explicit leverage; tested with **mocked** exchange responses only, **never against a real exchange**. Needs an explicit Live request and both server flags; by default any signed-in user may place Live orders, and `LIVE_TRADING_UIDS` can restrict this — see `docs/DEPLOYMENT.md` |
 | MT5 live execution | **Not implemented** in this repository (the vault can store MT5 credentials only) |
 | Trade screen without a backend URL | Simulated; Demo orders never reach an exchange |
