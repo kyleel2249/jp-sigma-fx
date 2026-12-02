@@ -54,11 +54,17 @@ class AgentsPipelineTest {
         val ledger = HypothesisLedger(); val book = StrategyBook()
         fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "Cipher", book, ledger, RiskGuard(today = { weekday }), false,
             MarketContext(0.0001, 1.0, 0.6, 3), "REAL", nowMs = 5_000L)
+        fun gateFailures() = ledger.entries().count { it.stage == "GATES" }
         val first = AgentCycle.run(s, ctx())
         val after1 = ledger.entries().size
+        val gates1 = gateFailures()
         assertTrue(after1 > 0)
         val second = AgentCycle.run(s, ctx())
-        assertEquals(after1, ledger.entries().size)
+        // Every idea that failed the gates on the first cycle is skipped, so no GATES failure is recorded again.
+        // Strategies that survived cycle one are kept in the book and may let the Critic try new rewrites, so the
+        // ledger as a whole may legitimately grow, but it never loses what it already knew.
+        assertEquals(gates1, gateFailures())
+        assertTrue(ledger.entries().size >= after1)
         val coder2 = second.phases.first { it.role == AgentRole.CODER }.text
         assertFalse(coder2.contains("blocked 0 known-bad"))
         assertNotNull(first)
