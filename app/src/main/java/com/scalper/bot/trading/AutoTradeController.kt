@@ -120,7 +120,7 @@ object AutoTradeController {
         log("[OBJECTIVE] PROFIT-FIRST AGGRESSIVE SCALPING active. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
         log(
             if (AutonomousTradeEngine.isWeekend()) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
-            else "[SCANNER READY] Weekday session active: random 1-pair-at-a-time scalper ready."
+            else "[SCANNER READY] Profit-first ranker active: highest-scoring Bybit/Bitget scalping opportunities."
         )
         restore()
     }
