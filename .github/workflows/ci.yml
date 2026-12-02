@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
       - name: Install Firestore rules test dependencies
         working-directory: firebase/rules-test
         run: npm install --no-audit --no-fund
