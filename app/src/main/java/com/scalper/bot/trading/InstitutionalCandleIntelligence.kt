@@ -130,3 +130,51 @@ object InstitutionalCandleIntelligence {
         false, false, false, false, 0.0, 0.0
     )
 }
+
+
+/** Result of requiring independent timeframe confluence before an automated order can be considered. */
+data class MultiTimeframeDecision(
+    val allowed: Boolean,
+    val direction: SetupDirection,
+    val reasons: List<String>
+)
+
+/**
+ * Fail-closed multi-timeframe gate. Fast and intermediate timeframes must agree; a sufficiently directional
+ * higher-timeframe result may veto but a neutral higher timeframe does not invent a direction.
+ */
+object MultiTimeframeIntelligenceGate {
+    fun evaluate(
+        fiveMinute: IntelligenceResult,
+        fifteenMinute: IntelligenceResult,
+        oneHour: IntelligenceResult,
+        minimumScore: Int
+    ): MultiTimeframeDecision {
+        val reasons = mutableListOf<String>()
+        if (minimumScore !in 1..100) reasons += "Invalid minimum intelligence score"
+        if (fiveMinute.regime == MarketRegime.INSUFFICIENT_DATA ||
+            fifteenMinute.regime == MarketRegime.INSUFFICIENT_DATA) {
+            reasons += "Insufficient 5m or 15m candle history"
+        }
+        if (fiveMinute.direction == SetupDirection.NEUTRAL ||
+            fiveMinute.direction != fifteenMinute.direction) {
+            reasons += "5m and 15m directional signals do not agree"
+        }
+        if (fiveMinute.score < minimumScore || fifteenMinute.score < minimumScore) {
+            reasons += "5m or 15m confluence score is below the required threshold"
+        }
+        if (oneHour.regime != MarketRegime.INSUFFICIENT_DATA &&
+            oneHour.direction != SetupDirection.NEUTRAL &&
+            oneHour.direction != fiveMinute.direction) {
+            reasons += "1h structure contradicts the entry direction"
+        }
+        if (oneHour.regime == MarketRegime.HIGH_VOLATILITY) {
+            reasons += "1h volatility regime requires a separate reduced-risk policy"
+        }
+        return MultiTimeframeDecision(
+            allowed = reasons.isEmpty(),
+            direction = if (reasons.isEmpty()) fiveMinute.direction else SetupDirection.NEUTRAL,
+            reasons = reasons
+        )
+    }
+}
