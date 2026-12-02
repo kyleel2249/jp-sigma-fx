@@ -18,6 +18,7 @@ import com.scalper.bot.ui.screens.AssetsScreen
 import com.scalper.bot.ui.screens.HomeScreen
 import com.scalper.bot.ui.screens.MarketScreen
 import com.scalper.bot.ui.screens.TradeScreen
+import com.scalper.bot.ui.screens.TradingFloor
 import com.scalper.bot.ui.theme.*
 
 class MainActivity : ComponentActivity() {
@@ -37,6 +38,9 @@ fun MainAppScaffold() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeBotSymbol by remember { mutableStateOf("BTCUSDT") }
     var activeBotBroker by remember { mutableStateOf("Bybit") }
+    // Live Floor is pinned above the Trade and Agents tabs. Collapsed on Trade so the order form keeps its room.
+    var floorExpandedTrade by remember { mutableStateOf(false) }
+    var floorExpandedAgents by remember { mutableStateOf(true) }
     val tabs = listOf("Home", "Market", "Trade", "Agents", "Assets")
 
     Scaffold(
@@ -68,22 +72,37 @@ fun MainAppScaffold() {
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding).fillMaxSize().background(BgBlack)) {
-            when (selectedTab) {
-                0 -> HomeScreen(onConnectClick = { selectedTab = 4 })
-                1 -> MarketScreen(
-                    onDeployToBot = { symbol, broker, _ ->
-                        activeBotSymbol = symbol
-                        activeBotBroker = broker
-                        selectedTab = 2
-                    }
+        Column(modifier = Modifier.padding(innerPadding).fillMaxSize().background(BgBlack)) {
+            if (selectedTab == 2 || selectedTab == 3) {
+                TradingFloor(
+                    expanded = if (selectedTab == 2) floorExpandedTrade else floorExpandedAgents,
+                    onToggle = {
+                        if (selectedTab == 2) {
+                            floorExpandedTrade = !floorExpandedTrade
+                        } else {
+                            floorExpandedAgents = !floorExpandedAgents
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
-                2 -> TradeScreen(
-                    initialSymbol = activeBotSymbol,
-                    initialBroker = activeBotBroker
-                )
-                3 -> AgentsScreen()
-                4 -> AssetsScreen(onOpenTradeTab = { selectedTab = 2 })
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().background(BgBlack)) {
+                when (selectedTab) {
+                    0 -> HomeScreen(onConnectClick = { selectedTab = 4 })
+                    1 -> MarketScreen(
+                        onDeployToBot = { symbol, broker, _ ->
+                            activeBotSymbol = symbol
+                            activeBotBroker = broker
+                            selectedTab = 2
+                        }
+                    )
+                    2 -> TradeScreen(
+                        initialSymbol = activeBotSymbol,
+                        initialBroker = activeBotBroker
+                    )
+                    3 -> AgentsScreen()
+                    4 -> AssetsScreen(onOpenTradeTab = { selectedTab = 2 })
+                }
             }
         }
     }

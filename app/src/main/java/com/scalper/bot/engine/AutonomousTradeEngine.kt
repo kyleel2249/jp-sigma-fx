@@ -1,5 +1,6 @@
 package com.scalper.bot.engine
 
+import com.scalper.bot.agents.AgentActivityBus
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.max
@@ -89,7 +90,7 @@ object AutonomousTradeEngine {
             candidate.price * (1.0 - tpFactor)
         }
 
-        return ActiveScalpPosition(
+        val opened = ActiveScalpPosition(
             id = "SCALP-${System.currentTimeMillis()}",
             symbol = candidate.symbol,
             broker = candidate.broker,
@@ -103,5 +104,18 @@ object AutonomousTradeEngine {
             unrealizedPnlUsd = 0.0,
             capitalProtected = state.protectCapitalMode
         )
+        // Tell the Live Floor a real Demo position just opened.
+        AgentActivityBus.positionOpened(
+            id = opened.id,
+            symbol = opened.symbol,
+            broker = opened.broker,
+            side = side,
+            entry = opened.entryPrice,
+            takeProfit = tpPrice,
+            stopLoss = slPrice,
+            capitalUsd = safeCapital,
+            leverage = state.leverage
+        )
+        return opened
     }
 }

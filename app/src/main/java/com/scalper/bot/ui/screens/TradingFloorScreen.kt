@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -166,7 +167,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
     // Frame clock. Slows to ~12 fps when nothing is moving or the panel is collapsed.
     LaunchedEffect(Unit) {
         while (true) {
-            withFrameNanosCompat { t ->
+            withFrameNanos { t ->
                 nowNanos = t
                 pulses.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
                 bursts.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
@@ -182,6 +183,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         played.clear()
         played.addAll(AgentActivityBus.events.takeLast(4))
         var lastPlayedAt = 0L
+        var prevIdx = -1
         delay(150)
         while (true) {
             var pending = AgentActivityBus.events.filter { it.id > lastId }
@@ -201,7 +203,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     activeRole = null
                     coreSymbol = ev.symbol
                     coreColor = FloorNeutral
-                    prevIdxHolder.value = -1
+                    prevIdx = -1
                     if (animate) bursts += FloorBurst(-1, FloorNeutral, now, 700)
                 }
                 FloorEventKind.PHASE -> {
@@ -212,12 +214,12 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                         tints[role] = c
                         activeRole = role
                         activeSince = now
-                        if (animate) pulses += FloorPulse(prevIdxHolder.value, idx, c, now, 650)
+                        if (animate) pulses += FloorPulse(prevIdx, idx, c, now, 650)
                         if (ev.text.contains("ledger", ignoreCase = true) && role != AgentRole.LEDGER) {
                             tints[AgentRole.LEDGER] = FloorDim
                             if (animate) pulses += FloorPulse(idx, AgentRole.LEDGER.ordinal, FloorDim, now, 900)
                         }
-                        prevIdxHolder.value = idx
+                        prevIdx = idx
                     }
                 }
                 FloorEventKind.DECISION -> {
@@ -242,11 +244,11 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     toast = "OPENED ${ev.side ?: ""} ${ev.symbol}" to c
                 }
                 FloorEventKind.POSITION_CLOSED -> {
-                    val pnl = ev.pnlUsd ?: 0.0
-                    val c = if (pnl >= 0.0) BullCyan else BearRed
+                    val closedPnl = ev.pnlUsd ?: 0.0
+                    val c = if (closedPnl >= 0.0) BullCyan else BearRed
                     coreColor = c
                     if (animate) bursts += FloorBurst(-1, c, now, 1200)
-                    toast = String.format(Locale.US, "CLOSED %+.4f USDT", pnl) to c
+                    toast = String.format(Locale.US, "CLOSED %+.4f USDT", closedPnl) to c
                 }
                 FloorEventKind.SKIPPED -> {
                     coreColor = FloorDim
@@ -293,7 +295,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
     }
     val dotColor = if (running || pos != null) BullCyan else TextSecondary
     val coreTitle = (pos?.symbol ?: coreSymbol.ifBlank { "AGENTS" }).take(9)
-    val (coreSub, coreSubColor) = when {
+    val coreSubPair: Pair<String, Color> = when {
         pos != null -> if (pnl != null) {
             String.format(Locale.US, "%+.4f", pnl) to (if (pnl >= 0.0) BullCyan else BearRed)
         } else {
@@ -302,6 +304,8 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         running -> "running" to FloorNeutral
         else -> "standby" to FloorDim
     }
+    val coreSub = coreSubPair.first
+    val coreSubColor = coreSubPair.second
 
     val inf = rememberInfiniteTransition(label = "floorDot")
     val pulseA by inf.animateFloat(
@@ -343,12 +347,13 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     ) {
                         drawFloorStage(
                             nowNanos, measurer, tints, activeRole, activeSince, pulses, bursts,
-                            coreColor, coreTitle.take(9), coreSub.take(11), coreSubColor, animate
+                            coreColor, coreTitle, coreSub.take(11), coreSubColor, animate
                         )
                     }
-                    toast?.let { (msg, c) ->
+                    val t = toast
+                    if (t != null) {
                         Text(
-                            msg, color = c, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            t.first, color = t.second, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.TopEnd)
                         )
                     }
@@ -399,15 +404,6 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         }
     }
 }
-
-/** Mutable holder for the previously lit node so the playback coroutine and its helper share it. */
-private class IntHolder(var value: Int)
-
-private val prevIdxHolder = IntHolder(-1)
-
-/** Thin wrapper so the frame loop reads clearly. */
-private suspend fun <R> withFrameNanosCompat(onFrame: (Long) -> R): R =
-    androidx.compose.runtime.withFrameNanos(onFrame)
 
 @Composable
 private fun FloorGauge(pos: FloorPosition, mark: Double?) {
@@ -508,13 +504,13 @@ private fun DrawScope.drawFloorStage(
         val p = pos[i]
         val tint = tints[role]
         val active = role == activeRole
-        val b = if (animate) 0.5f + 0.5f * sin(ts * 1.6f + i * 0.7f) else 0.5f
-        val r = nodeR + (if (active) 2.dp.toPx() else 0f) + b * 0.8.dp.toPx()
+        val breath = if (animate) 0.5f + 0.5f * sin(ts * 1.6f + i * 0.7f) else 0.5f
+        val r = nodeR + (if (active) 2.dp.toPx() else 0f) + breath * 0.8.dp.toPx()
         if (tint != null || active) {
             val c = tint ?: FloorNeutral
             drawCircle(c.copy(alpha = if (active) 0.28f else 0.14f), radius = r * 2f, center = p)
         }
-        drawCircle(tint?.copy(alpha = 0.92f) ?: FloorIdle.copy(alpha = 0.7f + 0.3f * b), radius = r, center = p)
+        drawCircle(tint?.copy(alpha = 0.92f) ?: FloorIdle.copy(alpha = 0.7f + 0.3f * breath), radius = r, center = p)
         if (active) drawCircle(Color.White, radius = r, center = p, style = Stroke(width = 1.5.dp.toPx()))
         if (active && animate) {
             val ph = ((((now - activeSince) / 1_000_000L) % 900L).toFloat() / 900f).coerceIn(0f, 1f)
