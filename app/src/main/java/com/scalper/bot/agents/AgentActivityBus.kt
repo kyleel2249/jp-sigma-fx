@@ -28,6 +28,7 @@ data class FloorEvent(
             FloorEventKind.POSITION_CLOSED -> "Closed"
             FloorEventKind.SKIPPED -> "Skipped"
             FloorEventKind.PHASE -> "Agent"
+            FloorEventKind.OPERATION -> "Activity"
         }
 }
 
