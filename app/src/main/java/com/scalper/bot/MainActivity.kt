@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,7 +52,7 @@ fun MainAppScaffold() {
                 tabs.forEachIndexed { index, title ->
                     val icon = when (index) {
                         0 -> Icons.Default.Home
-                        1 -> Icons.Default.ShowChart
+                        1 -> Icons.AutoMirrored.Filled.ShowChart
                         2 -> Icons.Default.Bolt
                         3 -> Icons.Default.Psychology
                         else -> Icons.Default.AccountBalanceWallet
