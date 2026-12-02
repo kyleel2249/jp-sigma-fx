@@ -338,29 +338,7 @@ object AutoTradeController {
         val candles1h = MarketRepository.klines(picked.symbol, picked.broker, "1h", 100)
             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
 
-        // Advanced explainable decision-support engines. They never submit orders or override RiskGuard.
-        val orderBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
-        val peerCandles = linkedMapOf<String, List<MarketCandle>>()
-        pool.asSequence().filter { it.symbol != picked.symbol }
-            .distinctBy { it.symbol }.take(2).forEach { peer ->
-                val bars = MarketRepository.klines(peer.symbol, peer.broker, "5m", 120)
-                    .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-                if (bars.isNotEmpty()) peerCandles[peer.symbol] = bars
-            }
-        val portfolioExposure = OrderLedger.all()
-            .filter { it.mode == mode && it.active && it.state == OrderState.CONFIRMED }
-            .map { AdvancedIntelligenceEngines.Exposure(it.symbol, it.side, it.notionalUsd) }
-        val advanced = AdvancedIntelligenceEngines.evaluate(
-            picked.symbol, picked.broker, candles5m, orderBook, peerCandles, portfolioExposure, AdvancedIntelligenceEngines.validateCandles(candles5m)
-        )
-        AgentActivityBus.operation(picked.symbol, "ADVANCED INTELLIGENCE",
-            "Regime=" + (advanced.regime?.regime ?: "unavailable") + "; liquidity=" + (advanced.liquidity?.nearestPool ?: "unavailable") +
-                "; peer links=" + advanced.correlations.size + "; execution=" + (advanced.execution?.method ?: "unavailable") +
-                "; gross portfolio=" + String.format(Locale.US, "%.2f", advanced.portfolio?.grossNotionalUsd ?: 0.0) + " USDT; validation=" +
-                (advanced.validation?.status ?: "unavailable") + ".")
-        advanced.dataWarnings.forEach { warning ->
-            AgentActivityBus.operation(picked.symbol, "DATA QUALITY", warning, decision = CycleDecision.BLOCKED)
-        }
+        // Intel analytics are refreshed independently of trade decisions by IntelligenceRefreshWorker.
 
         val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
         val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
