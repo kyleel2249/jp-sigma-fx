@@ -62,7 +62,7 @@ object AutoTradeController {
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
 
     /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
-    private const val LIVE_ENTRY_COOLDOWN_MS = 30_000L
+    private const val LIVE_ENTRY_COOLDOWN_MS = 10_000L
     private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 60_000L
 
 
@@ -301,7 +301,7 @@ object AutoTradeController {
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
-                candidate.spreadScoreOk && candidate.regimeFavorable && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
+                candidate.spreadScoreOk && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
         }
         val pickedCandidate = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }.take(8).firstOrNull()
         val picked = pickedCandidate?.let { candidate ->
