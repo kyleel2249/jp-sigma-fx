@@ -75,7 +75,10 @@ object StrategyIndicatorLibrary {
         }, 9)
         val macdHist = macd - signalLine
         val sd = sqrt(closes.takeLast(20).map { (it - sma20) * (it - sma20) }.average())
-        val atr = c.takeLast(14).map { it.high - it.low }.average()
+        val trueRanges = c.zipWithNext().map { (previous, current) ->
+            max(current.high - current.low, max(abs(current.high - previous.close), abs(current.low - previous.close)))
+        }
+        val atr = trueRanges.takeLast(14).average()
         val typical = c.takeLast(20).map { (it.high + it.low + it.close) / 3.0 }
         val typicalMean = typical.average()
         val meanDeviation = typical.map { abs(it - typicalMean) }.average().coerceAtLeast(1e-12)
@@ -182,7 +185,7 @@ object StrategyIndicatorLibrary {
             if (volatilitySafe) "ATR percentage within standard volatility guard" else "ATR percentage too high; require reduced risk or no entry")
 
         // Auction/ICT/Wyckoff confluence is a separate vote layer, not an order command.
-        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(c)
+        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles)
         signals += auctionSnapshot.signals
 
         val eligible = signals.filter { it.score >= 60 && it.direction != SetupDirection.NEUTRAL }
