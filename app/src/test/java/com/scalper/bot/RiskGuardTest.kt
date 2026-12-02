@@ -57,6 +57,21 @@ class RiskGuardTest {
         assertEquals(0.0, g.realizedToday(), 0.0)
     }
 
+    @Test fun blocksNonFiniteTakeProfitAndStopLoss() {
+        val g = RiskGuard(today = { weekday })
+        assertFalse(g.evaluate(intent(tp = Double.NaN)).allowed)
+        assertFalse(g.evaluate(intent(tp = Double.POSITIVE_INFINITY)).allowed)
+        assertFalse(g.evaluate(intent(sl = Double.NaN)).allowed)
+        assertFalse(g.evaluate(intent(sl = Double.NEGATIVE_INFINITY)).allowed)
+    }
+
+    @Test fun ignoresNonFiniteRealizedPnl() {
+        val g = RiskGuard(today = { weekday })
+        g.recordRealized(Double.NaN)
+        g.recordRealized(Double.POSITIVE_INFINITY)
+        assertEquals(0.0, g.realizedToday(), 0.0)
+    }
+
     @Test fun rejectsInvalidSide() {
         assertFalse(RiskGuard(today = { weekday }).evaluate(intent(side = "FLAT")).allowed)
     }

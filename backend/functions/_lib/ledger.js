@@ -1,7 +1,7 @@
 // Order ledger on Cloudflare D1 (binding LEDGER_DB). Best-effort audit trail: every function here
 // swallows storage errors so a ledger problem can never block, delay or duplicate an order.
 
-const STATUSES = new Set(['pending', 'simulated', 'accepted', 'rejected', 'failed']);
+const STATUSES = new Set(['pending', 'simulated', 'accepted', 'rejected', 'failed', 'ambiguous']);
 
 export function ledgerBound(env) {
   return Boolean(env && env.LEDGER_DB && typeof env.LEDGER_DB.prepare === 'function');
@@ -11,14 +11,16 @@ export function ledgerBound(env) {
 export async function recordIntent(env, uid, order, requestedMode, now = Date.now()) {
   if (!ledgerBound(env) || !uid || !order) return false;
   try {
-    await env.LEDGER_DB.prepare(
+    const result = await env.LEDGER_DB.prepare(
       `INSERT INTO order_ledger (client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, status, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?11)
        ON CONFLICT(client_order_id) DO UPDATE SET attempts = attempts + 1, updated_at = excluded.updated_at
        WHERE order_ledger.uid = excluded.uid`,
     ).bind(order.clientOrderId, uid, order.exchange, order.symbol, order.side, order.capitalUsd, order.leverage,
       order.tpPercent, order.slPercent, requestedMode || null, now).run();
-    return true;
+    // D1 reports zero changed rows when a clientOrderId is already owned by another UID.
+    // Do not claim that cross-account intent was recorded successfully.
+    return result?.meta?.changes === undefined ? true : result.meta.changes > 0;
   } catch {
     return false;
   }
@@ -44,10 +46,25 @@ export async function recordOutcome(env, uid, clientOrderId, outcome, now = Date
 /** Maps an /api/orders response onto a ledger status. */
 export function outcomeFromResponse(httpStatus, payload) {
   const p = payload && typeof payload === 'object' ? payload : {};
+  const definitelyNotSent = new Set([
+    'live_execution_not_enabled', 'live_not_authorized_for_user',
+    'bybit_credentials_not_configured', 'bitget_credentials_not_configured',
+    'bybit_base_url_not_configured', 'invalid_bybit_base_url', 'untrusted_bybit_base_url',
+    'bybit_positions_unavailable', 'bitget_positions_unavailable', 'portfolio_positions_unavailable',
+    'bybit_ticker_unavailable', 'bitget_ticker_unavailable', 'rate_limited'
+  ]);
+  if (definitelyNotSent.has(p.error) || String(p.error || '').startsWith('bybit_leverage_rejected:') ||
+      String(p.error || '').startsWith('bitget_leverage_rejected:') || httpStatus === 429) {
+    return { status: 'rejected', mode: p.mode, httpStatus, error: p.error || 'rate_limited' };
+  }
+  if (p.error === 'exchange_unreachable' || httpStatus >= 500) {
+    // A generic server/gateway failure does not prove that the exchange did not accept the order.
+    return { status: 'ambiguous', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
+  }
   if (httpStatus >= 200 && httpStatus < 300 && p.ok === true) {
     return { status: p.mode === 'live' ? 'accepted' : 'simulated', mode: p.mode, httpStatus, exchangeOrderId: p.exchangeOrderId };
   }
-  return { status: httpStatus >= 500 ? 'failed' : 'rejected', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
+  return { status: 'rejected', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
 }
 
 /** Newest-first page of one user's orders. `before` is the id of the last row of the previous page. */

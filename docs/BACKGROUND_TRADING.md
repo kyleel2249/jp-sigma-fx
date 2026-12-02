@@ -36,4 +36,4 @@ The service is declared `dataSync|specialUse`. On Android 14+ it starts as `spec
 ## Verification status
 
 - `AutoTradeSnapshotTest` covers the snapshot round trip, corrupt input and config sanitising.
-- The loop, service and screen changes were written against the repository's existing APIs but have **not been compiled or run on a device or emulator**. Run the `android` CI job, then test on a real phone: start Auto in Demo, switch tabs, press Home, lock the screen for 10+ minutes, and confirm log lines and the notification keep updating.
+- The Android unit-test suite and debug/release APK builds passed in GitHub Actions run #119 for commit `c196ae3a7addfad7a36ff64beb2065afd22ca2c9`. This does not prove OEM background execution on a physical device. Still test on a real phone: start Auto in Demo, switch tabs, press Home, lock the screen for 10+ minutes, and confirm log lines and the notification keep updating.

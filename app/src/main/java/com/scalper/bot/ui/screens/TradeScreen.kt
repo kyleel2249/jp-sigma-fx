@@ -467,16 +467,10 @@ fun TradeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable { tpSlEnabled = !tpSlEnabled }
-                        ) {
-                            Checkbox(
-                                checked = tpSlEnabled,
-                                onCheckedChange = { tpSlEnabled = it },
-                                colors = CheckboxDefaults.colors(checkedColor = BullCyan)
-                            )
-                            Text("TP/SL", color = TextPrimary, fontSize = 12.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Shield, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("TP/SL protection required", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
 
                         Row(
@@ -491,6 +485,12 @@ fun TradeScreen(
                             Text("CapGuard", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+
+                    Text(
+                        "Manual orders use these percentages. Auto bots calculate targets from opposing POC, value-area, HVN/LVN and liquidity levels, with ATR-buffered swing stops (minimum 1.5R).",
+                        color = TextSecondary,
+                        fontSize = 10.sp
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(

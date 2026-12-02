@@ -16,7 +16,7 @@ object DirectMarketData {
 
     fun klinesUrl(exchange: String, symbol: String, interval: String, limit: Int): String? {
         if (!isValidSymbol(symbol)) return null
-        val n = limit.coerceIn(1, 500)
+        val n = limit.coerceIn(1, 1000)
         return when (exchange) {
             "bybit" -> bybitIv[interval]?.let { "$BYBIT/v5/market/kline?category=linear&symbol=$symbol&interval=$it&limit=$n" }
             "bitget" -> bitgetIv[interval]?.let { "https://api.bitget.com/api/v2/mix/market/candles?symbol=$symbol&productType=USDT-FUTURES&granularity=$it&limit=$n" }

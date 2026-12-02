@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { limitsFromEnv, validateOrder } from '../functions/_lib/risk.js';
+import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../functions/_lib/risk.js';
 
 const weekday = new Date('2026-12-02T10:00:00Z'); // Wednesday
 const saturday = new Date('2026-12-05T10:00:00Z');
@@ -19,4 +19,39 @@ test('non-object body rejected', () => assert.equal(validateOrder(null, limits, 
 test('env limits override defaults', () => {
   const l = limitsFromEnv({ MAX_CAPITAL_USD: '5' });
   assert.equal(validateOrder(base, l, weekday).ok, false);
+});
+
+
+test('server-side per-order notional ceiling is enforced', () => {
+  const tooLarge = { ...base, capitalUsd: 20, leverage: 20 };
+  assert.equal(validateOrder(tooLarge, limits, weekday).ok, false);
+  assert.ok(validateOrder(tooLarge, limits, weekday).errors.some((e) => e.includes('order notional')));
+});
+
+test('server-side portfolio exposure checks open positions, total and symbol limits', () => {
+  const current = [
+    { symbol: 'BTCUSDT', size: 1, notionalUsd: 300 },
+    { symbol: 'ETHUSDT', size: 1, notionalUsd: 400 },
+  ];
+  const ok = validatePortfolioExposure({ ...base, capitalUsd: 10, leverage: 5 }, current, limits);
+  assert.equal(ok.ok, true);
+  const total = validatePortfolioExposure({ ...base, capitalUsd: 20, leverage: 20 }, current, limits);
+  assert.equal(total.ok, false);
+  assert.ok(total.errors.some((e) => e.includes('total exposure')));
+  const symbol = validatePortfolioExposure({ ...base, capitalUsd: 15, leverage: 20 }, current, limits);
+  assert.ok(symbol.errors.some((e) => e.includes('symbol exposure')));
+});
+
+test('portfolio exposure fails closed when an open position has unknown notional', () => {
+  const result = validatePortfolioExposure(base, [{ symbol: 'BTCUSDT', size: 1, notionalUsd: null }], limits);
+  assert.equal(result.ok, false);
+  assert.ok(result.errors[0].includes('unknown notional'));
+});
+
+test('portfolio exposure blocks when open-position count has reached its cap', () => {
+  const positions = Array.from({ length: limits.maxOpenPositions }, (_, i) => ({
+    symbol: `PAIR${i}USDT`, size: 1, notionalUsd: 10,
+  }));
+  const result = validatePortfolioExposure(base, positions, limits);
+  assert.ok(result.errors.some((e) => e.includes('position count')));
 });

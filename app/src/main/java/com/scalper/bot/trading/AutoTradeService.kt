@@ -102,7 +102,7 @@ class AutoTradeService : Service() {
 
     private fun acquireWakeLock() {
         val pm = getSystemService(POWER_SERVICE) as PowerManager
-        val lock = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "scalperbot:autotrade").also {
+        val lock = wakeLock ?: pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jpsigmafx:autotrade").also {
             it.setReferenceCounted(false)
             wakeLock = it
         }
@@ -162,7 +162,7 @@ class AutoTradeService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, AutoTradeService::class.java).setAction(ACTION_STOP), flags)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Scalper Bot is auto-trading")
+            .setContentTitle("JP SIGMA FX is auto-trading")
             .setContentText(AutoTradeController.statusLine())
             .setStyle(NotificationCompat.BigTextStyle().bigText(AutoTradeController.statusLine()))
             .setOngoing(true)

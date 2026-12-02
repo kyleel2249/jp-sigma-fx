@@ -7,6 +7,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -84,8 +85,8 @@ object AppUpdateManager {
         }
         @Suppress("DEPRECATION")
         val installedInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        val newVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode else archiveInfo.versionCode.toLong()
-        val installedVersion = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installedInfo.longVersionCode else installedInfo.versionCode.toLong()
+        val newVersion = PackageInfoCompat.getLongVersionCode(archiveInfo)
+        val installedVersion = PackageInfoCompat.getLongVersionCode(installedInfo)
         require(newVersion > installedVersion) {
             "This app is already up to date (installed version code $installedVersion)."
         }

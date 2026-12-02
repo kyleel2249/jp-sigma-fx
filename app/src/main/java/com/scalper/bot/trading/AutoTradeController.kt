@@ -318,11 +318,91 @@ object AutoTradeController {
         cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
         if (cycle.decision != CycleDecision.TRADE) return
 
-        val side = cycle.side ?: if (picked.signal in setOf(TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG)) "LONG" else "SHORT"
-        val tp = cycle.intent?.tpPercent ?: cfg.tpPercent
-        val sl = cycle.intent?.slPercent ?: cfg.slPercent
+        // Independent candle-intelligence confirmation is applied after the agent cycle and before any order intent
+        // is constructed. Both 5m and 15m feeds must agree; 1h may be neutral but may not contradict them.
+        val candles5m = MarketRepository.klines(picked.symbol, picked.broker, "5m", 600)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val candles15m = MarketRepository.klines(picked.symbol, picked.broker, "15m", 200)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val candles1h = MarketRepository.klines(picked.symbol, picked.broker, "1h", 100)
+            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
+        val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
+        val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
+        val minScore = if (mode == TradingModeStore.LIVE) 65 else 55
+        val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
+            intelligence5m, intelligence15m, intelligence1h, minScore
+        )
+        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime)
+        val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
+        val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
+        if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
+            log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
+            return
+        }
+        val strategyAligned = strategies5m.direction != SetupDirection.NEUTRAL &&
+            strategies5m.direction == strategies15m.direction &&
+            strategies5m.direction == intelligenceDecision.direction &&
+            strategies5m.confidence >= 60 && strategies15m.confidence >= 60 &&
+            strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
+            strategies5m.signals.any { it.family == StrategyFamily.SMART_MONEY_CONCEPTS && it.direction == strategies5m.direction } &&
+            (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction) &&
+            strategies5m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
+            strategies15m.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 } &&
+            strategies1h.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+        if (!strategyAligned) {
+            log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
+                "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, 1h strategy=${strategies1h.direction}/${strategies1h.confidence}, SMC=${intelligence5m.direction}. " +
+                "Eligible 5m=${strategies5m.eligibleStrategies.joinToString(",")}; rejected=${strategies5m.rejectedStrategies.joinToString("; ")}. No order was sent.")
+            return
+        }
+        log("[STRATEGY CONSENSUS] ${picked.symbol}: ${strategies5m.eligibleStrategies.joinToString(", ")} " +
+            "agree ${strategies5m.direction}; indicators=${strategies5m.indicators.values.size}; " +
+            "5m/15m/1h confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
+        if (!intelligenceDecision.allowed) {
+            log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
+                ". 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
+                "15m=${intelligence15m.direction}/${intelligence15m.score}, 1h=${intelligence1h.direction}/${intelligence1h.score}. " +
+                "No order was sent.")
+            return
+        }
+        val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
+            log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
+            return
+        }
+        log("[INTELLIGENCE APPROVED] ${picked.symbol} ${side} score=${intelligence5m.score}/100; " +
+            "regime=${intelligence5m.regime}; 5m/15m aligned; 1h=${intelligence1h.direction}. " +
+            intelligence5m.reasons.joinToString("; "))
+        // Build executable TP/SL from opposing liquidity and auction levels, not arbitrary fixed percentages.
+        val entryPrice = MarketRepository.lastPrice(picked.symbol, picked.broker)
+        if (entryPrice == null || !entryPrice.isFinite() || entryPrice <= 0.0) {
+            log("[TARGET PLAN BLOCK] ${picked.symbol}: no fresh executable entry price; no order was sent.")
+            return
+        }
+        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles5m)
+        val targetResult = InstitutionalTargetPlanner.plan(
+            candles = candles5m,
+            auction = auctionSnapshot,
+            direction = intelligenceDecision.direction,
+            entryPrice = entryPrice,
+            maxStopLossPercent = 2.0,
+            minRewardToRisk = 1.5
+        )
+        val targetPlan = targetResult.plan
+        if (targetPlan == null) {
+            log("[TARGET PLAN BLOCK] ${picked.symbol}: ${targetResult.reason}. No order was sent.")
+            return
+        }
+        val tp = targetPlan.tpPercent
+        val sl = targetPlan.slPercent
+        val plannedCandidate = picked.copy(price = entryPrice)
+        if (cycle.intent != null && (cycle.intent.tpPercent != tp || cycle.intent.slPercent != sl)) {
+            log("[TARGET PLAN] Agent percentage targets were superseded by structural liquidity/auction levels.")
+        }
+        log("[INSTITUTIONAL TARGET PLAN] ${picked.symbol}: ${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.")
 
-        pickedPair = PickedPair(picked.symbol, picked.broker, picked.price)
+        pickedPair = PickedPair(picked.symbol, picked.broker, entryPrice)
 
         val intent = OrderIntent(
             symbol = picked.symbol,
@@ -379,7 +459,7 @@ object AutoTradeController {
                         currentlySelectedPair = picked.symbol,
                         currentlySelectedBroker = picked.broker
                     )
-                    val opened = AutonomousTradeEngine.openScalpPosition(state, picked, side)
+                    val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate, side)
                     activeTpSl = tp to sl
                     activeStrategyId = cycle.chosen?.spec?.id
                     activeCycle = cycle

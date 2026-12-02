@@ -10,7 +10,7 @@ export async function onRequestGet({ request, env }) {
   const exchange = (p.get('exchange') || '').toLowerCase();
   const symbol = p.get('symbol') || '';
   const interval = p.get('interval') || '1m';
-  const limit = Math.min(Math.max(parseInt(p.get('limit') || '200', 10) || 200, 1), 500);
+  const limit = Math.min(Math.max(parseInt(p.get('limit') || '200', 10) || 200, 1), 1000);
   if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
   if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
   if (!supportedIntervals.includes(interval)) return error(400, `interval must be one of ${supportedIntervals.join(',')}`);

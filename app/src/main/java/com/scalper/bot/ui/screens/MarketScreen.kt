@@ -759,7 +759,6 @@ fun AdvancedQuantCanvas(
                 textAlign = android.graphics.Paint.Align.LEFT
             }
             val label = priceLabel(lastPrice)
-            val labelWidth = livePaint.measureText(label) + 10f
             drawContext.canvas.nativeCanvas.drawRoundRect(
                 plotRight + 3f, liveY - 9f, size.width - 2f, liveY + 9f, 4f, 4f, livePaint.apply { alpha = 255 }
             )
