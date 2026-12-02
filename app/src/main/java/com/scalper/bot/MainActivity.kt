@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.ui.screens.AdvancedIntelligenceScreen
 import com.scalper.bot.ui.screens.AgentsScreen
 import com.scalper.bot.ui.screens.AssetsScreen
 import com.scalper.bot.ui.screens.ExecutionStatusBar
@@ -44,7 +45,7 @@ fun MainAppScaffold() {
     var floorExpandedHome by remember { mutableStateOf(false) }
     var floorExpandedTrade by remember { mutableStateOf(false) }
     var floorExpandedAgents by remember { mutableStateOf(true) }
-    val tabs = listOf("Home", "Market", "Trade", "Agents", "Assets")
+    val tabs = listOf("Home", "Market", "Trade", "Agents", "Assets", "Intel")
 
     Scaffold(
         containerColor = BgBlack,
@@ -56,7 +57,8 @@ fun MainAppScaffold() {
                         1 -> Icons.AutoMirrored.Filled.ShowChart
                         2 -> Icons.Default.Bolt
                         3 -> Icons.Default.Psychology
-                        else -> Icons.Default.AccountBalanceWallet
+                        4 -> Icons.Default.AccountBalanceWallet
+                        else -> Icons.Default.Insights
                     }
                     NavigationBarItem(
                         selected = selectedTab == index,
@@ -107,6 +109,7 @@ fun MainAppScaffold() {
                     )
                     3 -> AgentsScreen()
                     4 -> AssetsScreen(onOpenTradeTab = { selectedTab = 2 })
+                    5 -> AdvancedIntelligenceScreen()
                 }
             }
         }
