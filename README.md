@@ -5,7 +5,7 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 ## Project identity
 
 - Android application ID: `com.scalper.bot`
-- Firebase project ID: `jp-sigma-fx`
+- Intended Firebase project ID: `jp-sigma-fx` (current GitHub Actions configuration resolves to `com-scalper-bot`; the repository variable/secret and `google-services.json` must be reconciled before production deployment)
 - Cloudflare Pages backend project: `jp-bots`
 - Default backend URL: `https://jp-bots.pages.dev`
 - D1 order-audit database: `jp-sigma-fx-ledger`
