@@ -11,7 +11,7 @@ data class RiskLimits(
     val maxSlPercent: Double = 2.5,
     val minRewardToRisk: Double = 1.0,
     val maxDailyLossUsd: Double = Double.POSITIVE_INFINITY, // profit-first policy: no daily drawdown stop by default
-    val blockWeekends: Boolean = true
+    val blockWeekends: Boolean = false
 )
 
 data class OrderIntent(
