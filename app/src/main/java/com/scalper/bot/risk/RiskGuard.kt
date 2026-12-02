@@ -36,6 +36,7 @@ class RiskGuard(
 
     @Synchronized
     fun recordRealized(pnlUsd: Double) {
+        if (!pnlUsd.isFinite()) return
         rollDay()
         realizedTodayUsd += pnlUsd
     }
@@ -56,18 +57,18 @@ class RiskGuard(
         }
         if (intent.side != "LONG" && intent.side != "SHORT") reasons += "Side must be LONG or SHORT."
         if (intent.symbol.isBlank()) reasons += "Symbol is required."
-        if (intent.capitalUsd.isNaN() || intent.capitalUsd < limits.minCapitalUsd) {
+        if (!intent.capitalUsd.isFinite() || intent.capitalUsd < limits.minCapitalUsd) {
             reasons += "Capital must be at least $${limits.minCapitalUsd}."
         }
         if (intent.capitalUsd > limits.maxCapitalUsd) reasons += "Capital exceeds the $${limits.maxCapitalUsd} per-trade cap."
         if (intent.leverage < 1 || intent.leverage > limits.maxLeverage) {
             reasons += "Leverage must be between 1x and ${limits.maxLeverage}x."
         }
-        if (intent.slPercent <= 0.0 || intent.slPercent > limits.maxSlPercent) {
+        if (!intent.slPercent.isFinite() || intent.slPercent <= 0.0 || intent.slPercent > limits.maxSlPercent) {
             reasons += "Stop-loss must be above 0% and at most ${limits.maxSlPercent}%."
         }
-        if (intent.tpPercent <= 0.0) reasons += "Take-profit must be above 0%."
-        if (intent.slPercent > 0.0 && intent.tpPercent / intent.slPercent < limits.minRewardToRisk) {
+        if (!intent.tpPercent.isFinite() || intent.tpPercent <= 0.0) reasons += "Take-profit must be a finite value above 0%."
+        if (intent.slPercent.isFinite() && intent.slPercent > 0.0 && intent.tpPercent.isFinite() && intent.tpPercent > 0.0 && intent.tpPercent / intent.slPercent < limits.minRewardToRisk) {
             reasons += "Reward-to-risk must be at least ${limits.minRewardToRisk}."
         }
         if (realizedTodayUsd <= -limits.maxDailyLossUsd) {
