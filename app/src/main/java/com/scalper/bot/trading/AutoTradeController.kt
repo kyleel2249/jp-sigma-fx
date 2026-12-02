@@ -374,10 +374,35 @@ object AutoTradeController {
         log("[INTELLIGENCE APPROVED] ${picked.symbol} ${side} score=${intelligence5m.score}/100; " +
             "regime=${intelligence5m.regime}; 5m/15m aligned; 1h=${intelligence1h.direction}. " +
             intelligence5m.reasons.joinToString("; "))
-        val tp = cycle.intent?.tpPercent ?: cfg.tpPercent
-        val sl = cycle.intent?.slPercent ?: cfg.slPercent
+        // Build executable TP/SL from opposing liquidity and auction levels, not arbitrary fixed percentages.
+        val entryPrice = MarketRepository.lastPrice(picked.symbol, picked.broker)
+        if (entryPrice == null || !entryPrice.isFinite() || entryPrice <= 0.0) {
+            log("[TARGET PLAN BLOCK] ${picked.symbol}: no fresh executable entry price; no order was sent.")
+            return
+        }
+        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles5m)
+        val targetResult = InstitutionalTargetPlanner.plan(
+            candles = candles5m,
+            auction = auctionSnapshot,
+            direction = intelligenceDecision.direction,
+            entryPrice = entryPrice,
+            maxStopLossPercent = 2.0,
+            minRewardToRisk = 1.5
+        )
+        val targetPlan = targetResult.plan
+        if (targetPlan == null) {
+            log("[TARGET PLAN BLOCK] ${picked.symbol}: ${targetResult.reason}. No order was sent.")
+            return
+        }
+        val tp = targetPlan.tpPercent
+        val sl = targetPlan.slPercent
+        val plannedCandidate = picked.copy(price = entryPrice)
+        if (cycle.intent != null && (cycle.intent.tpPercent != tp || cycle.intent.slPercent != sl)) {
+            log("[TARGET PLAN] Agent percentage targets were superseded by structural liquidity/auction levels.")
+        }
+        log("[INSTITUTIONAL TARGET PLAN] ${picked.symbol}: ${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.")
 
-        pickedPair = PickedPair(picked.symbol, picked.broker, picked.price)
+        pickedPair = PickedPair(picked.symbol, picked.broker, entryPrice)
 
         val intent = OrderIntent(
             symbol = picked.symbol,
@@ -434,7 +459,7 @@ object AutoTradeController {
                         currentlySelectedPair = picked.symbol,
                         currentlySelectedBroker = picked.broker
                     )
-                    val opened = AutonomousTradeEngine.openScalpPosition(state, picked, side)
+                    val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate, side)
                     activeTpSl = tp to sl
                     activeStrategyId = cycle.chosen?.spec?.id
                     activeCycle = cycle
