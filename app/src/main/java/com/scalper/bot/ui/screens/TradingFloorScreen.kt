@@ -344,7 +344,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                         .background(dotColor)
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("LIVE FLOOR", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("BOT ACTIVITY", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     status, color = dotColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
