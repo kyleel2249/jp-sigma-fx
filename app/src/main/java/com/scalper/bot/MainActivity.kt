@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.ui.screens.AgentsScreen
 import com.scalper.bot.ui.screens.AssetsScreen
+import com.scalper.bot.ui.screens.ExecutionStatusBar
 import com.scalper.bot.ui.screens.HomeScreen
 import com.scalper.bot.ui.screens.MarketScreen
 import com.scalper.bot.ui.screens.TradeScreen
@@ -73,6 +74,8 @@ fun MainAppScaffold() {
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize().background(BgBlack)) {
+            // Backend health, active execution route and any trading suspension, visible on every tab.
+            ExecutionStatusBar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             if (selectedTab == 2 || selectedTab == 3) {
                 TradingFloor(
                     expanded = if (selectedTab == 2) floorExpandedTrade else floorExpandedAgents,

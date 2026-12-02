@@ -9,6 +9,7 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.SecureStore
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
+import com.scalper.bot.trading.ExecutionRouter
 import java.io.File
 
 /** Tiny service locator so existing Compose screens can reach shared services without a DI framework. */
@@ -32,5 +33,7 @@ object AppGraph {
             storeAttached = true
             hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
         }
+        // Backend health monitoring, order ledger, safety gate and the reconcile loop. Idempotent.
+        ExecutionRouter.start(context)
     }
 }

@@ -1,0 +1,390 @@
+package com.scalper.bot.trading
+
+import android.content.Context
+import com.scalper.bot.AppGraph
+import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.BackendConfig
+import com.scalper.bot.data.InstrumentRepository
+import com.scalper.bot.data.MarketParsers
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.OrderResult
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.data.VaultFormat
+import com.scalper.bot.data.VenueCredentials
+import com.scalper.bot.risk.OrderIntent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** How one attempt to send an order through the backend ended. */
+sealed interface BackendAttempt {
+    /** The backend itself answered (accepted or refused). Never fall back after this. */
+    data class Done(val result: OrderResult, val serverFailure: Boolean) : BackendAttempt
+    /** The order provably did not reach the exchange; falling back to the direct route is safe. */
+    data class NotSent(val reason: String, val backendFault: Boolean = true) : BackendAttempt
+    /** The order may have been placed. Falling back could open a second position, so it must be reconciled instead. */
+    data class Ambiguous(val reason: String) : BackendAttempt
+}
+
+/**
+ * Maps a raw backend HTTP answer to a routing decision. Our backend always answers JSON containing "ok"; anything else
+ * (an HTML gateway page, an empty body) is infrastructure failing, not a trading decision.
+ */
+internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
+    val j = try { JSONObject(body) } catch (_: Exception) { null }
+    if (j != null && j.has("ok")) {
+        // The backend could not reach the exchange: the order may or may not have been placed.
+        if (j.optString("error") == "exchange_unreachable") {
+            return BackendAttempt.Ambiguous("The backend could not confirm the exchange response; the order may have been placed.")
+        }
+        val parsed = MarketParsers.parseOrderResult(body)
+        val accepted = code in 200..299 && parsed.accepted
+        return BackendAttempt.Done(parsed.copy(accepted = accepted), serverFailure = !accepted && code >= 500)
+    }
+    return when {
+        code == 401 -> BackendAttempt.Done(OrderResult(false, "none", "The backend rejected the sign-in token. Sign in again.", null), false)
+        code == 504 || code == 524 -> BackendAttempt.Ambiguous("Backend gateway timed out (HTTP $code); the order may have been placed.")
+        code >= 500 || code == 429 -> BackendAttempt.NotSent("Backend unavailable (HTTP $code).")
+        else -> BackendAttempt.Done(OrderResult(false, "none", "Unexpected backend response (HTTP $code).", null), false)
+    }
+}
+
+data class RouteStatus(
+    val lastRoute: String = "none",
+    val lastDetail: String = "No live orders yet",
+    val lastAt: Long? = null,
+    val directReady: Boolean = false,
+    val reconcileAgeMs: Long? = null,
+    val unresolved: Int = 0,
+    val openLive: Int = 0,
+    val directOrders: Int = 0,
+    val unsyncedDirect: Int = 0
+)
+
+/**
+ * Sends live orders through the backend while it is healthy and switches to signed direct Bybit/Bitget execution when it
+ * is not. The same client order id travels on both routes. Every order passes the independent [SafetyGate] and a durable
+ * [OrderLedger] first. A request whose outcome is unknown is never resubmitted; it is reconciled by client order id.
+ * A background loop reconciles positions and orders, re-checks safety and syncs direct trades back after a reconnect.
+ */
+object ExecutionRouter {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val direct = DirectExchange()
+    private val maintenance = Mutex()
+    private val _status = MutableStateFlow(RouteStatus())
+    val status: StateFlow<RouteStatus> = _status.asStateFlow()
+
+    @Volatile private var started = false
+    @Volatile private var lastReconcileAt: Long? = null
+    @Volatile private var lastReconcileTry = 0L
+    @Volatile private var orderFailures = 0
+    @Volatile private var anyDirectReady = false
+    @Volatile private var lastRoute = "none"
+    @Volatile private var lastDetail = "No live orders yet"
+    @Volatile private var lastAt: Long? = null
+
+    fun start(context: Context) {
+        if (started) return
+        started = true
+        val app = context.applicationContext
+        TradingSettings.init(app)
+        OrderLedger.init(app)
+        InstrumentRepository.init(app)
+        SafetyGate.restore()
+        BackendHealthMonitor.attachNetwork(app)
+        BackendHealthMonitor.onReconnect = { scope.launch { tick(full = true) } }
+        BackendHealthMonitor.start(scope)
+        scope.launch {
+            while (isActive) {
+                try { tick(full = false) } catch (e: CancellationException) { throw e } catch (_: Exception) { /* next tick retries */ }
+                delay(10_000L)
+            }
+        }
+    }
+
+    private fun fail(message: String) = OrderResult(false, "none", message, null)
+
+    private fun note(route: String, detail: String) {
+        lastRoute = route; lastDetail = detail.take(160); lastAt = System.currentTimeMillis()
+        publish()
+    }
+
+    private suspend fun credentialsFor(exchange: String): VenueCredentials? =
+        withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials(exchange) }
+
+    private suspend fun directReady(exchange: String): Boolean =
+        TradingSettings.directFallback && withContext(Dispatchers.IO) { AppGraph.secureStore?.has(exchange) == true }
+
+    private fun context(intent: OrderIntent?, backendUsable: Boolean, directReady: Boolean): SafetyContext {
+        val live = OrderLedger.openLive()
+        val now = System.currentTimeMillis()
+        return SafetyContext(
+            intent = intent, mode = TradingModeStore.LIVE, config = TradingSettings.risk,
+            openPositions = live.size, openNotionalUsd = live.sumOf { it.notionalUsd },
+            symbolNotionalUsd = if (intent == null) 0.0 else live.filter { it.symbol == intent.symbol }.sumOf { it.notionalUsd },
+            dataAgeMs = 0L, backendUsable = backendUsable, directReady = directReady,
+            unresolvedOrders = OrderLedger.unresolved().size, unprotectedPositions = live.count { !it.protectionVerified },
+            reconcileAgeMs = lastReconcileAt?.let { now - it }, hasLivePositions = live.isNotEmpty(),
+            consecutiveOrderFailures = orderFailures
+        )
+    }
+
+    private fun resolve(entry: LedgerEntry, state: OrderState, route: String, id: String?, note: String, price: Double?, protectedNow: Boolean = false) =
+        OrderLedger.update(entry.clientOrderId) {
+            it.copy(state = state, route = route, exchangeOrderId = id ?: it.exchangeOrderId, entryPrice = price ?: it.entryPrice, note = note.take(200), protectionVerified = protectedNow)
+        }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Order placement
+    // ---------------------------------------------------------------------------------------------------------------
+
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun executeLive(intent: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
+        val ex = intent.broker.trim().lowercase()
+        if (ex != "bybit" && ex != "bitget") {
+            return fail("${intent.broker} live execution is not available: only Bybit and Bitget can be traded live.")
+        }
+        val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
+        val backendUsable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
+        val verdict = SafetyGate.evaluate(context(intent, backendUsable, directReady(ex)))
+        if (!verdict.allowed) return fail("Blocked by the safety gate: ${verdict.reasons.joinToString("; ")}")
+
+        val entry = when (val begin = OrderLedger.begin(
+            intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
+            TradingModeStore.LIVE, botName, strategyId
+        )) {
+            is BeginResult.Allowed -> begin.entry
+            is BeginResult.Duplicate -> return fail(begin.reason)
+        }
+
+        var backendNote = ""
+        if (backendUsable) {
+            when (val attempt = tryBackend(entry, intent, ex)) {
+                is BackendAttempt.Done -> return finishBackend(entry, attempt, price, ex)
+                is BackendAttempt.Ambiguous -> {
+                    resolve(entry, OrderState.AMBIGUOUS, "backend", null, attempt.reason, price)
+                    BackendHealthMonitor.reportFailure(attempt.reason)
+                    orderFailures++
+                    note("backend", "Outcome unknown: ${attempt.reason}")
+                    return fail("${attempt.reason} The order was NOT resubmitted. It will be reconciled automatically when the backend answers; trading is paused until then.")
+                }
+                is BackendAttempt.NotSent -> {
+                    if (attempt.backendFault) BackendHealthMonitor.reportFailure(attempt.reason)
+                    backendNote = attempt.reason
+                }
+            }
+        } else {
+            backendNote = if (!BackendConfig.isConfigured) "Backend is not configured." else "Backend is offline (${BackendHealthMonitor.health.value.detail})."
+        }
+        return runDirect(entry, intent, ex, price, backendNote)
+    }
+
+    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String): BackendAttempt {
+        val token = AuthRepository.idToken() ?: return BackendAttempt.NotSent("Not signed in to the backend.", backendFault = false)
+        val body = JSONObject().put("clientOrderId", entry.clientOrderId).put("requestedMode", TradingModeStore.LIVE)
+            .put("symbol", intent.symbol).put("exchange", ex).put("side", intent.side)
+            .put("capitalUsd", intent.capitalUsd).put("leverage", intent.leverage).put("tpPercent", intent.tpPercent)
+            .put("slPercent", intent.slPercent).toString()
+        OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
+        return try {
+            val r = ApiClient.postJson("/api/orders", body, token)
+            classifyBackendResponse(r.code, r.body)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (DirectExchange.definitelyNotSent(e)) BackendAttempt.NotSent("Backend unreachable: ${DirectExchange.describe(e)}")
+            else BackendAttempt.Ambiguous("Backend request failed after sending (${DirectExchange.describe(e)}).")
+        }
+    }
+
+    private fun finishBackend(entry: LedgerEntry, a: BackendAttempt.Done, price: Double, ex: String): OrderResult {
+        if (a.result.accepted) {
+            orderFailures = 0
+            resolve(entry, OrderState.CONFIRMED, "backend", a.result.exchangeOrderId, a.result.message, price, protectedNow = true)
+            note("backend", "${VaultFormat.displayName(ex)} ${entry.symbol} ${entry.side} accepted via backend")
+        } else {
+            if (a.serverFailure) orderFailures++
+            resolve(entry, OrderState.REJECTED, "backend", null, a.result.message, null)
+            note("backend", "Rejected: ${a.result.message}")
+        }
+        return a.result
+    }
+
+    private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, backendNote: String): OrderResult {
+        val venue = VaultFormat.displayName(ex)
+        suspend fun reject(msg: String, countFailure: Boolean = false): OrderResult {
+            if (countFailure) orderFailures++
+            resolve(entry, OrderState.REJECTED, "direct-$ex", null, msg, null)
+            note("direct-$ex", msg)
+            return fail(msg)
+        }
+        if (!TradingSettings.directFallback) return reject("$backendNote Direct fallback is switched off, so the order was not sent.")
+        val creds = credentialsFor(ex)
+            ?: return reject("$backendNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
+        val inst = InstrumentRepository.resolve(ex, intent.symbol)
+            ?: return reject("$backendNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
+        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
+        if (!verdict.allowed) return reject("Direct route blocked by the risk guard: ${verdict.reasons.joinToString(" ")}")
+
+        OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "direct-$ex") }
+        val order = DirectOrder(entry.clientOrderId, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent)
+        val out = direct.place(ex, creds, order, inst, price)
+        return when (out.status) {
+            DirectStatus.ACCEPTED -> {
+                orderFailures = 0
+                resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price, protectedNow = true)
+                note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($backendNote)")
+                scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
+                OrderResult(true, "live", "$venue order accepted through the direct route because the backend was unavailable.", out.exchangeOrderId)
+            }
+            DirectStatus.AMBIGUOUS -> {
+                orderFailures++
+                resolve(entry, OrderState.AMBIGUOUS, "direct-$ex", null, out.message, price)
+                note("direct-$ex", out.message)
+                fail("${out.message} The order was NOT resubmitted; trading is paused until it is reconciled.")
+            }
+            DirectStatus.NOT_SENT -> reject("$backendNote ${out.message}", countFailure = true)
+            DirectStatus.REJECTED -> reject(out.message, countFailure = !out.message.startsWith("Capital") && !out.message.startsWith("Order size") && !out.message.startsWith("Notional"))
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Maintenance: reconcile, sync, safety
+    // ---------------------------------------------------------------------------------------------------------------
+
+    private suspend fun tick(full: Boolean) = maintenance.withLock {
+        val now = System.currentTimeMillis()
+        if (full || now - lastReconcileTry >= 30_000L) {
+            lastReconcileTry = now
+            reconcile()
+            syncDirectOrders()
+        }
+        anyDirectReady = directReady("bybit") || directReady("bitget")
+        val usable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
+        SafetyGate.evaluate(context(null, usable, anyDirectReady))
+        publish()
+    }
+
+    private fun publish() {
+        val live = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE }
+        _status.value = RouteStatus(
+            lastRoute, lastDetail, lastAt, anyDirectReady, lastReconcileAt?.let { System.currentTimeMillis() - it },
+            live.count { it.unresolved }, live.count { it.state == OrderState.CONFIRMED },
+            live.count { it.route.startsWith("direct") && it.active }, OrderLedger.unsynced().size
+        )
+    }
+
+    private fun strOrNull(j: JSONObject, key: String): String? = if (j.isNull(key) || !j.has(key)) null else j.optString(key).takeIf { it.isNotEmpty() }
+
+    private suspend fun backendLookup(ex: String, e: LedgerEntry, token: String): OrderLookup = try {
+        val r = ApiClient.get("/api/orders/status?exchange=$ex&symbol=${e.symbol}&clientOrderId=${e.clientOrderId}", token)
+        val j = if (r.code == 200) JSONObject(r.body) else null
+        when {
+            j == null || !j.optBoolean("ok", false) -> OrderLookup.Unknown
+            j.optBoolean("found", false) -> OrderLookup.Found(j.optString("status"), strOrNull(j, "exchangeOrderId"), if (j.isNull("avgPrice")) null else j.optDouble("avgPrice").takeIf { it > 0.0 })
+            else -> OrderLookup.NotFound
+        }
+    } catch (c: CancellationException) { throw c } catch (_: Exception) { OrderLookup.Unknown }
+
+    private suspend fun fetchPositions(ex: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): List<ExchangePosition>? = try {
+        if (isDirect) direct.positions(ex, creds!!)
+        else {
+            val r = ApiClient.get("/api/positions?exchange=$ex", token)
+            if (r.code == 200) ExchangePositions.fromBackend(r.body) else null
+        }
+    } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+
+    /**
+     * Brings the ledger in line with the exchange: resolves orders of unknown outcome by client id, confirms that open
+     * positions still carry exchange-side SL/TP, and closes ledger entries whose position is gone. Each route is checked
+     * against the account that route traded on (backend account vs the device's own keys).
+     */
+    private suspend fun reconcile() {
+        val now = System.currentTimeMillis()
+        // An intent that never left the device (process died between begin and send) cannot have opened anything.
+        OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.state == OrderState.PENDING && it.route == "pending" && now - it.createdAt > 60_000L }
+            .forEach { OrderLedger.update(it.clientOrderId) { e -> e.copy(state = OrderState.REJECTED, note = "Never sent (app restarted before submission)") } }
+
+        val active = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
+        if (active.isEmpty()) { lastReconcileAt = now; return }
+        var allOk = true
+        for ((key, list) in active.groupBy { it.exchange to it.route.startsWith("direct") }) {
+            val (ex, isDirect) = key
+            val creds = if (isDirect) credentialsFor(ex) else null
+            val token = if (!isDirect) AuthRepository.idToken() else null
+            val reachable = if (isDirect) creds != null else (token != null && BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable)
+            if (!reachable) { allOk = false; continue }
+
+            for (e in list.filter { it.unresolved && it.route != "pending" }) {
+                val lookup = if (isDirect) direct.lookupOrder(ex, creds!!, e.symbol, e.clientOrderId) else backendLookup(ex, e, token!!)
+                when (lookup) {
+                    is OrderLookup.Found -> {
+                        val s = lookup.status.lowercase()
+                        if (s.contains("cancel") || s.contains("reject") || s == "deactivated") {
+                            resolve(e, OrderState.REJECTED, e.route, lookup.exchangeOrderId, "Exchange reports $s", null)
+                        } else {
+                            resolve(e, OrderState.CONFIRMED, e.route, lookup.exchangeOrderId, "Confirmed by reconciliation (${lookup.status})", lookup.avgPrice, protectedNow = true)
+                        }
+                    }
+                    OrderLookup.NotFound ->
+                        if (now - e.createdAt > 60_000L) resolve(e, OrderState.REJECTED, e.route, null, "Exchange has no record of this order", null)
+                    OrderLookup.Unknown -> allOk = false
+                }
+            }
+
+            val positions = fetchPositions(ex, isDirect, creds, token)
+            if (positions == null) { allOk = false; continue }
+            for (e in list.mapNotNull { OrderLedger.get(it.clientOrderId) }.filter { it.state == OrderState.CONFIRMED }) {
+                val p = positions.firstOrNull { it.symbol == e.symbol }
+                if (p != null) {
+                    // Give a fresh fill a moment before judging its protection.
+                    val settled = now - e.createdAt > 20_000L
+                    OrderLedger.update(e.clientOrderId) {
+                        it.copy(
+                            protectionVerified = if (settled) p.isProtected else it.protectionVerified,
+                            entryPrice = p.entryPrice.takeIf { px -> px > 0.0 } ?: it.entryPrice,
+                            note = if (settled && !p.isProtected) "Open position has no exchange-side stop-loss or take-profit" else it.note
+                        )
+                    }
+                } else if (now - e.createdAt > 15_000L) {
+                    OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }
+                }
+            }
+        }
+        if (allOk) lastReconcileAt = now
+    }
+
+    /** Reports orders executed directly (while the backend was down) to /api/ledger/sync so the audit trail stays complete. */
+    private suspend fun syncDirectOrders() {
+        val pending = OrderLedger.unsynced()
+        if (pending.isEmpty() || !BackendConfig.isConfigured || !BackendHealthMonitor.health.value.usable) return
+        val token = AuthRepository.idToken() ?: return
+        for (chunk in pending.chunked(50)) {
+            val arr = JSONArray()
+            chunk.forEach { e ->
+                arr.put(JSONObject().put("clientOrderId", e.clientOrderId).put("exchange", e.exchange).put("symbol", e.symbol).put("side", e.side)
+                    .put("capitalUsd", e.capitalUsd).put("leverage", e.leverage).put("tpPercent", e.tpPercent).put("slPercent", e.slPercent)
+                    .put("exchangeOrderId", e.exchangeOrderId ?: JSONObject.NULL).put("route", e.route).put("status", "accepted"))
+            }
+            try {
+                val r = ApiClient.postJson("/api/ledger/sync", JSONObject().put("orders", arr).toString(), token)
+                if (r.code in 200..299 && JSONObject(r.body).optBoolean("ok", false)) {
+                    chunk.forEach { e -> OrderLedger.update(e.clientOrderId) { it.copy(synced = true) } }
+                }
+            } catch (c: CancellationException) { throw c } catch (_: Exception) { /* retried on the next tick */ }
+        }
+    }
+}

@@ -35,6 +35,18 @@ object ApiClient {
             if (bearer != null) header("Authorization", "Bearer $bearer")
         }.post(json.toRequestBody("application/json".toMediaType())).build())
 
+    /**
+     * Absolute-URL request with caller-supplied headers, used for signed direct-exchange calls. GET ignores [body];
+     * every other method sends it as JSON. The exchange signature is computed over the exact [body] string passed here.
+     */
+    suspend fun send(method: String, url: String, headers: Map<String, String> = emptyMap(), body: String? = null): HttpResult {
+        val builder = Request.Builder().url(url)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        if (method.equals("GET", ignoreCase = true)) builder.get()
+        else builder.method(method.uppercase(), (body ?: "").toRequestBody("application/json".toMediaType()))
+        return execute(builder.build())
+    }
+
     private suspend fun execute(request: Request): HttpResult = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
