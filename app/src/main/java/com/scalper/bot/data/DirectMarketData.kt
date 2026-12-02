@@ -1,0 +1,104 @@
+package com.scalper.bot.data
+
+import org.json.JSONObject
+
+/**
+ * Public, unauthenticated Bybit v5 / Bitget v2 market endpoints, used when the backend is unconfigured or unreachable so
+ * that Demo and Live screens still read live prices. No keys are sent. Parsers are pure and unit tested on fixtures.
+ */
+object DirectMarketData {
+    private const val BYBIT = "https://api.bybit.com"
+    private val bybitIv = mapOf("1m" to "1", "3m" to "3", "5m" to "5", "15m" to "15", "30m" to "30", "1h" to "60", "4h" to "240", "1d" to "D")
+    private val bitgetIv = mapOf("1m" to "1m", "3m" to "3m", "5m" to "5m", "15m" to "15m", "30m" to "30m", "1h" to "1H", "4h" to "4H", "1d" to "1D")
+    private val symbolRe = Regex("^[A-Z0-9]{3,20}$")
+
+    fun isValidSymbol(s: String) = symbolRe.matches(s)
+
+    fun klinesUrl(exchange: String, symbol: String, interval: String, limit: Int): String? {
+        if (!isValidSymbol(symbol)) return null
+        val n = limit.coerceIn(1, 500)
+        return when (exchange) {
+            "bybit" -> bybitIv[interval]?.let { "$BYBIT/v5/market/kline?category=linear&symbol=$symbol&interval=$it&limit=$n" }
+            "bitget" -> bitgetIv[interval]?.let { "https://api.bitget.com/api/v2/mix/market/candles?symbol=$symbol&productType=USDT-FUTURES&granularity=$it&limit=$n" }
+            else -> null
+        }
+    }
+
+    fun tickersUrl(exchange: String): String? = when (exchange) {
+        "bybit" -> "$BYBIT/v5/market/tickers?category=linear"
+        "bitget" -> "https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES"
+        else -> null
+    }
+
+    fun orderBookUrl(exchange: String, symbol: String, limit: Int): String? {
+        if (!isValidSymbol(symbol)) return null
+        val n = limit.coerceIn(1, 50)
+        return when (exchange) {
+            "bybit" -> "$BYBIT/v5/market/orderbook?category=linear&symbol=$symbol&limit=$n"
+            "bitget" -> "https://api.bitget.com/api/v2/mix/market/merge-depth?symbol=$symbol&productType=USDT-FUTURES&limit=$n"
+            else -> null
+        }
+    }
+
+    private fun d(v: Any?): Double? = v?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+    fun parseKlines(exchange: String, body: String): List<Kline> {
+        val root = JSONObject(body)
+        val rows = when (exchange) {
+            "bybit" -> if (root.optInt("retCode", -1) == 0) root.optJSONObject("result")?.optJSONArray("list") else null
+            "bitget" -> if (root.optString("code") == "00000") root.optJSONArray("data") else null
+            else -> null
+        } ?: return emptyList()
+        val out = ArrayList<Kline>(rows.length())
+        for (i in 0 until rows.length()) {
+            val r = rows.optJSONArray(i) ?: continue
+            val t = d(r.opt(0)); val o = d(r.opt(1)); val h = d(r.opt(2)); val l = d(r.opt(3)); val c = d(r.opt(4)); val v = d(r.opt(5))
+            if (t != null && o != null && h != null && l != null && c != null && v != null) out += Kline(t.toLong(), o, h, l, c, v)
+        }
+        return out.sortedBy { it.t } // Bybit returns newest first
+    }
+
+    fun parseTickers(exchange: String, body: String): List<Ticker> {
+        val root = JSONObject(body)
+        val rows = when (exchange) {
+            "bybit" -> if (root.optInt("retCode", -1) == 0) root.optJSONObject("result")?.optJSONArray("list") else null
+            "bitget" -> if (root.optString("code") == "00000") root.optJSONArray("data") else null
+            else -> null
+        } ?: return emptyList()
+        val out = ArrayList<Ticker>(rows.length())
+        for (i in 0 until rows.length()) {
+            val o = rows.optJSONObject(i) ?: continue
+            val symbol = o.optString("symbol")
+            if (symbol.isEmpty()) continue
+            val last = d(if (exchange == "bybit") o.opt("lastPrice") else o.opt("lastPr")) ?: continue
+            val chg = d(if (exchange == "bybit") o.opt("price24hPcnt") else o.opt("change24h"))?.times(100.0)
+            out += Ticker(symbol, last, chg, d(o.opt("fundingRate")))
+        }
+        return out
+    }
+
+    fun parseOrderBook(exchange: String, body: String): OrderBook? {
+        val root = JSONObject(body)
+        var bidsArr: org.json.JSONArray? = null
+        var asksArr: org.json.JSONArray? = null
+        if (exchange == "bybit" && root.optInt("retCode", -1) == 0) {
+            val res = root.optJSONObject("result")
+            bidsArr = res?.optJSONArray("b"); asksArr = res?.optJSONArray("a")
+        } else if (exchange == "bitget" && root.optString("code") == "00000") {
+            val data = root.optJSONObject("data")
+            bidsArr = data?.optJSONArray("bids"); asksArr = data?.optJSONArray("asks")
+        }
+        fun levels(arr: org.json.JSONArray?): List<BookEntry> {
+            if (arr == null) return emptyList()
+            val out = ArrayList<BookEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val r = arr.optJSONArray(i) ?: continue
+                val p = d(r.opt(0)); val q = d(r.opt(1))
+                if (p != null && q != null && p > 0.0) out += BookEntry(p, q)
+            }
+            return out
+        }
+        val bids = levels(bidsArr); val asks = levels(asksArr)
+        return if (bids.isEmpty() && asks.isEmpty()) null else OrderBook(bids, asks)
+    }
+}

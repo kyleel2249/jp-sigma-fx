@@ -16,11 +16,36 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.Ticker
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.ui.theme.*
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun HomeScreen(onConnectClick: () -> Unit = {}) {
     var hideBalance by remember { mutableStateOf(false) }
+    var bybit by remember { mutableStateOf<Map<String, Ticker>>(emptyMap()) }
+    var bitget by remember { mutableStateOf<Map<String, Ticker>>(emptyMap()) }
+    var updatedAt by remember { mutableStateOf<Long?>(null) }
+    var feedFailing by remember { mutableStateOf(false) }
+
+    // Live market data: both Demo and Live read the same public feeds (backend first, direct exchange fallback).
+    LaunchedEffect(Unit) {
+        while (true) {
+            val b = MarketRepository.tickers("Bybit")
+            val g = MarketRepository.tickers("Bitget")
+            if (b.isNotEmpty()) bybit = b.associateBy { it.symbol }
+            if (g.isNotEmpty()) bitget = g.associateBy { it.symbol }
+            feedFailing = b.isEmpty() && g.isEmpty()
+            if (!feedFailing) updatedAt = System.currentTimeMillis()
+            delay(4000)
+        }
+    }
+    val isDemo = TradingModeStore.current() == TradingModeStore.DEMO
 
     LazyColumn(
         modifier = Modifier
@@ -46,14 +71,14 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                     ) {
                         Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("XAUUSD / BTCUSDT", color = TextSecondary, fontSize = 13.sp)
+                        Text("Bybit • Bitget perpetuals", color = TextSecondary, fontSize = 13.sp)
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Surface(color = CardDark, shape = RoundedCornerShape(16.dp)) {
                     Text(
-                        "MT5 • Bybit • Bitget",
-                        color = BullCyan,
+                        if (feedFailing) "OFFLINE • retrying" else updatedAt?.let { "LIVE • " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(it)) } ?: "CONNECTING",
+                        color = if (feedFailing) BearRed else BullCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
@@ -70,7 +95,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Total asset value", color = TextSecondary, fontSize = 13.sp)
+                        Text(if (isDemo) "Demo equity" else "Live balance", color = TextSecondary, fontSize = 13.sp)
                         IconButton(onClick = { hideBalance = !hideBalance }, modifier = Modifier.size(24.dp)) {
                             Icon(
                                 if (hideBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -82,7 +107,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = if (hideBalance) "****" else "14,820.50",
+                            text = if (hideBalance) "****" else if (isDemo) String.format(Locale.US, "%,.2f", TradingModeStore.demoBalanceUsd()) else "—",
                             color = TextPrimary,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold
@@ -104,12 +129,12 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TickerCard("BTC", "Perp", "94,357.0", "+1.10%", true, Modifier.weight(1f))
-                    TickerCard("US100", "Index", "21,147.4", "-0.66%", false, Modifier.weight(1f))
+                    LiveTickerCard("BTC", bybit["BTCUSDT"], Modifier.weight(1f))
+                    LiveTickerCard("ETH", bybit["ETHUSDT"], Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TickerCard("EURUSD", "Forex", "1.0842", "+0.27%", true, Modifier.weight(1f))
-                    TickerCard("XAUUSD", "Metal", "2,656.87", "-0.10%", false, Modifier.weight(1f))
+                    LiveTickerCard("SOL", bybit["SOLUSDT"], Modifier.weight(1f))
+                    LiveTickerCard("XAU", bybit["XAUTUSDT"] ?: bybit["XAUUSDT"], Modifier.weight(1f))
                 }
             }
         }
@@ -120,13 +145,34 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                WatchlistRow("XAUUSD", "MT5", "2,656.87", "$2,656.87", "+0.45%", true)
-                WatchlistRow("BTCUSDT", "Bybit Perp", "94,357.0", "$94,357.0", "+1.10%", true)
-                WatchlistRow("ETHUSDT", "Bitget Perp", "3,312.40", "$3,312.40", "-0.82%", false)
+                LiveWatchRow("BTCUSDT", "Bybit Perp", bybit["BTCUSDT"])
+                LiveWatchRow("ETHUSDT", "Bitget Perp", bitget["ETHUSDT"])
+                LiveWatchRow("SOLUSDT", "Bybit Perp", bybit["SOLUSDT"])
+                if (feedFailing) Text("No market feed reachable. Check your connection; the app keeps retrying.", color = BearRed, fontSize = 11.sp)
             }
         }
     }
 }
+
+private fun fmtPrice(p: Double): String = when {
+    p >= 1000.0 -> String.format(Locale.US, "%,.2f", p)
+    p >= 1.0 -> String.format(Locale.US, "%.4f", p)
+    else -> String.format(Locale.US, "%.6f", p)
+}
+
+private fun fmtChange(c: Double?): String = c?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—"
+
+@Composable
+private fun LiveTickerCard(label: String, t: Ticker?, modifier: Modifier) =
+    TickerCard(label, "Perp", t?.let { fmtPrice(it.last) } ?: "—", fmtChange(t?.change24hPct), (t?.change24hPct ?: 0.0) >= 0.0, modifier)
+
+@Composable
+private fun LiveWatchRow(pair: String, badge: String, t: Ticker?) =
+    WatchlistRow(
+        pair, badge, t?.let { fmtPrice(it.last) } ?: "—", t?.let { "$" + fmtPrice(it.last) } ?: "—", fmtChange(t?.change24hPct),
+        (t?.change24hPct ?: 0.0) >= 0.0,
+        t?.fundingRate?.let { String.format(Locale.US, "Funding %+.4f%%", it * 100.0) } ?: "Funding —"
+    )
 
 @Composable
 private fun TickerCard(symbol: String, tag: String, price: String, change: String, isPositive: Boolean, modifier: Modifier) {
@@ -153,7 +199,7 @@ private fun TickerCard(symbol: String, tag: String, price: String, change: Strin
 }
 
 @Composable
-private fun WatchlistRow(pair: String, badge: String, price: String, subPrice: String, change: String, isPositive: Boolean) {
+private fun WatchlistRow(pair: String, badge: String, price: String, subPrice: String, change: String, isPositive: Boolean, subLabel: String) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -167,7 +213,7 @@ private fun WatchlistRow(pair: String, badge: String, price: String, subPrice: S
                     Text(badge, color = TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
                 }
             }
-            Text("Vol 233.01K", color = TextSecondary, fontSize = 12.sp)
+            Text(subLabel, color = TextSecondary, fontSize = 12.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(horizontalAlignment = Alignment.End) {

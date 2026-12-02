@@ -27,6 +27,9 @@ object ApiClient {
             if (bearer != null) header("Authorization", "Bearer $bearer")
         }.get().build())
 
+    /** Absolute-URL GET for public, unauthenticated exchange endpoints (no backend, no credentials). */
+    suspend fun getUrl(url: String): HttpResult = execute(Request.Builder().url(url).get().build())
+
     suspend fun postJson(path: String, json: String, bearer: String? = null): HttpResult =
         execute(Request.Builder().url(BackendConfig.baseUrl + path).apply {
             if (bearer != null) header("Authorization", "Bearer $bearer")

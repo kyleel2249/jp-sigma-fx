@@ -28,7 +28,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.data.Kline
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.OrderBook
+import com.scalper.bot.data.Ticker
 import com.scalper.bot.engine.*
+import kotlinx.coroutines.delay
+import java.util.Locale
 import com.scalper.bot.ui.theme.*
 import kotlin.math.max
 import kotlin.math.min
@@ -37,9 +43,9 @@ import kotlin.math.min
 @Composable
 fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> }) {
     val topCategories = listOf("Favorites", "Forex", "Perps", "Indices", "Metals", "Commodities")
-    var selectedCategory by remember { mutableStateOf("Metals") }
-    var selectedAsset by remember { mutableStateOf("XAUUSD") }
-    var selectedBroker by remember { mutableStateOf("MT5") }
+    var selectedCategory by remember { mutableStateOf("Perps") }
+    var selectedAsset by remember { mutableStateOf("BTCUSDT") }
+    var selectedBroker by remember { mutableStateOf("Bybit") }
     var selectedTimeframe by remember { mutableStateOf("1m") }
 
     var activeEngines by remember {
@@ -82,32 +88,78 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     var showStrategySheet by remember { mutableStateOf(false) }
     var selectedCandleIdx by remember { mutableIntStateOf(-1) }
 
-    val intelSnapshot = remember(selectedAsset) {
-        LiquidityIntelSnapshot(
-            orderBookImbalancePct = 24.6f,
-            fundingRatePct = 0.0112f,
-            crossExchangeDelta = "Bybit +64% | Bitget +59%",
-            smtDivergenceStatus = "Bullish SMT (XAU vs XAG)",
-            mtfAlignment = "1m↑ 5m↑ 15m↑ (92%)",
-            sessionBandForecast = "LDN: 3616.5 – 3648.0",
-            correlationScore = 0.88f
-        )
+    var klines by remember { mutableStateOf<List<Kline>>(emptyList()) }
+    var ticker by remember { mutableStateOf<Ticker?>(null) }
+    var book by remember { mutableStateOf<OrderBook?>(null) }
+    var related by remember { mutableStateOf<List<RelatedQuote>>(emptyList()) }
+    var mtf by remember { mutableStateOf("n/a") }
+    var smt by remember { mutableStateOf("SMT: loading") }
+    var corr by remember { mutableStateOf(0f) }
+    var crossDelta by remember { mutableStateOf("n/a") }
+    var feedStatus by remember { mutableStateOf("CONNECTING") }
+    var available by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val feedSupported = selectedBroker.equals("Bybit", true) || selectedBroker.equals("Bitget", true)
+
+    // Fast loop: candles, quote and depth for the selected market (backend first, direct exchange fallback).
+    LaunchedEffect(selectedAsset, selectedBroker, selectedTimeframe) {
+        klines = emptyList(); ticker = null; book = null; selectedCandleIdx = -1
+        if (!feedSupported) { feedStatus = "NO FEED"; return@LaunchedEffect }
+        feedStatus = "CONNECTING"
+        while (true) {
+            val k = MarketRepository.klines(selectedAsset, selectedBroker, selectedTimeframe, 120)
+            val t = MarketRepository.ticker(selectedAsset, selectedBroker)
+            val b = MarketRepository.orderBook(selectedAsset, selectedBroker, 10)
+            if (k.isNotEmpty()) { klines = k; feedStatus = "LIVE" } else if (klines.isEmpty()) feedStatus = "OFFLINE"
+            if (t != null) ticker = t
+            if (b != null) book = b
+            delay(3000)
+        }
     }
 
-    val rawCandles = remember(selectedAsset, selectedTimeframe) {
-        listOf(
-            CandleAnalysis("01:30", 3622.1f, 3625.4f, 3620.8f, 3624.5f, 410f, 3622.0f, 3620.5f, 3622.8f, 3628.0f, 3618.0f, 48.2f, 44f, 0.4f, 1200f, 2.4f, 1.1f),
-            CandleAnalysis("01:31", 3624.5f, 3626.9f, 3623.1f, 3623.8f, 380f, 3622.4f, 3620.8f, 3623.1f, 3628.5f, 3618.5f, 46.5f, 41f, 0.2f, 1180f, 2.5f, 0.9f),
-            CandleAnalysis("01:32", 3623.8f, 3624.2f, 3619.5f, 3620.1f, 590f, 3622.1f, 3620.9f, 3622.6f, 3627.9f, 3618.2f, 34.1f, 28f, -0.5f, 1120f, 2.7f, 1.4f),
-            CandleAnalysis("01:33", 3620.1f, 3621.0f, 3617.4f, 3618.2f, 720f, 3621.5f, 3620.7f, 3621.9f, 3627.0f, 3617.0f, 27.4f, 18f, -0.8f, 1050f, 2.9f, 1.8f),
-            CandleAnalysis("01:34", 3618.2f, 3623.6f, 3618.0f, 3622.9f, 840f, 3621.8f, 3620.9f, 3622.2f, 3627.2f, 3617.1f, 51.0f, 54f, 0.3f, 1190f, 3.1f, 2.1f),
-            CandleAnalysis("01:35", 3622.9f, 3627.8f, 3622.4f, 3626.7f, 910f, 3622.6f, 3621.2f, 3623.0f, 3628.4f, 3617.8f, 61.3f, 71f, 0.9f, 1340f, 3.2f, 2.3f),
-            CandleAnalysis("01:36", 3626.7f, 3630.5f, 3625.9f, 3629.8f, 780f, 3623.8f, 3621.7f, 3624.1f, 3630.8f, 3618.5f, 68.7f, 82f, 1.4f, 1490f, 3.0f, 1.9f),
-            CandleAnalysis("01:37", 3629.8f, 3632.1f, 3628.4f, 3631.4f, 650f, 3625.0f, 3622.3f, 3625.2f, 3632.5f, 3619.2f, 74.2f, 88f, 1.6f, 1580f, 2.9f, 1.6f),
-            CandleAnalysis("01:38", 3631.4f, 3631.8f, 3627.1f, 3627.9f, 520f, 3625.5f, 3622.6f, 3625.6f, 3632.2f, 3619.6f, 56.2f, 60f, 0.8f, 1510f, 2.8f, 1.2f),
-            CandleAnalysis("01:39", 3627.9f, 3629.2f, 3624.8f, 3625.6f, 490f, 3625.6f, 3622.8f, 3625.6f, 3631.8f, 3619.8f, 49.0f, 45f, 0.3f, 1470f, 2.7f, 1.1f),
-            CandleAnalysis("01:40", 3625.6f, 3628.9f, 3625.0f, 3628.4f, 680f, 3626.1f, 3623.1f, 3626.0f, 3632.0f, 3620.1f, 57.4f, 64f, 0.7f, 1590f, 2.8f, 1.5f),
-            CandleAnalysis("01:41", 3628.4f, 3634.2f, 3628.1f, 3633.8f, 960f, 3627.4f, 3623.6f, 3626.9f, 3634.5f, 3620.5f, 69.5f, 81f, 1.5f, 1740f, 3.1f, 2.4f)
+    // Venue symbol list so only markets that really exist on the venue are offered.
+    LaunchedEffect(selectedBroker) {
+        available = if (feedSupported) MarketRepository.tickers(selectedBroker).map { it.symbol }.toSet() else emptySet()
+    }
+
+    // Slow loop: multi-timeframe alignment, SMT divergence, correlation and cross-exchange comparison.
+    LaunchedEffect(selectedAsset, selectedBroker) {
+        if (!feedSupported) { related = emptyList(); mtf = "n/a"; smt = "n/a"; crossDelta = "n/a"; return@LaunchedEffect }
+        val refSymbol = if (selectedAsset == "BTCUSDT") "ETHUSDT" else "BTCUSDT"
+        while (true) {
+            mtf = MarketIntel.mtfAlignment(listOf("1m", "5m", "15m").map { tf ->
+                tf to MarketIntel.trendOf(LiveCandleAnalyzer.analyze(MarketRepository.klines(selectedAsset, selectedBroker, tf, 80)))
+            })
+            val own = MarketRepository.klines(selectedAsset, selectedBroker, "5m", 60)
+            val ref = MarketRepository.klines(refSymbol, selectedBroker, "5m", 60)
+            smt = MarketIntel.smtDivergence(own, ref, selectedAsset, refSymbol)
+            corr = (MarketIntel.returnCorrelation(own, ref) ?: 0.0).toFloat()
+            val onBybit = MarketRepository.ticker(selectedAsset, "Bybit")
+            val onBitget = MarketRepository.ticker(selectedAsset, "Bitget")
+            val refQuote = MarketRepository.ticker(refSymbol, selectedBroker)
+            crossDelta = if (onBybit != null && onBitget != null && onBybit.last > 0.0)
+                String.format(Locale.US, "Bybit %s | Bitget %s (Δ %+.3f%%)", quoteText(onBybit.last), quoteText(onBitget.last), (onBitget.last / onBybit.last - 1.0) * 100.0)
+            else "n/a"
+            related = listOfNotNull(
+                onBybit?.let { RelatedQuote(selectedAsset, "Perp • Bybit (Funding ${fundingText(it.fundingRate)})", "Bybit", it) },
+                onBitget?.let { RelatedQuote(selectedAsset, "Perp • Bitget (Funding ${fundingText(it.fundingRate)})", "Bitget", it) },
+                refQuote?.let { RelatedQuote(refSymbol, "Correlated • $selectedBroker (Corr ${String.format(Locale.US, "%+.2f", corr)})", selectedBroker, it) }
+            )
+            delay(15000)
+        }
+    }
+
+    val rawCandles = remember(klines) { LiveCandleAnalyzer.analyze(klines) }
+
+    val intelSnapshot = remember(ticker, book, mtf, smt, corr, crossDelta, rawCandles) {
+        val last = rawCandles.lastOrNull()
+        LiquidityIntelSnapshot(
+            orderBookImbalancePct = (book?.imbalancePct() ?: 0.0).toFloat(),
+            fundingRatePct = ((ticker?.fundingRate ?: 0.0) * 100.0).toFloat(),
+            crossExchangeDelta = crossDelta,
+            smtDivergenceStatus = smt,
+            mtfAlignment = mtf,
+            sessionBandForecast = last?.let { String.format(Locale.US, "ATR band: %.2f – %.2f", it.close - it.atr * 2.2f, it.close + it.atr * 2.2f) } ?: "n/a",
+            correlationScore = corr
         )
     }
 
@@ -116,7 +168,9 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     }
 
     val candles = engineOutput.analyzedCandles
-    val activeCandle = if (selectedCandleIdx in candles.indices) candles[selectedCandleIdx] else candles.last()
+    val hasCandles = candles.isNotEmpty()
+    val activeCandle = if (selectedCandleIdx in candles.indices) candles[selectedCandleIdx] else (candles.lastOrNull() ?: EMPTY_CANDLE)
+    val headlinePrice: Double? = ticker?.last ?: if (hasCandles) activeCandle.close.toDouble() else null
 
     LazyColumn(
         modifier = Modifier
@@ -190,6 +244,25 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         }
 
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf("Bybit", "Bitget").forEach { b ->
+                    ChartChip(b, selectedBroker == b, BullCyan) { selectedBroker = b }
+                }
+            }
+        }
+        item {
+            val symbols = categorySymbols(selectedCategory).filter { available.isEmpty() || it in available }
+            if (symbols.isEmpty()) {
+                Text("No public feed for $selectedCategory here — it needs the MT5 bridge. Pick Perps or Metals for live data.", color = TextSecondary, fontSize = 11.sp)
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(symbols) { sym ->
+                        ChartChip(sym, selectedAsset == sym, BullCyan) { selectedAsset = sym }
+                    }
+                }
+            }
+        }
+        item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(EngineSuite.entries) { engine ->
                     val isActive = engine in activeEngines
@@ -221,14 +294,15 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                             Text("MTF: ${intelSnapshot.mtfAlignment}", color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            IntelMetric("OB Imbalance", "+${intelSnapshot.orderBookImbalancePct}%", true)
-                            IntelMetric("Funding", "${intelSnapshot.fundingRatePct}%", true)
-                            IntelMetric("RVOL / ATR", "${activeCandle.rvol}x / ${activeCandle.atr}", true)
+                            IntelMetric("OB Imbalance", String.format(Locale.US, "%+.1f%%", intelSnapshot.orderBookImbalancePct), intelSnapshot.orderBookImbalancePct >= 0f)
+                            IntelMetric("Funding", String.format(Locale.US, "%+.4f%%", intelSnapshot.fundingRatePct), true)
+                            IntelMetric("RVOL / ATR", if (hasCandles) String.format(Locale.US, "%.2fx / %.2f", activeCandle.rvol, activeCandle.atr) else "—", true)
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(intelSnapshot.smtDivergenceStatus, color = TextSecondary, fontSize = 10.sp)
+                            Text(intelSnapshot.smtDivergenceStatus, color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text(intelSnapshot.sessionBandForecast, color = TextSecondary, fontSize = 10.sp)
                         }
+                        Text("X-Exch: ${intelSnapshot.crossExchangeDelta} • Corr ${String.format(Locale.US, "%+.2f", intelSnapshot.correlationScore)}", color = TextSecondary, fontSize = 10.sp)
                     }
                 }
             }
@@ -248,7 +322,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                                 Spacer(Modifier.width(6.dp))
                                 Surface(color = SurfacePill, shape = RoundedCornerShape(4.dp)) {
                                     Text(
-                                        "Score ${activeCandle.confidenceScore}%",
+                                        if (hasCandles) "Score ${activeCandle.confidenceScore}%" else feedStatus,
                                         color = BullCyan,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -257,19 +331,24 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                                 }
                             }
                             Text(
-                                "O:${activeCandle.open} H:${activeCandle.high} L:${activeCandle.low} C:${activeCandle.close}",
+                                if (hasCandles) String.format(Locale.US, "O:%.2f H:%.2f L:%.2f C:%.2f • %s", activeCandle.open, activeCandle.high, activeCandle.low, activeCandle.close, feedStatus)
+                                else when (feedStatus) {
+                                    "NO FEED" -> "No public market feed for $selectedBroker (needs the MT5 bridge)"
+                                    "OFFLINE" -> "Live feed unreachable, retrying every 3s"
+                                    else -> "Connecting to live market data…"
+                                },
                                 color = TextSecondary,
                                 fontSize = 10.sp
                             )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                String.format("%.2f", activeCandle.close),
-                                color = if (activeCandle.close >= activeCandle.open) BullCyan else BearRed,
+                                headlinePrice?.let { quoteText(it) } ?: "—",
+                                color = if (!hasCandles || activeCandle.close >= activeCandle.open) BullCyan else BearRed,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
                             )
-                            Text("VWAP: ${activeCandle.vwap}", color = Color(0xFF3861FB), fontSize = 10.sp)
+                            Text(if (hasCandles) String.format(Locale.US, "VWAP: %.2f", activeCandle.vwap) else "VWAP: —", color = Color(0xFF3861FB), fontSize = 10.sp)
                         }
                     }
 
@@ -281,7 +360,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            listOf("15s", "1m", "5m", "15m").forEach { tf ->
+                            listOf("1m", "3m", "5m", "15m", "1h").forEach { tf ->
                                 ChartChip(tf, selectedTimeframe == tf, TextPrimary) { selectedTimeframe = tf }
                             }
                         }
@@ -339,14 +418,13 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                RelatedRow("XAUT/USDT", "Spot • Bitget (Corr +0.98)", "3,625.15", "-1.07%", false) {
-                    selectedAsset = "XAUT/USDT"; selectedBroker = "Bitget"
+                if (related.isEmpty()) {
+                    Text(if (feedSupported) "Loading cross-exchange quotes…" else "No public feed for $selectedBroker.", color = TextSecondary, fontSize = 11.sp)
                 }
-                RelatedRow("XAUUSDT", "Perp • Bybit (Funding 0.011%)", "3,639.44", "+1.00%", true) {
-                    selectedAsset = "XAUUSDT"; selectedBroker = "Bybit"
-                }
-                RelatedRow("XAUUSD.s", "CFD • MT5 Live", "3,633.80", "+0.61%", true) {
-                    selectedAsset = "XAUUSD.s"; selectedBroker = "MT5"
+                related.forEach { q ->
+                    RelatedRow(q.symbol, q.sub, quoteText(q.ticker.last), q.ticker.change24hPct?.let { String.format(Locale.US, "%+.2f%%", it) } ?: "—", (q.ticker.change24hPct ?: 0.0) >= 0.0) {
+                        selectedAsset = q.symbol; selectedBroker = q.broker
+                    }
                 }
             }
         }
@@ -616,3 +694,22 @@ private fun RelatedRow(symbol: String, sub: String, price: String, chg: String, 
 private fun toggleModule(set: Set<StrategyModule>, mod: StrategyModule): Set<StrategyModule> {
     return if (mod in set) set - mod else set + mod
 }
+
+private data class RelatedQuote(val symbol: String, val sub: String, val broker: String, val ticker: Ticker)
+
+private val EMPTY_CANDLE = CandleAnalysis("--", 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 50f, 50f, 0f, 0f, 0f, 1f)
+
+private fun categorySymbols(category: String): List<String> = when (category) {
+    "Favorites" -> listOf("BTCUSDT", "ETHUSDT", "SOLUSDT")
+    "Perps" -> listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "ADAUSDT", "LINKUSDT")
+    "Metals" -> listOf("XAUTUSDT", "XAUUSDT", "PAXGUSDT")
+    else -> emptyList() // Forex / Indices / Commodities have no public exchange feed without the MT5 bridge
+}
+
+private fun quoteText(p: Double): String = when {
+    p >= 1000.0 -> String.format(Locale.US, "%,.2f", p)
+    p >= 1.0 -> String.format(Locale.US, "%.4f", p)
+    else -> String.format(Locale.US, "%.6f", p)
+}
+
+private fun fundingText(f: Double?): String = f?.let { String.format(Locale.US, "%+.4f%%", it * 100.0) } ?: "n/a"

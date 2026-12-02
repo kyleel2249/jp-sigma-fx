@@ -24,6 +24,8 @@ import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.OrderBook
+import com.scalper.bot.data.Ticker
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.engine.*
 import com.scalper.bot.risk.OrderIntent
@@ -31,6 +33,7 @@ import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -58,7 +61,7 @@ fun TradeScreen(
     var leverage by remember { mutableIntStateOf(20) }
     var sideTab by remember { mutableStateOf("Open") }
     var orderType by remember { mutableStateOf("Limit") }
-    var limitPrice by remember { mutableStateOf("94350.0") }
+    var limitPrice by remember { mutableStateOf("") }
     var tpSlEnabled by remember { mutableStateOf(true) }
     var tpPct by remember { mutableStateOf("0.45") }
     var slPct by remember { mutableStateOf("0.20") }
@@ -126,6 +129,21 @@ fun TradeScreen(
             finally { submittingManual = false }
         }
     }
+    var liveBook by remember { mutableStateOf<OrderBook?>(null) }
+    var liveTicker by remember { mutableStateOf<Ticker?>(null) }
+    // Live quote + depth for the active pair. Demo and Live both read real market data; nothing here is simulated.
+    LaunchedEffect(activePair, activeBroker) {
+        liveBook = null; liveTicker = null
+        while (true) {
+            MarketRepository.ticker(activePair, activeBroker)?.let { t ->
+                liveTicker = t
+                if (limitPrice.isBlank() || orderType == "Market") limitPrice = t.last.toString()
+            }
+            MarketRepository.orderBook(activePair, activeBroker, 5)?.let { liveBook = it }
+            delay(3000)
+        }
+    }
+
     val candidates = remember {
         listOf(
             TradableCandidate("BTCUSDT", "Bybit", "Perp", 94357.0, true, true, TradeSignalType.ALPHA_BUY, 89, "-0.012% / 4h"),
@@ -283,25 +301,17 @@ fun TradeScreen(
         }
     }
 
-    val asks = remember(limitPrice) {
-        val base = limitPrice.toDoubleOrNull() ?: 94357.0
-        listOf(
-            BookLevel(String.format("%.1f", base + 4.0), "9.77K", true),
-            BookLevel(String.format("%.1f", base + 3.0), "2.41K", true),
-            BookLevel(String.format("%.1f", base + 2.0), "1.83K", true),
-            BookLevel(String.format("%.1f", base + 1.0), "4.12K", true),
-            BookLevel(String.format("%.1f", base + 0.5), "1.96K", true)
-        )
+    val asks = remember(liveBook) {
+        liveBook?.asks?.take(5)?.reversed()?.map { BookLevel(bookPriceText(it.price), compactQty(it.qty), true) } ?: emptyList()
     }
-    val bids = remember(limitPrice) {
-        val base = limitPrice.toDoubleOrNull() ?: 94357.0
-        listOf(
-            BookLevel(String.format("%.1f", base - 0.5), "3.98K", false),
-            BookLevel(String.format("%.1f", base - 1.0), "5.47K", false),
-            BookLevel(String.format("%.1f", base - 2.0), "6.42K", false),
-            BookLevel(String.format("%.1f", base - 3.0), "8.36K", false),
-            BookLevel(String.format("%.1f", base - 4.0), "7.63K", false)
-        )
+    val bids = remember(liveBook) {
+        liveBook?.bids?.take(5)?.map { BookLevel(bookPriceText(it.price), compactQty(it.qty), false) } ?: emptyList()
+    }
+    val bidShare = remember(liveBook) {
+        liveBook?.let { b ->
+            val bb = b.bids.take(5).sumOf { it.qty }; val aa = b.asks.take(5).sumOf { it.qty }
+            if (bb + aa > 0.0) (bb / (bb + aa)).toFloat().coerceIn(0.02f, 0.98f) else 0.5f
+        } ?: 0.5f
     }
 
     LazyColumn(
@@ -416,8 +426,11 @@ fun TradeScreen(
                 }
 
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Funding / Countdown", color = TextSecondary, fontSize = 10.sp)
-                    Text("-0.0120% / 02:14:08", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Last / Funding", color = TextSecondary, fontSize = 10.sp)
+                    Text(
+                        (liveTicker?.last?.let { bookPriceText(it) } ?: "—") + " / " + (liveTicker?.fundingRate?.let { String.format(Locale.US, "%+.4f%%", it * 100.0) } ?: "—"),
+                        color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
@@ -685,7 +698,7 @@ fun TradeScreen(
                         }
 
                         Text(
-                            text = limitPrice,
+                            text = liveTicker?.last?.let { bookPriceText(it) } ?: limitPrice.ifBlank { "—" },
                             color = TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -701,12 +714,12 @@ fun TradeScreen(
 
                         Spacer(Modifier.height(4.dp))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("B 64%", color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text("36% S", color = BearRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(String.format(Locale.US, "B %d%%", (bidShare * 100).toInt()), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(String.format(Locale.US, "%d%% S", ((1f - bidShare) * 100).toInt()), color = BearRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(modifier = Modifier.fillMaxWidth().height(4.dp)) {
-                            Box(Modifier.weight(0.64f).fillMaxHeight().background(BullCyan))
-                            Box(Modifier.weight(0.36f).fillMaxHeight().background(BearRed))
+                            Box(Modifier.weight(bidShare).fillMaxHeight().background(BullCyan))
+                            Box(Modifier.weight(1f - bidShare).fillMaxHeight().background(BearRed))
                         }
                     }
                 }
@@ -868,4 +881,16 @@ fun TradeScreen(
             }
         }
     }
+}
+
+private fun bookPriceText(p: Double): String = when {
+    p >= 1000.0 -> String.format(Locale.US, "%,.1f", p)
+    p >= 1.0 -> String.format(Locale.US, "%.4f", p)
+    else -> String.format(Locale.US, "%.6f", p)
+}
+
+private fun compactQty(q: Double): String = when {
+    q >= 1_000_000.0 -> String.format(Locale.US, "%.2fM", q / 1_000_000.0)
+    q >= 1_000.0 -> String.format(Locale.US, "%.2fK", q / 1_000.0)
+    else -> String.format(Locale.US, "%.3f", q)
 }
