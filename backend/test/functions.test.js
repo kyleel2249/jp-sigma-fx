@@ -58,11 +58,13 @@ test('Live is never inferred: it needs an explicit request and both server flags
   assert.equal(off.status, 403);
 });
 
-test('Live is open to any signed-in user unless LIVE_TRADING_UIDS restricts it', () => {
+test('Live requires an explicit UID allowlist or an explicit wildcard opt-in', () => {
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
-  assert.deepEqual(resolveExecution(base, 'live', 'anyone'), { mode: 'live' });
+  const empty = resolveExecution(base, 'live', 'anyone');
+  assert.equal(empty.denied, 'live_not_authorized_for_user');
   assert.deepEqual(resolveExecution({ ...base, LIVE_TRADING_UIDS: '*' }, 'live', 'anyone'), { mode: 'live' });
-  assert.deepEqual(resolveExecution({ ...base, LIVE_TRADING_UIDS: ' ,, ' }, 'live', 'anyone'), { mode: 'live' });
+  const blank = resolveExecution({ ...base, LIVE_TRADING_UIDS: ' ,, ' }, 'live', 'anyone');
+  assert.equal(blank.denied, 'live_not_authorized_for_user');
 
   const restricted = { ...base, LIVE_TRADING_UIDS: 'owner-1, owner-2' };
   assert.deepEqual(liveTradingUids(restricted), ['owner-1', 'owner-2']);
