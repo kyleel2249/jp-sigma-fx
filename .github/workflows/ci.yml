@@ -19,7 +19,7 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -30,11 +30,11 @@ jobs:
   firestore-rules:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
@@ -58,12 +58,12 @@ jobs:
       FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'jp-sigma-fx' }}
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Configure matching Firebase Android client (optional)
         if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
         shell: bash
@@ -191,21 +191,21 @@ jobs:
           mkdir -p build/apk-checksums
           sha256sum app/build/outputs/apk/debug/app-debug.apk "$RELEASE_APK" > build/apk-checksums/SHA256SUMS.txt
       - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: jp-sigma-fx-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload Release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: jp-sigma-fx-release-${{ steps.release-signing.outputs.valid == 'true' && 'production-signed' || 'test-only-debug-signed' }}-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
       - name: Upload APK checksums
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: jp-sigma-fx-apk-checksums
           path: build/apk-checksums/SHA256SUMS.txt
@@ -272,7 +272,7 @@ jobs:
       RECONCILE_INTERVAL_SECONDS: ${{ vars.RECONCILE_INTERVAL_SECONDS }}
       REQUIRE_FRESH_DATA_FOR_TRADING: ${{ vars.REQUIRE_FRESH_DATA_FOR_TRADING }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
