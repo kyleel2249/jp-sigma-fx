@@ -290,11 +290,11 @@ class DirectExchange(
             }
         }
         if (!exchange.equals("bitget", true) || c.extra.isBlank()) return false
-        val path = "/api/v2/mix/position/set-stop-loss"
+        val path = "/api/v2/mix/order/place-tpsl-order"
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", position.symbol)
-            .put("marginCoin", "USDT").put("holdSide", if (long) "long" else "short")
-            .put("stopLoss", stopPrice.toString()).put("stopLossTriggerType", "mark_price")
-            .put("stopLossExecutePrice", "0").toString()
+            .put("marginCoin", "USDT").put("planType", "pos_loss").put("holdSide", if (long) "long" else "short")
+            .put("triggerPrice", stopPrice.toString()).put("triggerType", "mark_price")
+            .put("executePrice", "0").put("clientOid", "trail_" + java.util.UUID.randomUUID().toString().replace("-", "").take(24)).toString()
         return when (val r = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
             is Reply.Got -> json(r.r.body)?.optString("code") == "00000"
             is Reply.Failed -> false
