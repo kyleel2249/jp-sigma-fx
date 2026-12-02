@@ -46,6 +46,77 @@ export async function onRequestGet({ request, env }) {
   }
 }
 
+
+/**
+ * POST /api/positions/trailing-stop : tighten an existing exchange-side stop only.
+ * Requires an authenticated user and a position that already exists on the configured server account.
+ */
+export async function onRequestPost({ request, env }) {
+  const cors = corsHeaders(request, env);
+  if (!rateLimit(`pt:${clientKey(request)}`, 20, 60_000)) return error(429, 'rate_limited');
+  const auth = await requireUser(request, env);
+  if (auth.error) return error(401, auth.error);
+  if (!rateLimit(`ptu:${auth.uid}`, 20, 60_000)) return error(429, 'rate_limited');
+  try {
+    const body = await request.json();
+    const exchange = String(body.exchange || '').toLowerCase();
+    const symbol = String(body.symbol || '');
+    const side = String(body.side || '');
+    const stopLoss = Number(body.stopLoss);
+    if (!['bybit', 'bitget'].includes(exchange) || !/^[A-Z0-9]{3,20}$/.test(symbol) ||
+        !['LONG', 'SHORT'].includes(side) || !(stopLoss > 0) || !Number.isFinite(stopLoss)) {
+      return error(400, 'invalid_trailing_stop_request');
+    }
+    if (exchange === 'bybit') {
+      if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return error(503, 'bybit_credentials_not_configured');
+      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
+      if (!endpoint.ok) return error(503, endpoint.error);
+      const query = `category=linear&symbol=${encodeURIComponent(symbol)}&settleCoin=USDT`;
+      const readHeaders = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: query });
+      const currentRes = await fetch(`${endpoint.base}/v5/position/list?${query}`, { headers: readHeaders });
+      const current = normalizeBybitPositions(await currentRes.json().catch(() => null));
+      const p = current?.find(x => x.symbol === symbol && x.side === side);
+      if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
+      const improves = side === 'LONG' ? stopLoss > (p.stopLoss || 0) && stopLoss < (p.markPrice || Infinity)
+        : stopLoss < (p.stopLoss || Infinity) && stopLoss > (p.markPrice || 0);
+      if (!improves) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
+      const payload = JSON.stringify({ category: 'linear', symbol, tpslMode: 'Full', positionIdx: 0,
+        stopLoss: String(stopLoss), slTriggerBy: 'MarkPrice',
+        takeProfit: p.takeProfit ? String(p.takeProfit) : '' });
+      const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: payload });
+      const res = await fetch(`${endpoint.base}/v5/position/trading-stop`, { method: 'POST', headers, body: payload });
+      const result = await res.json().catch(() => null);
+      if (!res.ok || result?.retCode !== 0) return error(502, 'bybit_trailing_stop_update_failed');
+      return json({ ok: true, exchange, symbol, side, stopLoss }, 200, cors);
+    }
+    if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return error(503, 'bitget_credentials_not_configured');
+    const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+    if (!endpoint.ok) return error(503, endpoint.error);
+    const getPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+    const getHeaders = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
+      passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath: getPath });
+    const currentRes = await fetch(`${endpoint.base}${getPath}`, { headers: getHeaders });
+    const current = normalizeBitgetPositions(await currentRes.json().catch(() => null));
+    const p = current?.find(x => x.symbol === symbol && x.side === side);
+    if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
+    const improves = side === 'LONG' ? stopLoss > (p.stopLoss || 0) && stopLoss < (p.markPrice || Infinity)
+      : stopLoss < (p.stopLoss || Infinity) && stopLoss > (p.markPrice || 0);
+    if (!improves) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
+    const path = '/api/v2/mix/position/set-stop-loss';
+    const payload = JSON.stringify({ productType: 'USDT-FUTURES', symbol, marginCoin: 'USDT',
+      holdSide: side.toLowerCase(), stopLoss: String(stopLoss), stopLossTriggerType: 'mark_price', stopLossExecutePrice: '0' });
+    const headers = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
+      passphrase: env.BITGET_API_PASSPHRASE, method: 'POST', requestPath: path, body: payload });
+    const res = await fetch(`${endpoint.base}${path}`, { method: 'POST', headers, body: payload });
+    const result = await res.json().catch(() => null);
+    if (!res.ok || result?.code !== '00000') return error(502, 'bitget_trailing_stop_update_failed');
+    return json({ ok: true, exchange, symbol, side, stopLoss }, 200, cors);
+  } catch (e) {
+    log('trailing_stop_update_failed', { message: String(e.message || e) });
+    return error(502, 'trailing_stop_update_failed');
+  }
+}
+
 export function onRequestOptions({ request, env }) {
   return new Response(null, { status: 204, headers: corsHeaders(request, env) });
 }
