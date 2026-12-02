@@ -12,7 +12,7 @@ enum class StrategyFamily {
 enum class IndicatorId {
     EMA_9, EMA_21, EMA_50, SMA_20, RSI_14, MACD_12_26_9, BOLLINGER_20_UPPER, BOLLINGER_20_LOWER,
     ATR_14, VWAP, STOCHASTIC_14_3, ADX_PROXY_14, VOLUME_SMA_20, DONCHIAN_20_HIGH, DONCHIAN_20_LOW,
-    CCI_20, OBV_20, ROC_12
+    CCI_20, OBV_20, ROC_12, VOLUME_PROFILE_POC, VOLUME_PROFILE_VAH, VOLUME_PROFILE_VAL, HVN_NEAREST, LVN_NEAREST, PRIOR_DAY_HIGH, PRIOR_DAY_LOW
 }
 
 data class StrategySignal(
@@ -182,7 +182,8 @@ object StrategyIndicatorLibrary {
             if (volatilitySafe) "ATR percentage within standard volatility guard" else "ATR percentage too high; require reduced risk or no entry")
 
         // Auction/ICT/Wyckoff confluence is a separate vote layer, not an order command.
-        signals += AuctionMarketStrategyEngine.evaluate(c).signals
+        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(c)
+        signals += auctionSnapshot.signals
 
         val eligible = signals.filter { it.score >= 60 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
@@ -197,7 +198,15 @@ object StrategyIndicatorLibrary {
         val maxScore = max(longScore, shortScore)
         val confidence = (maxScore / max(1, eligible.size)).coerceIn(0,100)
         return StrategyLibraryResult(
-            IndicatorSnapshot(values, true), signals, longScore, shortScore, direction, confidence,
+            IndicatorSnapshot(values + auctionSnapshot.indicators.mapKeys { (key, _) -> when (key) {
+                AuctionIndicatorId.VOLUME_PROFILE_POC -> IndicatorId.VOLUME_PROFILE_POC
+                AuctionIndicatorId.VOLUME_PROFILE_VAH -> IndicatorId.VOLUME_PROFILE_VAH
+                AuctionIndicatorId.VOLUME_PROFILE_VAL -> IndicatorId.VOLUME_PROFILE_VAL
+                AuctionIndicatorId.HVN_NEAREST -> IndicatorId.HVN_NEAREST
+                AuctionIndicatorId.LVN_NEAREST -> IndicatorId.LVN_NEAREST
+                AuctionIndicatorId.PRIOR_DAY_HIGH -> IndicatorId.PRIOR_DAY_HIGH
+                AuctionIndicatorId.PRIOR_DAY_LOW -> IndicatorId.PRIOR_DAY_LOW
+            } }, true, auctionSnapshot.warnings), signals, longScore, shortScore, direction, confidence,
             eligible.map { it.strategyId }, rejected
         )
     }
