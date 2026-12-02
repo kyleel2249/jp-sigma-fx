@@ -23,9 +23,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install --no-audit --no-fund
       - name: Backend unit tests
         working-directory: backend
         run: npm test
+      - name: Compile Cloudflare Pages Functions without deploying
+        working-directory: backend
+        run: npx wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions
 
   firestore-rules:
     runs-on: ubuntu-latest
