@@ -49,7 +49,7 @@ object InstrumentParsers {
             val tick = d(o.optJSONObject("priceFilter")?.opt("tickSize")) ?: continue
             val lot = o.optJSONObject("lotSizeFilter")
             val step = d(lot?.opt("qtyStep")) ?: continue
-            if (symbol.isEmpty() || o.optString("quote").ifEmpty { "USDT" } != "USDT" || !symbol.endsWith("USDT") || tick <= 0.0 || step <= 0.0) continue
+            if (symbol.isEmpty() || o.optString("quoteCoin") != "USDT" || o.optString("settleCoin") != "USDT" || !symbol.endsWith("USDT") || tick <= 0.0 || step <= 0.0) continue
             out += Instrument(
                 symbol, "bybit", o.optString("baseCoin"), "USDT", tick, step,
                 d(lot?.opt("minOrderQty")) ?: 0.0, d(lot?.opt("maxMktOrderQty")) ?: 0.0, d(lot?.opt("minNotionalValue")) ?: 0.0,
