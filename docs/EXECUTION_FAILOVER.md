@@ -110,3 +110,30 @@ The portfolio risk configuration also now enforces a persisted per-order notiona
 ## MT5 / MetaApi status
 
 These adapters are not yet complete. The MT5 vault currently has login, password and a bridge URL, but the repository has no agreed bridge API contract or implementation. MetaApi needs an account ID and API/access token, plus account-region and symbol-specific volume/contract metadata. These are not currently represented by the vault or backend environment configuration. Until authenticated order submission, idempotent order lookup, open-position retrieval, exchange-side SL/TP verification and close/modify operations are implemented and tested, MT5/MetaApi must not be advertised as live-capable.
+
+
+## Shared strategy and indicator library (bot-wide)
+
+The shared `StrategyIndicatorLibrary` is now supplied to every `AgentsHub` strategy cycle through `CycleContext`, and is also evaluated by the autonomous scan-to-entry controller. The agent-authored/backtested DSL strategies remain active; the library is an independent confluence layer, not a replacement for the StrategyBook, OOS gates, sealed-data Breaker, analyst panel or risk guard.
+
+Indicator snapshot currently includes:
+- EMA 9/21/50 and SMA 20
+- RSI 14 and MACD 12/26/9 histogram
+- Bollinger upper band (20, 2 standard deviations)
+- ATR 14 and VWAP
+- Stochastic 14 and an explicitly labelled ADX proxy
+- Volume SMA 20
+- Donchian 20 upper/lower bounds
+- CCI 20, OBV 20 and ROC 12
+
+Strategy families and votes currently include:
+- EMA trend-following and VWAP directional bias
+- MACD/RSI momentum
+- Bollinger/RSI mean reversion (eligible only in ranging regime)
+- Donchian/volume breakout
+- Smart-money FVG, liquidity sweep and BOS confluence
+- AMD sweep/reclaim/distribution proxy
+- Order-block/structure-break confirmation proxy
+- ATR volatility guard
+
+For automatic entries, the fast, intermediate and higher timeframe strategy results are checked for directional conflict and volatility. The live path still requires the agent-generated strategy to pass its in-sample, out-of-sample, sealed-data 2x-cost Breaker, analyst panel and risk checks. The shared library cannot send an order.
