@@ -67,7 +67,7 @@ object ExchangePositions {
             val p = list.optJSONObject(i) ?: continue
             val size = pos(p.optString("size")) ?: continue
             val side = when (p.optString("side")) { "Buy" -> "LONG"; "Sell" -> "SHORT"; else -> continue }
-            val symbol = p.optString("symbol").ifEmpty { continue }
+            val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
             val mark = pos(p.optString("markPrice")) ?: 0.0
             out += ExchangePosition(
                 symbol, side, size, pos(p.optString("avgPrice")) ?: 0.0,
@@ -87,7 +87,7 @@ object ExchangePositions {
             val p = data.optJSONObject(i) ?: continue
             val size = pos(p.optString("total")) ?: continue
             val side = when (p.optString("holdSide")) { "long" -> "LONG"; "short" -> "SHORT"; else -> continue }
-            val symbol = p.optString("symbol").ifEmpty { continue }
+            val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
             val entry = pos(p.optString("openPriceAvg")) ?: 0.0
             val mark = pos(p.optString("markPrice")) ?: entry
             out += ExchangePosition(symbol, side, size, entry, pos(p.optString("stopLoss")), pos(p.optString("takeProfit")), size * mark)
@@ -103,7 +103,7 @@ object ExchangePositions {
         val out = ArrayList<ExchangePosition>()
         for (i in 0 until arr.length()) {
             val p = arr.optJSONObject(i) ?: continue
-            val symbol = p.optString("symbol").ifEmpty { continue }
+            val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
             val side = p.optString("side").takeIf { it == "LONG" || it == "SHORT" } ?: continue
             fun opt(key: String): Double? = if (p.isNull(key) || !p.has(key)) null else p.optDouble(key).takeIf { it.isFinite() && it > 0.0 }
             out += ExchangePosition(symbol, side, p.optDouble("size", 0.0), p.optDouble("entryPrice", 0.0), opt("stopLoss"), opt("takeProfit"), p.optDouble("notionalUsd", 0.0))
