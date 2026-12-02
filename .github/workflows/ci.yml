@@ -404,7 +404,7 @@ jobs:
           url="${BACKEND_BASE_URL%/}/api/health"
           for attempt in 1 2 3 4 5 6; do
             body="$(curl -fsS --max-time 15 "$url" 2>/dev/null || true)"
-            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true)process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured+" ledger="+j.ledger)}catch{process.exit(1)}})'; then
+            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true||j.authConfigured!==true||j.ledger!=="ready")process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured+" ledger="+j.ledger)}catch{process.exit(1)}})'; then
               exit 0
             fi
             echo "Health check attempt $attempt failed; retrying in 10s"
