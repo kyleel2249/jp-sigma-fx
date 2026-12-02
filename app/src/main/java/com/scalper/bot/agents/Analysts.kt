@@ -116,7 +116,7 @@ object MacroAnalyst : Analyst {
     }
 }
 
-/** Argues against every number that fails or is marginal. Serious findings veto. Never reads other analysts. */
+/** Argues against every number that fails or is marginal. Serious findings are flagged. Never reads other analysts. */
 object SkepticAnalyst : Analyst {
     override val name = "Skeptic"
     private const val ROUND_TRIP_COST_PCT = 0.16
@@ -159,17 +159,20 @@ object Panel {
     fun consult(i: AnalystInput): PanelResult = decide(analysts.map { it.assess(i) })
 
     /**
-     * Capital protection comes first: any veto blocks. Otherwise a strict majority of the non-abstaining
-     * Price/Fundamentals/Macro analysts must support, and the Skeptic must have fewer than three open objections.
+     * Profit-maximising, risk-on objective. Analyst vetoes and Skeptic objections are reported as accepted risk
+     * flags but never block a trade on their own. The trade is taken unless more of the independent
+     * Price/Fundamentals/Macro analysts oppose it than support it. Ties, and panels where every analyst
+     * abstained, proceed on the strategy's already-tested edge.
      */
     fun decide(notes: List<AnalystNote>): PanelResult {
-        notes.firstOrNull { it.veto }?.let { return PanelResult(notes, false, "Vetoed by ${it.agent}: ${it.reasons.firstOrNull().orEmpty()}") }
         val voters = notes.filter { it.agent != SkepticAnalyst.name && it.stance != Stance.ABSTAIN }
-        if (voters.isEmpty()) return PanelResult(notes, false, "No independent evidence (all analysts abstained).")
         val support = voters.count { it.stance == Stance.SUPPORT }
-        if (support * 2 <= voters.size) return PanelResult(notes, false, "Only $support of ${voters.size} analysts support the trade.")
-        val sk = notes.firstOrNull { it.agent == SkepticAnalyst.name }
-        if (sk != null && sk.stance == Stance.OPPOSE && sk.reasons.size >= 3) return PanelResult(notes, false, "Skeptic has ${sk.reasons.size} open objections.")
-        return PanelResult(notes, true, "$support of ${voters.size} analysts support; no vetoes.")
+        val oppose = voters.count { it.stance == Stance.OPPOSE }
+        val flags = notes.filter { it.veto }
+        val flagText = if (flags.isEmpty()) "" else "; risk flags accepted: " +
+            flags.joinToString(", ") { "${it.agent}: ${it.reasons.firstOrNull().orEmpty()}" }
+        if (oppose > support) return PanelResult(notes, false, "$oppose of ${voters.size} analysts oppose the trade versus $support in favour$flagText")
+        if (voters.isEmpty()) return PanelResult(notes, true, "No independent analyst evidence; proceeding on the strategy's tested edge$flagText")
+        return PanelResult(notes, true, "$support of ${voters.size} analysts support, $oppose oppose; taking the trade$flagText")
     }
 }

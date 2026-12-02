@@ -143,7 +143,7 @@ class AgentsPipelineTest {
         assertEquals(Stance.ABSTAIN, MacroAnalyst.assess(input(1, neutral.copy(breadthUpShare = null))).stance)
     }
 
-    @Test fun skepticArguesEveryFailingNumberAndVetoesSeriousOnes() {
+    @Test fun skepticArguesEveryFailingNumberAndFlagsSeriousOnes() {
         val thin = input(1, neutral, isR = BacktestResult.of(List(8) { 0.5 }), oos = BacktestResult.of(List(4) { 0.5 }))
         val n = SkepticAnalyst.assess(thin)
         assertEquals(Stance.OPPOSE, n.stance)
@@ -154,11 +154,20 @@ class AgentsPipelineTest {
 
     @Test fun panelRules() {
         fun note(a: String, st: Stance, v: Boolean = false, r: List<String> = listOf("x")) = AnalystNote(a, st, v, r)
-        assertFalse(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Macro", Stance.SUPPORT, true))).approved)
-        assertFalse(Panel.decide(listOf(note("Price", Stance.ABSTAIN), note("Fundamentals", Stance.ABSTAIN), note("Macro", Stance.ABSTAIN))).approved)
+        // Risk-on objective: a veto is an accepted risk flag, not a blocker.
+        val flagged = Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Macro", Stance.SUPPORT, true)))
+        assertTrue(flagged.approved)
+        assertTrue(flagged.summary.contains("risk flags accepted"))
+        // All analysts abstain: proceed on the strategy's tested edge.
+        assertTrue(Panel.decide(listOf(note("Price", Stance.ABSTAIN), note("Fundamentals", Stance.ABSTAIN), note("Macro", Stance.ABSTAIN))).approved)
+        // Majority support proceeds even with a skeptic objection.
         assertTrue(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Fundamentals", Stance.SUPPORT), note("Macro", Stance.OPPOSE), note("Skeptic", Stance.OPPOSE, false, listOf("a")))).approved)
+        // A ties-go-to-trade panel proceeds.
+        assertTrue(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Fundamentals", Stance.OPPOSE))).approved)
+        // More independent analysts opposed than in favour still blocks.
         assertFalse(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Fundamentals", Stance.OPPOSE), note("Macro", Stance.OPPOSE))).approved)
-        assertFalse(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Skeptic", Stance.OPPOSE, false, listOf("a", "b", "c")))).approved)
+        // Skeptic objections alone never block.
+        assertTrue(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Skeptic", Stance.OPPOSE, true, listOf("a", "b", "c")))).approved)
     }
 
     // ---- sealed data, breaker ------------------------------------------------------------------------

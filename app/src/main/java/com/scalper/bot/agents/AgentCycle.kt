@@ -19,6 +19,7 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.Sma
 import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.strategy.StrategyValidator
+import com.scalper.bot.trading.ProfitFirstScalpingPolicy
 import com.scalper.bot.trading.StrategyLibraryResult
 import com.scalper.bot.trading.SetupDirection
 import kotlin.math.abs
@@ -48,19 +49,24 @@ enum class CycleDecision { TRADE, NO_TRADE, HOLD, BLOCKED }
 
 data class Research(val regime: Regime, val atrPct: Double, val slopePct: Double)
 
+/**
+ * Validation gates for the risk-on, profit-maximising objective. Statistical sufficiency (minimum trade counts) and a
+ * positive net edge are still required so the bots trade real edges rather than noise, but profit-factor, drawdown
+ * and worst-window tolerances are deliberately wide so more profitable ideas reach execution.
+ */
 data class Gates(
     val minTradesInSample: Int = 10,
     val minTradesOutOfSample: Int = 4,
-    val minPfInSample: Double = 1.3,
-    val minPfOutOfSample: Double = 1.15,
-    val maxDrawdownPct: Double = 8.0,
-    val minOosToIsPfRatio: Double = 0.6,
+    val minPfInSample: Double = 1.15,
+    val minPfOutOfSample: Double = 1.05,
+    val maxDrawdownPct: Double = 25.0,
+    val minOosToIsPfRatio: Double = 0.4,
     val inSampleFraction: Double = 0.7,
     /** Share of all candles sealed away for the Breaker. Clamped to 20-30%. */
     val sealedFraction: Double = 0.25,
     val minSealedTrades: Int = 3,
     val minPfSealed: Double = 1.0,
-    val worstWindowMaxLossPct: Double = 2.0
+    val worstWindowMaxLossPct: Double = 6.0
 )
 
 data class Scored(val spec: StrategySpec, val inSample: BacktestResult, val outOfSample: BacktestResult, val score: Double)
@@ -215,7 +221,7 @@ object AgentCycle {
 
         val res = research(s)
         if (res == null || dn < 120) {
-            say(AgentRole.RESEARCHER, "${c.leadAgent}: not enough clean candles for ${c.symbol}; standing aside to protect capital.")
+            say(AgentRole.RESEARCHER, "${c.leadAgent}: not enough clean candles for ${c.symbol}; skipping this cycle until there is data to find an edge.")
             return empty(CycleDecision.NO_TRADE)
         }
         val regime = res.regime.name
@@ -285,7 +291,7 @@ object AgentCycle {
         val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
         val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs)
         if (tradable.isEmpty()) {
-            say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (capital preserved).")
+            say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base
         }
         val live = tradable.firstOrNull { CompiledStrategy(it.spec, s).signalAt(s.size - 2) != 0 }
@@ -299,14 +305,16 @@ object AgentCycle {
         if (sharedLibrary != null) {
             val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
             val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+            // Risk-on objective: the volatility guard is informational; direction, valid data and the profit-first confidence floor decide.
             if (!sharedLibrary.indicators.valid || sharedLibrary.direction != expected ||
-                sharedLibrary.confidence < 60 || !volatilityApproved) {
-                say(AgentRole.TRADER, "Shared strategy/indicator library veto: direction=${sharedLibrary.direction}, " +
-                    "confidence=${sharedLibrary.confidence}, valid=${sharedLibrary.indicators.valid}, " +
-                    "volatilityApproved=$volatilityApproved. Agent strategy ${live.spec.id} is not eligible.")
+                sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE) {
+                say(AgentRole.TRADER, "Shared strategy/indicator library disagrees: direction=${sharedLibrary.direction}, " +
+                    "confidence=${sharedLibrary.confidence}, valid=${sharedLibrary.indicators.valid}. " +
+                    "Agent strategy ${live.spec.id} is not eligible.")
                 return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
             }
-            say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence}; " +
+            say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence} " +
+                "(volatility guard ${if (volatilityApproved) "clear" else "flagged, risk accepted"}); " +
                 "eligible strategies: ${sharedLibrary.eligibleStrategies.joinToString(", ")}.")
         }
         val verdict = approved.first { it.first.spec.id == live.spec.id }.second
@@ -322,7 +330,7 @@ object AgentCycle {
         val panel = Panel.consult(input)
         panel.notes.forEach { n ->
             val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; else -> AgentRole.SKEPTIC }
-            say(role, "${n.stance}${if (n.veto) " (VETO)" else ""}: ${n.reasons.joinToString("; ")}")
+            say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
         }
         val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict)
         if (!panel.approved) {
