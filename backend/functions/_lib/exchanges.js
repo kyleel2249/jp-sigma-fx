@@ -6,6 +6,10 @@ const BYBIT_INTERVALS = { '1m': '1', '3m': '3', '5m': '5', '15m': '15', '30m': '
 const BITGET_INTERVALS = { '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1D' };
 export const supportedIntervals = Object.keys(BYBIT_INTERVALS);
 
+const validCandle = (c) => c && c.t !== null && c.t > 0 && c.o !== null && c.h !== null && c.l !== null && c.c !== null && c.v !== null &&
+  c.o > 0 && c.h > 0 && c.l > 0 && c.c > 0 && c.v >= 0 &&
+  c.h >= Math.max(c.o, c.c, c.l) && c.l <= Math.min(c.o, c.c, c.h);
+
 const num = (v) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
@@ -34,7 +38,7 @@ export function normalizeBybitTickers(body) {
       fundingRate: num(t.fundingRate),
       volume24h: num(t.volume24h),
     }))
-    .filter((t) => t.symbol && t.last !== null);
+    .filter((t) => t.symbol && t.last !== null && t.last > 0);
 }
 
 export function normalizeBitgetTickers(body) {
@@ -55,7 +59,7 @@ export function normalizeBybitKlines(body) {
   if (!body || body.retCode !== 0 || !body.result || !Array.isArray(body.result.list)) return null;
   return body.result.list
     .map((r) => ({ t: num(r[0]), o: num(r[1]), h: num(r[2]), l: num(r[3]), c: num(r[4]), v: num(r[5]) }))
-    .filter((c) => Object.values(c).every((x) => x !== null))
+    .filter(validCandle)
     .sort((a, b) => a.t - b.t);
 }
 
