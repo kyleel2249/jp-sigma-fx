@@ -44,8 +44,10 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Safety rules carried over unchanged: no new trades on Saturday/Sunday, Live mode places at most one order and then pauses
- * until the user reconciles it in the broker terminal, and prices/PnL are never fabricated when the feed is down.
+ * Live and Demo run the same continuous loop: Live no longer stops after one order or waits for a manual broker
+ * acknowledgement. Safety that stays in place: no new trades on Saturday/Sunday, every Live order still passes the
+ * [SafetyGate], the order ledger (one active order per symbol) and exchange-side TP/SL, and prices/PnL are never
+ * fabricated when the feed is down.
  */
 object AutoTradeController {
     private const val PREFS = "jp_sigma_autotrade"
@@ -54,8 +56,12 @@ object AutoTradeController {
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
 
-    /** After a process kill, Demo auto-trading resumes by itself; Live needs the user to switch it back on. */
-    private const val RESUME_LIVE_AFTER_PROCESS_DEATH = false
+    /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
+    private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
+
+    /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
+    private const val LIVE_ENTRY_COOLDOWN_MS = 30_000L
+    private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 60_000L
 
     private val candidates = listOf(
         TradableCandidate("BTCUSDT", "Bybit", "Perp", 94357.0, true, true, TradeSignalType.ALPHA_BUY, 89, "-0.012% / 4h"),
@@ -84,6 +90,7 @@ object AutoTradeController {
     @Volatile private var activeStrategyId: String? = null
     @Volatile private var activeLeverage: Int? = null
     @Volatile private var activeCycle: CycleReport? = null
+    @Volatile private var liveCooldownUntilMs = 0L
 
     /** Wall-clock time of the last completed loop pass; shown in the notification so a stalled loop is visible. */
     @Volatile var lastTickAtMs: Long = 0L
@@ -108,7 +115,12 @@ object AutoTradeController {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        liveOrderNotice = TradingModeStore.pendingLiveOrder().orEmpty()
+        // Older builds paused Live trading until the user acknowledged an order. That gate is gone, so a leftover flag must not block anything.
+        if (TradingModeStore.pendingLiveOrder() != null) {
+            TradingModeStore.clearPendingLiveOrder()
+            log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
+        }
+        liveOrderNotice = ""
         log("[INIT] Capital floor set to $1.00 minimum with capital-protection guard.")
         log(
             if (AutonomousTradeEngine.isWeekend()) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
@@ -159,6 +171,7 @@ object AutoTradeController {
     private fun begin() {
         consecutiveErrors = 0
         staleLogged = false
+        liveCooldownUntilMs = 0L
         isRunning = true
         persist()
         val ctx = appContext
@@ -215,8 +228,11 @@ object AutoTradeController {
     fun statusLine(): String {
         val mode = TradingModeStore.current().uppercase(Locale.US)
         val p = activePosition
+        val liveOpen = if (TradingModeStore.current() == TradingModeStore.LIVE) OrderLedger.openLive().size else 0
         val base = if (p != null) {
             "$mode • ${p.symbol} ${p.side} ${String.format(Locale.US, "%+.4f", p.unrealizedPnlUsd)} USDT"
+        } else if (liveOpen > 0) {
+            "$mode • $liveOpen open on exchange • scanning markets"
         } else {
             "$mode • scanning markets"
         }
@@ -228,11 +244,6 @@ object AutoTradeController {
 
     private suspend fun runLoop(gen: Int) {
         while (isRunning && gen == generation) {
-            val mode = TradingModeStore.current()
-            if (mode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) {
-                halt("[LIVE SAFETY] Auto trading paused pending broker reconciliation.")
-                return
-            }
             delay(TICK_MS + backoffMs())
             if (!isRunning || gen != generation) return
             try {
@@ -279,7 +290,20 @@ object AutoTradeController {
     }
 
     private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
-        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(candidates)
+        val live = mode == TradingModeStore.LIVE
+        if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
+        // Live can only trade Bybit and Bitget, and the ledger allows one active order per symbol, so offer the scanner
+        // only pairs that can actually be ordered instead of burning cycles on guaranteed rejections.
+        val pool = if (live) {
+            val busy = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.exchange to it.symbol }.toSet()
+            candidates.filter {
+                val ex = it.broker.lowercase(Locale.US)
+                (ex == "bybit" || ex == "bitget") && (ex to it.symbol) !in busy
+            }
+        } else {
+            candidates
+        }
+        val pickedCandidate = AutonomousTradeEngine.scanAndPickRandomPair(pool)
         val picked = pickedCandidate?.let { c -> MarketRepository.lastPrice(c.symbol, c.broker)?.let { c.copy(price = it) } }
         if (picked == null) {
             log("[SCAN] No candidate has a fresh broker price and favorable conditions; re-scanning...")
@@ -317,7 +341,13 @@ object AutoTradeController {
         val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
         if (!verdict.allowed) {
             pickedPair = null
-            halt("[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
+            if (live) {
+                // Live keeps running: a blocked entry (for example the daily loss limit) is re-checked after a pause.
+                liveCooldownUntilMs = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
+                log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ") + " Live auto-trading stays on and re-checks in ${LIVE_RISK_BLOCK_COOLDOWN_MS / 1000}s.")
+            } else {
+                halt("[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
+            }
             return
         }
 
@@ -329,6 +359,7 @@ object AutoTradeController {
                 !exec.accepted -> {
                     log("[ORDER REJECTED] ${exec.message}")
                     pickedPair = null
+                    if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 }
                 mode == TradingModeStore.DEMO -> {
                     log("[ORDER DEMO] ${exec.message}")
@@ -360,10 +391,11 @@ object AutoTradeController {
                 }
                 else -> {
                     val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
-                    TradingModeStore.setPendingLiveOrder(summary)
-                    liveOrderNotice = summary
                     pickedPair = null
-                    halt("[LIVE ORDER ACCEPTED] $summary. Bot paused pending broker reconciliation; no synthetic position/PnL will be generated.")
+                    // The order ledger tracks it and ExecutionRouter reconciles it against the exchange in the background;
+                    // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
+                    liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
+                    log("[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; auto-trading continues scanning.")
                 }
             }
         }

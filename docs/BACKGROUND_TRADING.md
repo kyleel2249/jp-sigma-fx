@@ -11,11 +11,14 @@ The autonomous bots keep running when you switch tabs, leave the app, or lock th
 | `trading/AutoTradeSnapshot.kt` | JSON snapshot of the running flag, settings and open position, written on every change. |
 | `ui/screens/TradeScreen.kt` | Observes the controller and sends commands. Settings now start from the running bot's values, so reopening the tab can not change a bot that is already trading. |
 
-Recovery: if Android kills the process, the service restarts (`START_STICKY`), the controller restores the snapshot and resumes **Demo** auto-trading with the open position intact.
+Recovery: if Android kills the process, the service restarts (`START_STICKY`), the controller restores the snapshot and resumes **Demo and Live** auto-trading (a Demo position is restored intact; Live positions live on the exchange with their own TP/SL).
 
 ## Behaviour you should know about
 
-- **Live mode is unchanged and still conservative.** Live auto places at most one order, then pauses until you acknowledge it after checking the broker terminal. After a process kill, Live auto is **not** resumed on its own (`RESUME_LIVE_AFTER_PROCESS_DEATH = false` in the controller).
+- **Live runs continuously, like Demo.** It no longer stops after one order or waits for you to acknowledge it in the broker terminal, and it resumes by itself after a process kill (`RESUME_LIVE_AFTER_PROCESS_DEATH = true`). A manual Live order no longer switches Auto off either. A leftover "awaiting reconciliation" flag from an older build is cleared on start.
+- **Live pacing:** after each Live entry attempt (accepted, rejected or risk-blocked) the bot waits 30 s (60 s after a risk block) before scanning again; a risk block (for example the daily loss limit) logs and retries instead of stopping Auto. Live only scans Bybit and Bitget pairs that have no active order, since MT5 cannot trade live here and the ledger allows one active order per symbol.
+- **Safety nets that remain, because they protect the account rather than gate the bot:** the weekend guard, the `SafetyGate` checks (stale prices, no execution route, unreconciled orders, missing exchange-side TP/SL, daily loss limit, loss streak, exposure limits), the order ledger's duplicate prevention, and exchange-side TP/SL on every order. The default open-position limit is now 5 (was 1). Tune the limits in `RiskConfig` (`TradingSettings.kt`).
+- The service also holds a Wi-Fi lock so price feeds and orders keep flowing with the screen off.
 - Saturday/Sunday: no new auto trades. An already-open Demo position is now still managed (TP/SL checked) until it closes, then auto stops. Previously it was left unmanaged.
 - Stalled loop protection: errors back off (3 s per consecutive error, max 30 s) and 10 consecutive errors stop auto-trading with a log line. The notification shows how long ago the last check ran.
 - An order in flight is never cancelled half way by a Stop press; the order and its bookkeeping complete first.

@@ -123,12 +123,8 @@ fun TradeScreen(
     }
 
     fun submitManualOrder(side: String) {
-        if (AutoTradeController.activePosition != null) { logs.add(0, "[ORDER BLOCKED] Close the existing Demo position first."); return }
+        if (executionMode == TradingModeStore.DEMO && AutoTradeController.activePosition != null) { logs.add(0, "[ORDER BLOCKED] Close the existing Demo position first."); return }
         if (submittingManual) return
-        if (executionMode == TradingModeStore.LIVE && TradingModeStore.pendingLiveOrder() != null) {
-            logs.add(0, "[LIVE SAFETY] Reconcile the previous Live order in the broker terminal before submitting another.")
-            return
-        }
         orderScope.launch {
             submittingManual = true
             try {
@@ -155,9 +151,7 @@ fun TradeScreen(
                     logs.add(0, "[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
                 } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
-                    TradingModeStore.setPendingLiveOrder(summary)
-                    AutoTradeController.liveOrderNotice = summary
-                    AutoTradeController.stop()
+                    // A manual Live order no longer stops auto-trading or waits for an acknowledgement; the order ledger tracks it.
                     logs.add(0, "[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; no local simulated position or synthetic close will be reported.")
                 }
             } catch (e: Exception) { logs.add(0, "[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
@@ -217,7 +211,7 @@ fun TradeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(TradingModeStore.DEMO, TradingModeStore.LIVE).forEach { mode ->
                             val selected = executionMode == mode
-                            val canSwitch = activePosition == null && liveOrderNotice.isBlank() && !submittingManual && !isAutoRunning
+                            val canSwitch = activePosition == null && !submittingManual && !isAutoRunning
                             Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
                                 executionMode = mode
                                 TradingModeStore.set(mode)
@@ -544,7 +538,7 @@ fun TradeScreen(
 
                     Button(
                         onClick = { submitManualOrder("LONG") },
-                        enabled = !submittingManual && activePosition == null && !(executionMode == TradingModeStore.LIVE && liveOrderNotice.isNotBlank()),
+                        enabled = !submittingManual && (executionMode == TradingModeStore.LIVE || activePosition == null),
                         colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -554,7 +548,7 @@ fun TradeScreen(
 
                     Button(
                         onClick = { submitManualOrder("SHORT") },
-                        enabled = !submittingManual && activePosition == null && !(executionMode == TradingModeStore.LIVE && liveOrderNotice.isNotBlank()),
+                        enabled = !submittingManual && (executionMode == TradingModeStore.LIVE || activePosition == null),
                         colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = Color.White),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().height(42.dp)

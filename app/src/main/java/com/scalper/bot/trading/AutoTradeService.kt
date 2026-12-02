@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
  */
 class AutoTradeService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var heartbeat: Job? = null
 
@@ -63,6 +65,7 @@ class AutoTradeService : Service() {
             return START_NOT_STICKY
         }
         acquireWakeLock()
+        acquireWifiLock()
         startHeartbeat()
         return START_STICKY
     }
@@ -91,6 +94,7 @@ class AutoTradeService : Service() {
                     return@launch
                 }
                 acquireWakeLock() // renew; the lock is time-limited so a crash can never leave it held forever
+                acquireWifiLock() // no-op while held; re-takes it if the system dropped it
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification())
             }
         }
@@ -105,9 +109,24 @@ class AutoTradeService : Service() {
         lock.acquire(WAKE_LOCK_TIMEOUT_MS)
     }
 
+    /** Keeps Wi-Fi from sleeping with the screen off, so price feeds and orders keep flowing on a locked phone. Best effort. */
+    private fun acquireWifiLock() {
+        try {
+            if (wifiLock?.isHeld == true) return
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
+            @Suppress("DEPRECATION")
+            val lock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "scalperbot:autotrade")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            wifiLock = lock
+        } catch (_: Exception) { /* no Wi-Fi hardware or the system refused; mobile data is unaffected */ }
+    }
+
     private fun releaseWakeLock() {
         try { wakeLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) { /* already released */ }
         wakeLock = null
+        try { wifiLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) { /* already released */ }
+        wifiLock = null
     }
 
     private fun shutdown() {

@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 
 /** Independent portfolio-level limits. They apply to every order, whichever route (backend or direct) carries it. */
 data class RiskConfig(
-    val maxOpenPositions: Int = 1,
+    val maxOpenPositions: Int = 5,
     val maxTotalExposureUsd: Double = 1000.0,   // sum of notional (capital x leverage) across open positions
     val maxSymbolExposureUsd: Double = 500.0,
     val dailyLossLimitUsd: Double = 25.0,       // realised loss per UTC day; new trades stop when reached
