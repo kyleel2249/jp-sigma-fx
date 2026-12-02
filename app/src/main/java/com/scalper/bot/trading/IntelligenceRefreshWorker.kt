@@ -38,6 +38,8 @@ object IntelligenceRefreshWorker {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var loop: Job? = null
     private var refreshJob: Job? = null
+    @Volatile private var preferredSymbol: String? = null
+    @Volatile private var preferredExchange: String? = null
 
     var status by mutableStateOf(IntelligenceRefreshStatus())
         private set
@@ -54,6 +56,17 @@ object IntelligenceRefreshWorker {
         }
     }
 
+    /** Follow the pair currently selected on the Trade screen and refresh Intel immediately. */
+    fun selectInstrument(symbol: String, exchange: String) {
+        val cleanSymbol = symbol.trim().uppercase(Locale.US)
+        val cleanExchange = exchange.trim().lowercase(Locale.US).let { if (it == "bybit") "Bybit" else if (it == "bitget") "Bitget" else "" }
+        if (!cleanSymbol.matches(Regex("^[A-Z0-9]{3,20}$")) || cleanExchange.isEmpty()) return
+        if (preferredSymbol == cleanSymbol && preferredExchange == cleanExchange) return
+        preferredSymbol = cleanSymbol
+        preferredExchange = cleanExchange
+        refreshNow()
+    }
+
     @Synchronized
     fun refreshNow() {
         if (refreshJob?.isActive == true) return
@@ -63,9 +76,13 @@ object IntelligenceRefreshWorker {
             try {
                 val payload = withContext(Dispatchers.IO) {
                     val universe = PerpetualUniverseScanner.scan(forceRefresh = true)
-                    val selected = universe.firstOrNull()
-                    val symbol = selected?.symbol ?: "BTCUSDT"
-                    val exchange = selected?.broker ?: "Bybit"
+                    val wantedSymbol = preferredSymbol
+                    val wantedExchange = preferredExchange
+                    val selected = if (wantedSymbol != null && wantedExchange != null) {
+                        universe.firstOrNull { it.symbol == wantedSymbol && it.broker.equals(wantedExchange, true) }
+                    } else null
+                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "BTCUSDT"
+                    val exchange = wantedExchange ?: selected?.broker ?: universe.firstOrNull()?.broker ?: "Bybit"
                     val candles = MarketRepository.klines(symbol, exchange, "5m", 300)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                     val book = MarketRepository.orderBook(symbol, exchange, 20)
