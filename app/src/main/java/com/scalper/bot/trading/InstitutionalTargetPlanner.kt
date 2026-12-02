@@ -29,8 +29,8 @@ object InstitutionalTargetPlanner {
         auction: AuctionMarketSnapshot,
         direction: SetupDirection,
         entryPrice: Double,
-        maxStopLossPercent: Double = 2.0,
-        minRewardToRisk: Double = 1.5
+        maxStopLossPercent: Double = 2.5,
+        minRewardToRisk: Double = 1.2
     ): InstitutionalTargetPlanResult {
         val data = candles.takeLast(600)
         if (direction == SetupDirection.NEUTRAL) return fail("No directional setup to plan")
