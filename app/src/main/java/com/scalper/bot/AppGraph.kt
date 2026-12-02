@@ -1,7 +1,10 @@
 package com.scalper.bot
 
 import android.content.Context
+import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.AgentStore
+import com.scalper.bot.agents.JournalArchive
+import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.agents.AgentsHub
 import com.scalper.bot.agents.HypothesisLedger
 import com.scalper.bot.agents.StrategyBook
@@ -35,7 +38,10 @@ object AppGraph {
         if (secureStore == null) secureStore = SecureStore(context)
         if (!storeAttached) {
             storeAttached = true
+            TradeHistory.init(context)
+            AgentActivityBus.sink = { TradeHistory.record("[FLOOR] ${it.title} ${it.symbol}: ${it.text}", it.atMs) }
             hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
+            hub.attachJournal(JournalArchive(File(context.applicationContext.filesDir, "history/trade_journal.jsonl")))
         }
         // Backend health monitoring, order ledger, safety gate and the reconcile loop. Idempotent.
         ExecutionRouter.start(context)

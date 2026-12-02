@@ -21,6 +21,7 @@ import com.scalper.bot.engine.AutonomousTradeEngine
 import com.scalper.bot.engine.AutonomousTradeState
 import com.scalper.bot.engine.TradableCandidate
 import com.scalper.bot.engine.TradeSignalType
+import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.risk.OrderIntent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +115,9 @@ object AutoTradeController {
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         InstrumentRepository.init(app)
+        TradeHistory.init(app)
+        // Bring saved history back on screen; the full record stays on disk.
+        logs.addAll(TradeHistory.recent(MAX_LOG_LINES - logs.size).map { it.message }.filterNot { it.startsWith("[FLOOR]") })
         // Older builds paused Live trading until the user acknowledged an order. That gate is gone, so a leftover flag must not block anything.
         if (TradingModeStore.pendingLiveOrder() != null) {
             TradingModeStore.clearPendingLiveOrder()
@@ -688,6 +692,7 @@ object AutoTradeController {
     // ---- Helpers -----------------------------------------------------------------------------------------------------
 
     fun log(message: String) {
+        TradeHistory.record(message)
         logs.add(0, message)
         while (logs.size > MAX_LOG_LINES) logs.removeAt(logs.size - 1)
     }

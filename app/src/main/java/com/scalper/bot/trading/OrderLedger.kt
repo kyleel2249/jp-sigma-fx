@@ -129,12 +129,28 @@ object OrderLedger {
     }
 
     private fun prune(now: Long) {
-        entries.removeAll { !it.active && now - it.updatedAt > KEEP_FINISHED_MS }
+        // An order leaves the working ledger only after it has been written to the permanent history.
+        entries.removeAll { !it.active && now - it.updatedAt > KEEP_FINISHED_MS && archive(it) }
         while (entries.size > MAX_ENTRIES) {
             val idx = entries.indexOfFirst { !it.active }
-            if (idx < 0) break
+            if (idx < 0 || !archive(entries[idx])) break
             entries.removeAt(idx)
         }
+    }
+
+    private fun historyFile(): File? = file?.let { File(it.parentFile, "order_history.jsonl") }
+
+    private fun archive(e: LedgerEntry): Boolean {
+        val f = historyFile() ?: return true // no storage attached: nothing could be persisted anyway
+        return try { f.appendText(toJson(e).toString() + "\n"); true } catch (_: Exception) { false }
+    }
+
+    /** Every order ever recorded: archived ones followed by the working ledger, one entry per client order id. */
+    @Synchronized
+    fun history(): List<LedgerEntry> {
+        val archived = historyFile()?.takeIf { it.isFile }?.readLines()
+            ?.mapNotNull { try { fromJson(JSONObject(it)) } catch (_: Exception) { null } } ?: emptyList()
+        return (archived + entries).associateBy { it.clientOrderId }.values.sortedBy { it.createdAt }
     }
 
     private fun persist() {

@@ -60,6 +60,9 @@ object AgentActivityBus {
     private var seq = 0L
     private var pendingIntent: PendingIntent? = null
 
+    /** Receives agent events for permanent history. Operation events are already mirrored in the trade log. */
+    @Volatile var sink: ((FloorEvent) -> Unit)? = null
+
     var events by mutableStateOf<List<FloorEvent>>(emptyList())
         private set
     var openPosition by mutableStateOf<FloorPosition?>(null)
@@ -79,6 +82,7 @@ object AgentActivityBus {
             val e = FloorEvent(seq, System.currentTimeMillis(), kind, role, symbol, text, side, pnlUsd, decision)
             val next = events + e
             events = if (next.size > MAX_EVENTS) next.takeLast(MAX_EVENTS) else next
+            if (kind != FloorEventKind.OPERATION) sink?.invoke(e)
         }
     }
 

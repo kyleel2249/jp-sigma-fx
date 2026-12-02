@@ -34,6 +34,19 @@ class AgentsHub(
     var revision by mutableIntStateOf(0)   // bumped whenever book/ledger change so the UI refreshes
 
     @Volatile private var store: AgentStore? = null
+    @Volatile private var journal: JournalArchive? = null
+
+    /** Full journal history. Imports whatever the recent list already holds, so earlier reports are kept too. */
+    fun attachJournal(j: JournalArchive) {
+        journal = j
+        archive(tradeReports.toList().asReversed())
+    }
+
+    private fun archive(reports: List<TradeReport>) {
+        try { journal?.add(reports) } catch (e: Exception) { status = "Could not save trade journal: ${e.message}" }
+    }
+
+    fun fullJournal(): List<TradeReport> = journal?.all() ?: tradeReports.toList()
 
     fun attachStore(s: AgentStore) {
         store = s
@@ -132,6 +145,7 @@ class AgentsHub(
         )
         val withReview = if (changes.isEmpty()) report else report.copy(notes = report.notes + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." })
         tradeReports.add(0, withReview)
+        archive(listOf(withReview))
         while (tradeReports.size > 200) tradeReports.removeAt(tradeReports.size - 1)
         persist()
         AgentActivityBus.positionClosed(symbol, side, pnlUsd, pnlPct, exitReason, executionMode)
