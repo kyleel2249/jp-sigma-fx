@@ -24,6 +24,13 @@ class StrategyIndicatorLibraryTest {
         assertTrue(result.indicators.values.containsKey(IndicatorId.MACD_12_26_9))
         assertTrue(result.indicators.values.containsKey(IndicatorId.ATR_14))
         assertTrue(result.signals.isNotEmpty())
+        val ids = result.signals.map { it.strategyId }.toSet()
+        assertTrue(ids.containsAll(setOf(
+            "ema_trend", "macd_rsi_momentum", "bollinger_rsi_reversion",
+            "donchian_volume_breakout", "vwap_bias", "smc_fvg_sweep_bos",
+            "amd_sweep_reclaim_distribution", "order_block_structure_confirmation",
+            "atr_volatility_guard"
+        )))
         assertTrue(result.signals.all { it.score in 0..100 && it.explanation.isNotBlank() })
     }
 
