@@ -10,7 +10,8 @@ data class TrailingStopState(
     val activated: Boolean,
     val breakEvenLocked: Boolean,
     val stage: String,
-    val favorableR: Double
+    val favorableR: Double,
+    val initialRiskDistance: Double
 )
 
 data class TrailingStopInput(
@@ -38,8 +39,8 @@ object IntelligentTrailingStop {
         if (!long && !input.side.equals("SHORT", true)) return null
         val values = listOf(input.entryPrice, input.currentPrice, input.currentStop, input.atr)
         if (values.any { !it.isFinite() || it <= 0.0 }) return null
-        val risk = if (long) input.entryPrice - input.currentStop else input.currentStop - input.entryPrice
-        if (risk <= 0.0) return null
+        val risk = previous?.initialRiskDistance ?: (if (long) input.entryPrice - input.currentStop else input.currentStop - input.entryPrice)
+        if (risk <= 0.0 || !risk.isFinite()) return null
 
         val best = when {
             previous == null -> input.currentPrice
@@ -83,7 +84,8 @@ object IntelligentTrailingStop {
             activated = trailReady || previous?.activated == true,
             breakEvenLocked = beReached,
             stage = if (changed) stage else previous?.stage ?: "INITIAL",
-            favorableR = r
+            favorableR = r,
+            initialRiskDistance = risk
         )
     }
 }
