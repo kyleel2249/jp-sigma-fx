@@ -1,16 +1,19 @@
 # PROPOSED REPLACEMENT for .github/workflows/ci.yml
 #
-# Copy this file to .github/workflows/ci.yml (the automation that prepared this change cannot edit workflow
-# files). What changes versus the current workflow:
+# The GitHub integration used to prepare this change cannot edit workflow files (HTTP 403), so copy this file to
+# .github/workflows/ci.yml yourself (GitHub web editor, or: git mv docs/ci-proposed.yml .github/workflows/ci.yml).
+# What changes versus the current workflow:
 #   * contents: read by default; only the Android job gets write access (needed to publish the release).
 #   * Runs on main are no longer cancelled part-way through a deploy or release.
 #   * deploy-backend needs the backend tests, so a failing test blocks the production deploy.
 #   * LIVE_TRADING_UIDS (optional Live restriction) is passed to the Worker config and reported in the log.
 #   * TRADING_MODE / LIVE_TRADING_ENABLED can be overridden with repository variables (defaults unchanged).
 #   * Cloudflare project lookup matches the exact name (jp-bots), not a substring such as jp-bots-v2.
-#   * Post-deploy /api/health verification when the BACKEND_BASE_URL repository variable is set.
+#   * Post-deploy /api/health verification when the BACKEND_BASE_URL repository variable is set (now also prints ledger state).
 #   * New firestore-rules job runs the security-rule tests in the emulator.
 #   * Firebase package/project mismatches now show as visible warning annotations.
+#   * NEW: applies the D1 ledger migrations (database jp-sigma-fx-ledger) before each deploy; a failure is a warning, not a blocker.
+#     The API token needs Account > D1 > Edit as well as Cloudflare Pages > Edit.
 
 name: CI
 
@@ -360,6 +363,15 @@ jobs:
               printf '%s' "$value" | npx wrangler pages secret put "$name" --project-name=jp-bots
             fi
           done
+      - name: Apply D1 ledger migrations (database jp-sigma-fx-ledger)
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        id: d1-migrate
+        working-directory: backend
+        continue-on-error: true
+        run: npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
+      - name: Warn when the ledger migration did not apply
+        if: steps.d1-migrate.outcome == 'failure'
+        run: echo "::warning::D1 ledger migration failed. Orders still work (the ledger is best-effort), but nothing is recorded until it is applied. Give CLOUDFLARE_API_TOKEN Account > D1 > Edit, or run 'npm run d1:migrate' in backend/."
       - name: Deploy backend to Cloudflare Pages
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
@@ -371,7 +383,7 @@ jobs:
           url="${BACKEND_BASE_URL%/}/api/health"
           for attempt in 1 2 3 4 5 6; do
             body="$(curl -fsS --max-time 15 "$url" 2>/dev/null || true)"
-            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true)process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured)}catch{process.exit(1)}})'; then
+            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true)process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured+" ledger="+j.ledger)}catch{process.exit(1)}})'; then
               exit 0
             fi
             echo "Health check attempt $attempt did not succeed; retrying in 10s"

@@ -7,7 +7,9 @@
   "scripts": {
     "test": "node --test \"test/*.test.js\"",
     "dev": "wrangler pages dev ./public --compatibility-date=2024-09-23",
-    "deploy": "wrangler pages deploy ./public --project-name=jp-bots"
+    "deploy": "wrangler pages deploy ./public --project-name=jp-bots",
+    "d1:migrate": "wrangler d1 migrations apply jp-sigma-fx-ledger --remote",
+    "d1:migrate:local": "wrangler d1 migrations apply jp-sigma-fx-ledger --local"
   },
   "devDependencies": {
     "wrangler": "^3.80.0"

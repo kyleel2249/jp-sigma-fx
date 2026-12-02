@@ -1,0 +1,80 @@
+// Order ledger on Cloudflare D1 (binding LEDGER_DB). Best-effort audit trail: every function here
+// swallows storage errors so a ledger problem can never block, delay or duplicate an order.
+
+const STATUSES = new Set(['pending', 'simulated', 'accepted', 'rejected', 'failed']);
+
+export function ledgerBound(env) {
+  return Boolean(env && env.LEDGER_DB && typeof env.LEDGER_DB.prepare === 'function');
+}
+
+/** Records the intent before the order is processed. A retry with the same clientOrderId bumps `attempts`. */
+export async function recordIntent(env, uid, order, requestedMode, now = Date.now()) {
+  if (!ledgerBound(env) || !uid || !order) return false;
+  try {
+    await env.LEDGER_DB.prepare(
+      `INSERT INTO order_ledger (client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?11)
+       ON CONFLICT(client_order_id) DO UPDATE SET attempts = attempts + 1, updated_at = excluded.updated_at
+       WHERE order_ledger.uid = excluded.uid`,
+    ).bind(order.clientOrderId, uid, order.exchange, order.symbol, order.side, order.capitalUsd, order.leverage,
+      order.tpPercent, order.slPercent, requestedMode || null, now).run();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stores the server's answer. Only the owner's row is touched. */
+export async function recordOutcome(env, uid, clientOrderId, outcome, now = Date.now()) {
+  if (!ledgerBound(env) || !uid || !clientOrderId) return false;
+  const status = STATUSES.has(outcome?.status) ? outcome.status : 'failed';
+  try {
+    await env.LEDGER_DB.prepare(
+      `UPDATE order_ledger SET status = ?1, mode = ?2, http_status = ?3, exchange_order_id = ?4, error = ?5, updated_at = ?6
+       WHERE client_order_id = ?7 AND uid = ?8`,
+    ).bind(status, outcome.mode || null, Number.isInteger(outcome.httpStatus) ? outcome.httpStatus : null,
+      outcome.exchangeOrderId ? String(outcome.exchangeOrderId).slice(0, 80) : null,
+      outcome.error ? String(outcome.error).slice(0, 200) : null, now, clientOrderId, uid).run();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Maps an /api/orders response onto a ledger status. */
+export function outcomeFromResponse(httpStatus, payload) {
+  const p = payload && typeof payload === 'object' ? payload : {};
+  if (httpStatus >= 200 && httpStatus < 300 && p.ok === true) {
+    return { status: p.mode === 'live' ? 'accepted' : 'simulated', mode: p.mode, httpStatus, exchangeOrderId: p.exchangeOrderId };
+  }
+  return { status: httpStatus >= 500 ? 'failed' : 'rejected', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
+}
+
+/** Newest-first page of one user's orders. `before` is the id of the last row of the previous page. */
+export async function listOrders(env, uid, { limit = 50, before } = {}) {
+  if (!ledgerBound(env)) return { ok: false, error: 'ledger_not_configured' };
+  const n = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 100);
+  const cursor = Number.parseInt(before, 10);
+  try {
+    const stmt = Number.isFinite(cursor) && cursor > 0
+      ? env.LEDGER_DB.prepare('SELECT * FROM order_ledger WHERE uid = ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3').bind(uid, cursor, n + 1)
+      : env.LEDGER_DB.prepare('SELECT * FROM order_ledger WHERE uid = ?1 ORDER BY id DESC LIMIT ?2').bind(uid, n + 1);
+    const { results } = await stmt.all();
+    const rows = results || [];
+    const page = rows.slice(0, n);
+    return { ok: true, orders: page, nextCursor: rows.length > n ? page[page.length - 1].id : null };
+  } catch {
+    return { ok: false, error: 'ledger_unavailable' };
+  }
+}
+
+/** Health probe: 'not_bound' | 'ready' | 'migration_missing' | 'unreachable'. */
+export async function ledgerStatus(env) {
+  if (!ledgerBound(env)) return 'not_bound';
+  try {
+    await env.LEDGER_DB.prepare('SELECT 1 FROM order_ledger LIMIT 1').first();
+    return 'ready';
+  } catch (e) {
+    return /no such table/i.test(String(e?.message || e)) ? 'migration_missing' : 'unreachable';
+  }
+}
