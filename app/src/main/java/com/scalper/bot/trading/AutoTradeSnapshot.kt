@@ -93,7 +93,7 @@ internal data class AutoTradeSnapshot(
                 .put("unrealizedPnlUsd", p.unrealizedPnlUsd)
                 .put("capitalProtected", p.capitalProtected))
         }
-        if (tpPercent != null && slPercent != null) o.put("tpPercent", tpPercent).put("slPercent", slPercent)
+        if (tpPercent != null && slPercent != null) o.put("tpPercent", tpPercent).put("slPercent", slPercent)\n        trailingState?.let { t -> o.put("trailing", JSONObject().put("stopPrice", t.stopPrice).put("bestPrice", t.bestPrice).put("activated", t.activated).put("breakEvenLocked", t.breakEvenLocked).put("stage", t.stage).put("favorableR", t.favorableR).put("initialRiskDistance", t.initialRiskDistance)) }
         strategyId?.let { o.put("strategyId", it) }
         leverage?.let { o.put("leverage", it) }
         return o.toString()
