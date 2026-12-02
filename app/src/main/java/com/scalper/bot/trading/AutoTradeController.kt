@@ -118,10 +118,7 @@ object AutoTradeController {
         }
         liveOrderNotice = ""
         log("[OBJECTIVE] PROFIT-FIRST AGGRESSIVE SCALPING active. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
-        log(
-            if (AutonomousTradeEngine.isWeekend()) "[WEEKEND GUARD] Sat/Sun detected: auto-execution paused."
-            else "[SCANNER READY] Profit-first ranker active: highest-scoring Bybit/Bitget scalping opportunities."
-        )
+        log("[SCANNER READY] 24/7 profit-first ranker active: highest-scoring Bybit/Bitget perpetual scalping opportunities.")
         restore()
     }
 
@@ -143,7 +140,6 @@ object AutoTradeController {
                 log("[AUTO] The app restarted while Live auto-trading was on. It was NOT resumed; switch Auto on again when ready.")
                 persist(running = false)
             }
-            AutonomousTradeEngine.isWeekend() && snap.position == null -> persist(running = false)
             else -> {
                 log("[AUTO RESUMED] Background auto-trading resumed after the app was restarted.")
                 begin()
@@ -155,10 +151,6 @@ object AutoTradeController {
     fun start(): Boolean {
         if (appContext == null) return false
         if (isRunning) return true
-        if (AutonomousTradeEngine.isWeekend() && activePosition == null) {
-            log("[AUTO BLOCKED] Saturday/Sunday restriction active — no new auto trades.")
-            return false
-        }
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] Scanning favorable pairs one at a time (min $1 capital). Keeps running in the background.")
         begin()
@@ -277,10 +269,6 @@ object AutoTradeController {
     private suspend fun tick(cfg: AutoConfig, mode: String) {
         val pos = activePosition
         if (pos == null) {
-            if (AutonomousTradeEngine.isWeekend()) {
-                halt("[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
-                return
-            }
             scanAndEnter(cfg, mode)
         } else {
             managePosition(pos, cfg, mode)
@@ -541,7 +529,6 @@ object AutoTradeController {
             log("[REPORT] " + rep.notes.joinToString(" "))
             clearPosition()
             // New entries are not allowed on Sat/Sun; once the last position is closed there is nothing left to run.
-            if (AutonomousTradeEngine.isWeekend()) halt("[AUTO PAUSED] Saturday/Sunday restriction active — no new auto trades.")
         } else {
             activePosition = pos.copy(currentPrice = nextPrice, unrealizedPnlUsd = pnlUsd)
             persist()
