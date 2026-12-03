@@ -107,6 +107,7 @@ object AutoTradeController {
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
     private val deptCooldown = HashMap<String, Long>()
+    private val dayBotActivity = HashMap<String, String>()
     private val depth = HashMap<String, DepthTracker>()
     private val tapes = HashMap<String, TradeTape>()
     @Volatile private var liveCooldownUntilMs = 0L
@@ -206,6 +207,7 @@ object AutoTradeController {
         staleLogged.clear()
         unavailableLogged.clear()
         deptScanAt.clear()
+        dayBotActivity.clear()
         liveCooldownUntilMs = 0L
         isRunning = true
         persist()
@@ -821,8 +823,20 @@ object AutoTradeController {
             }
             if (targets.isEmpty()) continue
             val results = coroutineScope { targets.map { async { evaluate(dept, it) } }.awaitAll() }
-            // Publish qualified Alpha/Scalping persona votes produced by the Day squad's 15m advisory layer.
+            // Publish per-bot decisions only when a bot's state changes, keeping the tape complete without duplicate spam.
             results.forEach { result ->
+                result.decision.botAssessments.forEach { assessment ->
+                    val key = "${result.symbol}:${assessment.botId}"
+                    val fingerprint = "${assessment.status}:${assessment.detail}"
+                    if (dayBotActivity[key] != fingerprint) {
+                        dayBotActivity[key] = fingerprint
+                        val blocked = assessment.status in setOf("GATED", "REJECTED", "RISK_BLOCKED")
+                        AgentActivityBus.operation(result.symbol, "DAY BOT ${assessment.status}",
+                            "${assessment.displayName} [${assessment.botId}] • 15m assessment: ${assessment.detail}",
+                            decision = if (blocked) CycleDecision.BLOCKED else null)
+                    }
+                }
+                // Publish qualified Alpha/Scalping persona votes produced by the Day squad's 15m advisory layer.
                 result.decision.personaVotes.forEach { vote ->
                     val side = if (vote.direction == SetupDirection.LONG) "LONG" else "SHORT"
                     val team = if (vote.strategyId.startsWith("agent_")) "ALPHA PERSONA VOTE" else "SCALPING PERSONA VOTE"
