@@ -403,7 +403,19 @@ jobs:
           for name in ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY BYBIT_API_KEY BYBIT_API_SECRET FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY MT5_API_TOKEN NEWS_API_KEY QUIVER_API_KEY; do
             value="${!name:-}"
             if [ -n "$value" ]; then
-              printf '%s' "$value" | npx wrangler pages secret put "$name" --project-name=jp-bots
+              uploaded=false
+              for attempt in 1 2 3 4; do
+                if printf '%s' "$value" | npx wrangler pages secret put "$name" --project-name=jp-bots; then
+                  uploaded=true
+                  break
+                fi
+                echo "Cloudflare secret upload for $name failed on attempt $attempt/4; retrying."
+                sleep $((attempt * 5))
+              done
+              if [ "$uploaded" != true ]; then
+                echo "::error::Could not upload Cloudflare secret $name after 4 attempts."
+                exit 1
+              fi
             fi
           done
       - name: Apply D1 order-ledger migrations
