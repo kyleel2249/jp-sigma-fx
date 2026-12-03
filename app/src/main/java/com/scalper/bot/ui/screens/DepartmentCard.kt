@@ -107,10 +107,11 @@ private fun price(v: Double): String = String.format(Locale.US, if (v >= 1000.0)
 @Composable
 fun OpenPositionCard(m: ManagedPosition) {
     val p = m.position
+    val dayBot = DayTradingBotPersona.values().firstOrNull { m.strategyId?.contains(it.botId) == true }
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${p.symbol} • ${p.side} (${m.dept?.label ?: p.botName})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("${p.symbol} • ${p.side} (${m.dept?.label ?: p.botName}${dayBot?.let { " · ${it.displayName}" } ?: ""})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text(String.format(Locale.US, "%+.4f USDT", p.unrealizedPnlUsd), color = if (p.unrealizedPnlUsd >= 0) BullCyan else BearRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
             Text("Cap: $${String.format(Locale.US, "%.2f", p.allocatedCapitalUsd)} x${m.leverage} | Entry: ${price(p.entryPrice)} | Mark: ${price(p.currentPrice)}", color = TextSecondary, fontSize = 11.sp)
