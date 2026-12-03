@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +21,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.agents.LossQueue
-import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.TradingSession
@@ -49,16 +48,17 @@ fun SessionCard() {
                     Text("Trading sessions", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text(if (SessionStore.sessionsOnly) status.label else "Session limit off: entries at any hour", color = BullCyan, fontSize = 11.sp)
                 }
-                Switch(checked = SessionStore.sessionsOnly, onCheckedChange = {
-                    SessionStore.updateSessionsOnly(it)
-                    AutoTradeController.log("[SESSION] Sessions-only trading " + if (it) "ON." else "OFF.")
-                })
+                Surface(color = BullCyan.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                    Text("MANDATORY", color = BullCyan, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                }
             }
             TradingSession.values().forEach { s ->
                 val next = SessionSchedule.nextOpen(s, now)
                 val open = SessionSchedule.isOpen(s, now)
                 Text("${s.label}: ${if (open) "open now" else "opens ${local(next)}, study from ${local(next - SessionSchedule.STUDY_LEAD_MS)}"}", color = TextSecondary, fontSize = 10.sp)
             }
+            Text("Entries are permitted only while at least one named session is open. Existing positions remain managed outside sessions.", color = TextSecondary, fontSize = 10.sp)
             Text("Losses queued for the Critic: ${LossQueue.size()}", color = TextSecondary, fontSize = 10.sp)
             SessionStore.opportunities.take(5).forEach { Text("${it.symbol}: ${it.note}", color = TextPrimary, fontSize = 10.sp) }
         }
