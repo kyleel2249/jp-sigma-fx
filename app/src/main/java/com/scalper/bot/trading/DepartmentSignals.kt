@@ -224,13 +224,29 @@ enum class DayTradingBotPersona(
     val minScore: Int,
     val maxStopPct: Double,
     val minRewardRisk: Double,
-    val maxConcurrentPositions: Int
+    val maxConcurrentPositions: Int,
+    val maxDailyLossR: Double
 ) {
-    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2),
-    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1),
-    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2),
-    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1),
-    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2)
+    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
+    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
+    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2, 3.0),
+    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
+    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2, 2.5)
+}
+
+
+/** Per-bot realised-loss circuit breaker, expressed in multiples of the current trade's planned stop risk. */
+object DayBotRiskPolicy {
+    fun dailyLossCapUsd(capitalUsd: Double, leverage: Int, stopPercent: Double, maxDailyLossR: Double): Double {
+        if (!capitalUsd.isFinite() || capitalUsd <= 0.0 || leverage < 1 ||
+            !stopPercent.isFinite() || stopPercent <= 0.0 || !maxDailyLossR.isFinite() || maxDailyLossR <= 0.0
+        ) return 0.0
+        return capitalUsd * leverage * stopPercent / 100.0 * maxDailyLossR
+    }
+
+    fun blocks(realizedPnlUsd: Double, dailyLossCapUsd: Double): Boolean =
+        realizedPnlUsd.isFinite() && dailyLossCapUsd.isFinite() && dailyLossCapUsd > 0.0 &&
+            realizedPnlUsd <= -dailyLossCapUsd
 }
 
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
