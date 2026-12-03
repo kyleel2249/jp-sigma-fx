@@ -58,7 +58,7 @@ private fun scalpRange(fast: IntRange, slow: IntRange, thr: ClosedFloatingPointR
     ParamRange(fast, slow, thr, 0.1..0.5, 0.15..0.8, 8..30)
 
 /**
- * The ten agents. [suited] lists the regimes each style is built for; the desk mutes a style outside them.
+ * The agents: ten classic and ten institutional. [suited] lists the regimes each style is built for; the desk mutes a style outside them.
  * Order-flow and microstructure agents work from candle-derived proxies (no tape or order-book history exists for backtests),
  * and are named as proxies in their descriptions so nothing is claimed that the data cannot support.
  */
@@ -108,6 +108,50 @@ enum class AgentStyle(
     MICROSTRUCTURE_SCALP(
         Department.SCALPING, "Microstructure signals", "Range compression followed by expansion that closes at the extreme (candle proxy)",
         setOf(MarketRegime.RANGING, MarketRegime.TRENDING), scalpRange(3..8, 15..40, 0.2..1.0)
+    ),
+
+    // ---- Institutional scalpers: read the shared Institutional Market Intelligence (see desk/intel). Order-flow figures are candle proxies. ----
+    INST_SWEEP_SCALP(
+        Department.SCALPING, "Institutional sweep scalper", "Liquidity sweep with rejection, then a micro BOS/CHoCH confirmed by candle-proxy order flow",
+        setOf(MarketRegime.RANGING, MarketRegime.VOLATILE, MarketRegime.TRENDING), scalpRange(3..8, 15..40, 0.05..0.6)
+    ),
+    INST_ABSORPTION_SCALP(
+        Department.SCALPING, "Institutional absorption scalper", "Heavy volume absorbed at a liquidity or value level (candle proxy), entered on a confirming close",
+        setOf(MarketRegime.RANGING, MarketRegime.VOLATILE), scalpRange(2..6, 15..40, 0.8..3.0)
+    ),
+    INST_FVG_SCALP(
+        Department.SCALPING, "Institutional FVG scalper", "First retrace into a fresh fair-value gap in the direction of the micro trend and the higher timeframe",
+        setOf(MarketRegime.TRENDING, MarketRegime.VOLATILE), scalpRange(2..6, 15..40, 0.1..0.8)
+    ),
+    INST_DELTA_SCALP(
+        Department.SCALPING, "Institutional delta-divergence scalper", "CVD divergence at a local extreme while price is stretched from VWAP (candle proxy)",
+        setOf(MarketRegime.RANGING, MarketRegime.VOLATILE), scalpRange(3..8, 15..40, 0.3..2.0)
+    ),
+    INST_AUCTION_SCALP(
+        Department.SCALPING, "Institutional auction scalper", "Reversion to the local volume POC after a persistent stretch, with order-flow confirmation",
+        setOf(MarketRegime.RANGING), scalpRange(2..6, 15..40, 0.5..2.0)
+    ),
+
+    // ---- Institutional day traders ----
+    INST_SESSION_LIQUIDITY(
+        Department.DAY_TRADING, "Institutional session-liquidity trader", "Sweep of prior-day or day-level liquidity followed by a structure shift, with the higher timeframe not against it",
+        setOf(MarketRegime.TRENDING, MarketRegime.RANGING, MarketRegime.VOLATILE), dayRange(3..12, 13..40, 0.05..0.5)
+    ),
+    INST_STRUCTURE_OB(
+        Department.DAY_TRADING, "Institutional structure trader", "First retest of an order block formed by an impulsive BOS, in the direction of major and higher-timeframe structure",
+        setOf(MarketRegime.TRENDING), dayRange(5..12, 20..60, 1.0..3.0)
+    ),
+    INST_VALUE_AREA(
+        Department.DAY_TRADING, "Institutional value-area trader", "Rejection of the prior day's value area edge, or acceptance beyond it with value migrating the same way",
+        setOf(MarketRegime.RANGING, MarketRegime.TRENDING), dayRange(3..12, 13..40, 0.0..1.0)
+    ),
+    INST_VWAP_TREND(
+        Department.DAY_TRADING, "Institutional VWAP trend trader", "Pullback to session VWAP on a trend day confirmed by the higher timeframe",
+        setOf(MarketRegime.TRENDING), dayRange(6..16, 20..60, 0.1..0.6)
+    ),
+    INST_REGIME_ADAPTIVE(
+        Department.DAY_TRADING, "Institutional regime-adaptive trader", "Continuation breaks in trends, value-edge fades in ranges, expansion breakouts after compression",
+        setOf(MarketRegime.TRENDING, MarketRegime.RANGING, MarketRegime.VOLATILE), dayRange(5..12, 20..60, 0.2..1.0)
     )
 }
 
@@ -194,6 +238,10 @@ object StyleSignals {
         AgentStyle.VWAP_SCALP -> vwap(s, p)
         AgentStyle.ORDER_FLOW_SCALP -> orderFlow(s, p)
         AgentStyle.MICROSTRUCTURE_SCALP -> microstructure(s, p)
+        AgentStyle.INST_SWEEP_SCALP, AgentStyle.INST_ABSORPTION_SCALP, AgentStyle.INST_FVG_SCALP,
+        AgentStyle.INST_DELTA_SCALP, AgentStyle.INST_AUCTION_SCALP, AgentStyle.INST_SESSION_LIQUIDITY,
+        AgentStyle.INST_STRUCTURE_OB, AgentStyle.INST_VALUE_AREA, AgentStyle.INST_VWAP_TREND,
+        AgentStyle.INST_REGIME_ADAPTIVE -> InstitutionalSignals.build(style, s, p)
     }
 
     private fun trendFollowing(s: Series, p: StyleParams): (Int) -> Int {

@@ -4,8 +4,30 @@ import com.scalper.bot.strategy.BacktestConfig
 import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.TradeRecord
+import com.scalper.bot.desk.intel.Resampler
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * Everything a trade costs in the lab. Funding is charged per 8-hour boundary the position stays open. Latency is modelled as
+ * extra adverse slippage: the average absolute bar move scaled by the square root of (latency / bar length), a random-walk
+ * approximation. All of these are assumptions to stress strategies with, not measured exchange data.
+ */
+data class CostModel(
+    val feePctPerSide: Double = 0.06,
+    val slippagePct: Double = 0.02,
+    val fundingPctPer8h: Double = 0.0,
+    /** false: funding costs both sides (conservative). true: positive funding is paid by longs and received by shorts. */
+    val signedFunding: Boolean = false,
+    val latencyMs: Long = 0L,
+    val warmupBars: Int = 60
+) {
+    companion object {
+        fun of(cfg: BacktestConfig) = CostModel(cfg.feePctPerSide, cfg.slippagePct, warmupBars = cfg.warmupBars)
+        const val FUNDING_MS = 8 * 3_600_000L
+    }
+}
 
 /** Same conventions as the app's Backtester: next-bar-open entry, costs both sides, stop assumed first when a bar touches both. */
 object DeskBacktester {
@@ -15,13 +37,21 @@ object DeskBacktester {
         p: StyleParams,
         cfg: BacktestConfig = BacktestConfig(),
         from: Int = 0,
-        to: Int = s.size
+        to: Int = s.size,
+        costs: CostModel = CostModel.of(cfg)
     ): BacktestResult {
         val end = minOf(to, s.size)
-        var i = max(from, cfg.warmupBars)
+        var i = max(from, costs.warmupBars)
         val pcts = ArrayList<Double>()
         val records = ArrayList<TradeRecord>()
-        val slip = cfg.slippagePct / 100.0
+        val slip = costs.slippagePct / 100.0
+        var latency = 0.0
+        if (costs.latencyMs > 0L && end > 2) {
+            var moves = 0.0
+            for (k in 1 until end) moves += Math.abs(s.c[k] / s.c[k - 1] - 1.0)
+            val bar = Resampler.barMs(s).toDouble()
+            latency = sqrt(minOf(costs.latencyMs / bar, 1.0)) * (moves / (end - 1))
+        }
         while (i < end - 1) {
             val sig = signal(i)
             if (sig == 0) {
@@ -29,7 +59,7 @@ object DeskBacktester {
                 continue
             }
             val entryIdx = i + 1
-            val entry = s.o[entryIdx] * (1 + sig * slip)
+            val entry = s.o[entryIdx] * (1 + sig * (slip + latency))
             val sl = entry * (1 - sig * p.slPct / 100.0)
             val tp = entry * (1 + sig * p.tpPct / 100.0)
             var exit = Double.NaN
@@ -50,7 +80,11 @@ object DeskBacktester {
                 j = end - 1
             }
             val exitAdj = exit * (1 - sig * slip)
-            val pct = sig * (exitAdj / entry - 1.0) * 100.0 - 2 * cfg.feePctPerSide
+            var pct = sig * (exitAdj / entry - 1.0) * 100.0 - 2 * costs.feePctPerSide
+            if (costs.fundingPctPer8h != 0.0) {
+                val crossings = Math.floorDiv(s.t[j], CostModel.FUNDING_MS) - Math.floorDiv(s.t[entryIdx], CostModel.FUNDING_MS)
+                pct -= crossings * costs.fundingPctPer8h * (if (costs.signedFunding) sig else 1)
+            }
             pcts += pct
             records += TradeRecord(entryIdx, j, sig, pct, reason)
             i = j + 1
@@ -71,7 +105,9 @@ data class LabConfig(
     val minSealedTrades: Int = 8,
     val minSealedPf: Double = 1.15,
     /** The sealed profit factor must keep at least this share of the design profit factor, or the edge is treated as overfit. */
-    val minRetention: Double = 0.5
+    val minRetention: Double = 0.5,
+    /** Costs applied to every design, validation and sealed run. */
+    val costs: CostModel = CostModel()
 )
 
 data class ResearchResult(
@@ -105,9 +141,9 @@ object AgentLab {
         repeat(cfg.candidates) {
             val params = style.range.sample(random)
             val signal = StyleSignals.build(style, s, params)
-            val design = DeskBacktester.run(s, signal, params, from = 0, to = designEnd)
+            val design = DeskBacktester.run(s, signal, params, from = 0, to = designEnd, costs = cfg.costs)
             if (design.trades >= cfg.minDesignTrades && design.profitFactor > 1.0 && design.netPct > 0.0) {
-                val validation = DeskBacktester.run(s, signal, params, from = designEnd, to = validationEnd)
+                val validation = DeskBacktester.run(s, signal, params, from = designEnd, to = validationEnd, costs = cfg.costs)
                 qualified += Candidate(params, design, validation)
             }
         }
@@ -120,7 +156,7 @@ object AgentLab {
             ?: return ResearchResult(agentId, style, cfg.candidates, qualified.size, null, null, null, null, false, "${qualified.size} variants showed a design edge but none held up on validation data")
 
         val signal = StyleSignals.build(style, s, best.params)
-        val sealed = DeskBacktester.run(s, signal, best.params, from = validationEnd, to = n)
+        val sealed = DeskBacktester.run(s, signal, best.params, from = validationEnd, to = n, costs = cfg.costs)
         val retention = if (best.design.profitFactor > 0.0) sealed.profitFactor / best.design.profitFactor else 0.0
         val promoted = sealed.trades >= cfg.minSealedTrades && sealed.profitFactor >= cfg.minSealedPf &&
             retention >= cfg.minRetention && sealed.netPct > 0.0

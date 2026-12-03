@@ -1,5 +1,7 @@
 package com.scalper.bot.desk
 
+import com.scalper.bot.desk.intel.DepthGate
+import com.scalper.bot.desk.intel.DepthReading
 import com.scalper.bot.strategy.Series
 
 data class DeskAgent(
@@ -56,11 +58,6 @@ class TradingDesk(
     initialOutcomes: List<Outcome> = emptyList(),
     initialEvents: List<DeskEvent> = emptyList()
 ) {
-    private companion object {
-        const val MAX_OUTCOMES = 3000
-        const val MAX_EVENTS = 500
-    }
-
     private val lock = Any()
     private val agents = LinkedHashMap<String, DeskAgent>().apply { initialAgents.forEach { put(it.id, it) } }
     private val outcomes = ArrayList<Outcome>(initialOutcomes)
@@ -72,12 +69,6 @@ class TradingDesk(
     fun agents(): List<DeskAgent> = synchronized(lock) { agents.values.toList() }
     fun outcomes(): List<Outcome> = synchronized(lock) { outcomes.toList() }
     fun events(): List<DeskEvent> = synchronized(lock) { events.toList() }
-    /** Records a note on the desk timeline (for example that the lab ran). */
-    fun logResearch(atMs: Long, detail: String) = synchronized(lock) {
-        events += DeskEvent(atMs, "DESK", "RESEARCH", detail)
-        while (events.size > MAX_EVENTS) events.removeAt(0)
-    }
-
     fun investigation(agentId: String): FailureInvestigation? = synchronized(lock) { investigations[agentId] }
     fun regimeOf(symbol: String): RegimeReading? = synchronized(lock) { regimes[symbol] }
     fun leaderboard(minTrades: Int = 20): List<RankedAgent> = synchronized(lock) { Performance.leaderboard(agents.values.toList(), outcomes, minTrades) }
@@ -111,8 +102,10 @@ class TradingDesk(
     /**
      * Reads the regime, mutes agents that are not eligible or not suited to it, collects the signals of the rest at the latest
      * candle, posts them to the shared board and returns department and overall consensus. Only ACTIVE agents vote.
+     * A live [depth] reading vetoes scalper signals through a wide spread or an opposing book, and nudges every agent's confidence
+     * (supporting confirmation for day traders). Without it nothing changes: depth cannot be backtested.
      */
-    fun scan(symbol: String, s: Series, nowMs: Long): DeskScan = synchronized(lock) {
+    fun scan(symbol: String, s: Series, nowMs: Long, depth: DepthReading? = null): DeskScan = synchronized(lock) {
         val reading = RegimeDetector.detect(s)
         regimes[symbol] = reading
         val last = s.size - 1
@@ -129,10 +122,16 @@ class TradingDesk(
                 else -> {
                     val direction = if (last >= 0) StyleSignals.build(agent.style, s, params)(last) else 0
                     if (direction != 0) {
-                        val t = Performance.of(agent.id, verified).tStat.coerceIn(0.0, 3.0)
-                        val mode = if (agent.status == AgentStatus.ACTIVE) SignalMode.LIVE_ELIGIBLE else SignalMode.PAPER_ONLY
-                        signals += AgentSignal(agent.id, agent.style, agent.style.department, direction, (50 + 10 * t).toInt(), 0.5 + t, mode, reading.regime)
-                        board += Insight(nowMs, symbol, reading.regime, agent.id, direction)
+                        val gate = if (depth != null) DepthGate.judge(direction, depth, agent.style.department == Department.SCALPING) else null
+                        if (gate != null && !gate.allowed) {
+                            muted += "${agent.id}: depth gate: ${gate.reason}"
+                        } else {
+                            val t = Performance.of(agent.id, verified).tStat.coerceIn(0.0, 3.0)
+                            val mode = if (agent.status == AgentStatus.ACTIVE) SignalMode.LIVE_ELIGIBLE else SignalMode.PAPER_ONLY
+                            val confidence = ((50 + 10 * t).toInt() + (gate?.confidenceDelta ?: 0)).coerceIn(1, 100)
+                            signals += AgentSignal(agent.id, agent.style, agent.style.department, direction, confidence, 0.5 + t, mode, reading.regime)
+                            board += Insight(nowMs, symbol, reading.regime, agent.id, direction)
+                        }
                     }
                 }
             }
@@ -164,7 +163,6 @@ class TradingDesk(
      */
     fun record(outcome: Outcome, nowMs: Long): DeskEvent? = synchronized(lock) {
         outcomes += outcome
-        while (outcomes.size > MAX_OUTCOMES) outcomes.removeAt(0)
         val agent = agents[outcome.agentId] ?: return@synchronized null
         if (!outcome.source.verified) return@synchronized null
         val verified = outcomes.filter { it.source.verified }
@@ -191,10 +189,7 @@ class TradingDesk(
         investigations[agent.id] = investigation
         val detail = "$reason. ${investigation.hypothesis}. Next: ${investigation.recommendation}"
         agents[agent.id] = agent.copy(status = AgentStatus.SUSPENDED, sinceMs = nowMs, suspensions = agent.suspensions + 1, note = detail)
-        return DeskEvent(nowMs, agent.id, "SUSPENDED", detail).also {
-            events += it
-            while (events.size > MAX_EVENTS) events.removeAt(0)
-        }
+        return DeskEvent(nowMs, agent.id, "SUSPENDED", detail).also { events += it }
     }
 }
 
