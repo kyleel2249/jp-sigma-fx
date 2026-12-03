@@ -40,12 +40,13 @@ data class DeptDecision(
     val botAssessments: List<DayBotAssessment> = emptyList()
 )
 
-private class Tally {
+private class Tally(private val paused: Set<String> = emptySet()) {
     var score = 0
     var trigger = false
     val tags = ArrayList<String>()
     val reasons = ArrayList<String>()
     fun add(points: Int, tag: String, reason: String, isTrigger: Boolean = false) {
+        if (tag in paused) return
         score += points
         tags += tag
         reasons += reason
@@ -67,7 +68,7 @@ object ScalpingStrategy {
     const val MAX_SL = 0.80
     const val REWARD = 1.8
 
-    fun evaluate(s: Series, book: DepthReading?, tape: TapeReading?): DeptDecision {
+    fun evaluate(s: Series, book: DepthReading?, tape: TapeReading?, paused: Set<String> = emptySet()): DeptDecision {
         if (s.size < MIN_BARS) return DeptDecision(null, "needs $MIN_BARS closed 1m candles, have ${s.size}")
         if (book == null || book.spreadBps.isNaN()) return DeptDecision(null, "no usable order book")
         val atr = Ind.atr(s, 14)
@@ -78,7 +79,7 @@ object ScalpingStrategy {
         val from = last - RECENT + 1
 
         fun tally(dir: Int): Tally {
-            val t = Tally()
+            val t = Tally(paused)
             val side = if (dir > 0) "sell-side" else "buy-side"
             if ((from..last).any { liq.sweep[it] == dir }) t.add(35, "liquidity_sweep", "$side liquidity swept and rejected", true)
             if ((from..last).any { flow.absorption[it] == dir }) t.add(20, "absorption", "heavy volume absorbed against the move (candle proxy)", true)
@@ -151,7 +152,7 @@ object DayTradingStrategy {
         return if (n >= 20) hi to lo else null
     }
 
-    fun evaluate(s: Series): DeptDecision {
+    fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision {
         if (s.size < MIN_BARS) return DeptDecision(null, "needs $MIN_BARS closed 15m candles, have ${s.size}")
         val atr = Ind.atr(s, 14)
         val st = StructureEngine.compute(s, atr, 3)
@@ -166,7 +167,7 @@ object DayTradingStrategy {
         if (h4.trend[last] == -dir) return DeptDecision(null, "4h structure opposes the 1h trend")
         val word = if (dir > 0) "bullish" else "bearish"
         val price = s.c[last]
-        val t = Tally()
+        val t = Tally(paused)
         t.add(if (h4.trend[last] == dir) 25 else 15, "htf_bias", "1h $word" + if (h4.trend[last] == dir) " and 4h $word" else ", 4h neutral")
 
         fun within(n: Int, test: (Int) -> Boolean) = (last - n + 1..last).any(test)
@@ -251,8 +252,8 @@ object DayBotRiskPolicy {
 
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
 object DayTradingSquad {
-    fun evaluate(s: Series): DeptDecision {
-        val base = DayTradingStrategy.evaluate(s)
+    fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision {
+        val base = DayTradingStrategy.evaluate(s, paused)
         if (s.size < DayTradingStrategy.MIN_BARS) {
             return base.copy(botAssessments = DayTradingBotPersona.values().map {
                 DayBotAssessment(it.botId, it.displayName, "WAITING", base.note)

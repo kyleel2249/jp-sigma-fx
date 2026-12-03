@@ -97,6 +97,7 @@ internal data class AutoTradeSnapshot(
             positions.forEach { m ->
                 val j = JSONObject().put("position", positionJson(m.position)).put("tp", m.tpPercent).put("sl", m.slPercent)
                     .put("leverage", m.leverage).put("openedAt", m.openedAtMs)
+                    .put("banked", m.bankedUsd).put("partial", m.partialTaken).put("initialCapital", m.initialCapitalUsd)
                 m.strategyId?.let { j.put("strategyId", it) }
                 m.dept?.let { j.put("dept", it.name) }
                 m.trailing?.let { j.put("trailing", trailingJson(it)) }
@@ -151,7 +152,8 @@ internal data class AutoTradeSnapshot(
             return ManagedPosition(
                 p, tp, sl, if (j.has("strategyId")) j.getString("strategyId") else null, leverage,
                 j.optJSONObject("trailing")?.let { parseTrailing(it) },
-                TradingDept.values().firstOrNull { it.name == j.optString("dept") }, j.optLong("openedAt", 0L)
+                TradingDept.values().firstOrNull { it.name == j.optString("dept") }, j.optLong("openedAt", 0L),
+                j.optDouble("banked", 0.0), j.optBoolean("partial", false), j.optDouble("initialCapital", p.allocatedCapitalUsd)
             )
         }
 

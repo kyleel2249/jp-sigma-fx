@@ -1,0 +1,108 @@
+package com.scalper.bot.trading
+
+import kotlin.math.sqrt
+
+/** Size from stop distance, so every position risks about the same money. Pure Kotlin. */
+object VolatilitySizing {
+    /** A stop this wide uses exactly the configured capital. */
+    const val REFERENCE_STOP_PCT = 0.5
+    const val MIN_CAPITAL = 1.0
+
+    /** Never more than the configured capital times [maxMultiple]; never under the 1 USDT minimum. */
+    fun capital(configuredUsd: Double, stopPct: Double, maxMultiple: Double = 1.0): Double {
+        if (!configuredUsd.isFinite() || !stopPct.isFinite() || stopPct <= 0.0) return MIN_CAPITAL
+        val sized = configuredUsd * REFERENCE_STOP_PCT / stopPct
+        return sized.coerceIn(MIN_CAPITAL, maxOf(MIN_CAPITAL, configuredUsd * maxMultiple))
+    }
+}
+
+data class Exposure(val symbol: String, val side: String, val notionalUsd: Double)
+
+/** Treats positions whose returns move together, in the same direction, as one bet. Pure Kotlin. */
+object CorrelationGuard {
+    const val THRESHOLD = 0.7
+    const val MIN_SAMPLES = 30
+    private val MAJORS = setOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT")
+
+    fun returns(closes: DoubleArray): DoubleArray =
+        if (closes.size < 2) DoubleArray(0) else DoubleArray(closes.size - 1) { closes[it + 1] / closes[it] - 1.0 }
+
+    /** Pearson correlation over the common tail, or null when there is too little data. */
+    fun correlation(a: DoubleArray, b: DoubleArray): Double? {
+        val n = minOf(a.size, b.size)
+        if (n < MIN_SAMPLES) return null
+        val x = a.copyOfRange(a.size - n, a.size)
+        val y = b.copyOfRange(b.size - n, b.size)
+        val mx = x.average(); val my = y.average()
+        var xy = 0.0; var xx = 0.0; var yy = 0.0
+        for (i in 0 until n) { val dx = x[i] - mx; val dy = y[i] - my; xy += dx * dy; xx += dx * dx; yy += dy * dy }
+        return if (xx <= 0.0 || yy <= 0.0) null else xy / sqrt(xx * yy)
+    }
+
+    /** Falls back to "crypto majors move together" when correlation cannot be measured. */
+    fun linked(a: String, b: String, returns: Map<String, DoubleArray>): Boolean {
+        if (a == b) return true
+        val ra = returns[a]; val rb = returns[b]
+        val c = if (ra != null && rb != null) correlation(ra, rb) else null
+        return if (c != null) c >= THRESHOLD else a in MAJORS && b in MAJORS
+    }
+
+    /** Null when the new position fits under the same-direction group ceiling. */
+    fun refusal(open: List<Exposure>, next: Exposure, returns: Map<String, DoubleArray>, maxGroupNotionalUsd: Double): String? {
+        val group = open.filter { it.side == next.side && linked(it.symbol, next.symbol, returns) }
+        val total = group.sumOf { it.notionalUsd } + next.notionalUsd
+        if (total <= maxGroupNotionalUsd) return null
+        val names = (group.map { it.symbol } + next.symbol).distinct().joinToString { it.removeSuffix("USDT") }
+        return "correlated ${next.side} exposure ($names) would reach ${"%.0f".format(total)} USDT, over the ${"%.0f".format(maxGroupNotionalUsd)} USDT group limit"
+    }
+}
+
+/** Blocks entries that would join a crowded side. [rate] is the exchange funding rate as a fraction. */
+object FundingFilter {
+    const val CROWDED = 0.0008
+
+    fun refusal(side: String, rate: Double?): String? {
+        if (rate == null || !rate.isFinite()) return null
+        return when {
+            side == "LONG" && rate >= CROWDED -> "funding ${"%.4f".format(rate * 100)}% shows crowded longs"
+            side == "SHORT" && rate <= -CROWDED -> "funding ${"%.4f".format(rate * 100)}% shows crowded shorts"
+            else -> null
+        }
+    }
+}
+
+data class NewsEvent(val atMs: Long, val label: String)
+
+/** Pauses entries around scheduled releases the user lists, and for manual pauses. Pure Kotlin. */
+object NewsBlackout {
+    const val BEFORE_MS = 30 * 60_000L
+    const val AFTER_MS = 30 * 60_000L
+
+    fun active(events: List<NewsEvent>, pausedUntilMs: Long, nowMs: Long): String? {
+        if (nowMs < pausedUntilMs) return "entries paused manually"
+        val hit = events.firstOrNull { nowMs >= it.atMs - BEFORE_MS && nowMs <= it.atMs + AFTER_MS } ?: return null
+        return "news blackout: ${hit.label}"
+    }
+
+    private val LINE = Regex("^\\s*(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2})\\s+(.+)$")
+
+    /** One event per line, in UTC: "2026-12-10 13:30 US CPI". Unreadable lines are ignored. */
+    fun parse(text: String): List<NewsEvent> = text.lines().mapNotNull { line ->
+        val m = LINE.find(line) ?: return@mapNotNull null
+        try {
+            val at = java.time.LocalDateTime.parse("${m.groupValues[1]}T${m.groupValues[2]}").toInstant(java.time.ZoneOffset.UTC).toEpochMilli()
+            NewsEvent(at, m.groupValues[3].trim())
+        } catch (_: java.time.DateTimeException) {
+            null
+        }
+    }
+}
+
+/** Takes half off at 1R and moves the stop to the entry price. */
+object PartialExit {
+    const val AT_R = 1.0
+    const val FRACTION = 0.5
+
+    fun due(movePct: Double, stopPct: Double, alreadyTaken: Boolean, capitalUsd: Double): Boolean =
+        !alreadyTaken && stopPct > 0.0 && movePct >= stopPct * AT_R && capitalUsd * (1.0 - FRACTION) >= 0.5
+}

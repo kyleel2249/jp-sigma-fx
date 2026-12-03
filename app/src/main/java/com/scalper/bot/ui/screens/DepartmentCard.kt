@@ -86,9 +86,9 @@ fun DepartmentCard() {
                     Column(Modifier.weight(1f)) {
                         Text("Scalping department strategies on Live", color = TextPrimary, fontSize = 12.sp)
                         Text(
-                            if (cfg.liveDepartmentStrategies) "Scalping department signals may place Live orders."
-                            else "Off: Scalping stays on the full agent and veto pipeline in Live.",
-                            color = if (cfg.liveDepartmentStrategies) BearRed else TextSecondary, fontSize = 10.sp
+                            if (cfg.liveDepartmentStrategies) "On: a pair places real orders once it passes the promotion gate."
+                            else "Off: Live uses only the agent and veto pipeline.",
+                            color = TextSecondary, fontSize = 10.sp
                         )
                     }
                     Chip(if (cfg.liveDepartmentStrategies) "ON" else "OFF", cfg.liveDepartmentStrategies) {
@@ -165,7 +165,7 @@ fun DayTradingSquadCard() {
                 val pf = if (grossLoss > 0.0) String.format(Locale.US, "%.2f", grossWins / grossLoss) else if (grossWins > 0.0) "∞" else "n/a"
                 val demoTrades = executed.count { it.executionMode.equals("DEMO", true) }
                 val liveTrades = executed.count { it.executionMode.equals("LIVE", true) }
-                val liveOpen = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId == "DEPT:DAY:${bot.botId}" }
+                val liveOpen = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith("DEPT:DAY:${bot.botId}") == true }
                 val demoOpen = AutoTradeController.openPositions.count { it.strategyId?.contains(bot.botId) == true }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

@@ -296,6 +296,8 @@ fun TradeScreen(
 
         item { DepartmentCard() }
 
+        item { DeptDashboard() }
+
         if (executionMode == TradingModeStore.DEMO) {
             item { PureStrategyCard(canChange = !isAutoRunning && activePosition == null && !submittingManual) }
         }

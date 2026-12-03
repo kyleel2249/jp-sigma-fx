@@ -290,7 +290,7 @@ private fun FullAgentRoster() {
 
         Text("DAY TRADING SQUAD • 5", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         DayTradingBotPersona.values().forEach { bot ->
-            val liveOpen = liveOrders.count { it.strategyId == "DEPT:DAY:${bot.botId}" }
+            val liveOpen = liveOrders.count { it.strategyId?.startsWith("DEPT:DAY:${bot.botId}") == true }
             val demoOpen = demoPositions.count { it.strategyId?.contains(bot.botId) == true }
             val status = when {
                 !cfg.dayEnabled -> "DEPARTMENT OFF"
