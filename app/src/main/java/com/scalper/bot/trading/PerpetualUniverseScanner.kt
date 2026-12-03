@@ -9,11 +9,12 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Cached full-universe scanner for active USDT perpetuals on Bybit and Bitget.
+ * Cached full-universe scanner for active USDT perpetuals on Bitget, the only exchange the bots may trade on
+ * (see [ExchangePolicy]).
  *
  * InstrumentRepository owns the durable on-device catalogue and refreshes it from the backend/public
- * exchange endpoints. This class refreshes exchange-wide ticker snapshots and ranks the complete
- * eligible catalogue; it never manufactures prices or includes MT5/spot instruments.
+ * exchange endpoints. This class refreshes the exchange-wide ticker snapshot and ranks the complete
+ * eligible catalogue; it never manufactures prices or includes MT5/spot/other-exchange instruments.
  */
 object PerpetualUniverseScanner {
     private const val SNAPSHOT_TTL_MS = 12_000L
@@ -45,17 +46,16 @@ object PerpetualUniverseScanner {
         try {
             InstrumentRepository.sync(force = false)
             val instruments = InstrumentRepository.all.value
-                .filter { it.quote.equals("USDT", true) && it.exchange in setOf("bybit", "bitget") }
+                .filter { it.quote.equals("USDT", true) && ExchangePolicy.allowed(it.exchange) }
             if (instruments.isEmpty()) {
-                status = status.copy(warning = "Perpetual catalogue is empty; waiting for a successful exchange sync.")
+                status = status.copy(warning = "Bitget perpetual catalogue is empty; waiting for a successful exchange sync.")
                 return cached
             }
 
-            val bybit = try { MarketRepository.tickers("Bybit") } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-            val bitget = try { MarketRepository.tickers("Bitget") } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-            val tickerMap = mapOf("bybit" to bybit.associateBy { it.symbol }, "bitget" to bitget.associateBy { it.symbol })
+            val bitget = try { MarketRepository.tickers(ExchangePolicy.LABEL) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+            val tickerMap = bitget.associateBy { it.symbol }
             val candidates = instruments.mapNotNull { instrument ->
-                val ticker = tickerMap[instrument.exchange]?.get(instrument.symbol) ?: return@mapNotNull null
+                val ticker = tickerMap[instrument.symbol] ?: return@mapNotNull null
                 val move = ticker.change24hPct ?: return@mapNotNull null
                 if (!ticker.last.isFinite() || ticker.last <= 0.0 || !move.isFinite()) return@mapNotNull null
                 val magnitude = abs(move)
@@ -85,31 +85,21 @@ object PerpetualUniverseScanner {
                     .thenByDescending { abs(it.fundingOrSwapInfo.substringAfter("24h ").substringBefore("%").toDoubleOrNull() ?: 0.0) }
             )
 
-            // Preserve the last good snapshot for an exchange whose ticker feed failed, while still
-            // incorporating fresh data from the exchange that answered successfully.
-            val freshExchanges = buildSet {
-                if (bybit.isNotEmpty()) add("Bybit")
-                if (bitget.isNotEmpty()) add("Bitget")
-            }
-            val merged = if (freshExchanges.size == 2) candidates else {
-                val retained = cached.filter { it.broker !in freshExchanges }
-                (candidates + retained).distinctBy { it.broker.lowercase(Locale.US) to it.symbol }
-                    .sortedWith(compareByDescending<TradableCandidate> { it.regimeFavorable }.thenByDescending { it.confidence })
-            }
-            if (merged.isNotEmpty() && freshExchanges.isNotEmpty()) {
+            // Keep the last good snapshot when the ticker feed fails.
+            val merged = if (bitget.isNotEmpty()) candidates else cached
+            if (merged.isNotEmpty() && bitget.isNotEmpty()) {
                 cached = merged
                 cachedAt = now
             }
             status = Status(
                 instruments = instruments.size,
-                tickers = bybit.size + bitget.size,
+                tickers = bitget.size,
                 eligible = merged.count { it.regimeFavorable && it.confidence >= MIN_CONFIDENCE },
-                refreshedAt = if (freshExchanges.isNotEmpty()) now else cachedAt,
-                source = freshExchanges.joinToString("+").ifEmpty { "cache" },
+                refreshedAt = if (bitget.isNotEmpty()) now else cachedAt,
+                source = if (bitget.isNotEmpty()) ExchangePolicy.LABEL else "cache",
                 warning = when {
-                    bybit.isEmpty() && bitget.isEmpty() -> "Ticker endpoints unavailable; retained last valid scanner snapshot."
-                    bybit.isEmpty() || bitget.isEmpty() -> "Partial ticker refresh; retained the last good snapshot for the unavailable exchange."
-                    merged.isEmpty() -> "No valid ticker matched the synced perpetual catalogue."
+                    bitget.isEmpty() -> "Bitget ticker endpoint unavailable; retained last valid scanner snapshot."
+                    merged.isEmpty() -> "No valid ticker matched the synced Bitget perpetual catalogue."
                     else -> null
                 }
             )

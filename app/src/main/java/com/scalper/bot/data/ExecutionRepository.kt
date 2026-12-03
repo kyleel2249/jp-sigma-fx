@@ -1,6 +1,9 @@
 package com.scalper.bot.data
 
+import com.scalper.bot.AppGraph
+import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
+import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.TradingSettings
 import org.json.JSONObject
@@ -8,7 +11,8 @@ import java.util.UUID
 
 /**
  * Demo orders are simulated locally on live market data. Live orders go through [ExecutionRouter]: backend first, with a
- * safe direct Bybit/Bitget fallback when the backend is unavailable. Live remains server-gated on the backend route.
+ * safe direct Bitget fallback when the backend is unavailable. Live remains server-gated on the backend route.
+ * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
  */
 object ExecutionRepository {
     /**
@@ -22,9 +26,24 @@ object ExecutionRepository {
         botName: String = TradingSettings.botName,
         strategyId: String? = null
     ): OrderResult {
+        if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         if (requestedMode == TradingModeStore.DEMO) return OrderResult(true, "demo", "Demo order simulated locally; live market data remains enabled and no exchange order was sent.", null)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
-        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId)
+        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
+    }
+
+    /**
+     * The agent cycle that approved this order ran immediately before it. Recording its strategy id on the Live order
+     * is what lets the closed trade be attributed to a strategy, so the Critic can rewrite that strategy's rules if the
+     * trade loses. Only a matching, approved cycle is used; otherwise the strategy stays unrecorded.
+     */
+    private fun strategyFor(intent: OrderIntent): String? = try {
+        val report = AppGraph.hub.lastReport
+        val id = report?.chosen?.spec?.id
+        if (report != null && id != null && report.decision == CycleDecision.TRADE &&
+            report.intent?.symbol == intent.symbol && report.side.equals(intent.side, ignoreCase = true)) id else null
+    } catch (_: Exception) {
+        null
     }
 
     @Volatile private var cachedMode: Pair<String, Long>? = null
