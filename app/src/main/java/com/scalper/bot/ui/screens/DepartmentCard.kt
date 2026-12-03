@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -130,7 +131,7 @@ fun DayTradingSquadCard() {
     val board = DeskRuntime.view.board
     // Read the observable report-list size so the card refreshes as real Demo/Live trades close.
     val reportRevision = AppGraph.hub.tradeReports.size
-    val allReports = AppGraph.hub.fullJournal()
+    val allReports = remember(reportRevision) { AppGraph.hub.fullJournal() }
     val styles = mapOf(
         DayTradingBotPersona.ATLAS to AgentStyle.TREND_FOLLOWING,
         DayTradingBotPersona.VEGA to AgentStyle.SMC,
