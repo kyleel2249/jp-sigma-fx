@@ -905,20 +905,20 @@ object AutoTradeController {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
         val live = mode == TradingModeStore.LIVE
+        val dayBot = if (dept == TradingDept.DAY) DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId } else null
         if (dept == TradingDept.DAY) {
             AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
-            val bot = DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId }
-            if (bot != null) {
-                val strategyId = "DEPT:DAY:${bot.botId}"
+            if (dayBot != null) {
+                val strategyId = "DEPT:DAY:${dayBot.botId}"
                 val openForBot = if (live) {
                     OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId == strategyId }
                 } else {
-                    openPositions.count { it.strategyId?.contains(bot.botId) == true }
+                    openPositions.count { it.strategyId?.contains(dayBot.botId) == true }
                 }
-                if (openForBot >= bot.maxConcurrentPositions) {
-                    val reason = "${openForBot}/${bot.maxConcurrentPositions} concurrent position limit reached."
-                    AgentActivityBus.operation(symbol, "BOT RISK BLOCK", "${bot.displayName}: $reason", signal.side, CycleDecision.BLOCKED)
-                    log("[BOT RISK BLOCK] ${bot.displayName}: $reason")
+                if (openForBot >= dayBot.maxConcurrentPositions) {
+                    val reason = "${openForBot}/${dayBot.maxConcurrentPositions} concurrent position limit reached."
+                    AgentActivityBus.operation(symbol, "BOT RISK BLOCK", "${dayBot.displayName}: $reason", signal.side, CycleDecision.BLOCKED)
+                    log("[BOT RISK BLOCK] ${dayBot.displayName}: $reason")
                     return
                 }
             }
@@ -944,6 +944,12 @@ object AutoTradeController {
                 if (openPositions.isEmpty()) halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Reset the test to run again.")
                 return
             }
+            val pureDailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
+            if (pureDailyBlock != null) {
+                AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $pureDailyBlock", side, CycleDecision.BLOCKED)
+                log("[BOT DAILY LOSS BLOCK] ${dayBot?.displayName}: $pureDailyBlock")
+                return
+            }
             val id = PureStrategy.ID_PREFIX + "${dept.name.lowercase(Locale.US)}_${signal.botId}_" + signal.tags.joinToString("+")
             val opened = openPure(cfg, candidate, side, capital, id, signal.tpPercent, signal.slPercent, dept) ?: return
             usedSignals[key] = signal.barT
@@ -953,6 +959,12 @@ object AutoTradeController {
         }
 
         val capital = ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score)
+        val dailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
+        if (dailyBlock != null) {
+            AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $dailyBlock", side, CycleDecision.BLOCKED)
+            log("[BOT DAILY LOSS BLOCK] ${dayBot?.displayName}: $dailyBlock")
+            return
+        }
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
         if (reasons.isEmpty() && !live) {
@@ -989,6 +1001,24 @@ object AutoTradeController {
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP/SL is active.")
             }
         }
+    }
+
+
+    /** Uses only this bot's realised Demo/Live closes from the current UTC day; one bot cannot consume another's loss budget. */
+    private fun dayBotDailyLossBlock(
+        bot: DayTradingBotPersona, mode: String, capitalUsd: Double, leverage: Int, stopPercent: Double
+    ): String? {
+        val now = System.currentTimeMillis()
+        val dayStartUtc = now / 86_400_000L * 86_400_000L
+        val strategyNeedle = bot.botId
+        val realized = AppGraph.hub.fullJournal().asSequence()
+            .filter { it.strategyId?.contains(strategyNeedle) == true && it.executionMode.equals(mode, ignoreCase = true) && it.atMs >= dayStartUtc }
+            .sumOf { it.pnlUsd }
+        val cap = DayBotRiskPolicy.dailyLossCapUsd(capitalUsd, leverage, stopPercent, bot.maxDailyLossR)
+        if (DayBotRiskPolicy.blocks(realized, cap)) {
+            return "realised PnL today is ${String.format(Locale.US, "%.4f", realized)} USDT; daily limit is -${String.format(Locale.US, "%.4f", cap)} USDT (${bot.maxDailyLossR}R)"
+        }
+        return null
     }
 
     /**
