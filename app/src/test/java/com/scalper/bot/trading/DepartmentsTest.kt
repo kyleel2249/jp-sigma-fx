@@ -54,6 +54,34 @@ class DepartmentsTest {
     }
 
     @Test
+    fun legacyDepartmentConfigDefaultsDaySquadLiveGateOnWithoutEnablingScalpingLive() {
+        val legacy = "DEPARTMENTS,true,true,5,9,5,false"
+        val decoded = DepartmentConfig.decode(legacy)
+        assertTrue(decoded.liveDaySquadEnabled)
+        assertTrue(!decoded.liveDepartmentStrategies)
+        assertTrue(decoded.encode().split(',').size == 8)
+    }
+
+    @Test
+    fun daySquadHasFiveDistinctBotIdentitiesAndIndividualRiskPolicies() {
+        val bots = DayTradingBotPersona.values().toList()
+        assertEquals(5, bots.size)
+        assertEquals(5, bots.map { it.botId }.toSet().size)
+        bots.forEach {
+            assertTrue(it.maxStopPct > 0.0 && it.maxStopPct <= DayTradingStrategy.MAX_SL)
+            assertTrue(it.minRewardRisk >= DayTradingStrategy.MIN_RR)
+            assertTrue(it.maxConcurrentPositions in 1..2)
+            assertTrue(it.requiredTags.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun daySquadDoesNotSignalWithoutSufficientClosedCandleHistory() {
+        val result = DayTradingSquad.evaluate(series(100, 42L, 900_000L))
+        assertNull(result.signal)
+    }
+
+    @Test
     fun severalPositionsMayBeOpenButOnePerSymbolPerDepartment() {
         val cfg = DepartmentConfig(maxScalping = 2)
         val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING))
