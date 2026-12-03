@@ -117,6 +117,8 @@ object LiveCloseRecorder {
     fun start(context: Context) {
         if (started) return
         started = true
+        DeptRecords.init(context)
+        DepartmentStore.init(context)
         val f = File(context.applicationContext.filesDir, "history/live_closed_done.txt")
         doneFile = f
         try { if (f.isFile) synchronized(done) { done.addAll(f.readLines()) } } catch (_: Exception) { /* start with none processed */ }
@@ -231,6 +233,10 @@ object LiveCloseRecorder {
         val pct = ClosedPositions.movePct(e.side, m.openAvg, m.closeAvg)
         val net = m.realized
         val reason = "EXCHANGE CLOSE (take-profit, stop-loss or manual)"
+        DeptTradeCodec.parseStrategyId(e.strategyId)?.let { (dept, tags) ->
+            if (e.notionalUsd > 0.0) DeptRecords.add(DeptTrade(m.closedAt.takeIf { it > 0L } ?: now, dept, e.symbol, true,
+                net / e.notionalUsd * 100.0, tags, DeptBacktester.sessionLabel(e.createdAt)))
+        }
         val rules = e.strategyId?.let { id -> AppGraph.strategyBook.get(id)?.spec?.let { RuleText.describe(it) } }
         withContext(Dispatchers.Main.immediate) {
             AppGraph.hub.onTradeClosed(e.symbol, ExchangePolicy.LABEL, e.side, m.openAvg, m.closeAvg, pct, net, reason, null, e.strategyId, "LIVE",

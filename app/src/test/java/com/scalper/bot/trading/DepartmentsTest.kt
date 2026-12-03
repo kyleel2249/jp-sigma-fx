@@ -59,7 +59,7 @@ class DepartmentsTest {
         val decoded = DepartmentConfig.decode(legacy)
         assertTrue(decoded.liveDaySquadEnabled)
         assertTrue(!decoded.liveDepartmentStrategies)
-        assertTrue(decoded.encode().split(',').size == 8)
+        assertTrue(decoded.encode().split(',').size == 10)
     }
 
     @Test

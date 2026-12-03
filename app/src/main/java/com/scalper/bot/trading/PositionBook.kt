@@ -12,7 +12,11 @@ data class ManagedPosition(
     val trailing: TrailingStopState? = null,
     /** Null for scanner and manual positions. */
     val dept: TradingDept? = null,
-    val openedAtMs: Long = 0L
+    val openedAtMs: Long = 0L,
+    /** Profit already booked by a partial exit, and whether it happened. */
+    val bankedUsd: Double = 0.0,
+    val partialTaken: Boolean = false,
+    val initialCapitalUsd: Double = position.allocatedCapitalUsd
 ) {
     val notionalUsd: Double get() = position.allocatedCapitalUsd * leverage
 
