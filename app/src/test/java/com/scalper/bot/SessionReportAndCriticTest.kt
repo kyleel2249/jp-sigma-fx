@@ -43,7 +43,7 @@ class SessionReportAndCriticTest {
         val text = SessionReport.lines(window, emptyList(), emptyList(), emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
         assertTrue(text.contains("No trades closed in this session."))
         assertTrue(text.contains("Session timezone: Asia/Tokyo"))
-        assertTrue(text.contains("ACTIVITY (0)"))
+        assertTrue(text.contains("ACTIVITY (sessions, study, entries, reports) (0)"))
     }
 
     @Test fun reportCoversTradesRewritesAndDiscards() {
