@@ -852,7 +852,7 @@ object AutoTradeController {
                 val flow = tape.reading(now)
                 Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow) })
             } else {
-                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingStrategy.evaluate(closed) })
+                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed) })
             }
         }
     } catch (e: CancellationException) {
@@ -875,7 +875,7 @@ object AutoTradeController {
         if (!isRunning || TradingModeStore.current() != mode || !usesDepartmentStrategies(departments, mode) || !departments.enabled(dept)) return
         val side = signal.side
         val why = signal.reasons.joinToString("; ")
-        val details = listOf("department: ${dept.label}", "strategies voting: ${signal.tags.joinToString(", ")}", "score ${signal.score}/100: $why",
+        val details = listOf("department: ${dept.label}", "bot: ${signal.botName} (${signal.botId})", "strategy: ${signal.tags.joinToString(", ")}", "score ${signal.score}/100: $why",
             "TP ${String.format(Locale.US, "%.3f", signal.tpPercent)}% SL ${String.format(Locale.US, "%.3f", signal.slPercent)}%")
         val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
             if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
@@ -886,7 +886,7 @@ object AutoTradeController {
                 if (openPositions.isEmpty()) halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Reset the test to run again.")
                 return
             }
-            val id = PureStrategy.ID_PREFIX + signal.tags.joinToString("+") { "${dept.name.lowercase(Locale.US)}_$it" }
+            val id = PureStrategy.ID_PREFIX + "${dept.name.lowercase(Locale.US)}_${signal.botId}_" + signal.tags.joinToString("+")
             val opened = openPure(cfg, candidate, side, capital, id, signal.tpPercent, signal.slPercent, dept) ?: return
             usedSignals[key] = signal.barT
             persist()
@@ -909,7 +909,7 @@ object AutoTradeController {
         }
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = "DEPT:${dept.name}")
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = "DEPT:${dept.name}:${signal.botId}")
             if (!exec.accepted) {
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
                 deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
@@ -917,7 +917,7 @@ object AutoTradeController {
                 persist()
             } else if (!live) {
                 val opened = openDemo(cfg, candidate, side, capital, signal.tpPercent, signal.slPercent)
-                add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, "DEPT:${dept.name}", cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
+                add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, "DEPT:${dept.name}:${signal.botId}", cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
                 journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
                 AgentActivityBus.operation(symbol, "DEPT POSITION", "${dept.label} opened $side; score ${signal.score}; $why", side, CycleDecision.TRADE)
                 log("[DEMO OPEN] ${dept.label}: $symbol $side with ${String.format(Locale.US, "%.2f", capital)} USDT @ $price")
