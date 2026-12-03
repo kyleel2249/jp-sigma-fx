@@ -35,6 +35,13 @@ object TradeHistory {
         }
     }
 
+    /** Journal events between two times, including everything still queued. Call off the main thread. */
+    fun eventsBetween(fromMs: Long, toMs: Long): List<JournalEvent> {
+        val a = events ?: return emptyList()
+        return try { flush(); a.read { all -> all.filter { it.atMs in fromMs..toMs }.toList() } }
+        catch (e: Exception) { Log.w("TradeHistory", "Could not read journal events", e); emptyList() }
+    }
+
     fun record(message: String, atMs: Long = System.currentTimeMillis()) {
         val a = archive ?: return
         writer.execute {

@@ -115,6 +115,7 @@ fun TradeHistoryCard() {
                 }
             }
             if (status.isNotBlank()) Text(status, color = TextSecondary, fontSize = 10.sp)
+            SessionReportList()
         }
     }
 }

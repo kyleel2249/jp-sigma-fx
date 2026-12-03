@@ -25,7 +25,9 @@ object CriticLab {
         ledger: HypothesisLedger,
         nowMs: Long,
         gates: Gates = Gates(),
-        cfg: BacktestConfig = BacktestConfig()
+        cfg: BacktestConfig = BacktestConfig(),
+        realLossTimes: List<Long> = emptyList(),
+        rejected: ((String) -> Unit)? = null
     ): LabResult {
         val research = AgentCycle.research(series)
         val designSize = series.size - AgentCycle.sealedBars(series.size, gates)
@@ -36,7 +38,7 @@ object CriticLab {
         val attempts = ArrayList<Attempt>()
         var current = spec
         repeat(MAX_ROUNDS) {
-            val change = Critic.rewrite(design, current, cfg, isEnd, ledger, symbol, regime, nowMs)
+            val change = Critic.rewrite(design, current, cfg, isEnd, ledger, symbol, regime, nowMs, realLossTimes, rejected)
                 ?: return LabResult(attempts, null, "No further single-rule rewrite improves ${current.id} on this data.")
             val (passed, failed) = AgentCycle.evaluate(design, listOf(change.newSpec), gates, cfg)
             if (passed.isEmpty()) {

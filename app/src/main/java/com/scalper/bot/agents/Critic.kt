@@ -3,6 +3,7 @@ package com.scalper.bot.agents
 import com.scalper.bot.strategy.AtrPct
 import com.scalper.bot.strategy.BacktestConfig
 import com.scalper.bot.strategy.Backtester
+import com.scalper.bot.strategy.CompiledStrategy
 import com.scalper.bot.strategy.Condition
 import com.scalper.bot.strategy.Const
 import com.scalper.bot.strategy.Ema
@@ -28,7 +29,9 @@ data class CriticChange(
     val targeted: List<LosingTrade>,
     val avoidedLosers: Int,
     val pfBefore: Double,
-    val pfAfter: Double
+    val pfAfter: Double,
+    /** Actual losing trades (Demo or Live) the original rules signalled that the rewrite would not have taken. */
+    val realLossesAvoided: Int = 0
 )
 
 /**
@@ -83,12 +86,20 @@ object Critic {
         ledger: HypothesisLedger,
         symbol: String,
         regime: String,
-        nowMs: Long
+        nowMs: Long,
+        /** Entry times of actual losing trades on this pair. */
+        realLossTimes: List<Long> = emptyList(),
+        /** Receives every variant that was considered and thrown away, with the reason. */
+        rejected: ((String) -> Unit)? = null
     ): CriticChange? {
         val base = Backtester.run(design, spec, cfg, 0, isEnd)
         val losers = base.records.filter { it.pct < 0 }.sortedBy { it.pct }.take(10)
         if (losers.isEmpty() || base.trades < 8) return null
         val loserEntries = losers.map { it.entryIdx }.toSet()
+        // The last candle that had closed when each real trade was opened.
+        val realBars = realLossTimes.mapNotNull { at -> design.t.indexOfLast { it < at }.takeIf { it > 0 && it < design.size - 1 } }.distinct()
+        val original = CompiledStrategy(spec, design)
+        val realSignalled = realBars.filter { original.signalAt(it) != 0 }
         var best: CriticChange? = null
         var bestScore = 0.0
         for (slot in slots(spec)) {
@@ -97,7 +108,11 @@ object Critic {
                 val id = "${spec.id}~${if (slot.long) "L" else "S"}${slot.index}:${alt.hashCode().toUInt().toString(16)}"
                 val cand = replace(spec, slot, alt, id)
                 if (StrategyValidator.validate(cand).isNotEmpty()) continue
-                if (ledger.isKnownBad(cand, symbol, regime, nowMs) != null) continue
+                val label = "${if (slot.long) "long" else "short"} rule #${slot.index + 1}: $old -> $alt"
+                if (ledger.isKnownBad(cand, symbol, regime, nowMs) != null) {
+                    rejected?.invoke("$label | already in the Hypothesis Ledger")
+                    continue
+                }
                 val r = Backtester.run(design, cand, cfg, 0, isEnd)
                 val kept = r.records.map { it.entryIdx }.toSet()
                 val avoided = loserEntries.count { it !in kept }
@@ -106,8 +121,14 @@ object Critic {
                     r.netPct >= base.netPct * 0.9 &&
                     r.maxDrawdownPct <= base.maxDrawdownPct &&
                     avoided >= 1
-                if (!ok) continue
-                val score = (r.profitFactor - base.profitFactor) + 0.1 * avoided
+                if (!ok) {
+                    rejected?.invoke("$label | trades ${r.trades} (was ${base.trades}), PF ${"%.2f".format(r.profitFactor)} (was ${"%.2f".format(base.profitFactor)}), " +
+                        "net ${"%.2f".format(r.netPct)}% (was ${"%.2f".format(base.netPct)}%), drawdown ${"%.2f".format(r.maxDrawdownPct)}%, losers avoided $avoided")
+                    continue
+                }
+                val compiled = CompiledStrategy(cand, design)
+                val realAvoided = realSignalled.count { compiled.signalAt(it) == 0 }
+                val score = (r.profitFactor - base.profitFactor) + 0.1 * avoided + 0.25 * realAvoided
                 if (score > bestScore) {
                     bestScore = score
                     best = CriticChange(
@@ -115,7 +136,7 @@ object Critic {
                         ruleDescription = "${if (slot.long) "long" else "short"} rule #${slot.index + 1}",
                         before = old.toString(), after = alt.toString(),
                         targeted = losers.map { LosingTrade(it.entryIdx, design.t[it.entryIdx], if (it.side > 0) "LONG" else "SHORT", it.pct, it.exitReason) },
-                        avoidedLosers = avoided, pfBefore = base.profitFactor, pfAfter = r.profitFactor
+                        avoidedLosers = avoided, pfBefore = base.profitFactor, pfAfter = r.profitFactor, realLossesAvoided = realAvoided
                     )
                 }
             }

@@ -195,6 +195,7 @@ object StrategyIndicatorLibrary {
         // Auction/ICT/Wyckoff confluence is a separate vote layer, not an order command.
         val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles)
         signals += auctionSnapshot.signals
+        signals += PersonaStrategies.evaluate(c, orderFlow)
 
         val eligible = signals.filter { it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +

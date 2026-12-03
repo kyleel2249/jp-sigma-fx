@@ -50,7 +50,7 @@ private data class BookLevel(val price: String, val qty: String, val isAsk: Bool
 @Composable
 fun TradeScreen(
     initialSymbol: String = "BTCUSDT",
-    initialBroker: String = "Bybit"
+    initialBroker: String = "Bitget"
 ) {
     val context = LocalContext.current
 

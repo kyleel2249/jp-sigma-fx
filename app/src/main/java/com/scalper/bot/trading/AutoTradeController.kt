@@ -24,7 +24,10 @@ import com.scalper.bot.engine.TradeSignalType
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
+import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.CriticLab
+import com.scalper.bot.agents.TradeContext
+import com.scalper.bot.agents.TradeContexts
 import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.RuleText
@@ -111,6 +114,9 @@ object AutoTradeController {
     private const val STUDY_PAIRS = 30
     private val JOURNAL_TAGS = listOf("[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
+    private val VETO_TAGS = listOf("[AMD VETO", "[ORDER FLOW BLOCK", "[ORDER REJECTED", "[STRATEGY CONFLICT", "[STRATEGY LIBRARY BLOCK",
+        "[INTELLIGENCE BLOCK", "[INTELLIGENCE VETO", "[TARGET PLAN BLOCK", "[RISK BLOCKED")
+
     /** Wall-clock time of the last completed loop pass; shown in the notification so a stalled loop is visible. */
     @Volatile var lastTickAtMs: Long = 0L
         private set
@@ -145,7 +151,7 @@ object AutoTradeController {
         }
         liveOrderNotice = ""
         log("[OBJECTIVE] PROFIT-FIRST SCALPING in the Asia, London and New York sessions, with study one hour before each. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
-        log("[SCANNER READY] Profit-first ranker ready: highest-scoring Bybit/Bitget perpetual scalping opportunities.")
+        log("[SCANNER READY] Profit-first ranker ready: highest-scoring Bitget perpetual scalping opportunities.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
     }
@@ -225,6 +231,7 @@ object AutoTradeController {
         activeLeverage = leverage
         activeStrategyId = null
         activeCycle = null
+        journalEntry(position.symbol, position.side, position.entryPrice, "manual order, Demo", null, listOf("TP $tpPercent% SL $slPercent%"))
         activePosition = position
         trailingState = null
         pickedPair = PickedPair(position.symbol, position.broker, position.entryPrice)
@@ -360,19 +367,27 @@ object AutoTradeController {
         val loss = LossQueue.take() ?: return
         var settled = false
         try {
-            val klines = MarketRepository.klines(loss.symbol, loss.broker, "5m", 600)
+            val klines = MarketRepository.klines(loss.symbol, ExchangePolicy.LABEL, "5m", 600)
             if (klines.size < 200) return
             val series = Series.from(klines)
+            val brief = withContext(Dispatchers.IO) { CriticDesk.brief(AppGraph.hub.fullJournal(), loss.symbol, loss.strategyId) }
             val own = loss.strategyId?.let { AppGraph.strategyBook.get(it)?.spec }
             val adopted = withContext(Dispatchers.Default) {
-                val specs = if (own != null) listOf(own) else CriticLab.seeds(series)
+                // The losing strategy first, then fresh ideas for this market if it cannot be repaired.
+                val specs = (listOfNotNull(own) + CriticLab.seeds(series)).distinctBy { it.id }
                 var found: StrategySpec? = null
                 for (spec in specs) {
-                    val result = CriticLab.improve(series, spec, loss.symbol, AppGraph.strategyBook, AppGraph.ledger, System.currentTimeMillis())
+                    val discarded = ArrayList<String>()
+                    val result = CriticLab.improve(series, spec, loss.symbol, AppGraph.strategyBook, AppGraph.ledger, System.currentTimeMillis(),
+                        realLossTimes = brief.losingEntryTimes, rejected = { discarded += it })
+                    if (discarded.isNotEmpty()) TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, loss.symbol,
+                        "Critic discarded ${discarded.size} rule variants of ${spec.id}", discarded))
                     result.attempts.forEach { AppGraph.hub.observer?.rewritten(loss.symbol, it.change, it.adopted, it.verdict) }
                     TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.REWRITE, loss.symbol, "Critic review after a loss: ${result.note}",
                         listOf("losing trade used: ${loss.strategyId ?: "manual or unrecorded"}", "worked on: ${RuleText.describe(spec)}",
-                            "rewrites tried: ${result.attempts.size}", "attempt ${loss.tries + 1} of ${LossQueue.MAX_TRIES}")))
+                            "rewrites tried: ${result.attempts.size}", "review number ${loss.tries + 1}") +
+                            result.attempts.map { "rewritten rule: ${it.change.before} -> ${it.change.after}; ${if (it.adopted) "adopted" else "discarded"}; " +
+                                "real losing trades avoided ${it.change.realLossesAvoided}; ${it.verdict}" } + brief.lines))
                     found = result.adopted
                     if (found != null) break
                 }
@@ -387,7 +402,7 @@ object AutoTradeController {
                 log("[CRITIC] ${loss.symbol}: no rewrite passed yet.")
             }
         } finally {
-            if (!settled && !LossQueue.retry(loss)) log("[CRITIC] ${loss.symbol}: retired after ${LossQueue.MAX_TRIES} reviews without a passing rewrite.")
+            if (!settled && !LossQueue.retry(loss)) log("[CRITIC] ${loss.symbol}: ${loss.tries + 1} reviews without a passing rewrite; it stays queued.")
         }
     }
 
@@ -405,17 +420,18 @@ object AutoTradeController {
     }
 
     private fun journalEntry(symbol: String, side: String, price: Double, how: String, spec: StrategySpec?, details: List<String> = emptyList()) {
-        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.ENTRY, symbol, "$side entry @ $price ($how)",
-            listOfNotNull(spec?.let { "strategy rules: ${RuleText.describe(it)}" }) + details +
-                "session: ${SessionSchedule.status(System.currentTimeMillis()).label}"))
+        val now = System.currentTimeMillis()
+        val all = listOfNotNull(spec?.let { "strategy rules: ${RuleText.describe(it)}" }) + details + "session: ${SessionSchedule.status(now).label}"
+        TradeContexts.put(TradingModeStore.current(), symbol, side, TradeContext(now, listOf("Opened by: $how @ $price.") + all))
+        TradeHistory.event(JournalEvent(now, EventType.ENTRY, symbol, "$side entry @ $price ($how)", all))
     }
 
     private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
         val live = mode == TradingModeStore.LIVE
         if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
-        // Refresh the complete cached Bybit + Bitget USDT perpetual universe. The scanner returns ranked
+        // Refresh the complete cached Bitget USDT perpetual universe. The scanner returns ranked
         // candidates from the exchange catalogues; no fixed symbol shortlist or MT5 pseudo-markets remain.
-        AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bybit and Bitget USDT perpetual universe; mode=$mode.")
+        AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bitget USDT perpetual universe; mode=$mode.")
         val scanned = PerpetualUniverseScanner.scan()
         AgentActivityBus.operation(stage = "UNIVERSE", detail = "${PerpetualUniverseScanner.status.instruments} instruments, ${PerpetualUniverseScanner.status.tickers} tickers, ${PerpetualUniverseScanner.status.eligible} eligible; source=${PerpetualUniverseScanner.status.source}.")
         val busy = if (live) OrderLedger.all()
@@ -427,7 +443,7 @@ object AutoTradeController {
         }
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
-            ex in setOf("bybit", "bitget") && (ex to candidate.symbol) !in busy &&
+            ExchangePolicy.allowed(ex) && (ex to candidate.symbol) !in busy &&
                 candidate.spreadScoreOk && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
         }
         val ranked = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
@@ -456,7 +472,14 @@ object AutoTradeController {
         }
         cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
         AgentActivityBus.operation(picked.symbol, "AGENT DECISION", "Agent cycle returned ${cycle.decision}; side=${cycle.side ?: "none"}.", cycle.side, cycle.decision)
-        if (cycle.decision != CycleDecision.TRADE) return
+        if (cycle.decision != CycleDecision.TRADE) {
+            val idea = cycle.chosen?.spec
+            if (idea != null && cycle.decision != CycleDecision.HOLD) {
+                TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, picked.symbol, "Discarded trade idea: ${cycle.decision}",
+                    listOf("rules: ${RuleText.describe(idea)}") + cycle.phases.map { "${it.role.label}: ${it.text}" }))
+            }
+            return
+        }
 
         // Independent candle-intelligence confirmation is applied after the agent cycle and before any order intent
         // is constructed. Both 5m and 15m feeds must agree; 1h may be neutral but may not contradict them.
@@ -654,7 +677,7 @@ object AutoTradeController {
                     trailingState = null
                     persist()
                     AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
-                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels"))
+                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}"))
                     log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
                 }
                 else -> {
@@ -664,12 +687,15 @@ object AutoTradeController {
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                     AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP/SL protection submitted; awaiting exchange reconciliation.", side, CycleDecision.TRADE)
-                    journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%"))
+                    journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}"))
                     log("[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; auto-trading continues scanning.")
                 }
             }
         }
     }
+
+    private fun voters(result: StrategyLibraryResult, side: String): String =
+        result.signals.filter { it.direction.name == side && it.score >= 55 }.joinToString(", ") { it.strategyId }.ifEmpty { "none" }
 
     /** Rotates through studied opportunities, alternating with the live ranking so fresh movers are still seen. */
     private fun briefedFirst(ranked: List<TradableCandidate>): List<TradableCandidate> {
@@ -873,7 +899,11 @@ object AutoTradeController {
     fun log(message: String) {
         TradeHistory.record(message)
         if (JOURNAL_TAGS.any { message.startsWith(it) }) {
-            val type = if (message.startsWith("[REPORT")) EventType.REPORT else EventType.ACTIVITY
+            val type = when {
+                message.startsWith("[REPORT") -> EventType.REPORT
+                VETO_TAGS.any { message.startsWith(it) } -> EventType.DISCARDED
+                else -> EventType.ACTIVITY
+            }
             TradeHistory.event(JournalEvent(System.currentTimeMillis(), type, activePosition?.symbol ?: pickedPair?.symbol ?: "MARKET", message))
         }
         logs.add(0, message)

@@ -79,7 +79,7 @@ class SessionAndLearningTest {
         }
     }
 
-    @Test fun lossQueuePersistsAndRetires() {
+    @Test fun lossQueuePersistsAndKeepsUnsolvedLosses() {
         val f = File(tmp.newFolder(), "q.tsv")
         LossQueue.init(f)
         LossQueue.add(PendingLoss("BTCUSDT", "Bybit", null))
@@ -87,6 +87,6 @@ class SessionAndLearningTest {
         val item = LossQueue.take()!!
         assertNull(item.strategyId)
         assertFalse(LossQueue.retry(item.copy(tries = LossQueue.MAX_TRIES - 1)))
-        assertEquals(0, LossQueue.size())
+        assertEquals(1, LossQueue.size())
     }
 }

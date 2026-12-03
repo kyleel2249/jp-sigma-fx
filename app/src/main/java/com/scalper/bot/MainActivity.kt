@@ -1,5 +1,8 @@
 package com.scalper.bot
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +23,8 @@ import com.scalper.bot.ui.screens.AssetsScreen
 import com.scalper.bot.ui.screens.ExecutionStatusBar
 import com.scalper.bot.ui.screens.HomeScreen
 import com.scalper.bot.ui.screens.MarketScreen
+import com.scalper.bot.ui.screens.SessionReportPopup
+import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.ui.screens.TradeScreen
 import com.scalper.bot.ui.screens.TradingFloor
 import com.scalper.bot.ui.theme.*
@@ -28,9 +33,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppGraph.init(applicationContext)
+        // Needed for the "session report ready" notification on Android 13 and later.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
         setContent {
             ScalperBotTheme {
                 MainAppScaffold()
+                SessionReportPopup()
             }
         }
     }
@@ -40,7 +50,7 @@ class MainActivity : ComponentActivity() {
 fun MainAppScaffold() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var activeBotSymbol by remember { mutableStateOf("BTCUSDT") }
-    var activeBotBroker by remember { mutableStateOf("Bybit") }
+    var activeBotBroker by remember { mutableStateOf(ExchangePolicy.LABEL) }
     // Live Floor is pinned above the Trade and Agents tabs. Collapsed on Trade so the order form keeps its room.
     var floorExpandedHome by remember { mutableStateOf(false) }
     var floorExpandedTrade by remember { mutableStateOf(false) }
@@ -99,7 +109,7 @@ fun MainAppScaffold() {
                     1 -> MarketScreen(
                         onDeployToBot = { symbol, broker, _ ->
                             activeBotSymbol = symbol
-                            activeBotBroker = broker
+                            activeBotBroker = ExchangePolicy.LABEL // trading is Bitget only, whichever venue was being viewed
                             selectedTab = 2
                         }
                     )

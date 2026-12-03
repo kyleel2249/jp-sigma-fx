@@ -24,7 +24,7 @@ data class IntelligenceRefreshStatus(
     val state: String = "STARTING",
     val message: String = "Preparing independent market data refresh.",
     val symbol: String = "BTCUSDT",
-    val exchange: String = "Bybit",
+    val exchange: String = "Bitget",
     val candles: Int = 0,
     val peers: Int = 0,
     val lastAttemptAt: Long = 0L,
@@ -82,7 +82,7 @@ object IntelligenceRefreshWorker {
                         universe.firstOrNull { it.symbol == wantedSymbol && it.broker.equals(wantedExchange, true) }
                     } else null
                     val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "BTCUSDT"
-                    val exchange = wantedExchange ?: selected?.broker ?: universe.firstOrNull()?.broker ?: "Bybit"
+                    val exchange = wantedExchange ?: selected?.broker ?: universe.firstOrNull()?.broker ?: "Bitget"
                     val candles = MarketRepository.klines(symbol, exchange, "5m", 300)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                     val book = MarketRepository.orderBook(symbol, exchange, 20)

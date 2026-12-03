@@ -62,7 +62,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     val topCategories = listOf("Favorites", "Forex", "Perps", "Indices", "Metals", "Commodities")
     var selectedCategory by remember { mutableStateOf("Perps") }
     var selectedAsset by remember { mutableStateOf("BTCUSDT") }
-    var selectedBroker by remember { mutableStateOf("Bybit") }
+    var selectedBroker by remember { mutableStateOf("Bitget") }
     var selectedTimeframe by remember { mutableStateOf("1m") }
     var pairQuery by remember { mutableStateOf("") }
 
