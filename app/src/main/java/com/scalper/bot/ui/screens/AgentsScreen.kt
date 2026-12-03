@@ -28,6 +28,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentRole
+import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.engine.AlphaAgentPersona
+import com.scalper.bot.engine.ScalperBotPersona
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.DayTradingBotPersona
+import com.scalper.bot.trading.DepartmentStore
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.Stance
 import com.scalper.bot.agents.StrategyStatus
@@ -68,6 +76,11 @@ fun AgentsScreen() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item { SessionCard() }
+        item { SessionReportList() }
+        item { FullAgentRoster() }
+        item { LiveAgentActivityTimeline() }
+
         item {
             Card("Agent Lab") {
                 Text(
@@ -222,4 +235,79 @@ private fun Metric(label: String, r: BacktestResult) {
         "$label: ${r.trades} trades, PF ${f2(r.profitFactor)}, net ${f2(r.netPct)}%, max DD ${f2(r.maxDrawdownPct)}%",
         color = c, fontSize = 11.sp
     )
+}
+
+
+/** Complete roster: strategy personas are distinguished from the workflow agents that actually emit cycle events. */
+@Composable
+private fun FullAgentRoster() {
+    val events = AgentActivityBus.events
+    val cfg = DepartmentStore.config
+    val mode = TradingModeStore.current()
+    val liveOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
+    val demoPositions = AutoTradeController.openPositions
+
+    Card("All agents & specialist bots • 33") {
+        Text("12 workflow agents • 8 Alpha personas • 8 Scalping bots • 5 Day Trading bots. Strategy personas are separate from the workflow pipeline.", color = TextSecondary, fontSize = 10.sp)
+
+        Text("WORKFLOW AGENTS • 12", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        AgentRole.values().forEach { role ->
+            val last = events.lastOrNull { it.role == role }
+            val activity = last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "No activity recorded yet"
+            Text("${role.label} • ${if (last == null) "IDLE" else "RECORDED"}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(activity, color = TextSecondary, fontSize = 10.sp)
+        }
+
+        Text("ALPHA AGENT PERSONAS • 8", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        AlphaAgentPersona.values().forEach { bot ->
+            Text("${bot.agentName} • ${bot.preferredTimeframe}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(bot.specialization, color = TextSecondary, fontSize = 10.sp)
+        }
+
+        Text("SCALPING SQUAD • 8", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        ScalperBotPersona.values().forEach { bot ->
+            Text("${bot.botName} • ${bot.preferredTimeframe}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text(bot.specialization, color = TextSecondary, fontSize = 10.sp)
+        }
+
+        Text("DAY TRADING SQUAD • 5", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        DayTradingBotPersona.values().forEach { bot ->
+            val liveOpen = liveOrders.count { it.strategyId == "DEPT:DAY:${bot.botId}" }
+            val demoOpen = demoPositions.count { it.strategyId?.contains(bot.botId) == true }
+            val status = when {
+                !cfg.dayEnabled -> "DEPARTMENT OFF"
+                !AutoTradeController.isRunning -> "AUTO-TRADER PAUSED"
+                mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
+                mode == TradingModeStore.LIVE && liveOpen > 0 -> "LIVE OPEN • $liveOpen"
+                mode == TradingModeStore.LIVE -> "LIVE SCANNING"
+                demoOpen > 0 -> "DEMO OPEN • $demoOpen"
+                else -> "DEMO SCANNING"
+            }
+            val last = events.lastOrNull { it.text.contains(bot.botId) || it.text.contains(bot.displayName) }
+            Text("${bot.displayName} • $status", color = if (status.contains("OPEN")) BullCyan else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            Text("${bot.strategy} • SL ≤ ${bot.maxStopPct}% • min R:R ${bot.minRewardRisk} • max open ${bot.maxConcurrentPositions}", color = TextSecondary, fontSize = 10.sp)
+            Text(last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "Awaiting a qualifying 15m setup", color = TextSecondary, fontSize = 10.sp)
+        }
+    }
+}
+
+/** Full recent event tape; the Trading Floor animation remains the live visual overview above this screen. */
+@Composable
+private fun LiveAgentActivityTimeline() {
+    val events = AgentActivityBus.events.asReversed().take(80)
+    Card("Agent activity timeline • newest first") {
+        if (events.isEmpty()) {
+            Text("No activity yet. Start Auto in the Trade tab to stream scanner, strategy, risk and execution events.", color = TextSecondary, fontSize = 11.sp)
+        } else {
+            events.forEach { event ->
+                val color = when {
+                    event.decision == CycleDecision.BLOCKED || event.text.contains("VETO", true) || event.text.contains("REJECT", true) -> BearRed
+                    event.decision == CycleDecision.TRADE || event.text.contains("ACCEPTED", true) || event.kind.name.contains("OPENED") -> BullCyan
+                    else -> TextPrimary
+                }
+                Text("${fmtTime(event.atMs)} • ${event.title} • ${event.symbol}", color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(event.text, color = TextSecondary, fontSize = 10.sp)
+            }
+        }
+    }
 }
