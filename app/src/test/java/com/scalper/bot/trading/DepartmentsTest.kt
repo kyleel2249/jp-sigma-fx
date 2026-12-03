@@ -95,7 +95,8 @@ class DepartmentsTest {
             val signal = decision.signal ?: continue
             assertTrue("institutional_15m" in signal.tags)
             assertTrue(signal.tags.any { it == "bos" || it == "choch" })
-            assertTrue(signal.tags.any { it in setOf("htf_liquidity_sweep", "session_sweep", "fvg_retest", "order_block") })
+            assertTrue(signal.tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" })
+            assertTrue(signal.tags.any { it == "fvg_retest" || it == "order_block" })
         }
     }
 
