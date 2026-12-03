@@ -220,8 +220,9 @@ object DeskCodec {
             }
         }
         // Any style missing from the stored data is added as a new unproven agent so upgrades never lose a department member.
-        val known = agents.map { it.id }.toSet()
-        defaultAgents().filter { it.id !in known }.forEach { agents += it }
+        // Matched by style, not id: an agent stored under a custom id still covers its style and must not gain a duplicate.
+        val knownStyles = agents.map { it.style }.toSet()
+        defaultAgents().filter { it.style !in knownStyles }.forEach { agents += it }
         return TradingDesk(agents, policy, labConfig, outcomes, events)
     }
 }

@@ -72,12 +72,15 @@ class DeskTest {
 
     // ---- agents ----
 
-    @Test fun twoDepartmentsOfFiveAgents() {
+    @Test fun everyStyleGetsOneDefaultAgentInItsDepartment() {
         val agents = defaultAgents()
-        assertEquals(10, agents.size)
-        assertEquals(5, agents.count { it.style.department == Department.DAY_TRADING })
-        assertEquals(5, agents.count { it.style.department == Department.SCALPING })
-        assertEquals(10, agents.map { it.id }.toSet().size)
+        assertEquals(AgentStyle.values().size, agents.size)
+        Department.values().forEach { d ->
+            assertEquals(AgentStyle.values().count { it.department == d }, agents.count { it.style.department == d })
+        }
+        assertTrue(agents.count { it.style.department == Department.DAY_TRADING } >= 5)
+        assertTrue(agents.count { it.style.department == Department.SCALPING } >= 5)
+        assertEquals(agents.size, agents.map { it.id }.toSet().size)
     }
 
     @Test fun everyStyleProducesOnlyValidSignalsWithoutLookahead() {
@@ -146,7 +149,7 @@ class DeskTest {
         val p = Performance.fromPcts("a", listOf(1.0, -0.5, 2.0, -1.0, -1.0))
         assertEquals(5, p.trades)
         assertEquals(2, p.wins)
-        assertEquals(1.2, p.netPct, 1e-9)
+        assertEquals(0.5, p.netPct, 1e-9)
         assertEquals(3.0 / 2.5, p.profitFactor!!, 1e-9)
         assertEquals(2, p.consecutiveLosses)
         assertEquals(2.0, p.maxDrawdownPct, 1e-9)
@@ -290,11 +293,11 @@ class DeskTest {
         assertEquals(desk.outcomes(), back.outcomes())
         assertEquals(trendAgent.params, back.agents().first { it.id == trendAgent.id }.params)
         assertEquals(AgentStatus.ACTIVE, back.agents().first { it.id == trendAgent.id }.status)
-        assertEquals(10, back.agents().size)
+        assertEquals(AgentStyle.values().size, back.agents().size)
     }
 
     @Test fun codecSurvivesCorruptInput() {
-        assertEquals(10, DeskCodec.decode(null).agents().size)
-        assertEquals(10, DeskCodec.decode("garbage\nA\tx\nO\t1").agents().size)
+        assertEquals(AgentStyle.values().size, DeskCodec.decode(null).agents().size)
+        assertEquals(AgentStyle.values().size, DeskCodec.decode("garbage\nA\tx\nO\t1").agents().size)
     }
 }
