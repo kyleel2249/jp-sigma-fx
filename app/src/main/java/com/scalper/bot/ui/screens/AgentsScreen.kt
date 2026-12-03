@@ -306,13 +306,16 @@ private fun FullAgentRoster() {
             val closed = allReports.filter { it.strategyId?.contains(bot.botId) == true }
             val wins = closed.count { it.pnlUsd > 0.0 }
             val net = closed.sumOf { it.pnlUsd }
+            val grossWins = closed.filter { it.pnlUsd > 0.0 }.sumOf { it.pnlUsd }
+            val grossLoss = -closed.filter { it.pnlUsd < 0.0 }.sumOf { it.pnlUsd }
+            val profitFactor = if (grossLoss > 0.0) String.format(Locale.US, "%.2f", grossWins / grossLoss) else if (grossWins > 0.0) "∞" else "n/a"
             val demoClosed = closed.count { it.executionMode.equals("DEMO", true) }
             val liveClosed = closed.count { it.executionMode.equals("LIVE", true) }
             Text("${bot.displayName} • $status", color = if (status.contains("OPEN")) BullCyan else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Text("${bot.strategy} • SL ≤ ${bot.maxStopPct}% • min R:R ${bot.minRewardRisk} • max open ${bot.maxConcurrentPositions}", color = TextSecondary, fontSize = 10.sp)
+            Text("${bot.strategy} • SL ≤ ${bot.maxStopPct}% • min R:R ${bot.minRewardRisk} • max open ${bot.maxConcurrentPositions} • daily loss cap ${bot.maxDailyLossR}R", color = TextSecondary, fontSize = 10.sp)
             Text(
                 if (closed.isEmpty()) "Closed-trade record: collecting data"
-                else "Closed: ${closed.size} • wins ${wins}/${closed.size} • net ${String.format(Locale.US, "%+.4f", net)} USDT • Demo $demoClosed / Live $liveClosed",
+                else "Closed: ${closed.size} • wins ${wins}/${closed.size} • PF $profitFactor • net ${String.format(Locale.US, "%+.4f", net)} USDT • Demo $demoClosed / Live $liveClosed",
                 color = if (net >= 0.0) BullCyan else BearRed, fontSize = 10.sp
             )
             Text(last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "Awaiting a qualifying 15m setup", color = TextSecondary, fontSize = 10.sp)
