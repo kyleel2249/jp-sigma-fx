@@ -53,6 +53,7 @@ data class AutonomousTradeState(
 )
 
 object AutonomousTradeEngine {
+    private val sequence = java.util.concurrent.atomic.AtomicLong()
 
     fun isWeekend(date: LocalDate = LocalDate.now()): Boolean {
         return date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
@@ -91,7 +92,7 @@ object AutonomousTradeEngine {
         }
 
         val opened = ActiveScalpPosition(
-            id = "SCALP-${System.currentTimeMillis()}",
+            id = "SCALP-${System.currentTimeMillis()}-${candidate.symbol}-${sequence.incrementAndGet()}",
             symbol = candidate.symbol,
             broker = candidate.broker,
             side = side,

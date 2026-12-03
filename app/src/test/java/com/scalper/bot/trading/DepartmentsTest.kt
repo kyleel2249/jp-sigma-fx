@@ -1,0 +1,152 @@
+package com.scalper.bot.trading
+
+import com.scalper.bot.data.DirectMarketData
+import com.scalper.bot.desk.intel.DepthReading
+import com.scalper.bot.engine.ActiveScalpPosition
+import com.scalper.bot.strategy.Series
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Random
+
+class DepartmentsTest {
+    private fun position(id: String, symbol: String, capital: Double = 10.0) =
+        ActiveScalpPosition(id, symbol, "Bitget", "LONG", "Cipher", capital, 100.0, 100.0, 99.0, 102.0, 0.0)
+
+    private fun managed(id: String, symbol: String, dept: TradingDept?, capital: Double = 10.0) =
+        ManagedPosition(position(id, symbol, capital), 1.0, 0.5, "s", 20, dept = dept, openedAtMs = 1_000L)
+
+    /** Random walk with drift; deterministic per seed. */
+    private fun series(n: Int, seed: Long, barMs: Long): Series {
+        val r = Random(seed)
+        val drift = (r.nextDouble() - 0.5) * 0.001
+        var price = 100.0
+        val t = LongArray(n); val o = DoubleArray(n); val h = DoubleArray(n); val l = DoubleArray(n); val c = DoubleArray(n); val v = DoubleArray(n)
+        for (i in 0 until n) {
+            t[i] = 1_700_000_000_000L / barMs * barMs + i * barMs
+            o[i] = price
+            price *= 1.0 + drift + r.nextGaussian() * 0.003
+            c[i] = price
+            h[i] = maxOf(o[i], c[i]) * (1.0 + Math.abs(r.nextGaussian()) * 0.002)
+            l[i] = minOf(o[i], c[i]) * (1.0 - Math.abs(r.nextGaussian()) * 0.002)
+            v[i] = 100.0 + Math.abs(r.nextGaussian()) * 200.0
+        }
+        return Series(t, o, h, l, c, v)
+    }
+
+    private fun book(imbalance: Double, spread: Double = 1.0) = DepthReading(spread, imbalance, imbalance, 1e6, 0.0, 0.0, false, 0, 90, "test")
+
+    @Test
+    fun departmentsTradeExactlyTheRequestedPairs() {
+        assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "DOGE"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
+        assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "BNB", "LINK", "SUI", "XAUT", "SOPH"), TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
+        assertEquals(10, TradingDept.allPairs.size)
+    }
+
+    @Test
+    fun configRoundTripsAndBadTextFallsBack() {
+        val c = DepartmentConfig(PairUniverse.FULL_SCANNER, false, true, 2, 4, 7, true)
+        assertEquals(c, DepartmentConfig.decode(c.encode()))
+        assertEquals(DepartmentConfig(), DepartmentConfig.decode("nonsense"))
+        assertEquals(5, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
+    }
+
+    @Test
+    fun severalPositionsMayBeOpenButOnePerSymbolPerDepartment() {
+        val cfg = DepartmentConfig(maxScalping = 2)
+        val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING))
+        assertNull(PositionRules.refusal(open, "ETHUSDT", TradingDept.SCALPING, cfg))
+        assertNull(PositionRules.refusal(open, "BTCUSDT", TradingDept.DAY, cfg))
+        assertNotNull(PositionRules.refusal(open, "BTCUSDT", TradingDept.SCALPING, cfg))
+        val full = open + managed("2", "ETHUSDT", TradingDept.SCALPING)
+        assertNotNull(PositionRules.refusal(full, "SOLUSDT", TradingDept.SCALPING, cfg))
+        assertNull(PositionRules.refusal(full, "SOLUSDT", TradingDept.DAY, cfg))
+    }
+
+    @Test
+    fun demoEquityAndExposureLimitTheBook() {
+        val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING, 60.0))
+        assertNotNull(PositionRules.exposureRefusal(open, "ETHUSDT", 50.0, 20, 100.0, null))
+        assertNull(PositionRules.exposureRefusal(open, "ETHUSDT", 40.0, 20, 100.0, null))
+        assertNotNull(PositionRules.exposureRefusal(open, "BTCUSDT", 1.0, 20, 1000.0, RiskConfig(maxSymbolExposureUsd = 1200.0)))
+    }
+
+    @Test
+    fun departmentPositionsExpireAndManualOnesDoNot() {
+        assertTrue(managed("1", "BTCUSDT", TradingDept.SCALPING).expired(1_000L + TradingDept.SCALPING.maxHoldMs))
+        assertTrue(!managed("1", "BTCUSDT", null).expired(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun snapshotKeepsEveryPositionAndUpgradesSingleOnes() {
+        val list = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING), managed("2", "XAUTUSDT", TradingDept.DAY), managed("3", "SOLUSDT", null))
+        val snap = AutoTradeSnapshot(true, AutoConfig(), null, null, null, null, null, positions = list, usedSignals = mapOf("DAY:XAUTUSDT" to 42L))
+        val back = AutoTradeSnapshot.fromJson(snap.toJson())!!
+        assertEquals(list, back.restoredPositions())
+        assertEquals(42L, back.usedSignals["DAY:XAUTUSDT"])
+        val old = AutoTradeSnapshot(true, AutoConfig(), position("9", "ETHUSDT"), 0.6, 0.3, "x", 10)
+        val upgraded = AutoTradeSnapshot.fromJson(old.toJson())!!.restoredPositions().single()
+        assertEquals(10, upgraded.leverage)
+        assertEquals(0.6, upgraded.tpPercent, 1e-12)
+    }
+
+    @Test
+    fun tapeMeasuresAggressionAndIgnoresDuplicates() {
+        val tape = TradeTape()
+        val prints = (0 until 30).map { TapePrint("$it", 10_000L + it, 100.0, 1.0, it < 24) }
+        tape.add(prints, 11_000L)
+        tape.add(prints, 11_000L)
+        val r = tape.reading(11_000L)!!
+        assertEquals(30, r.prints)
+        assertEquals(0.8, r.buyShare, 1e-9)
+        assertEquals(18.0, r.cvd, 1e-9)
+        assertNull(tape.reading(11_000L + 120_000L))
+    }
+
+    @Test
+    fun bitgetTradesAreParsed() {
+        val body = """{"code":"00000","data":[{"tradeId":"1","price":"100.5","size":"2","side":"Buy","ts":"1700000000000"},{"tradeId":"2","price":"x","size":"1","side":"sell","ts":"1"}]}"""
+        val out = DirectMarketData.parseTrades("bitget", body)
+        assertEquals(1, out.size)
+        assertTrue(out[0].buy)
+    }
+
+    @Test
+    fun strategiesRefuseShortHistoryAndMissingBook() {
+        assertNull(ScalpingStrategy.evaluate(series(20, 1, 60_000L), book(0.0), null).signal)
+        assertNull(ScalpingStrategy.evaluate(series(200, 1, 60_000L), null, null).signal)
+        assertNull(DayTradingStrategy.evaluate(series(100, 1, 900_000L)).signal)
+    }
+
+    @Test
+    fun scalpSignalsHaveSaneRiskAndRespectTheBook() {
+        var found = 0
+        for (seed in 1L..600L) {
+            val s = series(200, seed, 60_000L)
+            for (dir in listOf(1, -1)) {
+                val sig = ScalpingStrategy.evaluate(s, book(0.3 * dir), null).signal ?: continue
+                found++
+                assertTrue(sig.slPercent >= ScalpingStrategy.MIN_SL && sig.slPercent <= ScalpingStrategy.MAX_SL)
+                assertEquals(sig.slPercent * ScalpingStrategy.REWARD, sig.tpPercent, 1e-9)
+                assertNull(ScalpingStrategy.evaluate(s, book(-0.6 * sig.direction), null).signal?.takeIf { it.direction == sig.direction })
+                assertNull(ScalpingStrategy.evaluate(s, book(0.0, spread = 50.0), null).signal)
+            }
+        }
+        assertTrue("expected the scalping engine to produce signals, got $found", found > 0)
+    }
+
+    @Test
+    fun daySignalsHaveSaneRisk() {
+        var found = 0
+        for (seed in 1L..300L) {
+            val sig = DayTradingStrategy.evaluate(series(600, seed, 900_000L)).signal ?: continue
+            found++
+            assertTrue(sig.slPercent >= DayTradingStrategy.MIN_SL && sig.slPercent <= DayTradingStrategy.MAX_SL)
+            assertTrue(sig.tpPercent / sig.slPercent >= DayTradingStrategy.MIN_RR - 1e-9)
+            assertTrue(sig.direction == 1 || sig.direction == -1)
+        }
+        assertTrue("expected the day-trading engine to produce signals, got $found", found > 0)
+    }
+}

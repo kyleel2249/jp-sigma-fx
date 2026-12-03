@@ -111,7 +111,7 @@ object SessionReportCenter {
         val folder = dir ?: return null
         val journal = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }
         val open = withContext(Dispatchers.Main.immediate) {
-            listOfNotNull(AutoTradeController.activePosition?.let { "DEMO ${it.symbol} ${it.side} entry ${it.entryPrice} unrealised ${it.unrealizedPnlUsd} USDT" }) +
+            AutoTradeController.openPositions.map { it.position }.map { "DEMO ${it.symbol} ${it.side} entry ${it.entryPrice} unrealised ${it.unrealizedPnlUsd} USDT" } +
                 OrderLedger.openLive().map { "LIVE ${it.symbol} ${it.side} capital ${it.capitalUsd} x${it.leverage} strategy ${it.strategyId ?: "none"}" }
         }
         return withContext(Dispatchers.IO) {

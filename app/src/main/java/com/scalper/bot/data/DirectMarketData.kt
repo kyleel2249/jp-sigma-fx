@@ -77,6 +77,29 @@ object DirectMarketData {
         }
     }
 
+    /** Public recent trades (the tape). Only Bitget is read, the one exchange the bots trade. */
+    fun tradesUrl(exchange: String, symbol: String, limit: Int = 100): String? =
+        if (exchange == "bitget" && isValidSymbol(symbol)) "https://api.bitget.com/api/v2/mix/market/fills?symbol=$symbol&productType=USDT-FUTURES&limit=${limit.coerceIn(1, 100)}"
+        else null
+
+    fun parseTrades(exchange: String, body: String): List<com.scalper.bot.trading.TapePrint> {
+        val root = JSONObject(body)
+        if (exchange != "bitget" || root.optString("code") != "00000") return emptyList()
+        val rows = root.optJSONArray("data") ?: return emptyList()
+        val out = ArrayList<com.scalper.bot.trading.TapePrint>(rows.length())
+        for (i in 0 until rows.length()) {
+            val o = rows.optJSONObject(i) ?: continue
+            val id = o.optString("tradeId")
+            val price = d(o.opt("price"))
+            val size = d(o.opt("size"))
+            val at = o.optString("ts").toLongOrNull()
+            val side = o.optString("side").lowercase()
+            if (id.isEmpty() || price == null || size == null || at == null || (side != "buy" && side != "sell")) continue
+            out += com.scalper.bot.trading.TapePrint(id, at, price, size, side == "buy")
+        }
+        return out
+    }
+
     private fun d(v: Any?): Double? = v?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     fun parseKlines(exchange: String, body: String): List<Kline> {

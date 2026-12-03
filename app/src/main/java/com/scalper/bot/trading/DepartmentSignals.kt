@@ -1,0 +1,200 @@
+package com.scalper.bot.trading
+
+import com.scalper.bot.desk.Ind
+import com.scalper.bot.desk.intel.AuctionEngine
+import com.scalper.bot.desk.intel.DepthGate
+import com.scalper.bot.desk.intel.DepthReading
+import com.scalper.bot.desk.intel.LiquidityEngine
+import com.scalper.bot.desk.intel.MultiTimeframeEngine
+import com.scalper.bot.desk.intel.OrderFlowEngine
+import com.scalper.bot.desk.intel.StructureEngine
+import com.scalper.bot.strategy.Series
+import java.util.Locale
+import kotlin.math.max
+import kotlin.math.min
+
+data class DeptSignal(
+    val dept: TradingDept,
+    val direction: Int,
+    val score: Int,
+    val tpPercent: Double,
+    val slPercent: Double,
+    /** Open time of the last closed candle the signal was computed on. */
+    val barT: Long,
+    val tags: List<String>,
+    val reasons: List<String>
+) {
+    val side: String get() = if (direction > 0) "LONG" else "SHORT"
+}
+
+/** Either a signal or the reason there is none. */
+data class DeptDecision(val signal: DeptSignal?, val note: String)
+
+private class Tally {
+    var score = 0
+    var trigger = false
+    val tags = ArrayList<String>()
+    val reasons = ArrayList<String>()
+    fun add(points: Int, tag: String, reason: String, isTrigger: Boolean = false) {
+        score += points
+        tags += tag
+        reasons += reason
+        if (isTrigger) trigger = true
+    }
+}
+
+private fun f(v: Double) = String.format(Locale.US, "%.2f", v)
+
+/**
+ * Scalping department. [s] holds closed 1m candles only. Real tape and live book are used when supplied; without a tape the
+ * aggression and CVD figures are candle-derived proxies and are labelled as such. Pure Kotlin.
+ */
+object ScalpingStrategy {
+    const val MIN_BARS = 80
+    const val MIN_SCORE = 55
+    const val RECENT = 3
+    const val MIN_SL = 0.20
+    const val MAX_SL = 0.80
+    const val REWARD = 1.8
+
+    fun evaluate(s: Series, book: DepthReading?, tape: TapeReading?): DeptDecision {
+        if (s.size < MIN_BARS) return DeptDecision(null, "needs $MIN_BARS closed 1m candles, have ${s.size}")
+        if (book == null || book.spreadBps.isNaN()) return DeptDecision(null, "no usable order book")
+        val atr = Ind.atr(s, 14)
+        val micro = StructureEngine.compute(s, atr, 2)
+        val liq = LiquidityEngine.compute(s, atr, micro.trend, 2)
+        val flow = OrderFlowEngine.compute(s, atr)
+        val last = s.size - 1
+        val from = last - RECENT + 1
+
+        fun tally(dir: Int): Tally {
+            val t = Tally()
+            val side = if (dir > 0) "sell-side" else "buy-side"
+            if ((from..last).any { liq.sweep[it] == dir }) t.add(35, "liquidity_sweep", "$side liquidity swept and rejected", true)
+            if ((from..last).any { flow.absorption[it] == dir }) t.add(20, "absorption", "heavy volume absorbed against the move (candle proxy)", true)
+            if ((from..last).any { flow.divergence[it] == dir }) t.add(15, "cvd_divergence", "CVD diverges from the price extreme (candle proxy)")
+            if (tape != null) {
+                val share = if (dir > 0) tape.buyShare else 1.0 - tape.buyShare
+                if (share >= 0.58) t.add(20, "tape_aggression", "aggressive ${if (dir > 0) "buyers" else "sellers"} ${f(share * 100)}% of tape volume (${tape.prints} prints)")
+                if (tape.cvd * dir > 0.0) t.add(5, "tape_cvd", "tape CVD agrees")
+            } else {
+                val aggr = (from..last).sumOf { flow.aggression[it] } / RECENT * dir
+                if (aggr >= 0.25) t.add(10, "aggression_proxy", "candle-derived aggression agrees (no tape)")
+            }
+            val aligned = book.imbalance * dir
+            if (aligned >= 0.2 && !book.spoofSuspected) t.add(15, "book_imbalance", "order-book imbalance ${f(book.imbalance)} supports")
+            return t
+        }
+
+        val long = tally(1)
+        val short = tally(-1)
+        if (long.score == short.score) return DeptDecision(null, "no side has an edge (${long.score}/${short.score})")
+        val dir = if (long.score > short.score) 1 else -1
+        val best = if (dir > 0) long else short
+        if (!best.trigger) return DeptDecision(null, "no sweep or absorption trigger")
+        if (best.score < MIN_SCORE) return DeptDecision(null, "score ${best.score} below $MIN_SCORE")
+        if (tape != null) {
+            val against = if (dir > 0) 1.0 - tape.buyShare else tape.buyShare
+            if (against >= 0.65) return DeptDecision(null, "tape aggression opposes the setup (${f(against * 100)}%)")
+        }
+        val gate = DepthGate.judge(dir, book, hardGate = true)
+        if (!gate.allowed) return DeptDecision(null, gate.reason)
+
+        val price = s.c[last]
+        var extreme = if (dir > 0) s.l[last] else s.h[last]
+        for (i in max(0, last - RECENT)..last) extreme = if (dir > 0) min(extreme, s.l[i]) else max(extreme, s.h[i])
+        val structural = (price - (extreme - dir * 0.1 * atr[last])) * dir / price * 100.0
+        if (structural > MAX_SL) return DeptDecision(null, "stop ${f(structural)}% is too wide for a scalp")
+        val sl = max(structural, MIN_SL)
+        return DeptDecision(DeptSignal(TradingDept.SCALPING, dir, best.score.coerceAtMost(100), sl * REWARD, sl, s.t[last], best.tags, best.reasons), "signal")
+    }
+}
+
+/** Day-trading department. [s] holds closed 15m candles only; 1h and 4h context is resampled from them. Pure Kotlin. */
+object DayTradingStrategy {
+    const val MIN_BARS = 400
+    const val MIN_SCORE = 65
+    const val H1 = 4
+    const val H4 = 16
+    const val STRUCTURE_RECENT = 8
+    const val ZONE_RECENT = 4
+    const val MIN_SL = 0.40
+    const val MAX_SL = 2.0
+    const val MIN_RR = 1.5
+    const val DEFAULT_RR = 2.0
+    private const val DAY_MS = 86_400_000L
+    /** The Asia range is the first seven hours of the UTC day (Tokyo morning to the London open). */
+    const val ASIA_END_MS = 7 * 3_600_000L
+
+    /** High and low of today's Asia range, or null until that window has finished. */
+    fun asiaRange(s: Series): Pair<Double, Double>? {
+        if (s.size == 0) return null
+        val last = s.size - 1
+        val day = s.t[last] / DAY_MS * DAY_MS
+        if (s.t[last] < day + ASIA_END_MS) return null
+        var hi = Double.NEGATIVE_INFINITY
+        var lo = Double.POSITIVE_INFINITY
+        var n = 0
+        for (i in 0..last) if (s.t[i] >= day && s.t[i] < day + ASIA_END_MS) {
+            hi = max(hi, s.h[i]); lo = min(lo, s.l[i]); n++
+        }
+        return if (n >= 20) hi to lo else null
+    }
+
+    fun evaluate(s: Series): DeptDecision {
+        if (s.size < MIN_BARS) return DeptDecision(null, "needs $MIN_BARS closed 15m candles, have ${s.size}")
+        val atr = Ind.atr(s, 14)
+        val st = StructureEngine.compute(s, atr, 3)
+        val liq = LiquidityEngine.compute(s, atr, st.trend, 3)
+        val auction = AuctionEngine.compute(s, atr)
+        val h1 = MultiTimeframeEngine.compute(s, H1)
+        val h4 = MultiTimeframeEngine.compute(s, H4)
+        val last = s.size - 1
+        if (!h1.ready || !h4.ready) return DeptDecision(null, "not enough higher-timeframe history")
+        val dir = h1.trend[last]
+        if (dir == 0) return DeptDecision(null, "1h structure has no trend")
+        if (h4.trend[last] == -dir) return DeptDecision(null, "4h structure opposes the 1h trend")
+        val word = if (dir > 0) "bullish" else "bearish"
+        val price = s.c[last]
+        val t = Tally()
+        t.add(if (h4.trend[last] == dir) 25 else 15, "htf_bias", "1h $word" + if (h4.trend[last] == dir) " and 4h $word" else ", 4h neutral")
+
+        fun within(n: Int, test: (Int) -> Boolean) = (last - n + 1..last).any(test)
+        if (within(STRUCTURE_RECENT) { st.event[it] * dir == 2 }) t.add(25, "choch", "$word change of character", true)
+        else if (within(STRUCTURE_RECENT) { st.event[it] * dir == 1 }) t.add(20, "bos", "$word break of structure", true)
+        if (within(ZONE_RECENT) { st.fvgRetest[it] == dir }) t.add(20, "fvg_retest", "retest of a $word fair value gap", true)
+        else if (within(ZONE_RECENT) { st.obRetest[it] == dir }) t.add(15, "order_block", "retest of a $word order block", true)
+        if (within(STRUCTURE_RECENT) { liq.sweep[it] == dir }) t.add(20, "htf_liquidity_sweep", "resting liquidity swept and rejected", true)
+
+        val range = asiaRange(s)
+        if (range != null) {
+            val (hi, lo) = range
+            val swept = within(STRUCTURE_RECENT) { if (dir > 0) s.l[it] < lo && s.c[it] > lo else s.h[it] > hi && s.c[it] < hi }
+            val broke = if (dir > 0) price > hi else price < lo
+            if (swept) t.add(15, "session_sweep", "Asia range ${if (dir > 0) "low" else "high"} swept and reclaimed", true)
+            else if (broke) t.add(10, "session_breakout", "price is beyond the Asia range")
+        }
+        val poc = auction.poc[last]
+        if (auction.rejection[last] == dir) t.add(10, "value_rejection", "rejection at the previous value-area edge")
+        else if (!poc.isNaN() && (price - poc) * dir > 0.0) t.add(5, "volume_profile", "price is on the $word side of today's point of control")
+        if ((price - auction.vwap[last]) * dir > 0.0) t.add(10, "vwap", "price is on the $word side of VWAP")
+
+        if (!t.trigger) return DeptDecision(null, "no structure, zone or sweep trigger")
+        if (t.score < MIN_SCORE) return DeptDecision(null, "score ${t.score} below $MIN_SCORE")
+
+        val swing = if (dir > 0) st.swingLow[last] else st.swingHigh[last]
+        var extreme = if (dir > 0) s.l[last] else s.h[last]
+        for (i in last - STRUCTURE_RECENT + 1..last) extreme = if (dir > 0) min(extreme, s.l[i]) else max(extreme, s.h[i])
+        val anchor = if (!swing.isNaN() && (price - swing) * dir > 0.0) {
+            if (dir > 0) min(swing, extreme) else max(swing, extreme)
+        } else extreme
+        val structural = (price - (anchor - dir * 0.25 * atr[last])) * dir / price * 100.0
+        if (structural > MAX_SL) return DeptDecision(null, "structural stop ${f(structural)}% exceeds ${f(MAX_SL)}%")
+        val sl = max(structural, MIN_SL)
+        val pool = if (dir > 0) h1.buyTarget[last] else h1.sellTarget[last]
+        val poolPct = if (pool.isNaN()) 0.0 else (pool - price) * dir / price * 100.0
+        val tp = if (poolPct >= sl * MIN_RR) poolPct else sl * DEFAULT_RR
+        t.reasons += if (poolPct >= sl * MIN_RR) "target is the 1h liquidity pool" else "target is ${f(DEFAULT_RR)}R"
+        return DeptDecision(DeptSignal(TradingDept.DAY, dir, t.score.coerceAtMost(100), tp, sl, s.t[last], t.tags, t.reasons), "signal")
+    }
+}

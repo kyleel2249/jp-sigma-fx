@@ -63,7 +63,8 @@ fun TradeScreen(
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
     // observes them and sends commands.
     val isAutoRunning = AutoTradeController.isRunning
-    val activePosition = AutoTradeController.activePosition
+    val openPositions = AutoTradeController.openPositions
+    val activePosition = openPositions.firstOrNull()?.position
     val liveOrderNotice = AutoTradeController.liveOrderNotice
     val logs = AutoTradeController.logs
 
@@ -131,7 +132,10 @@ fun TradeScreen(
     }
 
     fun submitManualOrder(side: String) {
-        if (executionMode == TradingModeStore.DEMO && AutoTradeController.activePosition != null) { AutoTradeController.log("[ORDER BLOCKED] Close the existing Demo position first."); return }
+        if (executionMode == TradingModeStore.DEMO) {
+            val refusal = AutoTradeController.manualRefusal(activePair, selectedCapital, leverage)
+            if (refusal != null) { AutoTradeController.log("[ORDER BLOCKED] $refusal."); return }
+        }
         if (submittingManual) return
         orderScope.launch {
             submittingManual = true
@@ -290,6 +294,8 @@ fun TradeScreen(
 
         item { SessionCard() }
 
+        item { DepartmentCard() }
+
         if (executionMode == TradingModeStore.DEMO) {
             item { PureStrategyCard(canChange = !isAutoRunning && activePosition == null && !submittingManual) }
         }
@@ -309,7 +315,7 @@ fun TradeScreen(
                         }
                     }
                     Text(
-                        text = if (activePosition != null) "Active Scalp: ${activePosition.symbol} (${activePosition.side})"
+                        text = if (openPositions.isNotEmpty()) "${openPositions.size} open: " + openPositions.joinToString(", ") { it.position.symbol.removeSuffix("USDT") }
                         else "Profit-first ranked perpetual scalper • Asia, London and New York",
                         color = BullCyan,
                         fontSize = 11.sp,
@@ -570,7 +576,7 @@ fun TradeScreen(
 
                     Button(
                         onClick = { submitManualOrder("LONG") },
-                        enabled = !submittingManual && (executionMode == TradingModeStore.LIVE || activePosition == null),
+                        enabled = !submittingManual,
                         colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -580,7 +586,7 @@ fun TradeScreen(
 
                     Button(
                         onClick = { submitManualOrder("SHORT") },
-                        enabled = !submittingManual && (executionMode == TradingModeStore.LIVE || activePosition == null),
+                        enabled = !submittingManual,
                         colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = Color.White),
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth().height(42.dp)
@@ -643,7 +649,7 @@ fun TradeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val posCount = if (activePosition != null) 1 else 0
+                    val posCount = openPositions.size
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders(0)",
@@ -675,43 +681,20 @@ fun TradeScreen(
 
         when (bottomPanelTab) {
             "Positions" -> {
-                item {
-                    val pos = activePosition
-                    if (pos == null) {
+                if (openPositions.isEmpty()) {
+                    item {
                         Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = if (isAutoRunning) "Scanning favorable markets at random (1 pair at a time)..."
-                                else "No open scalp positions. Set capital (>= $1) or enable Auto.",
+                                text = if (isAutoRunning) "Scanning for setups; several positions can be open at once."
+                                else "No open positions. Set capital (>= $1) or enable Auto.",
                                 color = TextSecondary,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(14.dp)
                             )
                         }
-                    } else {
-                        Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${pos.symbol} • ${pos.side} (${pos.botName})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Text(
-                                        text = "${String.format("%+.4f", pos.unrealizedPnlUsd)} USDT",
-                                        color = if (pos.unrealizedPnlUsd >= 0) BullCyan else BearRed,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                }
-                                Text(
-                                    text = "Cap: $${String.format("%.2f", pos.allocatedCapitalUsd)} | Entry: ${String.format("%.2f", pos.entryPrice)} | Mark: ${String.format("%.2f", pos.currentPrice)}",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
-                                )
-                                Text(
-                                    text = "SL: ${String.format("%.2f", pos.stopLossPrice)} | TP: ${String.format("%.2f", pos.takeProfitPrice)} | Objective: PROFIT-FIRST",
-                                    color = BullCyan,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
                     }
+                } else {
+                    items(openPositions, key = { it.position.id }) { managed -> OpenPositionCard(managed) }
                 }
             }
 

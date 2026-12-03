@@ -12,7 +12,8 @@ object TradeContexts {
     private var file: File? = null
     private val items = LinkedHashMap<String, TradeContext>()
 
-    private fun key(mode: String, symbol: String, side: String) = "${mode.uppercase()}|$symbol|${side.uppercase()}"
+    private fun key(mode: String, symbol: String, side: String, tag: String = "") =
+        "${mode.uppercase()}|$symbol|${side.uppercase()}" + if (tag.isEmpty()) "" else "|$tag"
     private fun clean(s: String) = s.replace('\n', ' ').replace('\t', ' ').replace(SEP, ' ')
 
     @Synchronized
@@ -27,8 +28,8 @@ object TradeContexts {
     }
 
     @Synchronized
-    fun put(mode: String, symbol: String, side: String, context: TradeContext) {
-        val k = key(mode, symbol, side)
+    fun put(mode: String, symbol: String, side: String, context: TradeContext, tag: String = "") {
+        val k = key(mode, symbol, side, tag)
         items.remove(k)
         items[k] = context.copy(details = context.details.map(::clean))
         while (items.size > CAP) items.remove(items.keys.first())
@@ -37,7 +38,8 @@ object TradeContexts {
 
     /** Returns and removes the context of the trade being closed. */
     @Synchronized
-    fun take(mode: String, symbol: String, side: String): TradeContext? = items.remove(key(mode, symbol, side)).also { if (it != null) save() }
+    fun take(mode: String, symbol: String, side: String, tag: String = ""): TradeContext? =
+        (items.remove(key(mode, symbol, side, tag)) ?: items.remove(key(mode, symbol, side))).also { if (it != null) save() }
 
     private fun save() {
         val f = file ?: return

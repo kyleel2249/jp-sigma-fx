@@ -65,8 +65,10 @@ object AgentActivityBus {
 
     var events by mutableStateOf<List<FloorEvent>>(emptyList())
         private set
-    var openPosition by mutableStateOf<FloorPosition?>(null)
+    var openPositions by mutableStateOf<List<FloorPosition>>(emptyList())
         private set
+    /** The most recently opened position still open. */
+    val openPosition: FloorPosition? get() = openPositions.lastOrNull()
 
     private fun emit(
         kind: FloorEventKind,
@@ -145,7 +147,7 @@ object AgentActivityBus {
                 tp = entry * (1.0 + dir * p.tpPct / 100.0)
                 sl = entry * (1.0 - dir * p.slPct / 100.0)
             }
-            openPosition = FloorPosition(id, symbol, broker, side, entry, tp, sl, capitalUsd, leverage, now)
+            openPositions = openPositions.filterNot { it.id == id } + FloorPosition(id, symbol, broker, side, entry, tp, sl, capitalUsd, leverage, now)
         }
         emit(
             FloorEventKind.POSITION_OPENED, AgentRole.TRADER, symbol,
@@ -154,8 +156,11 @@ object AgentActivityBus {
         )
     }
 
-    fun positionClosed(symbol: String, side: String, pnlUsd: Double, pnlPct: Double, reason: String, mode: String) {
-        synchronized(lock) { openPosition = null }
+    fun positionClosed(symbol: String, side: String, pnlUsd: Double, pnlPct: Double, reason: String, mode: String, id: String = "") {
+        synchronized(lock) {
+            val gone = openPositions.firstOrNull { it.id == id } ?: openPositions.lastOrNull { it.symbol == symbol && it.side == side }
+            if (gone != null) openPositions = openPositions - gone
+        }
         emit(
             FloorEventKind.POSITION_CLOSED, AgentRole.TRADER, symbol,
             "$symbol $side closed \u2022 $reason \u2022 $mode \u2022 PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT (${String.format(Locale.US, "%+.3f", pnlPct)}%)",
@@ -168,7 +173,7 @@ object AgentActivityBus {
             seq = 0L
             pendingIntent = null
             events = emptyList()
-            openPosition = null
+            openPositions = emptyList()
         }
     }
 }

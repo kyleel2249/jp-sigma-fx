@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.TradingDept
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,13 @@ data class DeskView(
  * State survives restarts in the app's private files directory.
  */
 object DeskRuntime {
-    val SYMBOLS = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT")
+    val SYMBOLS: List<String> = TradingDept.allPairs
+
+    /** Which departments' agents may paper trade a symbol. */
+    fun departmentsFor(symbol: String): Set<Department> = buildSet {
+        if (symbol in TradingDept.SCALPING.pairs) add(Department.SCALPING)
+        if (symbol in TradingDept.DAY.pairs) add(Department.DAY_TRADING)
+    }
     private const val BROKER = "Bitget"
     private const val INTERVAL = "5m"
     private const val CANDLES = 1000
@@ -125,7 +132,7 @@ object DeskRuntime {
 
         lastScans = LinkedHashMap()
         for ((symbol, series) in fetched) {
-            val r = DeskCycle.step(desk, book, symbol, series, now) ?: continue
+            val r = DeskCycle.step(desk, book, symbol, series, now, departmentsFor(symbol)) ?: continue
             lastScans[symbol] = r.scan
         }
         // Every status change made during this pass (research and trade results alike) carries this pass's timestamp.
