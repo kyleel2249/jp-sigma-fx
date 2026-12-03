@@ -55,7 +55,7 @@ class SessionReportAndCriticTest {
             JournalEvent(ms("2026-12-03T09:01:00Z"), EventType.STUDY, "BTCUSDT", "CLOSE GRACE ACTIVITY", emptyList()),
             JournalEvent(ms("2026-12-03T09:03:00Z"), EventType.STUDY, "BTCUSDT", "LATE ACTIVITY", emptyList())
         )
-        val text = SessionReport.lines(window, emptyList(), events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\\n")
+        val text = SessionReport.lines(window, emptyList(), events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
         assertTrue(text.contains("CURRENT PRESESSION"))
         assertTrue(text.contains("CURRENT SESSION ACTIVITY"))
         assertTrue(text.contains("CLOSE GRACE ACTIVITY"))
