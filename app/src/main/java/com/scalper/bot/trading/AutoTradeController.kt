@@ -51,6 +51,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.abs
 
 /** The pair the auto-trader most recently committed to; the Trade screen mirrors it into its price/header fields. */
 data class PickedPair(val symbol: String, val broker: String, val price: Double)
@@ -72,6 +73,8 @@ object AutoTradeController {
     private const val PREFS = "jp_sigma_autotrade"
     private const val KEY_SNAPSHOT = "snapshot"
     private const val TICK_MS = 3000L
+    private const val GOLD_SCAN_MS = 30_000L
+    private const val GOLD_MAX_DRIFT_ATR = 0.25
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
     private const val PURE_BATCH = 8
@@ -124,7 +127,7 @@ object AutoTradeController {
     private const val STUDY_INTERVAL_MS = 20_000L
     private const val CRITIC_INTERVAL_MS = 60_000L
     private const val STUDY_PAIRS = 30
-    private val JOURNAL_TAGS = listOf("[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
+    private val JOURNAL_TAGS = listOf("[GOLD", "[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
     private val VETO_TAGS = listOf("[AMD VETO", "[ORDER FLOW BLOCK", "[ORDER REJECTED", "[STRATEGY CONFLICT", "[STRATEGY LIBRARY BLOCK",
         "[INTELLIGENCE BLOCK", "[INTELLIGENCE VETO", "[TARGET PLAN BLOCK", "[RISK BLOCKED")
@@ -155,6 +158,7 @@ object AutoTradeController {
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
+        GoldStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
         // Bring saved history back on screen; the full record stays on disk.
@@ -211,6 +215,7 @@ object AutoTradeController {
         unavailableLogged.clear()
         deptScanAt.clear()
         dayBotActivity.clear()
+        goldScanAt = 0L
         liveCooldownUntilMs = 0L
         isRunning = true
         persist()
@@ -342,6 +347,7 @@ object AutoTradeController {
             log(if (blackout != null) "[NEWS] No new entries: $blackout. Open positions stay managed." else "[NEWS] Blackout over; entries resume.")
         }
         if (blackout != null) return
+        scanGold(cfg, mode)
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) scanDepartments(cfg, mode, departments)
@@ -834,6 +840,167 @@ object AutoTradeController {
         return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
     }
 
+    // ---- Gold break-and-retest agents ---------------------------------------------------------------------------------
+
+    private var goldScanAt = 0L
+
+    private class GoldRead(val agent: GoldAgent, val decision: GoldDecision, val contractClose: Double)
+
+    private suspend fun scanGold(cfg: AutoConfig, mode: String) {
+        if (!GoldStore.enabled) return
+        val now = System.currentTimeMillis()
+        if (now - goldScanAt < GOLD_SCAN_MS) return
+        goldScanAt = now
+        val cache = HashMap<String, Series?>()
+        for (agent in GoldAgent.values()) {
+            if (!GoldStore.agentOn(agent)) continue
+            val read = try {
+                readGold(agent, cache)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                GoldStore.status[agent] = "Data error: ${e.message ?: e.javaClass.simpleName}"
+                null
+            } ?: continue
+            val note = "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}"
+            if (GoldStore.status[agent] != note) {
+                GoldStore.status[agent] = note
+                AgentActivityBus.operation(agent.symbol, "GOLD ${read.decision.phase}", "${agent.id}: ${read.decision.note}")
+            }
+            val signal = read.decision.signal ?: continue
+            if (usedSignals["GOLD:${agent.id}"] == signal.barT) continue
+            if (agent.isCross && !GoldStore.crossProxyOrders) {
+                usedSignals["GOLD:${agent.id}"] = signal.barT
+                persist()
+                log("[GOLD SIGNAL] ${agent.symbol} ${signal.side}: confirmed, not ordered because cross-agent proxy orders are off.")
+                continue
+            }
+            if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
+            if (mode == TradingModeStore.LIVE && System.currentTimeMillis() < liveCooldownUntilMs) return
+            enterGold(cfg, mode, read, signal)
+        }
+    }
+
+    /** Closed candles only. Null when the feed is missing or stale. */
+    private suspend fun closedGold(symbol: String, interval: String, barMs: Long, cache: HashMap<String, Series?>): Series? {
+        val key = "$symbol:$interval"
+        if (cache.containsKey(key)) return cache[key]
+        val k = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 400)
+        val now = System.currentTimeMillis()
+        val closed = k.filter { it.t + barMs <= now }
+        val series = if (closed.isEmpty() || now - closed.last().t > 3 * barMs) null else Series.from(closed)
+        cache[key] = series
+        return series
+    }
+
+    private suspend fun readGold(agent: GoldAgent, cache: HashMap<String, Series?>): GoldRead? {
+        val m15 = closedGold(agent.contract, "15m", 15 * 60_000L, cache)
+        val h1 = closedGold(agent.contract, "1h", 60 * 60_000L, cache)
+        if (m15 == null || h1 == null) {
+            GoldStore.status[agent] = "No current Bitget candles for ${agent.contract}."
+            return null
+        }
+        var signal15: Series = m15
+        var signal1h: Series = h1
+        if (agent.isCross) {
+            var found = false
+            for (fx in agent.fxCandidates) {
+                val fx15 = closedGold(fx, "15m", 15 * 60_000L, cache) ?: continue
+                val fx1h = closedGold(fx, "1h", 60 * 60_000L, cache) ?: continue
+                signal15 = GoldBreakoutRetest.cross(m15, fx15, agent.op)
+                signal1h = GoldBreakoutRetest.cross(h1, fx1h, agent.op)
+                // The newest gold bar must have a matching FX bar.
+                found = signal15.size > 0 && signal15.t[signal15.size - 1] == m15.t[m15.size - 1]
+                if (found) break
+            }
+            if (!found) {
+                GoldStore.status[agent] = "Idle: no current FX feed on Bitget (${agent.fxCandidates.joinToString(" / ")})."
+                return null
+            }
+        }
+        returns[agent.contract] = CorrelationGuard.returns(m15.c.copyOfRange(maxOf(0, m15.size - 120), m15.size))
+        val decision = withContext(Dispatchers.Default) { GoldBreakoutRetest.evaluate(signal15, signal1h) }
+        return GoldRead(agent, decision, m15.c[m15.size - 1])
+    }
+
+    private suspend fun enterGold(cfg: AutoConfig, mode: String, read: GoldRead, signal: GoldSignal) {
+        val agent = read.agent
+        val symbol = agent.contract
+        val live = mode == TradingModeStore.LIVE
+        val key = "GOLD:${agent.id}"
+        val side = signal.side
+        val dir = signal.direction
+        fun block(why: String) {
+            AgentActivityBus.operation(agent.symbol, "GOLD BLOCKED", why, side, CycleDecision.BLOCKED)
+            log("[RISK BLOCKED] ${agent.symbol} gold agent: $why")
+        }
+        /** Drops the setup for good, so the same candle is not retried every scan. */
+        fun skip(why: String) {
+            usedSignals[key] = signal.barT
+            persist()
+            block(why)
+        }
+        val ticker = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)
+        val price = ticker?.last
+        if (price == null || !price.isFinite() || price <= 0.0) return block("no fresh executable price")
+        // The user may have stopped the bot or switched account while the price was loading.
+        if (!isRunning || TradingModeStore.current() != mode || !GoldStore.enabled || !GoldStore.agentOn(agent)) return
+        // Exits keep the structural distances, anchored to the contract's close on the signal candle.
+        val stop = read.contractClose * (1.0 - dir * signal.slPercent / 100.0)
+        val target = read.contractClose * (1.0 + dir * signal.tpPercent / 100.0)
+        val atrPct = signal.atr / signal.entry
+        if (abs(price - read.contractClose) / read.contractClose > atrPct * GOLD_MAX_DRIFT_ATR) {
+            return skip("price moved more than $GOLD_MAX_DRIFT_ATR ATR from the confirmation close")
+        }
+        val sl = (price - stop) * dir / price * 100.0
+        val tp = (target - price) * dir / price * 100.0
+        if (!(sl > 0.0) || tp < sl) return skip("remaining reward is smaller than the risk")
+        FundingFilter.refusal(side, ticker.fundingRate)?.let { return block(it) }
+        val busy = if (live) OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
+        else openPositions.any { it.position.symbol == symbol }
+        // Not marked as used: a later scan of the same candle may find the contract free.
+        if (busy) return block("$symbol already has an open position")
+
+        val capital = VolatilitySizing.capital(cfg.capitalUsd, sl, 1.0)
+        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl)
+        var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
+        if (reasons.isEmpty() && !live) {
+            PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
+                ?.let { reasons = listOf(it) }
+        }
+        if (reasons.isEmpty()) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
+        if (reasons.isNotEmpty()) return skip(reasons.joinToString(" "))
+
+        val details = listOf("agent: ${agent.id}", "signal market: ${agent.symbol}, ordered contract: $symbol",
+            "zone ${String.format(Locale.US, "%.4f", signal.zone.low)} - ${String.format(Locale.US, "%.4f", signal.zone.high)}",
+            "15m close outside the zone, retest, rejection; 1h EMA trend aligned",
+            "TP ${String.format(Locale.US, "%.3f", tp)}% SL ${String.format(Locale.US, "%.3f", sl)}%")
+        val strategyId = "GOLD:${agent.symbol}"
+        // An order and its bookkeeping must not be torn apart by a stop request.
+        withContext(NonCancellable) {
+            usedSignals[key] = signal.barT
+            persist()
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId)
+            if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
+            if (!exec.accepted) {
+                AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
+                log("[ORDER REJECTED] ${agent.symbol} gold agent: ${exec.message}")
+            } else if (!live) {
+                val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
+                    if (dir > 0) TradeSignalType.BUY else TradeSignalType.SELL, 80, "Gold")
+                val opened = openDemo(cfg, candidate, side, capital, tp, sl)
+                add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis()), null)
+                journalEntry(symbol, side, price, "${agent.symbol} gold agent, Demo", null, details, opened.id)
+                AgentActivityBus.operation(agent.symbol, "GOLD POSITION", "Demo $side on $symbol", side, CycleDecision.TRADE)
+                log("[DEMO OPEN] ${agent.symbol} gold agent: $symbol $side @ $price")
+            } else {
+                journalEntry(symbol, side, price, "${agent.symbol} gold agent, Live", null, details)
+                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol; exchange-side TP/SL submitted.", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP/SL is active.")
+            }
+        }
+    }
+
     private class Evaluated(val symbol: String, val decision: DeptDecision)
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
@@ -1175,7 +1342,7 @@ object AutoTradeController {
                     val p = m.position
                     val price = MarketRepository.lastPrice(p.symbol, p.broker)
                     // Refresh ATR/structure on the timeframe the position was opened from.
-                    val interval = if (m.dept == TradingDept.DAY) "15m" else "5m"
+                    val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("GOLD:") == true) "15m" else "5m"
                     val bars = if (price == null) emptyList() else MarketRepository.klines(p.symbol, p.broker, interval, 32)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                     Quote(p.id, price, bars)

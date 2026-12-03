@@ -296,6 +296,8 @@ fun TradeScreen(
 
         item { DepartmentCard() }
 
+        item { GoldCard() }
+
         item { DeptDashboard() }
 
         if (executionMode == TradingModeStore.DEMO) {

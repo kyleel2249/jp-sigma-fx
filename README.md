@@ -37,6 +37,10 @@ The MT5-related feature branches are divergent and are not integrated into the c
 - Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
 
+## Gold agents
+
+Five break-and-retest agents (XAUUSD, XAUTUSDT, XAUAUD, XAUEUR, XAUJPY) trade in Demo and Live from the Auto loop. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
+
 ## Trading intelligence
 
 The shared strategy library is used by the autonomous scan-to-entry controller and agent cycles. It includes:

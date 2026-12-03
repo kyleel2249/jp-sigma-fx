@@ -1,29 +1,37 @@
-# Gold Breakout / Retest Agents
+# Gold break-and-retest agents
 
-Five agent identities are configured: XAUUSD, XAUTUSDT, XAUAUD, XAUEUR and XAUJPY.
-The signal engine is shared, deterministic and requires completed candles only.
+## Rules (15m, closed candles only)
+1. Strong move: at least 2.0 ATR over the 12 bars before the zone.
+2. Zone: the next 12-bar consolidation, no taller than 3.0 ATR.
+3. Breakout: a candle body (50%+ of its range) that **closes** more than 0.1 ATR outside the zone. Wicks do not count.
+4. Retest: a later candle returns to within 0.25 ATR of the broken level, within 24 bars.
+5. Rejection: a candle in the breakout direction closing outside the zone, with a 35%+ rejection wick or an engulfing body.
 
-## Rules
-- 15m execution structure: impulse, consolidation zone, close beyond zone, return/retest, rejection.
-- 1h filter: EMA 50/200 alignment and price on the matching side of EMA 50.
-- Breakout: candle close must clear the zone plus ATR buffer; a wick alone is ignored.
-- Retest: maximum penetration into the original range is configurable (default 35%).
-- Confirmation: directional close outside the broken boundary plus rejection wick/body ratio.
-- Stops are structural with ATR buffer; targets enforce at least 1.5R.
+Filters: 1h close / EMA50 / EMA200 aligned with the trade; the setup is dropped if price returns more than 35% into the range.
+Stop: beyond the retest extreme and level plus 0.2 ATR. Target: 2R.
 
-## Current venue limitations
-The existing market adapter obtains Bitget USDT-Futures data only. The endpoint therefore
-allows XAUTUSDT analysis and returns a clear 422 for XAUUSD, XAUAUD, XAUEUR and XAUJPY.
-Those symbols need a verified broker/data adapter and matching contract metadata. No symbol
-is force-added to the exchange router. The strategy endpoint is signal-only and never places
-orders. Real orders must pass the existing Firebase authorization, explicit Live mode,
-contract validation, position reconciliation, risk limits and idempotency logic.
+## Agents
 
-## API
-POST /api/strategy/gold-signal
-{ "symbol": "XAUTUSDT", "state": { "phase": "WAIT_RETEST", ... } }
+| Agent | Signal market | Contract ordered | In app | Server scheduler |
+|---|---|---|---|---|
+| gold-xauusd | Bitget XAUUSDT | XAUUSDT | yes | yes |
+| gold-xautusdt | Bitget XAUTUSDT | XAUTUSDT | yes | yes |
+| gold-xaueur | XAUUSDT / EURUSD perp | XAUUSDT (proxy) | yes | no |
+| gold-xaujpy | XAUUSDT x USDJPY perp | XAUUSDT (proxy) | yes | no |
+| gold-xauaud | XAUUSDT / AUDUSD perp | XAUUSDT (proxy) | only if an AUD feed answers | no |
 
-Persist returned `state` per agent/symbol between scans. On BUY/SELL, consume the state
-and submit an order only through the pre-existing authenticated execution flow after the
-broker symbol is independently validated. This commit does not switch Live mode on or
-change any environment secrets.
+The FX symbols tried are listed in `GoldAgent`. An AUD/USD contract on Bitget was not confirmed; without a feed the agent shows "Idle".
+
+**Cross proxy.** XAUUSDT carries no AUD, EUR or JPY leg. A cross signal can lose or win differently from its cross, so
+"Cross-agent proxy orders" is OFF by default and the cross agents then only report signals. Cross candle highs/lows are approximations.
+
+## In-app trading (Demo and Live)
+Runs inside the Auto loop whenever "Gold agents" is on (default), in both modes, independent of the department Live switches.
+It follows the session rule and news blackout. Live orders use the normal route: risk guard, correlation and funding checks,
+safety gate, order ledger, exchange-side TP/SL. One position per contract. An entry is skipped if price has drifted more than 0.25 ATR.
+
+## Server scheduler
+See GOLD_BREAKOUT_RETEST_SCHEDULER.md. Do not enable `GOLD_AUTO_EXECUTE` while the app is also trading gold Live on the
+same account: the app does not see server-placed orders in its local ledger.
+
+No backtest or forward record exists for this strategy.

@@ -12,14 +12,14 @@ export async function onRequestPost({ request, env }) {
   if (!agent) return error(400, 'unsupported_gold_agent');
   if (!isValidSymbol(symbol)) return error(400, 'invalid_symbol');
 
-  // Current backend market adapter is USDT perpetual only. Only XAUTUSDT can be requested
-  // against that feed; spot/FX/CFD symbols must use a separately verified venue/data adapter.
-  if (symbol !== 'XAUTUSDT') return error(422, 'instrument_not_supported_by_current_market_adapter');
+  // Synthetic crosses have no single contract here; the in-app agents evaluate them.
+  const contract = agent.contract;
+  if (!contract) return error(422, 'instrument_not_supported_by_current_market_adapter');
   const base = env.BITGET_PUBLIC_BASE_URL || 'https://api.bitget.com';
   try {
     const [m15res, h1res] = await Promise.all([
-      fetch(`${base}/api/v2/mix/market/candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=15m&limit=220`),
-      fetch(`${base}/api/v2/mix/market/candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=1H&limit=260`),
+      fetch(`${base}/api/v2/mix/market/candles?symbol=${contract}&productType=USDT-FUTURES&granularity=15m&limit=220`),
+      fetch(`${base}/api/v2/mix/market/candles?symbol=${contract}&productType=USDT-FUTURES&granularity=1H&limit=400`),
     ]);
     if (!m15res.ok || !h1res.ok) return error(502, 'market_data_unavailable');
     const [m15body, h1body] = await Promise.all([m15res.json(), h1res.json()]);
@@ -31,9 +31,8 @@ export async function onRequestPost({ request, env }) {
     const result = evaluateGoldBreakoutRetest({
       symbol, candles15m: completed(candles15m, 15*60*1000),
       candles1h: completed(candles1h, 60*60*1000),
-      state: body?.state || {},
     });
-    return json({ ...result, agentId: agent.id, execution: 'SIGNAL_ONLY_NOT_ORDERED', marketFeed: 'Bitget USDT-Futures' }, 200, cors);
+    return json({ ...result, agentId: agent.id, contract, execution: 'SIGNAL_ONLY_NOT_ORDERED', marketFeed: 'Bitget USDT-Futures' }, 200, cors);
   } catch {
     return error(502, 'market_data_unreachable');
   }
