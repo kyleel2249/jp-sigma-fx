@@ -155,7 +155,7 @@ fun DayTradingSquadCard() {
                 val style = styles[bot]
                 val record = board.firstOrNull { it.agent.style == style }
                 val p = record?.performance
-                val executed = allReports.filter { it.strategyId == "DEPT:DAY:${bot.botId}" }
+                val executed = allReports.filter { it.strategyId?.contains(bot.botId) == true }
                 val wins = executed.count { it.pnlUsd > 0.0 }
                 val netPct = executed.sumOf { it.pnlPct }
                 val demoTrades = executed.count { it.executionMode.equals("DEMO", true) }
