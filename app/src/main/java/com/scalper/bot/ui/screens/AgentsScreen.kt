@@ -16,8 +16,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -37,6 +39,9 @@ import com.scalper.bot.trading.DayTradingBotPersona
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.agents.CycleDecision
+import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.history.JournalEvent
+import com.scalper.bot.history.EventType
 import com.scalper.bot.agents.Stance
 import com.scalper.bot.agents.StrategyStatus
 import com.scalper.bot.strategy.BacktestResult
@@ -48,6 +53,9 @@ import com.scalper.bot.ui.theme.SurfacePill
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -291,22 +299,53 @@ private fun FullAgentRoster() {
     }
 }
 
-/** Full recent event tape; the Trading Floor animation remains the live visual overview above this screen. */
+private data class ActivityRow(
+    val atMs: Long,
+    val title: String,
+    val symbol: String,
+    val text: String,
+    val color: Color
+)
+
+/** Recent persistent session archive plus the newest in-memory events, with duplicates removed. */
 @Composable
 private fun LiveAgentActivityTimeline() {
-    val events = AgentActivityBus.events.asReversed().take(200)
+    var archived by remember { mutableStateOf<List<JournalEvent>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            archived = withContext(Dispatchers.IO) { TradeHistory.eventsBetween(now - 24L * 60 * 60 * 1000, now) }
+            delay(10_000)
+        }
+    }
+    val archivedKeys = archived.mapTo(HashSet()) { "${it.atMs}|${it.summary}" }
+    val rows = buildList {
+        archived.takeLast(200).forEach { event ->
+            val title = event.summary.substringBefore(":").takeIf { it.length <= 40 } ?: event.type.name
+            val color = when (event.type) {
+                EventType.DISCARDED -> BearRed
+                EventType.APPROVED, EventType.ENTRY -> BullCyan
+                else -> TextPrimary
+            }
+            add(ActivityRow(event.atMs, title, event.symbol, event.summary, color))
+        }
+        AgentActivityBus.events.filterNot { "${it.atMs}|${it.title}: ${it.text}" in archivedKeys }.forEach { event ->
+            val color = when {
+                event.decision == CycleDecision.BLOCKED || event.text.contains("VETO", true) || event.text.contains("REJECT", true) -> BearRed
+                event.decision == CycleDecision.TRADE || event.text.contains("ACCEPTED", true) || event.kind.name.contains("OPENED") -> BullCyan
+                else -> TextPrimary
+            }
+            add(ActivityRow(event.atMs, event.title, event.symbol, event.text, color))
+        }
+    }.sortedByDescending { it.atMs }.take(200)
     Card("Agent activity timeline • newest first") {
-        if (events.isEmpty()) {
+        Text("Live event stream plus the saved session journal. Session PDFs retain the complete session history.", color = TextSecondary, fontSize = 10.sp)
+        if (rows.isEmpty()) {
             Text("No activity yet. Start Auto in the Trade tab to stream scanner, strategy, risk and execution events.", color = TextSecondary, fontSize = 11.sp)
         } else {
-            events.forEach { event ->
-                val color = when {
-                    event.decision == CycleDecision.BLOCKED || event.text.contains("VETO", true) || event.text.contains("REJECT", true) -> BearRed
-                    event.decision == CycleDecision.TRADE || event.text.contains("ACCEPTED", true) || event.kind.name.contains("OPENED") -> BullCyan
-                    else -> TextPrimary
-                }
-                Text("${fmtTime(event.atMs)} • ${event.title} • ${event.symbol}", color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(event.text, color = TextSecondary, fontSize = 10.sp)
+            rows.forEach { row ->
+                Text("${fmtTime(row.atMs)} • ${row.title} • ${row.symbol}", color = row.color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text(row.text, color = TextSecondary, fontSize = 10.sp)
             }
         }
     }
