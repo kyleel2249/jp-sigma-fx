@@ -302,5 +302,6 @@ object DayTradingSquad {
         }
         val best = eligible.maxWithOrNull(compareBy<DeptSignal> { it.score }.thenBy { it.tpPercent / it.slPercent })
             ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy", personaVotes, assessments)
-        return DeptDecision(best, "Day Trading squad: ${best.botName} selected", personaVotes, assessments)    }
+        return DeptDecision(best, "Day Trading squad: ${best.botName} selected", personaVotes, assessments)
+    }
 }
