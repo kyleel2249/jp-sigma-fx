@@ -5,7 +5,7 @@ async function goldStateStatus(env) {
   if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return 'not_bound';
   try {
     await env.LEDGER_DB.prepare('SELECT 1 FROM strategy_state LIMIT 1').first();
-    await env.LEDGER_DB.prepare('SELECT 1 FROM strategy_signals LIMIT 1').first();
+    await env.LEDGER_DB.prepare('SELECT execution_status FROM strategy_signals LIMIT 1').first();
     return 'ready';
   } catch (error) {
     return /no such table/i.test(String(error?.message || error)) ? 'migration_missing' : 'unreachable';
