@@ -31,7 +31,7 @@ data class DeptSignal(
 }
 
 /** Either a signal or the reason there is none. */
-data class DeptDecision(val signal: DeptSignal?, val note: String)
+data class DeptDecision(val signal: DeptSignal?, val note: String, val personaVotes: List<StrategySignal> = emptyList())
 
 private class Tally {
     var score = 0
@@ -229,24 +229,27 @@ enum class DayTradingBotPersona(
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
 object DayTradingSquad {
     fun evaluate(s: Series): DeptDecision {
-        val base = DayTradingStrategy.evaluate(s)
-        val signal = base.signal ?: return base
-        // Institutional Candle Intelligence runs on the same closed 15m bars as the Day Trading engine.
+        // The 16 existing Alpha/Scalping personas also cast visible 15m advisory votes for the Day squad.
         val start = max(0, s.size - 250)
         val institutionalBars = (start until s.size).map { i ->
             MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i])
         }
         val institutional = InstitutionalCandleIntelligence.analyze(institutionalBars)
+        val personaVotes = StrategyIndicatorLibrary.evaluate(institutionalBars, institutional.regime).signals
+            .filter { (it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_")) &&
+                it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
+        val base = DayTradingStrategy.evaluate(s)
+        val signal = base.signal ?: return base.copy(personaVotes = personaVotes)
         val expectedDirection = if (signal.direction > 0) SetupDirection.LONG else SetupDirection.SHORT
         if (institutional.direction != expectedDirection || institutional.score < 40) {
-            return DeptDecision(null, "15m institutional intelligence did not confirm " + signal.side + ": " + institutional.direction + "/" + institutional.score + "; wait for displacement and alignment")
+            return DeptDecision(null, "15m institutional intelligence did not confirm " + signal.side + ": " + institutional.direction + "/" + institutional.score + "; wait for displacement and alignment", personaVotes)
         }
         val tags = signal.tags.toSet()
         val hasSmcStructure = tags.any { it == "bos" || it == "choch" }
         val hasLiquidity = tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" }
         val hasFvgOrOrderBlock = tags.any { it == "fvg_retest" || it == "order_block" }
         if (!hasSmcStructure || (!hasLiquidity && !hasFvgOrOrderBlock)) {
-            return DeptDecision(null, "15m SMC confluence incomplete: require BOS/CHoCH plus a confirmed liquidity sweep or FVG/order-block retest")
+            return DeptDecision(null, "15m SMC confluence incomplete: require BOS/CHoCH plus a confirmed liquidity sweep or FVG/order-block retest", personaVotes)
         }
         val eligible = DayTradingBotPersona.values().mapNotNull { bot ->
             val trigger = bot.requiredTags.all { it in tags } && bot.triggerTags.any { it in tags }
@@ -269,7 +272,7 @@ object DayTradingSquad {
             )
         }
         val best = eligible.maxWithOrNull(compareBy<DeptSignal> { it.score }.thenBy { it.tpPercent / it.slPercent })
-            ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy")
-        return DeptDecision(best, "Day Trading squad: ${best.botName} selected")
+            ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy", personaVotes)
+        return DeptDecision(best, "Day Trading squad: ${best.botName} selected", personaVotes)
     }
 }
