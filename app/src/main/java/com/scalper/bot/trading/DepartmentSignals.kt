@@ -31,7 +31,14 @@ data class DeptSignal(
 }
 
 /** Either a signal or the reason there is none. */
-data class DeptDecision(val signal: DeptSignal?, val note: String, val personaVotes: List<StrategySignal> = emptyList())
+data class DayBotAssessment(val botId: String, val displayName: String, val status: String, val detail: String)
+
+data class DeptDecision(
+    val signal: DeptSignal?,
+    val note: String,
+    val personaVotes: List<StrategySignal> = emptyList(),
+    val botAssessments: List<DayBotAssessment> = emptyList()
+)
 
 private class Tally {
     var score = 0
@@ -239,26 +246,48 @@ object DayTradingSquad {
             .filter { (it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_")) &&
                 it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val base = DayTradingStrategy.evaluate(s)
-        val signal = base.signal ?: return base.copy(personaVotes = personaVotes)
+        val signal = base.signal ?: return base.copy(
+            personaVotes = personaVotes,
+            botAssessments = DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "WAITING", base.note) }
+        )
         val expectedDirection = if (signal.direction > 0) SetupDirection.LONG else SetupDirection.SHORT
         if (institutional.direction != expectedDirection || institutional.score < 40) {
-            return DeptDecision(null, "15m institutional intelligence did not confirm " + signal.side + ": " + institutional.direction + "/" + institutional.score + "; wait for displacement and alignment", personaVotes)
+            val note = "15m institutional intelligence did not confirm " + signal.side + ": " + institutional.direction + "/" + institutional.score + "; wait for displacement and alignment"
+            return DeptDecision(null, note, personaVotes, DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "GATED", note) })
         }
         val tags = signal.tags.toSet()
         val hasSmcStructure = tags.any { it == "bos" || it == "choch" }
         val hasLiquidity = tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" }
         val hasFvgOrOrderBlock = tags.any { it == "fvg_retest" || it == "order_block" }
         if (!hasSmcStructure || (!hasLiquidity && !hasFvgOrOrderBlock)) {
-            return DeptDecision(null, "15m SMC confluence incomplete: require BOS/CHoCH plus a confirmed liquidity sweep or FVG/order-block retest", personaVotes)
+            val note = "15m SMC confluence incomplete: require BOS/CHoCH plus a confirmed liquidity sweep or FVG/order-block retest"
+            return DeptDecision(null, note, personaVotes, DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "GATED", note) })
         }
+        val assessments = ArrayList<DayBotAssessment>()
         val eligible = DayTradingBotPersona.values().mapNotNull { bot ->
             val trigger = bot.requiredTags.all { it in tags } && bot.triggerTags.any { it in tags }
             val confirmations = bot.requiredTags.count { it in tags } + bot.triggerTags.count { it in tags }
-            val adjustedScore = (signal.score + (confirmations - 1).coerceAtLeast(0) * 4)
+            val adjustedScore = signal.score + (confirmations - 1).coerceAtLeast(0) * 4
             val rr = signal.tpPercent / signal.slPercent
-            if (!trigger || adjustedScore < bot.minScore) return@mapNotNull null
-            if (signal.slPercent > bot.maxStopPct) return@mapNotNull null
-            if (rr < bot.minRewardRisk) return@mapNotNull null
+            when {
+                !trigger -> {
+                    assessments += DayBotAssessment(bot.botId, bot.displayName, "WAITING", "Waiting for ${bot.triggerTags.joinToString("/")} with ${bot.requiredTags.joinToString("/")} context")
+                    return@mapNotNull null
+                }
+                adjustedScore < bot.minScore -> {
+                    assessments += DayBotAssessment(bot.botId, bot.displayName, "REJECTED", "Score ${adjustedScore} is below bot threshold ${bot.minScore}")
+                    return@mapNotNull null
+                }
+                signal.slPercent > bot.maxStopPct -> {
+                    assessments += DayBotAssessment(bot.botId, bot.displayName, "RISK_BLOCKED", "Stop ${f(signal.slPercent)}% exceeds bot ceiling ${f(bot.maxStopPct)}%")
+                    return@mapNotNull null
+                }
+                rr < bot.minRewardRisk -> {
+                    assessments += DayBotAssessment(bot.botId, bot.displayName, "RISK_BLOCKED", "Reward/risk ${f(rr)}R is below bot floor ${f(bot.minRewardRisk)}R")
+                    return@mapNotNull null
+                }
+            }
+            assessments += DayBotAssessment(bot.botId, bot.displayName, "QUALIFIED", "15m setup qualified at score ${adjustedScore}; shared risk, exposure and execution gates still decide whether an order is sent")
             signal.copy(
                 score = (adjustedScore + (if (hasLiquidity && hasFvgOrOrderBlock) 4 else 0)).coerceAtMost(100),
                 tags = signal.tags + listOf("institutional_15m") + (if (hasLiquidity && hasFvgOrOrderBlock) listOf("liquidity_fvg_confluence") else emptyList()),
@@ -272,7 +301,6 @@ object DayTradingSquad {
             )
         }
         val best = eligible.maxWithOrNull(compareBy<DeptSignal> { it.score }.thenBy { it.tpPercent / it.slPercent })
-            ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy", personaVotes)
-        return DeptDecision(best, "Day Trading squad: ${best.botName} selected", personaVotes)
-    }
+            ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy", personaVotes, assessments)
+        return DeptDecision(best, "Day Trading squad: ${best.botName} selected", personaVotes, assessments)    }
 }
