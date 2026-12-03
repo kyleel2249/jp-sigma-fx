@@ -72,6 +72,7 @@ class DepartmentsTest {
             assertTrue(it.minRewardRisk >= DayTradingStrategy.MIN_RR)
             assertTrue(it.maxConcurrentPositions in 1..2)
             assertTrue(it.requiredTags.isNotEmpty())
+            assertTrue(it.triggerTags.isNotEmpty())
         }
     }
 
