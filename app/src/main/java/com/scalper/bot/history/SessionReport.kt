@@ -60,6 +60,8 @@ object SessionReport {
         return sequence {
             yield("${window.session.label.uppercase(Locale.US)} SESSION REPORT")
             yield("Window: ${ReportFormat.time(window.startMs, zone)} to ${ReportFormat.time(window.endMs, zone)}")
+            yield("Session timezone: ${window.session.zone.id} (${window.session.openHour}:00-${window.session.closeHour}:00 local)")
+            yield("Report timestamps below use device timezone: ${zone.id}")
             yield("")
             yield("SUMMARY")
             if (inside.isEmpty()) yield("No trades closed in this session.")
