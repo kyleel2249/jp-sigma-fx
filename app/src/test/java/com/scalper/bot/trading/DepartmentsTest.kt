@@ -71,9 +71,20 @@ class DepartmentsTest {
             assertTrue(it.maxStopPct > 0.0 && it.maxStopPct <= DayTradingStrategy.MAX_SL)
             assertTrue(it.minRewardRisk >= DayTradingStrategy.MIN_RR)
             assertTrue(it.maxConcurrentPositions in 1..2)
+            assertTrue(it.maxDailyLossR in 2.0..3.0)
             assertTrue(it.requiredTags.isNotEmpty())
             assertTrue(it.triggerTags.isNotEmpty())
         }
+    }
+
+    @Test
+    fun eachDayBotHasAnIndependentDailyLossCircuitBreaker() {
+        val cap = DayBotRiskPolicy.dailyLossCapUsd(10.0, 20, 1.5, 2.0)
+        assertEquals(6.0, cap, 1e-9)
+        assertTrue(DayBotRiskPolicy.blocks(-6.0, cap))
+        assertTrue(!DayBotRiskPolicy.blocks(-5.99, cap))
+        assertTrue(!DayBotRiskPolicy.blocks(4.0, cap))
+        assertEquals(0.0, DayBotRiskPolicy.dailyLossCapUsd(Double.NaN, 20, 1.0, 2.0), 0.0)
     }
 
     @Test
