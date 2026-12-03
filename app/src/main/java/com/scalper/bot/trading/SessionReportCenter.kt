@@ -106,7 +106,7 @@ object SessionReportCenter {
         }
     }
 
-    /** Returns the file name, or null when nothing happened during the session. */
+    /** Returns the stored PDF filename, or null only when report storage is unavailable. */
     private suspend fun write(window: SessionWindow, previousEndMs: Long): String? {
         val folder = dir ?: return null
         val journal = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }
