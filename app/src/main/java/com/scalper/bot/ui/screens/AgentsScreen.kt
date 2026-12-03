@@ -255,6 +255,8 @@ private fun FullAgentRoster() {
     val mode = TradingModeStore.current()
     val liveOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
     val demoPositions = AutoTradeController.openPositions
+    val reportRevision = AppGraph.hub.revision
+    val allReports = remember(reportRevision) { AppGraph.hub.fullJournal() }
     val sessionOpen = SessionSchedule.status(System.currentTimeMillis()).canTrade
 
     Card("All agents & specialist bots • 33") {
@@ -295,8 +297,18 @@ private fun FullAgentRoster() {
                 else -> "DEMO SCANNING"
             }
             val last = events.lastOrNull { it.text.contains(bot.botId) || it.text.contains(bot.displayName) }
+            val closed = allReports.filter { it.strategyId?.contains(bot.botId) == true }
+            val wins = closed.count { it.pnlUsd > 0.0 }
+            val net = closed.sumOf { it.pnlUsd }
+            val demoClosed = closed.count { it.executionMode.equals("DEMO", true) }
+            val liveClosed = closed.count { it.executionMode.equals("LIVE", true) }
             Text("${bot.displayName} • $status", color = if (status.contains("OPEN")) BullCyan else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text("${bot.strategy} • SL ≤ ${bot.maxStopPct}% • min R:R ${bot.minRewardRisk} • max open ${bot.maxConcurrentPositions}", color = TextSecondary, fontSize = 10.sp)
+            Text(
+                if (closed.isEmpty()) "Closed-trade record: collecting data"
+                else "Closed: ${closed.size} • wins ${wins}/${closed.size} • net ${String.format(Locale.US, "%+.4f", net)} USDT • Demo $demoClosed / Live $liveClosed",
+                color = if (net >= 0.0) BullCyan else BearRed, fontSize = 10.sp
+            )
             Text(last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "Awaiting a qualifying 15m setup", color = TextSecondary, fontSize = 10.sp)
         }
     }
