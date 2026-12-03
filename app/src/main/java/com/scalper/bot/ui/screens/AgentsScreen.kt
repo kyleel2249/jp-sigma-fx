@@ -294,7 +294,7 @@ private fun FullAgentRoster() {
 /** Full recent event tape; the Trading Floor animation remains the live visual overview above this screen. */
 @Composable
 private fun LiveAgentActivityTimeline() {
-    val events = AgentActivityBus.events.asReversed().take(80)
+    val events = AgentActivityBus.events.asReversed().take(200)
     Card("Agent activity timeline • newest first") {
         if (events.isEmpty()) {
             Text("No activity yet. Start Auto in the Trade tab to stream scanner, strategy, risk and execution events.", color = TextSecondary, fontSize = 11.sp)
