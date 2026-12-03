@@ -48,7 +48,31 @@ An agent needs 20 verified trades to be ranked (ordered by t-statistic).
 `TradingDesk.scan` posts every agent signal to a shared board (`intelligence(symbol)`) and returns weighted consensus per
 department and overall (needs 2+ ACTIVE voters and 60% of the weight on one side).
 
+## Forward paper trading (how agents earn verified results)
+
+`ShadowBook` trades each PROBATION and ACTIVE agent's signals on a simulated book using live candles, with the backtester's
+conventions and costs: entry at the open of the candle after the signal, stop assumed first when one bar touches both
+stop and target, exit on stop, target or the agent's holding limit. One trade per agent per symbol; a signal candle is acted on once.
+Signals use only closed candles (the forming candle supplies only the entry open), which a test enforces.
+These results are recorded as DEMO outcomes: they are what probation, activation, suspension and the leaderboard are judged on.
+
+## Runtime and storage
+
+`DeskRuntime` starts from `AppGraph.init`. Every 60 seconds it reads 1000 Bitget 5m candles for BTCUSDT, ETHUSDT and SOLUSDT,
+runs `DeskCycle.step` per symbol (finish trades, judge agents, read regime and signals, open new paper trades), saves state to
+`files/desk/desk.tsv` (agents, outcomes, events and open paper trades), and publishes a `DeskView` to the Home panel.
+Research runs on the BTCUSDT window for agents that are UNPROVEN or SUSPENDED, at most every 6 hours (or on "Re-run research"),
+so repeated attempts cannot be used to fish for a lucky sealed result. Outcomes are capped at 3000 and events at 500.
+Promotions, activations, re-qualifications and suspensions are also posted to the Trading Floor activity feed.
+
 ## Status
 
-Implemented and unit tested: all of the above. **Not yet connected** to order execution, the UI, or on-device storage
-(`DeskCodec` provides the text format). Hooking `scan` into the auto-trade loop and `record` into the closed-trade path is the next step.
+- Implemented and unit tested (44 desk tests, run on the JVM): regime detection, the ten agents, lab, performance, lifecycle,
+  forward paper trading, persistence codecs.
+- Wired: background runtime, on-device storage, Home panel (regimes, consensus, departments, agent standings, failure
+  investigations, activity log, manual research button).
+- **Not connected to order execution, by design.** The desk never places an order and its consensus is advisory. Bot and
+  agent trades closed by the existing execution path are not attributed to desk agents, so they are not in these results.
+  Letting desk consensus influence real entries is a separate decision that should follow weeks of verified forward results.
+- Not verified on a device: the Compose panel and the runtime loop compile-checked only through CI; no run on a handset yet.
+- Forward results are paper results on public candles. They exclude real exchange effects such as partial fills and queue position.

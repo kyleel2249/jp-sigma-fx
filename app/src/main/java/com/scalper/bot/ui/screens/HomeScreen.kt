@@ -151,6 +151,10 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                 if (feedFailing) Text("No market feed reachable. Check your connection; the app keeps retrying.", color = BearRed, fontSize = 11.sp)
             }
         }
+
+        item {
+            TradingDeskSection()
+        }
     }
 }
 

@@ -19,6 +19,7 @@ import com.scalper.bot.agents.AgentsHub
 import com.scalper.bot.agents.HypothesisLedger
 import com.scalper.bot.agents.StrategyBook
 import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.desk.DeskRuntime
 import com.scalper.bot.data.SecureStore
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
@@ -81,5 +82,7 @@ object AppGraph {
         // Live results (including positions closed outside the app) and the report after each trading session.
         LiveCloseRecorder.start(context)
         SessionReportCenter.start(context)
+        // Trading desk: regime detection, forward paper trading of the day-trading and scalping agents, research and lifecycle.
+        DeskRuntime.start(context)
     }
 }
