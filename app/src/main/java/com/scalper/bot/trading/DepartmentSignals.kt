@@ -263,8 +263,8 @@ object DayTradingSquad {
         val hasSmcStructure = tags.any { it == "bos" || it == "choch" }
         val hasLiquidity = tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" }
         val hasFvgOrOrderBlock = tags.any { it == "fvg_retest" || it == "order_block" }
-        if (!hasSmcStructure || (!hasLiquidity && !hasFvgOrOrderBlock)) {
-            val note = "15m SMC confluence incomplete: require BOS/CHoCH plus a confirmed liquidity sweep or FVG/order-block retest"
+        if (!hasSmcStructure || !hasLiquidity || !hasFvgOrOrderBlock) {
+            val note = "15m institutional confluence incomplete: require BOS/CHoCH + liquidity sweep + FVG/order-block retest"
             return DeptDecision(null, note, personaVotes, DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "GATED", note) })
         }
         val assessments = ArrayList<DayBotAssessment>()
