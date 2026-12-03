@@ -116,7 +116,7 @@ object SessionReportCenter {
                 OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { "LIVE ${it.symbol} ${it.side} state ${it.state} capital ${it.capitalUsd} x${it.leverage} strategy ${it.strategyId ?: "none"} protection verified=${it.protectionVerified}" }
         }
         return withContext(Dispatchers.IO) {
-            val events = TradeHistory.eventsBetween(window.startMs, window.endMs + GRACE_MS)
+            val events = TradeHistory.eventsBetween(window.startMs - SessionSchedule.STUDY_LEAD_MS, window.endMs + GRACE_MS)
             val zone = ZoneId.systemDefault()
             // Emit a report for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
