@@ -80,6 +80,7 @@ class DepartmentsTest {
     fun daySquadDoesNotSignalWithoutSufficientClosedCandleHistory() {
         val result = DayTradingSquad.evaluate(series(100, 42L, 900_000L))
         assertNull(result.signal)
+        assertEquals(5, result.botAssessments.size)
     }
 
     @Test
