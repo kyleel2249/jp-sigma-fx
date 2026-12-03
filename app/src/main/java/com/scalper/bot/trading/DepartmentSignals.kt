@@ -213,16 +213,17 @@ enum class DayTradingBotPersona(
     val displayName: String,
     val strategy: String,
     val requiredTags: Set<String>,
+    val triggerTags: Set<String>,
     val minScore: Int,
     val maxStopPct: Double,
     val minRewardRisk: Double,
     val maxConcurrentPositions: Int
 ) {
-    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias", "bos", "choch"), 65, 1.60, 1.80, 2),
-    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1),
-    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("session_breakout", "htf_bias"), 68, 1.50, 2.00, 2),
-    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("session_sweep", "htf_bias"), 65, 1.70, 1.80, 1),
-    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2)
+    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2),
+    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1),
+    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2),
+    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1),
+    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2)
 }
 
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
@@ -232,8 +233,8 @@ object DayTradingSquad {
         val signal = base.signal ?: return base
         val tags = signal.tags.toSet()
         val eligible = DayTradingBotPersona.values().mapNotNull { bot ->
-            val trigger = bot.requiredTags.any { it in tags }
-            val confirmations = bot.requiredTags.count { it in tags }
+            val trigger = bot.requiredTags.all { it in tags } && bot.triggerTags.any { it in tags }
+            val confirmations = bot.requiredTags.count { it in tags } + bot.triggerTags.count { it in tags }
             val adjustedScore = (signal.score + (confirmations - 1).coerceAtLeast(0) * 4)
             val rr = signal.tpPercent / signal.slPercent
             if (!trigger || adjustedScore < bot.minScore) return@mapNotNull null
