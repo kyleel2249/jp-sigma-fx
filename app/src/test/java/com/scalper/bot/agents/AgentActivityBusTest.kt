@@ -75,6 +75,18 @@ class AgentActivityBusTest {
     }
 
     @Test
+    fun operationEventsAreForwardedToPersistentArchiveSink() {
+        val captured = mutableListOf<FloorEventKind>()
+        AgentActivityBus.sink = { captured += it.kind }
+        try {
+            AgentActivityBus.operation("ETHUSDT", "LIVE ORDER ACCEPTED", "Day squad order accepted.")
+            assertEquals(listOf(FloorEventKind.OPERATION), captured)
+        } finally {
+            AgentActivityBus.sink = null
+        }
+    }
+
+    @Test
     fun feedIsCappedAndIdsKeepIncreasing() {
         repeat(250) { AgentActivityBus.cycleSkipped("BTCUSDT", "skip $it") }
         val ev = AgentActivityBus.events
