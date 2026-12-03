@@ -38,6 +38,14 @@ class SessionReportAndCriticTest {
         assertTrue(SessionReport.ended(ended[2].endMs, ms("2026-12-03T23:30:00Z")).isEmpty())
     }
 
+    @Test fun emptySessionStillProducesAUsefulReportBody() {
+        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
+        val text = SessionReport.lines(window, emptyList(), emptyList(), emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
+        assertTrue(text.contains("No trades closed in this session."))
+        assertTrue(text.contains("Session timezone: Asia/Tokyo"))
+        assertTrue(text.contains("ACTIVITY (0)"))
+    }
+
     @Test fun reportCoversTradesRewritesAndDiscards() {
         val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
         val trades = listOf(trade(ms("2026-12-03T02:00:00Z"), "DEMO", 2.0), trade(ms("2026-12-03T03:00:00Z"), "LIVE", -1.0))
