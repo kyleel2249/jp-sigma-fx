@@ -236,6 +236,12 @@ enum class DayTradingBotPersona(
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
 object DayTradingSquad {
     fun evaluate(s: Series): DeptDecision {
+        val base = DayTradingStrategy.evaluate(s)
+        if (s.size < DayTradingStrategy.MIN_BARS) {
+            return base.copy(botAssessments = DayTradingBotPersona.values().map {
+                DayBotAssessment(it.botId, it.displayName, "WAITING", base.note)
+            })
+        }
         // The 16 existing Alpha/Scalping personas also cast visible 15m advisory votes for the Day squad.
         val start = max(0, s.size - 250)
         val institutionalBars = (start until s.size).map { i ->
@@ -245,7 +251,6 @@ object DayTradingSquad {
         val personaVotes = StrategyIndicatorLibrary.evaluate(institutionalBars, institutional.regime).signals
             .filter { (it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_")) &&
                 it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
-        val base = DayTradingStrategy.evaluate(s)
         val signal = base.signal ?: return base.copy(
             personaVotes = personaVotes,
             botAssessments = DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "WAITING", base.note) }
