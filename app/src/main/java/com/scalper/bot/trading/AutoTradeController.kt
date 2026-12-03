@@ -868,6 +868,21 @@ object AutoTradeController {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
         val live = mode == TradingModeStore.LIVE
+        if (dept == TradingDept.DAY) {
+            val bot = DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId }
+            if (bot != null) {
+                val strategyId = "DEPT:DAY:${bot.botId}"
+                val openForBot = if (live) {
+                    OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId == strategyId }
+                } else {
+                    openPositions.count { it.strategyId == strategyId }
+                }
+                if (openForBot >= bot.maxConcurrentPositions) {
+                    log("[BOT RISK BLOCK] ${bot.displayName}: ${openForBot}/${bot.maxConcurrentPositions} concurrent position limit reached.")
+                    return
+                }
+            }
+        }
         val price = MarketRepository.lastPrice(symbol, ExchangePolicy.LABEL)
         if (price == null || !price.isFinite() || price <= 0.0) {
             log("[DEPT BLOCK] $symbol: no fresh executable price; no order was sent.")
