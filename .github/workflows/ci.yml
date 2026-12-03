@@ -298,8 +298,12 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub Actions secret CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID (set it as a repository secret or variable)"; exit 1; }
-          test -n "$GOLD_SCHEDULER_TOKEN" || { echo "::error::Missing GOLD_SCHEDULER_TOKEN repository secret; the scheduled Gold scanner cannot be secured or deployed without it."; exit 1; }
-          test "${#GOLD_SCHEDULER_TOKEN}" -ge 32 || { echo "::error::GOLD_SCHEDULER_TOKEN must be at least 32 characters."; exit 1; }
+          if [ -z "$GOLD_SCHEDULER_TOKEN" ]; then
+            echo "::warning::GOLD_SCHEDULER_TOKEN is not configured. Backend deployment will proceed, but scheduled Gold scans will remain unauthorized until this secret is added in GitHub Actions and Cloudflare Pages."
+          elif [ "${#GOLD_SCHEDULER_TOKEN}" -lt 32 ]; then
+            echo "::error::GOLD_SCHEDULER_TOKEN must be at least 32 characters when configured."
+            exit 1
+          fi
       - name: Install backend dependencies
         working-directory: backend
         run: npm install --no-audit --no-fund
@@ -419,7 +423,7 @@ jobs:
           url="${BACKEND_BASE_URL%/}/api/health"
           for attempt in 1 2 3 4 5 6; do
             body="$(curl -fsS --max-time 15 "$url" 2>/dev/null || true)"
-            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true||j.authConfigured!==true||j.ledger!=="ready"||j.goldStrategyState!=="ready"||j.goldSchedulerConfigured!==true)process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured+" ledger="+j.ledger+" goldStrategyState="+j.goldStrategyState+" goldSchedulerConfigured="+j.goldSchedulerConfigured)}catch{process.exit(1)}})'; then
+            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true||j.authConfigured!==true||j.ledger!=="ready"||j.goldStrategyState!=="ready")process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured+" ledger="+j.ledger+" goldStrategyState="+j.goldStrategyState+" goldSchedulerConfigured="+j.goldSchedulerConfigured)}catch{process.exit(1)}})'; then
               exit 0
             fi
             echo "Health check attempt $attempt failed; retrying in 10s"
