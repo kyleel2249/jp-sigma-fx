@@ -40,7 +40,7 @@ object SessionReportCenter {
     private const val CHECK_MS = 30_000L
     /** Time for Live closes and Demo exits at the bell to be recorded before the report is written. */
     private const val GRACE_MS = 2 * 60_000L
-    private const val LOOKBACK_MS = 3L * 24 * 3600 * 1000
+    private const val LOOKBACK_MS = 30L * 24 * 3600 * 1000
     private const val CHANNEL_ID = "session_reports"
     private const val KEEP_REPORTS = 90
 
