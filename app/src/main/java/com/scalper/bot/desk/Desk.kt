@@ -58,6 +58,11 @@ class TradingDesk(
     initialOutcomes: List<Outcome> = emptyList(),
     initialEvents: List<DeskEvent> = emptyList()
 ) {
+    private companion object {
+        const val MAX_OUTCOMES = 3000
+        const val MAX_EVENTS = 500
+    }
+
     private val lock = Any()
     private val agents = LinkedHashMap<String, DeskAgent>().apply { initialAgents.forEach { put(it.id, it) } }
     private val outcomes = ArrayList<Outcome>(initialOutcomes)
@@ -69,6 +74,12 @@ class TradingDesk(
     fun agents(): List<DeskAgent> = synchronized(lock) { agents.values.toList() }
     fun outcomes(): List<Outcome> = synchronized(lock) { outcomes.toList() }
     fun events(): List<DeskEvent> = synchronized(lock) { events.toList() }
+    /** Records a note on the desk timeline (for example that the lab ran). */
+    fun logResearch(atMs: Long, detail: String) = synchronized(lock) {
+        events += DeskEvent(atMs, "DESK", "RESEARCH", detail)
+        while (events.size > MAX_EVENTS) events.removeAt(0)
+    }
+
     fun investigation(agentId: String): FailureInvestigation? = synchronized(lock) { investigations[agentId] }
     fun regimeOf(symbol: String): RegimeReading? = synchronized(lock) { regimes[symbol] }
     fun leaderboard(minTrades: Int = 20): List<RankedAgent> = synchronized(lock) { Performance.leaderboard(agents.values.toList(), outcomes, minTrades) }
@@ -163,6 +174,7 @@ class TradingDesk(
      */
     fun record(outcome: Outcome, nowMs: Long): DeskEvent? = synchronized(lock) {
         outcomes += outcome
+        while (outcomes.size > MAX_OUTCOMES) outcomes.removeAt(0)
         val agent = agents[outcome.agentId] ?: return@synchronized null
         if (!outcome.source.verified) return@synchronized null
         val verified = outcomes.filter { it.source.verified }
@@ -189,7 +201,10 @@ class TradingDesk(
         investigations[agent.id] = investigation
         val detail = "$reason. ${investigation.hypothesis}. Next: ${investigation.recommendation}"
         agents[agent.id] = agent.copy(status = AgentStatus.SUSPENDED, sinceMs = nowMs, suspensions = agent.suspensions + 1, note = detail)
-        return DeskEvent(nowMs, agent.id, "SUSPENDED", detail).also { events += it }
+        return DeskEvent(nowMs, agent.id, "SUSPENDED", detail).also {
+            events += it
+            while (events.size > MAX_EVENTS) events.removeAt(0)
+        }
     }
 }
 
