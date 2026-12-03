@@ -60,7 +60,7 @@ object AgentActivityBus {
     private var seq = 0L
     private var pendingIntent: PendingIntent? = null
 
-    /** Receives agent events for permanent history. Operation events are already mirrored in the trade log. */
+    /** Receives every agent, scanner, risk and execution event for permanent session history. */
     @Volatile var sink: ((FloorEvent) -> Unit)? = null
 
     var events by mutableStateOf<List<FloorEvent>>(emptyList())
