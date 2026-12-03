@@ -84,7 +84,8 @@ object AgentActivityBus {
             val e = FloorEvent(seq, System.currentTimeMillis(), kind, role, symbol, text, side, pnlUsd, decision)
             val next = events + e
             events = if (next.size > MAX_EVENTS) next.takeLast(MAX_EVENTS) else next
-            if (kind != FloorEventKind.OPERATION) sink?.invoke(e)
+            // Persist every event, including scanner/risk/execution operations, for the session PDF and replay feed.
+            sink?.invoke(e)
         }
     }
 
