@@ -46,6 +46,24 @@ class SessionReportAndCriticTest {
         assertTrue(text.contains("ACTIVITY (sessions, study, entries, reports) (0)"))
     }
 
+    @Test fun reportActivityIsScopedToItsSessionAndStudyLead() {
+        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
+        val events = listOf(
+            JournalEvent(ms("2026-12-02T22:59:00Z"), EventType.STUDY, "BTCUSDT", "OLD PREVIOUS SESSION", emptyList()),
+            JournalEvent(ms("2026-12-02T23:30:00Z"), EventType.STUDY, "BTCUSDT", "CURRENT PRESESSION", emptyList()),
+            JournalEvent(ms("2026-12-03T04:00:00Z"), EventType.STUDY, "BTCUSDT", "CURRENT SESSION ACTIVITY", emptyList()),
+            JournalEvent(ms("2026-12-03T09:01:00Z"), EventType.STUDY, "BTCUSDT", "CLOSE GRACE ACTIVITY", emptyList()),
+            JournalEvent(ms("2026-12-03T09:03:00Z"), EventType.STUDY, "BTCUSDT", "LATE ACTIVITY", emptyList())
+        )
+        val text = SessionReport.lines(window, emptyList(), events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\\n")
+        assertTrue(text.contains("CURRENT PRESESSION"))
+        assertTrue(text.contains("CURRENT SESSION ACTIVITY"))
+        assertTrue(text.contains("CLOSE GRACE ACTIVITY"))
+        assertTrue(!text.contains("OLD PREVIOUS SESSION"))
+        assertTrue(!text.contains("LATE ACTIVITY"))
+        assertTrue(text.contains("ACTIVITY (sessions, study, entries, reports) (3)"))
+    }
+
     @Test fun reportCoversTradesRewritesAndDiscards() {
         val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
         val trades = listOf(trade(ms("2026-12-03T02:00:00Z"), "DEMO", 2.0), trade(ms("2026-12-03T03:00:00Z"), "LIVE", -1.0))
