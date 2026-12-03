@@ -112,7 +112,7 @@ object SessionReportCenter {
         val journal = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }
         val open = withContext(Dispatchers.Main.immediate) {
             AutoTradeController.openPositions.map { it.position }.map { "DEMO ${it.symbol} ${it.side} entry ${it.entryPrice} unrealised ${it.unrealizedPnlUsd} USDT" } +
-                OrderLedger.openLive().map { "LIVE ${it.symbol} ${it.side} capital ${it.capitalUsd} x${it.leverage} strategy ${it.strategyId ?: "none"}" }
+                OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { "LIVE ${it.symbol} ${it.side} state ${it.state} capital ${it.capitalUsd} x${it.leverage} strategy ${it.strategyId ?: "none"} protection verified=${it.protectionVerified}" }
         }
         return withContext(Dispatchers.IO) {
             val events = TradeHistory.eventsBetween(window.startMs, window.endMs + GRACE_MS)
