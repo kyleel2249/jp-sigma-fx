@@ -307,6 +307,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
     val status = when {
         running -> "Cycle running\u2026"
         pos != null -> "${pos.side} ${pos.symbol} \u2022 DEMO" + if (AgentActivityBus.openPositions.size > 1) " (+${AgentActivityBus.openPositions.size - 1} more)" else ""
+        liveOrder != null -> "LIVE ${liveOrder.state} • ${liveOrder.side} ${liveOrder.symbol}"
         played.isEmpty() -> "Agents idle"
         else -> "Standing by"
     }
