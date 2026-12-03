@@ -37,6 +37,6 @@ test('malformed candles fail closed', () => {
 
 test('insufficient 1h data fails closed', () => {
   const m15 = candles(40, 900000, i => ({ o: 100+i, h: 102+i, l: 99+i, c: 101+i }));
-  const r = evaluateGoldBreakoutRetest({ symbol: 'XAUUSD', candles15m: m15, candles1h: hourlyUp.slice(0, 30), config });
+  const r = evaluateGoldBreakoutRetest({ symbol: 'XAUUSD', candles15m: m15, candles1h: hourlyUp.slice(0, 30), config: { ...config, emaSlow: 200 } });
   assert.equal(r.reason, 'insufficient_history');
 });
