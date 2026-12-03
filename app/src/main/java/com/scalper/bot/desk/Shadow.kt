@@ -159,7 +159,10 @@ object DeskCycle {
      * [candles] must include the still-forming last candle: it is used only for its open price. Signals are computed on the
      * closed candles before it, so a signal never uses a price that can still change.
      */
-    fun step(desk: TradingDesk, book: ShadowBook, symbol: String, candles: Series, nowMs: Long): CycleResult? {
+    fun step(
+        desk: TradingDesk, book: ShadowBook, symbol: String, candles: Series, nowMs: Long,
+        departments: Set<Department> = Department.values().toSet()
+    ): CycleResult? {
         if (candles.size < 3) return null
         val closed = candles.slice(0, candles.size - 1)
         val events = ArrayList<DeskEvent>()
@@ -169,7 +172,7 @@ object DeskCycle {
         book.dropInactive(agents)
         val scan = desk.scan(symbol, closed, nowMs)
         val last = candles.size - 1
-        val opened = book.open(symbol, scan.signals, agents, closed.t[closed.size - 1], candles.o[last], candles.t[last], nowMs)
+        val opened = book.open(symbol, scan.signals.filter { it.department in departments }, agents, closed.t[closed.size - 1], candles.o[last], candles.t[last], nowMs)
         return CycleResult(scan, outcomes, opened, events)
     }
 }

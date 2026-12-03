@@ -138,7 +138,8 @@ class AgentsHub(
         strategyId: String?,
         executionMode: String = "DEMO",
         closedAtMs: Long = System.currentTimeMillis(),
-        openedAtMs: Long = 0L
+        openedAtMs: Long = 0L,
+        positionId: String = ""
     ): TradeReport {
         strategyId?.let { book.recordOutcome(it, pnlPct) }
         val changes = book.review()
@@ -150,7 +151,7 @@ class AgentsHub(
             UUID.randomUUID().toString(), closedAtMs, symbol, broker, side, entryPrice, exitPrice,
             pnlPct, pnlUsd, exitReason, cycle, strategyId, book, executionMode
         )
-        val entry = TradeContexts.take(executionMode, symbol, side)
+        val entry = TradeContexts.take(executionMode, symbol, side, positionId)
         val withReview = report.copy(
             notes = report.notes + (entry?.details ?: emptyList()) + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." },
             openedAtMs = entry?.openedAtMs ?: openedAtMs
@@ -159,7 +160,7 @@ class AgentsHub(
         archive(listOf(withReview))
         while (tradeReports.size > 200) tradeReports.removeAt(tradeReports.size - 1)
         persist()
-        AgentActivityBus.positionClosed(symbol, side, pnlUsd, pnlPct, exitReason, executionMode)
+        AgentActivityBus.positionClosed(symbol, side, pnlUsd, pnlPct, exitReason, executionMode, positionId)
         return withReview
     }
 }

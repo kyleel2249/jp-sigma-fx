@@ -103,6 +103,16 @@ object MarketRepository {
         ) ?: emptyList()
     }
 
+    /** Recent public trades, read directly from the exchange. Empty when unavailable; callers then fall back to candle proxies. */
+    suspend fun recentTrades(symbol: String, broker: String): List<com.scalper.bot.trading.TapePrint> {
+        val ex = exchangeParam(broker) ?: return emptyList()
+        val url = DirectMarketData.tradesUrl(ex, symbol) ?: return emptyList()
+        return try {
+            val r = ApiClient.getUrl(url)
+            if (r.code == 200) DirectMarketData.parseTrades(ex, r.body) else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+    }
+
     suspend fun orderBook(symbol: String, broker: String, limit: Int = 10): OrderBook? {
         val ex = exchangeParam(broker) ?: return null
         if (!DirectMarketData.isValidSymbol(symbol)) return null

@@ -24,6 +24,19 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 
 The MT5-related feature branches are divergent and are not integrated into the current mainline/PR implementation. Do not treat MT5 credentials stored in the vault as proof of a working MT5 execution adapter.
 
+## Trading departments
+
+| Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
+|---|---|---|---|---|
+| Scalping | BTC, ETH, SOL, XRP, DOGE | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
+| Day trading | BTC, ETH, SOL, XRP, BNB, LINK, SUI, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, Asia session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
+
+- Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
+- Entries follow the session rule (Asia, London, New York) when it is on. Signals use closed candles only.
+- **Live:** the department strategies are new and have no backtest or forward record, so they place real orders only if "Department strategies on Live" is switched on. While it is off, Live trades the department pairs through the existing agent and veto pipeline. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders rely on exchange-side TP/SL; the maximum hold time applies to Demo only.
+- Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
+- "Full scanner" switches back to ranking the whole Bitget perpetual universe.
+
 ## Trading intelligence
 
 The shared strategy library is used by the autonomous scan-to-entry controller and agent cycles. It includes:
