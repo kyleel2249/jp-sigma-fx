@@ -7,7 +7,7 @@ data class PendingLoss(val symbol: String, val broker: String, val strategyId: S
 /** Losing trades the Critic is still working on. Persisted so rewriting continues across restarts and sessions. */
 object LossQueue {
     const val MAX_TRIES = 12
-    private const val CAP = 50
+    private const val CAP = 500
     private var file: File? = null
     private val items = ArrayList<PendingLoss>()
 
@@ -33,12 +33,15 @@ object LossQueue {
 
     @Synchronized fun take(): PendingLoss? = items.removeFirstOrNull().also { if (it != null) save() }
 
-    /** Puts an unsolved loss at the back of the queue. Returns false once it has used all its tries. */
+    /**
+     * Puts an unsolved loss at the back of the queue. It is never retired, so rewriting continues on newer candles.
+     * Returns false each time a round of [MAX_TRIES] reviews has ended without a passing rewrite.
+     */
     @Synchronized
     fun retry(loss: PendingLoss): Boolean {
-        if (loss.tries + 1 >= MAX_TRIES) return false
-        add(loss.copy(tries = loss.tries + 1))
-        return true
+        val tries = loss.tries + 1
+        add(loss.copy(tries = tries))
+        return tries % MAX_TRIES != 0
     }
 
     private fun save() {

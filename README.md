@@ -16,7 +16,7 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 |---|---|
 | Bybit linear USDT perpetual market data | Implemented |
 | Bitget USDT perpetual market data | Implemented |
-| Bybit Live order route | Implemented; defaults to testnet until `BYBIT_BASE_URL=https://api.bybit.com` is configured |
+| Bybit Live order route | Adapter kept in the code; **blocked** by the Bitget-only trading policy in the app and the backend |
 | Bitget Live order route | Implemented through the Bitget USDT-Futures API |
 | Demo/Paper execution | Implemented; does not submit exchange orders |
 | MT5 / MetaApi live execution | **Not implemented or verified** |
@@ -35,12 +35,13 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 - **Wyckoff / AMD:** spring, upthrust, sweep/reclaim and distribution proxies.
 - **Institutional target planning:** auto entries target the nearest opposing POC/value-area/HVN/LVN or prior-day liquidity level that provides at least 1.5R; stops sit beyond the 20-bar swing with an ATR buffer. Entries are blocked if no valid target exists or structural stop distance exceeds 2%.
 - **Order blocks and structure:** confirmation proxies integrated into multi-timeframe confluence.
+- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters. Oracle and Meridian abstain because no calendar or correlated-market feed is configured.
 
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
 
 ## Live execution and risk controls
 
-Live execution remains available through the existing Bybit and Bitget routes. The app uses backend-first execution with guarded direct-exchange fallback.
+Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 
 - The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and an explicit `LIVE_TRADING_UIDS` Firebase UID allowlist. An empty allowlist authorizes nobody; `*` is an explicit all-authenticated-users opt-in and is not recommended.
 - Before a backend Live order, the server queries signed exchange positions and checks current exposure.

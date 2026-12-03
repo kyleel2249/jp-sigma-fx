@@ -5,6 +5,12 @@ import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.AgentStore
 import com.scalper.bot.agents.JournalArchive
 import com.scalper.bot.agents.LossQueue
+import com.scalper.bot.agents.PendingLoss
+import com.scalper.bot.agents.TradeContexts
+import com.scalper.bot.trading.ExchangePolicy
+import com.scalper.bot.trading.LiveCloseRecorder
+import com.scalper.bot.trading.PureStrategy
+import com.scalper.bot.trading.SessionReportCenter
 import com.scalper.bot.agents.RuleText
 import com.scalper.bot.history.LearningRecorder
 import com.scalper.bot.trading.SessionStore
@@ -53,7 +59,16 @@ object AppGraph {
             ledger.listener = { entry, spec -> recorder.discarded(entry, RuleText.describe(spec)) }
             hub.observer = recorder
             LossQueue.init(File(context.applicationContext.filesDir, "history/loss_queue.tsv"))
+            TradeContexts.init(File(context.applicationContext.filesDir, "history/trade_contexts.tsv"))
             hub.attachJournal(JournalArchive(File(context.applicationContext.filesDir, "history/trade_journal.jsonl")))
+            // Once: hand the Critic every losing trade already on record, Demo and Live.
+            val backfilled = File(context.applicationContext.filesDir, "history/loss_backfill.done")
+            if (!backfilled.exists()) {
+                hub.fullJournal().filter { it.pnlUsd < 0.0 }.forEach {
+                    LossQueue.add(PendingLoss(it.symbol, ExchangePolicy.LABEL, it.strategyId?.removePrefix(PureStrategy.ID_PREFIX)))
+                }
+                try { backfilled.parentFile?.mkdirs(); backfilled.writeText("1") } catch (_: Exception) { /* retried next launch */ }
+            }
         }
         // Backend health monitoring, order ledger, safety gate and the reconcile loop. Idempotent.
         ExecutionRouter.start(context)
@@ -63,5 +78,8 @@ object AppGraph {
         AutoTradeController.init(context)
         // Intel refresh is independent of bot state and trade decisions; starts even when auto-trading is OFF.
         IntelligenceRefreshWorker.start(context)
+        // Live results (including positions closed outside the app) and the report after each trading session.
+        LiveCloseRecorder.start(context)
+        SessionReportCenter.start(context)
     }
 }

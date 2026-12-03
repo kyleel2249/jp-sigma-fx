@@ -36,7 +36,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
     // Live market data: both Demo and Live read the same public feeds (backend first, direct exchange fallback).
     LaunchedEffect(Unit) {
         while (true) {
-            val b = MarketRepository.tickers("Bybit")
+            val b = MarketRepository.tickers("Bitget")
             val g = MarketRepository.tickers("Bitget")
             if (b.isNotEmpty()) bybit = b.associateBy { it.symbol }
             if (g.isNotEmpty()) bitget = g.associateBy { it.symbol }

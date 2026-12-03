@@ -306,8 +306,9 @@ export async function onRequestPost({ request, env }) {
     }, 200, cors);
   }
 
-  if (!['bybit', 'bitget'].includes(v.order.exchange)) {
-    return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Unsupported live exchange.' }, 400, cors);
+  // Trading is restricted to Bitget. The Bybit adapter is kept but no live order can reach it.
+  if (v.order.exchange !== 'bitget') {
+    return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Live trading is restricted to Bitget.' }, 400, cors);
   }
 
   // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.

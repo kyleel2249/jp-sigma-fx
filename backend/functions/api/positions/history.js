@@ -35,13 +35,15 @@ export async function onRequestGet({ request, env }) {
   const exchange = (url.searchParams.get('exchange') || 'bitget').toLowerCase();
   if (exchange !== 'bitget') return json({ ok: false, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
   const symbol = url.searchParams.get('symbol') || '';
-  if (!/^[A-Z0-9]{3,20}$/.test(symbol)) return json({ ok: false, error: 'invalid_symbol' }, 400, cors);
+  // Without a symbol, every closed USDT-futures position of the account is returned.
+  if (symbol && !/^[A-Z0-9]{3,20}$/.test(symbol)) return json({ ok: false, error: 'invalid_symbol' }, 400, cors);
   const startTime = Math.floor(Number(url.searchParams.get('startTime')));
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
     return json({ ok: false, error: 'bitget_credentials_not_configured' }, 503, cors);
   }
 
-  const requestPath = `/api/v2/mix/position/history-position?productType=USDT-FUTURES&symbol=${symbol}&limit=20` +
+  const requestPath = `/api/v2/mix/position/history-position?productType=USDT-FUTURES&limit=${symbol ? 20 : 100}` +
+    (symbol ? `&symbol=${symbol}` : '') +
     (Number.isFinite(startTime) && startTime > 0 ? `&startTime=${startTime}` : '');
   try {
     const headers = await bitgetHeaders({

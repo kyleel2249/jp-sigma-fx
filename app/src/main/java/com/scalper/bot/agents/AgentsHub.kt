@@ -136,7 +136,9 @@ class AgentsHub(
         exitReason: String,
         cycle: CycleReport?,
         strategyId: String?,
-        executionMode: String = "DEMO"
+        executionMode: String = "DEMO",
+        closedAtMs: Long = System.currentTimeMillis(),
+        openedAtMs: Long = 0L
     ): TradeReport {
         strategyId?.let { book.recordOutcome(it, pnlPct) }
         val changes = book.review()
@@ -145,10 +147,14 @@ class AgentsHub(
             book.get(it.id)?.let { e -> ledger.record(e.spec, symbol, regime, "DEMOTED", it.reason, null, System.currentTimeMillis()) }
         }
         val report = TradeReporter.build(
-            UUID.randomUUID().toString(), System.currentTimeMillis(), symbol, broker, side, entryPrice, exitPrice,
+            UUID.randomUUID().toString(), closedAtMs, symbol, broker, side, entryPrice, exitPrice,
             pnlPct, pnlUsd, exitReason, cycle, strategyId, book, executionMode
         )
-        val withReview = if (changes.isEmpty()) report else report.copy(notes = report.notes + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." })
+        val entry = TradeContexts.take(executionMode, symbol, side)
+        val withReview = report.copy(
+            notes = report.notes + (entry?.details ?: emptyList()) + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." },
+            openedAtMs = entry?.openedAtMs ?: openedAtMs
+        )
         tradeReports.add(0, withReview)
         archive(listOf(withReview))
         while (tradeReports.size > 200) tradeReports.removeAt(tradeReports.size - 1)

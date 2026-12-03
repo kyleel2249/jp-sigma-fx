@@ -19,7 +19,8 @@ data class TradeReport(
     val panel: List<String>,       // what each independent analyst said at entry
     val expectedPf: Double?,       // sealed/design profit factor the strategy was approved with
     val notes: List<String>,
-    val executionMode: String = "DEMO" // DEMO and LIVE are separate account ledgers
+    val executionMode: String = "DEMO", // DEMO and LIVE are separate account ledgers
+    val openedAtMs: Long = 0L       // 0 when the entry time was not recorded
 )
 
 object TradeReporter {
@@ -45,8 +46,9 @@ object TradeReporter {
         val won = pnlUsd > 0.0
         notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason); loss was capped by the strategy's stop-loss."
         val expected = cycle?.chosen?.let { minOf(it.inSample.profitFactor, it.outOfSample.profitFactor) }
-        if (cycle == null || strategyId == null) {
-            notes += "No agent strategy was attached to this trade (no real candles), so there is no backtest to compare against."
+        if (strategyId == null) {
+            notes += "No agent strategy was attached to this trade, so there is no backtest to compare against."
+            if (!won) notes += "Critic: this loss is queued; the Critic develops and tests new rules for this pair."
         } else {
             expected?.let { notes += "Approved with backtest PF ${f(it)}; one trade cannot confirm or refute that." }
             val entry = book.get(strategyId)
@@ -64,8 +66,9 @@ object TradeReporter {
         }
         val panel = cycle?.panel?.notes?.map { "${it.agent}: ${it.stance}${if (it.veto) " (VETO)" else ""} - ${it.reasons.joinToString("; ").ifEmpty { "no objections" }}" } ?: emptyList()
         val mode = when {
-            cycle == null -> "NO_STRATEGY"
-            else -> cycle.dataLabel
+            cycle != null -> cycle.dataLabel
+            strategyId == null -> "NO_STRATEGY"
+            else -> "REAL"
         }
         return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase())
     }
