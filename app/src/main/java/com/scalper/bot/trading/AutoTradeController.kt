@@ -63,9 +63,9 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Live and Demo run the same continuous loop: Live no longer stops after one order or waits for a manual broker
- * acknowledgement. Profit-first policy trades crypto perpetuals 24/7; every Live order still passes the [SafetyGate],
- * the order ledger (one active order per symbol) and exchange-side TP/SL, and prices/PnL are never
+ * Live and Demo run the same continuous loop, but new entries are restricted to the Asian, London and New York
+ * sessions; existing positions continue to be managed between sessions. Day Trading uses closed 15m institutional/SMC
+ * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
  * fabricated when the feed is down.
  */
 object AutoTradeController {
@@ -163,7 +163,7 @@ object AutoTradeController {
         }
         liveOrderNotice = ""
         log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; entries only during Asia, London and New York sessions with one-hour pre-session study. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
-        log("[SCANNER READY] Profit-first ranker ready: highest-scoring Bitget perpetual scalping opportunities.")
+        log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
     }
