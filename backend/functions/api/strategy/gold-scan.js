@@ -1,5 +1,8 @@
 import { GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../../_lib/gold-breakout-retest.js';
 import { normalizeBitgetKlines } from '../../_lib/exchanges.js';
+import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../../_lib/risk.js';
+import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolveExecution, liveTradingUids } from '../orders.js';
+import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -35,16 +38,143 @@ async function fetchBars(base, symbol, granularity, limit) {
   const duration = granularity === '15m' ? 15 * 60_000 : 60 * 60_000;
   return bars.filter((bar) => bar.t + duration <= Date.now());
 }
+async function updateExecution(db, signalKey, status, details = {}) {
+  await db.prepare(`UPDATE strategy_signals SET execution_status=?1, execution_error=?2,
+    exchange_order_id=?3, client_order_id=COALESCE(?4, client_order_id)
+    WHERE signal_key=?5`)
+    .bind(status, details.error || null, details.exchangeOrderId || null, details.clientOrderId || null, signalKey).run();
+}
 
-/** POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job. Signal journal only. */
+/**
+ * Automated execution is an explicit, separately gated feature. It uses the existing live-order
+ * adapter and risk checks; missing configuration or any uncertain state fails closed.
+ */
+async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
+  const uid = String(env.GOLD_AUTOTRADE_UID || '').trim();
+  const liveAllowed = liveTradingUids(env);
+  if (env.GOLD_AUTO_EXECUTE !== 'true') return { status: 'signal_only', reason: 'auto_execution_not_enabled' };
+  if (env.TRADING_MODE !== 'live' || env.LIVE_TRADING_ENABLED !== 'true') {
+    await updateExecution(db, signalKey, 'rejected', { error: 'live_mode_not_enabled' });
+    return { status: 'rejected', reason: 'live_mode_not_enabled' };
+  }
+  if (!uid || (!liveAllowed.includes('*') && !liveAllowed.includes(uid))) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'gold_autotrade_uid_not_live_authorized' });
+    return { status: 'rejected', reason: 'gold_autotrade_uid_not_live_authorized' };
+  }
+  if (!ledgerBound(env) || !env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'live_order_ledger_or_bitget_credentials_unavailable' });
+    return { status: 'rejected', reason: 'live_order_ledger_or_bitget_credentials_unavailable' };
+  }
+  const capitalConfigured = Number(env.GOLD_AUTO_CAPITAL_USD);
+  const leverage = Number(env.GOLD_AUTO_LEVERAGE);
+  const maxRiskUsd = Number(env.GOLD_AUTO_MAX_RISK_USD);
+  if (!(capitalConfigured >= 1) || !Number.isInteger(leverage) || leverage < 1 ||
+      !(maxRiskUsd > 0) || !Number.isFinite(capitalConfigured + leverage + maxRiskUsd)) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'gold_auto_risk_configuration_invalid' });
+    return { status: 'rejected', reason: 'gold_auto_risk_configuration_invalid' };
+  }
+  const decision = resolveExecution(env, 'live', uid);
+  if (decision.denied) {
+    await updateExecution(db, signalKey, 'rejected', { error: decision.denied });
+    return { status: 'rejected', reason: decision.denied };
+  }
+
+  const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+  if (!endpoint.ok) {
+    await updateExecution(db, signalKey, 'rejected', { error: endpoint.error });
+    return { status: 'rejected', reason: endpoint.error };
+  }
+  const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.symbol}`);
+  const tickerData = await tickerResponse.json().catch(() => null);
+  const price = Number(tickerData?.data?.lastPr);
+  if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'bitget_ticker_unavailable' });
+    return { status: 'rejected', reason: 'bitget_ticker_unavailable' };
+  }
+  const driftLimit = Number(env.GOLD_MAX_ENTRY_DRIFT_ATR || 0.25);
+  if (!(driftLimit > 0) || Math.abs(price - result.entry) > result.atr * driftLimit) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'entry_price_moved_beyond_signal_tolerance' });
+    return { status: 'rejected', reason: 'entry_price_moved_beyond_signal_tolerance' };
+  }
+  const isLong = result.decision === 'BUY';
+  if (!(isLong ? result.stopLoss < price && result.takeProfit > price
+    : result.stopLoss > price && result.takeProfit < price)) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'signal_exits_no_longer_valid_at_market_price' });
+    return { status: 'rejected', reason: 'signal_exits_no_longer_valid_at_market_price' };
+  }
+
+  const slPercent = Math.abs(price - result.stopLoss) / price * 100;
+  const tpPercent = Math.abs(result.takeProfit - price) / price * 100;
+  const riskFraction = leverage * slPercent / 100;
+  if (!(riskFraction > 0) || !Number.isFinite(riskFraction)) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'invalid_stop_distance' });
+    return { status: 'rejected', reason: 'invalid_stop_distance' };
+  }
+  const capitalUsd = Math.min(capitalConfigured, maxRiskUsd / riskFraction);
+  const clientOrderId = `gold-${candleAt}-${result.decision}`;
+  const candidate = {
+    clientOrderId, symbol: agent.symbol, exchange: 'bitget',
+    side: isLong ? 'LONG' : 'SHORT', capitalUsd, leverage, tpPercent, slPercent,
+  };
+  const limits = limitsFromEnv(env);
+  const validation = validateOrder(candidate, limits);
+  if (!validation.ok) {
+    await updateExecution(db, signalKey, 'rejected', { error: validation.errors.join('; ') });
+    return { status: 'rejected', reason: validation.errors.join('; ') };
+  }
+  const account = await fetchLivePositions('bitget', env);
+  if (!account.ok) {
+    await updateExecution(db, signalKey, 'rejected', { error: account.error });
+    return { status: 'rejected', reason: account.error };
+  }
+  const exposure = validatePortfolioExposure(validation.order, account.positions, limits);
+  if (!exposure.ok) {
+    await updateExecution(db, signalKey, 'rejected', { error: exposure.errors.join('; ') });
+    return { status: 'rejected', reason: exposure.errors.join('; ') };
+  }
+
+  // Atomically claim this signal before sending any signed exchange request.
+  const claim = await db.prepare(`UPDATE strategy_signals SET execution_status='submitting', client_order_id=?1
+    WHERE signal_key=?2 AND execution_status='pending'`).bind(clientOrderId, signalKey).run();
+  if (Number(claim?.meta?.changes || 0) !== 1) return { status: 'not_claimed', reason: 'signal_already_claimed_or_processed' };
+  const recorded = await recordIntent(env, uid, validation.order, 'live');
+  if (!recorded) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'order_intent_not_recorded' });
+    return { status: 'rejected', reason: 'order_intent_not_recorded' };
+  }
+
+  try {
+    const placed = await placeBitgetLiveOrder(validation.order, env, fetch, price);
+    if (!placed.ok) {
+      const status = Number(placed.status) >= 500 ? 'ambiguous' : 'rejected';
+      await updateExecution(db, signalKey, status, { error: placed.error, clientOrderId });
+      await recordOutcome(env, uid, clientOrderId, { status, mode: 'live', httpStatus: placed.status, error: placed.error });
+      return { status, reason: placed.error };
+    }
+    await updateExecution(db, signalKey, 'accepted', {
+      exchangeOrderId: placed.exchangeOrderId, clientOrderId,
+    });
+    await recordOutcome(env, uid, clientOrderId, {
+      status: 'accepted', mode: 'live', httpStatus: 200, exchangeOrderId: placed.exchangeOrderId,
+    });
+    return { status: 'accepted', exchangeOrderId: placed.exchangeOrderId };
+  } catch {
+    // Never retry an ambiguous exchange submission automatically: that could duplicate a real position.
+    await updateExecution(db, signalKey, 'ambiguous', { error: 'exchange_submission_ambiguous', clientOrderId });
+    await recordOutcome(env, uid, clientOrderId, { status: 'ambiguous', mode: 'live', httpStatus: 502, error: 'exchange_submission_ambiguous' });
+    return { status: 'ambiguous', reason: 'exchange_submission_ambiguous' };
+  }
+}
+
+/** POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job. */
 export async function onRequestPost({ request, env }) {
   const expected = env.GOLD_SCHEDULER_TOKEN;
   const supplied = request.headers.get('x-gold-scheduler-token') || '';
   if (!expected || expected.length < 32 || !safeEqual(supplied, expected)) return json({ ok: false, error: 'unauthorized_scheduler' }, 401);
   if (!dbReady(env)) return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
 
-  const supported = GOLD_AGENTS.find((agent) => agent.symbol === 'XAUTUSDT');
-  if (!supported) return json({ ok: false, error: 'gold_agent_not_registered' }, 500);
+  const agent = GOLD_AGENTS.find((item) => item.symbol === 'XAUTUSDT');
+  if (!agent) return json({ ok: false, error: 'gold_agent_not_registered' }, 500);
   const base = 'https://api.bitget.com';
   const scanAt = Date.now();
   try {
@@ -60,26 +190,31 @@ export async function onRequestPost({ request, env }) {
     ]);
     if (candles15m.length < 22 || candles1h.length < 201) return json({ ok: false, error: 'insufficient_completed_market_history' }, 502);
 
-    const state = await loadState(env.LEDGER_DB, supported.id);
-    const result = evaluateGoldBreakoutRetest({ symbol: supported.symbol, candles15m, candles1h, state });
+    const state = await loadState(env.LEDGER_DB, agent.id);
+    const result = evaluateGoldBreakoutRetest({ symbol: agent.symbol, candles15m, candles1h, state });
     const lastCandleAt = candles15m.at(-1)?.t || null;
     const nextState = result.state || state;
-    await saveState(env.LEDGER_DB, supported.id, supported.symbol, nextState, scanAt, lastCandleAt);
+    await saveState(env.LEDGER_DB, agent.id, agent.symbol, nextState, scanAt, lastCandleAt);
 
     let signalRecorded = false;
+    let execution = { status: 'not_applicable' };
     if (result.decision === 'BUY' || result.decision === 'SELL') {
-      const signalKey = `${supported.id}:${result.decision}:${lastCandleAt}`;
-      const write = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
-        (signal_key, agent_id, symbol, decision, payload_json, created_at)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6)`)
-        .bind(signalKey, supported.id, supported.symbol, result.decision, JSON.stringify(result), scanAt).run();
-      signalRecorded = Number(write?.meta?.changes || 0) > 0;
+      const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
+      const auto = env.GOLD_AUTO_EXECUTE === 'true';
+      const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
+        (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
+        .bind(signalKey, agent.id, agent.symbol, result.decision, JSON.stringify(result), scanAt, auto ? 'pending' : 'signal_only').run();
+      signalRecorded = Number(insert?.meta?.changes || 0) > 0;
+      if (signalRecorded && auto) execution = await executeGoldSignal(env, env.LEDGER_DB, result, agent, lastCandleAt, signalKey);
+      else if (!auto) execution = { status: 'signal_only', reason: 'auto_execution_not_enabled' };
+      else execution = { status: 'already_recorded', reason: 'duplicate_signal_not_reexecuted' };
     }
     return json({
-      ok: true, scannedAt: scanAt, agentId: supported.id, symbol: supported.symbol,
+      ok: true, scannedAt: scanAt, agentId: agent.id, symbol: agent.symbol,
       decision: result.decision, reason: result.reason, signalRecorded,
-      execution: 'SIGNAL_JOURNAL_ONLY',
-      note: 'No order was submitted. Live orders still require an authenticated user request through /api/orders and all server risk gates.',
+      execution: execution.status, executionReason: execution.reason || null,
+      note: 'Only verified XAUTUSDT Bitget USDT-Futures is scanned. Any live order requires all explicit server-side live, UID, sizing, risk, exchange and D1 ledger gates.',
     });
   } catch (error) {
     return json({ ok: false, error: error?.message === 'market_data_unavailable' || error?.message === 'invalid_market_data'
