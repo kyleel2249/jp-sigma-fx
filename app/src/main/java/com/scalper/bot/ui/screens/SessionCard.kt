@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,7 +32,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Session clock, the sessions-only switch and what the study hour found. */
+/** Mandatory Asia/London/New York entry windows and what the pre-session study found. */
 @Composable
 fun SessionCard() {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
