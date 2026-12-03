@@ -62,7 +62,7 @@ object PersonaStrategies {
         val high = first.maxOf { it.high }.toFloat()
         val low = first.minOf { it.low }.toFloat()
         val last = candles.last().close.toFloat()
-        return SessionOpeningRange("UTC day open", high, low, last > high, last < low)
+        return SessionOpeningRange("UTC day open", high, low, last > high || last < low)
     }
 
     fun evaluate(candles: List<MarketCandle>, orderFlow: OrderBookStrategyAssessment? = null): List<StrategySignal> {
@@ -98,7 +98,7 @@ object PersonaStrategies {
                     else -> "Risk and regime filter, not a directional strategy"
                 })
                 agent == AlphaAgentPersona.LYRA && range == null -> neutral(id, "Abstains: the opening range is not complete")
-                else -> AlphaAgentEngine.evaluate(agent, rows, intel, range ?: SessionOpeningRange("none", 0f, 0f, false, false), calendar, risk)
+                else -> AlphaAgentEngine.evaluate(agent, rows, intel, range ?: SessionOpeningRange("none", 0f, 0f, false), calendar, risk)
                     .let { vote(id, family, it.signal, it.confidence, it.reason) }
             }
         }
