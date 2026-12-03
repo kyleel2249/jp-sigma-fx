@@ -38,6 +38,7 @@ import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DayTradingBotPersona
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.OrderLedger
+import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.history.JournalEvent
@@ -254,6 +255,7 @@ private fun FullAgentRoster() {
     val mode = TradingModeStore.current()
     val liveOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
     val demoPositions = AutoTradeController.openPositions
+    val sessionOpen = SessionSchedule.status(System.currentTimeMillis()).canTrade
 
     Card("All agents & specialist bots • 33") {
         Text("12 workflow agents • 8 Alpha personas • 8 Scalping bots • 5 Day Trading bots. Strategy personas are separate from the workflow pipeline.", color = TextSecondary, fontSize = 10.sp)
@@ -261,7 +263,7 @@ private fun FullAgentRoster() {
         Text("WORKFLOW AGENTS • 12", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         AgentRole.values().forEach { role ->
             val last = events.lastOrNull { it.role == role }
-            val activity = last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "No activity recorded yet"
+            val activity = last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "No in-memory activity this app run"
             Text("${role.label} • ${if (last == null) "IDLE" else "RECORDED"}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(activity, color = TextSecondary, fontSize = 10.sp)
         }
@@ -287,6 +289,7 @@ private fun FullAgentRoster() {
                 !AutoTradeController.isRunning -> "AUTO-TRADER PAUSED"
                 mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
                 mode == TradingModeStore.LIVE && liveOpen > 0 -> "LIVE OPEN • $liveOpen"
+                !sessionOpen -> "OUTSIDE SESSION • WAITING"
                 mode == TradingModeStore.LIVE -> "LIVE SCANNING"
                 demoOpen > 0 -> "DEMO OPEN • $demoOpen"
                 else -> "DEMO SCANNING"
@@ -318,7 +321,7 @@ private fun LiveAgentActivityTimeline() {
             delay(10_000)
         }
     }
-    val archivedKeys = archived.mapTo(HashSet()) { "${it.atMs}|${it.summary}" }
+    val archivedKeys = archived.mapTo(HashSet<String>()) { "${it.atMs}|${it.summary}" }
     val rows = buildList {
         archived.takeLast(200).forEach { event ->
             val title = event.summary.substringBefore(":").takeIf { it.length <= 40 } ?: event.type.name
