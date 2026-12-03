@@ -272,14 +272,20 @@ private fun FullAgentRoster() {
 
         Text("ALPHA AGENT PERSONAS • 8", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         AlphaAgentPersona.values().forEach { bot ->
+            val key = "agent_${bot.agentName.lowercase(Locale.US)}"
+            val last = events.lastOrNull { it.text.contains(key) }
             Text("${bot.agentName} • ${bot.preferredTimeframe}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(bot.specialization, color = TextSecondary, fontSize = 10.sp)
+            Text(last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "Awaiting a qualified 15m advisory vote", color = TextSecondary, fontSize = 10.sp)
         }
 
         Text("SCALPING SQUAD • 8", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         ScalperBotPersona.values().forEach { bot ->
+            val key = "bot_${bot.botName.lowercase(Locale.US)}"
+            val last = events.lastOrNull { it.text.contains(key) }
             Text("${bot.botName} • ${bot.preferredTimeframe}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Text(bot.specialization, color = TextSecondary, fontSize = 10.sp)
+            Text(last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "Awaiting a qualified 15m advisory vote", color = TextSecondary, fontSize = 10.sp)
         }
 
         Text("DAY TRADING SQUAD • 5", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
