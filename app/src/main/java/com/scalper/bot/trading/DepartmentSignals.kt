@@ -22,7 +22,10 @@ data class DeptSignal(
     /** Open time of the last closed candle the signal was computed on. */
     val barT: Long,
     val tags: List<String>,
-    val reasons: List<String>
+    val reasons: List<String>,
+    /** Stable identity of the dedicated department bot that produced this signal. */
+    val botId: String = dept.name.lowercase(Locale.US),
+    val botName: String = dept.label
 ) {
     val side: String get() = if (direction > 0) "LONG" else "SHORT"
 }
@@ -196,5 +199,55 @@ object DayTradingStrategy {
         val tp = if (poolPct >= sl * MIN_RR) poolPct else sl * DEFAULT_RR
         t.reasons += if (poolPct >= sl * MIN_RR) "target is the 1h liquidity pool" else "target is ${f(DEFAULT_RR)}R"
         return DeptDecision(DeptSignal(TradingDept.DAY, dir, t.score.coerceAtMost(100), tp, sl, s.t[last], t.tags, t.reasons), "signal")
+    }
+}
+
+
+/**
+ * Dedicated Day Trading squad. Each bot applies its own setup trigger, stop-width ceiling and reward/risk floor
+ * to the common, closed-candle market read. The best eligible bot owns the resulting signal and its execution record.
+ * These are separate strategy identities from the eight Scalping personas.
+ */
+enum class DayTradingBotPersona(
+    val botId: String,
+    val displayName: String,
+    val strategy: String,
+    val requiredTags: Set<String>,
+    val minScore: Int,
+    val maxStopPct: Double,
+    val minRewardRisk: Double
+) {
+    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias", "bos", "choch"), 65, 1.60, 1.80),
+    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80),
+    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("session_breakout", "htf_bias"), 68, 1.50, 2.00),
+    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("session_sweep", "htf_bias"), 65, 1.70, 1.80),
+    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("fvg_retest", "order_block"), 68, 1.40, 2.00)
+}
+
+/** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
+object DayTradingSquad {
+    fun evaluate(s: Series): DeptDecision {
+        val base = DayTradingStrategy.evaluate(s)
+        val signal = base.signal ?: return base
+        val tags = signal.tags.toSet()
+        val eligible = DayTradingBotPersona.values().mapNotNull { bot ->
+            val trigger = bot.requiredTags.any { it in tags }
+            val confirmations = bot.requiredTags.count { it in tags }
+            val adjustedScore = (signal.score + (confirmations - 1).coerceAtLeast(0) * 4)
+            val rr = signal.tpPercent / signal.slPercent
+            if (!trigger || adjustedScore < bot.minScore) return@mapNotNull null
+            if (signal.slPercent > bot.maxStopPct) return@mapNotNull null
+            if (rr < bot.minRewardRisk) return@mapNotNull null
+            signal.copy(
+                score = adjustedScore.coerceAtMost(100),
+                reasons = signal.reasons + "Bot: ${bot.displayName} — ${bot.strategy}" +
+                    "; bot risk policy: stop ≤ ${f(bot.maxStopPct)}%, reward/risk ≥ ${f(bot.minRewardRisk)}R",
+                botId = bot.botId,
+                botName = bot.displayName
+            )
+        }
+        val best = eligible.maxWithOrNull(compareBy<DeptSignal> { it.score }.thenBy { it.tpPercent / it.slPercent })
+            ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy")
+        return DeptDecision(best, "Day Trading squad: ${best.botName} selected")
     }
 }
