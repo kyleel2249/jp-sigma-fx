@@ -282,6 +282,12 @@ jobs:
       INVESTOR_MONITOR_INTERVAL_SECONDS: ${{ vars.INVESTOR_MONITOR_INTERVAL_SECONDS }}
       RECONCILE_INTERVAL_SECONDS: ${{ vars.RECONCILE_INTERVAL_SECONDS }}
       REQUIRE_FRESH_DATA_FOR_TRADING: ${{ vars.REQUIRE_FRESH_DATA_FOR_TRADING }}
+      GOLD_AUTO_EXECUTE: ${{ vars.GOLD_AUTO_EXECUTE || 'false' }}
+      GOLD_AUTOTRADE_UID: ${{ vars.GOLD_AUTOTRADE_UID }}
+      GOLD_AUTO_CAPITAL_USD: ${{ vars.GOLD_AUTO_CAPITAL_USD || '10' }}
+      GOLD_AUTO_LEVERAGE: ${{ vars.GOLD_AUTO_LEVERAGE || '1' }}
+      GOLD_AUTO_MAX_RISK_USD: ${{ vars.GOLD_AUTO_MAX_RISK_USD || '1' }}
+      GOLD_MAX_ENTRY_DRIFT_ATR: ${{ vars.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -330,7 +336,13 @@ jobs:
             INVESTOR_MONITOR_INTERVAL_SECONDS: process.env.INVESTOR_MONITOR_INTERVAL_SECONDS || '300',
             MTM_INTERVAL_SECONDS: process.env.MTM_INTERVAL_SECONDS || '5',
             RECONCILE_INTERVAL_SECONDS: process.env.RECONCILE_INTERVAL_SECONDS || '30',
-            REQUIRE_FRESH_DATA_FOR_TRADING: process.env.REQUIRE_FRESH_DATA_FOR_TRADING || 'true'
+            REQUIRE_FRESH_DATA_FOR_TRADING: process.env.REQUIRE_FRESH_DATA_FOR_TRADING || 'true',
+            GOLD_AUTO_EXECUTE: process.env.GOLD_AUTO_EXECUTE || 'false',
+            GOLD_AUTOTRADE_UID: process.env.GOLD_AUTOTRADE_UID || '',
+            GOLD_AUTO_CAPITAL_USD: process.env.GOLD_AUTO_CAPITAL_USD || '10',
+            GOLD_AUTO_LEVERAGE: process.env.GOLD_AUTO_LEVERAGE || '1',
+            GOLD_AUTO_MAX_RISK_USD: process.env.GOLD_AUTO_MAX_RISK_USD || '1',
+            GOLD_MAX_ENTRY_DRIFT_ATR: process.env.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25'
           };
           for (const [key, value] of Object.entries(values)) {
             const line = new RegExp('^' + key + '\\s*=.*$', 'm');
