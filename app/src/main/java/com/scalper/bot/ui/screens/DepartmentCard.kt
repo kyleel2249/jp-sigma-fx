@@ -160,6 +160,9 @@ fun DayTradingSquadCard() {
                 val executed = allReports.filter { it.strategyId?.contains(bot.botId) == true }
                 val wins = executed.count { it.pnlUsd > 0.0 }
                 val netPct = executed.sumOf { it.pnlPct }
+                val grossWins = executed.filter { it.pnlUsd > 0.0 }.sumOf { it.pnlUsd }
+                val grossLoss = -executed.filter { it.pnlUsd < 0.0 }.sumOf { it.pnlUsd }
+                val pf = if (grossLoss > 0.0) String.format(Locale.US, "%.2f", grossWins / grossLoss) else if (grossWins > 0.0) "∞" else "n/a"
                 val demoTrades = executed.count { it.executionMode.equals("DEMO", true) }
                 val liveTrades = executed.count { it.executionMode.equals("LIVE", true) }
                 val liveOpen = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId == "DEPT:DAY:${bot.botId}" }
@@ -184,12 +187,12 @@ fun DayTradingSquadCard() {
                     }
                     Text(bot.strategy, color = TextSecondary, fontSize = 10.sp)
                     Text(
-                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)} • max ${bot.maxConcurrentPositions} open",
+                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)} • max ${bot.maxConcurrentPositions} open • daily cap ${bot.maxDailyLossR}R",
                         color = BullCyan, fontSize = 10.sp
                     )
                     Text(
                         if (executed.isEmpty()) "Execution record: no closed trades yet"
-                        else "Execution: ${executed.size} closed • ${String.format(Locale.US, "%.1f", wins * 100.0 / executed.size)}% wins • net ${String.format(Locale.US, "%+.2f", netPct)}% • Demo $demoTrades / Live $liveTrades",
+                        else "Execution: ${executed.size} closed • ${String.format(Locale.US, "%.1f", wins * 100.0 / executed.size)}% wins • PF $pf • net ${String.format(Locale.US, "%+.2f", netPct)}% • Demo $demoTrades / Live $liveTrades",
                         color = TextSecondary, fontSize = 9.sp
                     )
                     Text(
