@@ -260,7 +260,7 @@ private fun FullAgentRoster() {
     val sessionOpen = SessionSchedule.status(System.currentTimeMillis()).canTrade
 
     Card("All agents & specialist bots • 33") {
-        Text("12 workflow agents • 8 Alpha personas • 8 Scalping bots • 5 Day Trading bots. Strategy personas are separate from the workflow pipeline.", color = TextSecondary, fontSize = 10.sp)
+        Text("12 workflow agents • 8 Alpha personas • 8 Scalping bots • 5 Day Trading bots. Alpha/Scalping personas cast 15m advisory votes; only dedicated Day bots submit Day-department orders.", color = TextSecondary, fontSize = 10.sp)
 
         Text("WORKFLOW AGENTS • 12", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         AgentRole.values().forEach { role ->
