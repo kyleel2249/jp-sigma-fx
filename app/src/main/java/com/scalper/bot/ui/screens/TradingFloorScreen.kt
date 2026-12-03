@@ -343,7 +343,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 Box(
                     Modifier
                         .size(8.dp)
-                        .graphicsLayer { alpha = if (animate && (running || pos != null)) pulseA else 1f }
+                        .graphicsLayer { alpha = if (animate && (running || pos != null || liveOrder != null)) pulseA else 1f }
                         .clip(CircleShape)
                         .background(dotColor)
                 )
