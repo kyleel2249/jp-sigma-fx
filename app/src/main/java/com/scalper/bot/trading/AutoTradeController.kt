@@ -821,6 +821,15 @@ object AutoTradeController {
             }
             if (targets.isEmpty()) continue
             val results = coroutineScope { targets.map { async { evaluate(dept, it) } }.awaitAll() }
+            // Publish qualified Alpha/Scalping persona votes produced by the Day squad's 15m advisory layer.
+            results.forEach { result ->
+                result.decision.personaVotes.forEach { vote ->
+                    val side = if (vote.direction == SetupDirection.LONG) "LONG" else "SHORT"
+                    val team = if (vote.strategyId.startsWith("agent_")) "ALPHA PERSONA VOTE" else "SCALPING PERSONA VOTE"
+                    AgentActivityBus.operation(result.symbol, team,
+                        "${vote.strategyId} • 15m ${side} advisory vote • score ${vote.score}/100 • ${vote.explanation}", side)
+                }
+            }
             val signals = results.filter { it.decision.signal != null }.sortedByDescending { it.decision.signal!!.score }
             AgentActivityBus.operation(stage = "DEPT SCAN", detail = "${dept.label}: ${targets.size} pair(s) checked, ${signals.size} signal(s). " +
                 results.filter { it.decision.signal == null }.joinToString("; ") { "${it.symbol.removeSuffix("USDT")}: ${it.decision.note}" })
