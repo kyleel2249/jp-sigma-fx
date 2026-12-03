@@ -249,8 +249,7 @@ object DayTradingSquad {
         }
         val institutional = InstitutionalCandleIntelligence.analyze(institutionalBars)
         val personaVotes = StrategyIndicatorLibrary.evaluate(institutionalBars, institutional.regime).signals
-            .filter { (it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_")) &&
-                it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
+            .filter { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") }
         val signal = base.signal ?: return base.copy(
             personaVotes = personaVotes,
             botAssessments = DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "WAITING", base.note) }
