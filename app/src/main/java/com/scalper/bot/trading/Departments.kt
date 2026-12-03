@@ -38,7 +38,9 @@ data class DepartmentConfig(
     /** Open-position ceiling for the full-universe scanner and manual Demo orders. */
     val maxScanner: Int = 5,
     /** Department strategies have no backtest or forward record yet, so they place Live orders only when this is on. */
-    val liveDepartmentStrategies: Boolean = false
+    val liveDepartmentStrategies: Boolean = false,
+    /** The dedicated Day Trading squad is independently eligible for Live execution. */
+    val liveDaySquadEnabled: Boolean = true
 ) {
     fun sanitized(): DepartmentConfig = copy(
         maxScalping = maxScalping.coerceIn(1, TradingDept.SCALPING.pairs.size),
@@ -52,7 +54,7 @@ data class DepartmentConfig(
     /** Pairs of the enabled departments. */
     fun activePairs(): Set<String> = TradingDept.values().filter { enabled(it) }.flatMap { it.pairs }.toSet()
 
-    fun encode(): String = listOf(universe.name, scalpingEnabled, dayEnabled, maxScalping, maxDay, maxScanner, liveDepartmentStrategies).joinToString(",")
+    fun encode(): String = listOf(universe.name, scalpingEnabled, dayEnabled, maxScalping, maxDay, maxScanner, liveDepartmentStrategies, liveDaySquadEnabled).joinToString(",")
 
     companion object {
         fun decode(text: String?): DepartmentConfig {
@@ -61,7 +63,8 @@ data class DepartmentConfig(
                 val f = text.split(',')
                 DepartmentConfig(
                     PairUniverse.valueOf(f[0]), f[1].toBooleanStrict(), f[2].toBooleanStrict(),
-                    f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6].toBooleanStrict()
+                    f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6].toBooleanStrict(),
+                    f.getOrNull(7)?.toBooleanStrictOrNull() ?: true
                 ).sanitized()
             } catch (_: RuntimeException) {
                 DepartmentConfig()
