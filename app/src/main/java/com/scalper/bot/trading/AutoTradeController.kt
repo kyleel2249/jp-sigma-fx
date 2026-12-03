@@ -836,12 +836,26 @@ object AutoTradeController {
                             decision = if (blocked) CycleDecision.BLOCKED else null)
                     }
                 }
-                // Publish qualified Alpha/Scalping persona votes produced by the Day squad's 15m advisory layer.
+                // Publish every Alpha/Scalping persona's directional, low-confidence or neutral 15m advisory state.
                 result.decision.personaVotes.forEach { vote ->
-                    val side = if (vote.direction == SetupDirection.LONG) "LONG" else "SHORT"
-                    val team = if (vote.strategyId.startsWith("agent_")) "ALPHA PERSONA VOTE" else "SCALPING PERSONA VOTE"
-                    AgentActivityBus.operation(result.symbol, team,
-                        "${vote.strategyId} • 15m ${side} advisory vote • score ${vote.score}/100 • ${vote.explanation}", side)
+                    val side = when (vote.direction) {
+                        SetupDirection.LONG -> "LONG"
+                        SetupDirection.SHORT -> "SHORT"
+                        SetupDirection.NEUTRAL -> null
+                    }
+                    val voteState = when {
+                        vote.direction == SetupDirection.NEUTRAL -> "NEUTRAL FILTER"
+                        vote.score < 55 -> "LOW CONFIDENCE"
+                        else -> "DIRECTIONAL VOTE"
+                    }
+                    val key = "${result.symbol}:${vote.strategyId}"
+                    val fingerprint = "${voteState}:${vote.direction}:${vote.score}:${vote.explanation}"
+                    if (dayBotActivity[key] != fingerprint) {
+                        dayBotActivity[key] = fingerprint
+                        val team = if (vote.strategyId.startsWith("agent_")) "ALPHA PERSONA" else "SCALPING PERSONA"
+                        AgentActivityBus.operation(result.symbol, "$team $voteState",
+                            "${vote.strategyId} • 15m advisory state • score ${vote.score}/100 • ${vote.explanation}; advisory only, no direct order authority.", side)
+                    }
                 }
             }
             val signals = results.filter { it.decision.signal != null }.sortedByDescending { it.decision.signal!!.score }
