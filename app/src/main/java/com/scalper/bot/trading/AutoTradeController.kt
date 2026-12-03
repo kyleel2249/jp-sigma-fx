@@ -16,6 +16,7 @@ import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.desk.intel.DepthTracker
 import com.scalper.bot.engine.ActiveScalpPosition
 import com.scalper.bot.engine.AutonomousTradeEngine
 import com.scalper.bot.engine.AutonomousTradeState
