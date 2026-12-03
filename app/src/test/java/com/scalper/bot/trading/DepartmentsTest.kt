@@ -89,7 +89,11 @@ class DepartmentsTest {
             val candles = series(600, seed, 900_000L)
             if (DayTradingStrategy.evaluate(candles).signal == null) continue
             baseSignals++
-            val signal = DayTradingSquad.evaluate(candles).signal ?: continue
+            val decision = DayTradingSquad.evaluate(candles)
+            assertEquals(5, decision.botAssessments.size)
+            assertEquals(5, decision.botAssessments.map { it.botId }.toSet().size)
+            assertTrue(decision.personaVotes.all { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") })
+            val signal = decision.signal ?: continue
             assertTrue("institutional_15m" in signal.tags)
             assertTrue(signal.tags.any { it == "bos" || it == "choch" })
             assertTrue(signal.tags.any { it in setOf("htf_liquidity_sweep", "session_sweep", "fvg_retest", "order_block") })
