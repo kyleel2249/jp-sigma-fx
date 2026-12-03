@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.AppGraph
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ManagedPosition
@@ -127,6 +128,9 @@ fun DayTradingSquadCard() {
     val cfg = DepartmentStore.config
     val mode = TradingModeStore.current()
     val board = DeskRuntime.view.board
+    // Read the observable report-list size so the card refreshes as real Demo/Live trades close.
+    val reportRevision = AppGraph.hub.tradeReports.size
+    val allReports = AppGraph.hub.fullJournal()
     val styles = mapOf(
         DayTradingBotPersona.ATLAS to AgentStyle.TREND_FOLLOWING,
         DayTradingBotPersona.VEGA to AgentStyle.SMC,
@@ -150,6 +154,11 @@ fun DayTradingSquadCard() {
                 val style = styles[bot]
                 val record = board.firstOrNull { it.agent.style == style }
                 val p = record?.performance
+                val executed = allReports.filter { it.strategyId == "DEPT:DAY:${bot.botId}" }
+                val wins = executed.count { it.pnlUsd > 0.0 }
+                val netPct = executed.sumOf { it.pnlPct }
+                val demoTrades = executed.count { it.executionMode.equals("DEMO", true) }
+                val liveTrades = executed.count { it.executionMode.equals("LIVE", true) }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(bot.displayName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -172,8 +181,13 @@ fun DayTradingSquadCard() {
                         color = BullCyan, fontSize = 10.sp
                     )
                     Text(
-                        if (p == null) "Forward-paper record: collecting data"
-                        else "Forward-paper: ${p.trades} trades • ${String.format(Locale.US, "%.1f", p.winRatePct)}% wins • net ${String.format(Locale.US, "%+.2f", p.netPct)}% • ${record?.agent?.status?.name ?: "UNPROVEN"}",
+                        if (executed.isEmpty()) "Execution record: no closed trades yet"
+                        else "Execution: ${executed.size} closed • ${String.format(Locale.US, "%.1f", wins * 100.0 / executed.size)}% wins • net ${String.format(Locale.US, "%+.2f", netPct)}% • Demo $demoTrades / Live $liveTrades",
+                        color = TextSecondary, fontSize = 9.sp
+                    )
+                    Text(
+                        if (p == null) "Shadow research: collecting separate 5m paper data"
+                        else "Shadow research (5m): ${p.trades} trades • ${String.format(Locale.US, "%.1f", p.winRatePct)}% wins • ${record?.agent?.status?.name ?: "UNPROVEN"}",
                         color = TextSecondary, fontSize = 9.sp
                     )
                 }
