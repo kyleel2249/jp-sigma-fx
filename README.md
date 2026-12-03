@@ -52,7 +52,7 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 - **Wyckoff / AMD:** spring, upthrust, sweep/reclaim and distribution proxies.
 - **Institutional target planning:** auto entries target the nearest opposing POC/value-area/HVN/LVN or prior-day liquidity level that provides at least 1.5R; stops sit beyond the 20-bar swing with an ATR buffer. Entries are blocked if no valid target exists or structural stop distance exceeds 2%.
 - **Order blocks and structure:** confirmation proxies integrated into multi-timeframe confluence.
-- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters. Oracle and Meridian abstain because no calendar or correlated-market feed is configured.
+- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters (Solstice holds the independent emergency veto). Oracle and Meridian abstain because no calendar or correlated-market feed is configured. Every role is listed in [agent responsibilities](docs/AGENT_RESPONSIBILITIES.md).
 
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
 

@@ -3,6 +3,8 @@ package com.scalper.bot.engine
 import kotlin.math.abs
 
 object AlphaAgentEngine {
+    /** ATR multiple of the window average above which Solstice vetoes every new trade. */
+    private const val EMERGENCY_ATR_MULTIPLE = 2.5f
 
     fun detectRegime(candles: List<CandleAnalysis>): MarketRegime {
         if (candles.size < 4) return MarketRegime.RANGE_COMPRESSION
@@ -149,32 +151,40 @@ object AlphaAgentEngine {
             }
 
             AlphaAgentPersona.TITAN -> {
-                val pnlStr = String.format("%+.2f%%", riskContext.dailyRealizedPnlPct)
-                if (riskOk) {
-                    AlphaAgentDecision(
-                        agent, TradeSignalType.BUY, 91, regime,
-                        "Risk OK: Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions} | Daily PnL $pnlStr (cap ${riskContext.maxDailyLossLimitPct}%)",
-                        eventOk
-                    )
-                } else {
-                    AlphaAgentDecision(
-                        agent, TradeSignalType.NONE, 18, regime,
-                        "Risk Halted: Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions} | Daily PnL $pnlStr",
-                        false
-                    )
-                }
+                // Risk and market-regime classification: classifies the regime, then confirms the risk budget allows trading.
+                val suitable = regime == MarketRegime.TRENDING_EXPANSION || regime == MarketRegime.RANGE_COMPRESSION
+                val slots = "Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions}"
+                AlphaAgentDecision(
+                    agent,
+                    if (suitable && regime == MarketRegime.TRENDING_EXPANSION) TradeSignalType.BUY else TradeSignalType.NONE,
+                    if (suitable) 84 else 35,
+                    regime,
+                    "Regime ${regime.name}: ${if (suitable) "Suitable for automated trading" else "Stand down during chop/low liquidity"} | $slots",
+                    suitable && riskOk && eventOk
+                )
             }
 
             AlphaAgentPersona.SOLSTICE -> {
-                val suitableForScalp = regime == MarketRegime.TRENDING_EXPANSION || regime == MarketRegime.RANGE_COMPRESSION
-                AlphaAgentDecision(
-                    agent,
-                    if (suitableForScalp && regime == MarketRegime.TRENDING_EXPANSION) TradeSignalType.BUY else TradeSignalType.NONE,
-                    if (suitableForScalp) 84 else 35,
-                    regime,
-                    "Regime ${regime.name}: ${if (suitableForScalp) "Suitable for automated scalping" else "Stand down during chop/low liquidity"}",
-                    suitableForScalp && riskOk && eventOk
-                )
+                // Independent risk monitor: re-checks the risk limits itself and holds an emergency veto,
+                // including an extreme-volatility halt that does not depend on any other agent.
+                val avgAtr = candles.map { it.atr }.average().toFloat().coerceAtLeast(0.0001f)
+                val extremeVolatility = last.atr > avgAtr * EMERGENCY_ATR_MULTIPLE
+                val pnlStr = String.format(java.util.Locale.US, "%+.2f%%", riskContext.dailyRealizedPnlPct)
+                val halted = !riskOk || extremeVolatility
+                if (halted) {
+                    AlphaAgentDecision(
+                        agent, TradeSignalType.NONE, 15, regime,
+                        "Emergency veto: ${if (extremeVolatility) "extreme volatility (ATR ${last.atr} vs average $avgAtr)" else "risk limits breached"} | " +
+                            "Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions} | Daily PnL $pnlStr (cap ${riskContext.maxDailyLossLimitPct}%)",
+                        false
+                    )
+                } else {
+                    AlphaAgentDecision(
+                        agent, TradeSignalType.BUY, 91, regime,
+                        "Risk monitor clear: Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions} | Daily PnL $pnlStr (cap ${riskContext.maxDailyLossLimitPct}%)",
+                        eventOk
+                    )
+                }
             }
 
             AlphaAgentPersona.MERIDIAN -> {

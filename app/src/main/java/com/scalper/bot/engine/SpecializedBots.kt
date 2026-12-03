@@ -10,7 +10,7 @@ enum class ScalperBotPersona(
 ) {
     NYX(
         botName = "Nyx",
-        specialization = "Order-book microstructure, L2 depth imbalance & tick-to-tick tape pressure",
+        specialization = "Order-book imbalance and liquidity persistence",
         preferredTimeframe = "15s",
         defaultTpPipsOrPct = "0.25%",
         defaultSlPipsOrPct = "0.12%",
@@ -18,7 +18,7 @@ enum class ScalperBotPersona(
     ),
     VEGA(
         botName = "Vega",
-        specialization = "Liquidity sweeps of equal highs/lows, stop-hunts & post-sweep reversals",
+        specialization = "Liquidity sweep and rejection",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "18",
         defaultSlPipsOrPct = "9",
@@ -26,7 +26,7 @@ enum class ScalperBotPersona(
     ),
     CIPHER(
         botName = "Cipher",
-        specialization = "SMC structure (BOS/CHoCH/MSS), Order Blocks & three-candle Fair Value Gaps",
+        specialization = "BOS, CHoCH, FVG and order-block structure",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "22",
         defaultSlPipsOrPct = "10",
@@ -34,7 +34,7 @@ enum class ScalperBotPersona(
     ),
     RAZOR(
         botName = "Razor",
-        specialization = "Spread guard, taker/maker fee optimization, slippage & execution cost filter",
+        specialization = "Execution costs and spread veto",
         preferredTimeframe = "15s",
         defaultTpPipsOrPct = "0.18%",
         defaultSlPipsOrPct = "0.09%",
@@ -42,7 +42,7 @@ enum class ScalperBotPersona(
     ),
     PULSE(
         botName = "Pulse",
-        specialization = "Momentum bursts, RVOL spikes, displacement candles & MACD/RSI expansion",
+        specialization = "Relative volume and momentum expansion",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "0.45%",
         defaultSlPipsOrPct = "0.20%",
@@ -50,7 +50,7 @@ enum class ScalperBotPersona(
     ),
     WRAITH(
         botName = "Wraith",
-        specialization = "Absorption walls, volume climax, RSI/StochRSI divergence & trend exhaustion",
+        specialization = "RSI exhaustion and reversal context",
         preferredTimeframe = "3m",
         defaultTpPipsOrPct = "16",
         defaultSlPipsOrPct = "8",
@@ -58,7 +58,7 @@ enum class ScalperBotPersona(
     ),
     VECTOR(
         botName = "Vector",
-        specialization = "Range/structure breakouts, clean retests of broken levels & ATR expansion",
+        specialization = "Breakout and retest entries",
         preferredTimeframe = "5m",
         defaultTpPipsOrPct = "25",
         defaultSlPipsOrPct = "12",
@@ -66,7 +66,7 @@ enum class ScalperBotPersona(
     ),
     SHADE(
         botName = "Shade",
-        specialization = "VWAP & Bollinger mean reversion back toward equilibrium in balanced regimes",
+        specialization = "VWAP deviation and mean reversion",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "0.30%",
         defaultSlPipsOrPct = "0.15%",

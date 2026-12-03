@@ -35,6 +35,7 @@ data class CriticChange(
 )
 
 /**
+ * Critic: strategy research, failure diagnosis and independent validation.
  * Finds the exact losing trades on DESIGN data (in-sample slice only, so out-of-sample and sealed data stay clean),
  * then rewrites exactly ONE entry rule if that measurably avoids losers without giving up profit or safety.
  */
