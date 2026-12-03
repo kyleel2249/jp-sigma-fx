@@ -245,7 +245,7 @@ object DayBotRiskPolicy {
     }
 
     fun blocks(realizedPnlUsd: Double, dailyLossCapUsd: Double): Boolean =
-        realizedPnlUsd.isFinite() && dailyLossCapUsd.isFinite() && dailyLossCapUsd > 0.0 &&
+        !realizedPnlUsd.isFinite() || !dailyLossCapUsd.isFinite() || dailyLossCapUsd <= 0.0 ||
             realizedPnlUsd <= -dailyLossCapUsd
 }
 
