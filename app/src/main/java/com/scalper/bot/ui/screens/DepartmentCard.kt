@@ -25,7 +25,6 @@ import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.trading.DayTradingBotPersona
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.desk.AgentStyle
-import com.scalper.bot.desk.Department as DeskDepartment
 import com.scalper.bot.desk.DeskRuntime
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
@@ -169,7 +168,7 @@ fun DayTradingSquadCard() {
                     }
                     Text(bot.strategy, color = TextSecondary, fontSize = 10.sp)
                     Text(
-                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)}",
+                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)} • max ${bot.maxConcurrentPositions} open",
                         color = BullCyan, fontSize = 10.sp
                     )
                     Text(
