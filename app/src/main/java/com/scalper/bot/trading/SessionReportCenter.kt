@@ -117,7 +117,7 @@ object SessionReportCenter {
         return withContext(Dispatchers.IO) {
             val events = TradeHistory.eventsBetween(window.startMs, window.endMs + GRACE_MS)
             val zone = ZoneId.systemDefault()
-            if (!SessionReport.hasContent(window, journal, events)) return@withContext null
+            // Emit a report for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
             val name = "jp-sigma-session-${window.session.label.replace(' ', '-')}_$day.pdf"
             val tmp = File(folder, "$name.tmp")
