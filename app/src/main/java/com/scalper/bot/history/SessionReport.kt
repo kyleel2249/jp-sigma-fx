@@ -51,6 +51,11 @@ object SessionReport {
     fun lines(window: SessionWindow, reports: List<TradeReport>, events: List<JournalEvent>, openPositions: List<String>, previousEndMs: Long, zone: ZoneId): Sequence<String> {
         val inside = reports.filter { it.atMs in window.startMs..window.endMs }.sortedBy { it.atMs }
         val before = reports.filter { it.atMs > previousEndMs && it.atMs < window.startMs }.sortedBy { it.atMs }
+        // The collector intentionally fetches a pre-session study lead and a short post-close execution grace.
+        // Keep each PDF scoped to its own session so older agent events do not leak into every later report.
+        val eventStart = window.startMs - SessionSchedule.STUDY_LEAD_MS
+        val eventEnd = window.endMs + 2 * 60_000L
+        val sessionEvents = events.filter { it.atMs in eventStart..eventEnd }
         fun trade(r: TradeReport): List<String> = listOf(
             "${ReportFormat.time(r.atMs, zone)}  ${r.executionMode}  ${r.broker} ${r.symbol} ${r.side}",
             "    opened: ${if (r.openedAtMs > 0L) ReportFormat.time(r.openedAtMs, zone) else "not recorded"}",
@@ -88,7 +93,7 @@ object SessionReport {
                 "NEW AND APPROVED IDEAS" to setOf(EventType.NEW_IDEA, EventType.APPROVED),
                 "ACTIVITY (sessions, study, entries, reports)" to setOf(EventType.SESSION, EventType.STUDY, EventType.ENTRY, EventType.ACTIVITY, EventType.REPORT)
             ).forEach { (title, types) ->
-                val matching = events.filter { it.type in types }
+                val matching = sessionEvents.filter { it.type in types }
                 yield("")
                 yield("$title (${matching.size})")
                 matching.forEach { e ->
