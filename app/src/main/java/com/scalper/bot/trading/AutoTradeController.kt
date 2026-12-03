@@ -875,7 +875,7 @@ object AutoTradeController {
                 val openForBot = if (live) {
                     OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId == strategyId }
                 } else {
-                    openPositions.count { it.strategyId == strategyId }
+                    openPositions.count { it.strategyId?.contains(bot.botId) == true }
                 }
                 if (openForBot >= bot.maxConcurrentPositions) {
                     log("[BOT RISK BLOCK] ${bot.displayName}: ${openForBot}/${bot.maxConcurrentPositions} concurrent position limit reached.")
