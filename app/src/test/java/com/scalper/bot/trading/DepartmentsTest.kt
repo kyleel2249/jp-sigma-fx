@@ -90,6 +90,7 @@ class DepartmentsTest {
             val decision = DayTradingSquad.evaluate(candles)
             assertEquals(5, decision.botAssessments.size)
             assertEquals(5, decision.botAssessments.map { it.botId }.toSet().size)
+            assertEquals(16, decision.personaVotes.size)
             assertTrue(decision.personaVotes.all { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") })
             val signal = decision.signal ?: continue
             assertTrue("institutional_15m" in signal.tags)
