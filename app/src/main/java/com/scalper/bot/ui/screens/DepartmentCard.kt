@@ -22,6 +22,11 @@ import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ManagedPosition
 import com.scalper.bot.trading.PairUniverse
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.DayTradingBotPersona
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.desk.AgentStyle
+import com.scalper.bot.desk.Department as DeskDepartment
+import com.scalper.bot.desk.DeskRuntime
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
@@ -54,6 +59,7 @@ fun DepartmentCard() {
                 Chip("Full scanner", !departments) { DepartmentStore.update(cfg.copy(universe = PairUniverse.FULL_SCANNER)) }
             }
             if (departments) {
+                DayTradingSquadCard()
                 TradingDept.values().forEach { dept ->
                     val on = cfg.enabled(dept)
                     val max = cfg.maxFor(dept)
@@ -76,10 +82,10 @@ fun DepartmentCard() {
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Department strategies on Live", color = TextPrimary, fontSize = 12.sp)
+                        Text("Scalping department strategies on Live", color = TextPrimary, fontSize = 12.sp)
                         Text(
-                            if (cfg.liveDepartmentStrategies) "Real orders may be placed by these untested strategies."
-                            else "Off: Live trades these pairs only through the full agent and veto pipeline.",
+                            if (cfg.liveDepartmentStrategies) "Scalping department signals may place Live orders."
+                            else "Off: Scalping stays on the full agent and veto pipeline in Live.",
                             color = if (cfg.liveDepartmentStrategies) BearRed else TextSecondary, fontSize = 10.sp
                         )
                     }
@@ -110,6 +116,77 @@ fun OpenPositionCard(m: ManagedPosition) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("SL: ${price(p.stopLossPrice)} | TP: ${price(p.takeProfitPrice)}", color = BullCyan, fontSize = 11.sp)
                 Chip("Close", false) { AutoTradeController.closePositionManually(p.id) }
+            }
+        }
+    }
+}
+
+
+/** Separate Day Trading squad roster, execution gate and forward-paper performance records. */
+@Composable
+fun DayTradingSquadCard() {
+    val cfg = DepartmentStore.config
+    val mode = TradingModeStore.current()
+    val board = DeskRuntime.view.board
+    val styles = mapOf(
+        DayTradingBotPersona.ATLAS to AgentStyle.TREND_FOLLOWING,
+        DayTradingBotPersona.VEGA to AgentStyle.SMC,
+        DayTradingBotPersona.VECTOR to AgentStyle.BREAKOUT,
+        DayTradingBotPersona.LYRA to AgentStyle.SESSION,
+        DayTradingBotPersona.SAGE to AgentStyle.PULLBACK
+    )
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("DAY TRADING SQUAD • 5 BOTS", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (!cfg.dayEnabled) "Department disabled"
+                else if (!AutoTradeController.isRunning) "Auto-trader stopped • squad is ready but not scanning"
+                else if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled) "Live gate ON • signals pass the shared Live risk and execution pipeline"
+                else if (mode == TradingModeStore.LIVE) "Live gate OFF • Day squad cannot place Live orders"
+                else "Demo scanning • Live eligibility is configured separately",
+                color = if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled && cfg.dayEnabled) BullCyan else TextSecondary,
+                fontSize = 10.sp
+            )
+            DayTradingBotPersona.values().forEach { bot ->
+                val style = styles[bot]
+                val record = board.firstOrNull { it.agent.style == style }
+                val p = record?.performance
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(bot.displayName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            when {
+                                !cfg.dayEnabled -> "OFF"
+                                !AutoTradeController.isRunning -> "READY"
+                                mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled -> "LIVE ELIGIBLE"
+                                mode == TradingModeStore.LIVE -> "LIVE GATED"
+                                else -> "DEMO SCAN"
+                            },
+                            color = if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled && cfg.dayEnabled) BullCyan else TextSecondary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(bot.strategy, color = TextSecondary, fontSize = 10.sp)
+                    Text(
+                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)}",
+                        color = BullCyan, fontSize = 10.sp
+                    )
+                    Text(
+                        if (p == null) "Forward-paper record: collecting data"
+                        else "Forward-paper: ${p.trades} trades • ${String.format(Locale.US, "%.1f", p.winRatePct)}% wins • net ${String.format(Locale.US, "%+.2f", p.netPct)}% • ${record?.agent?.status?.name ?: "UNPROVEN"}",
+                        color = TextSecondary, fontSize = 9.sp
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Day Trading squad on Live", color = TextPrimary, fontSize = 12.sp)
+                    Text("Independent from the Scalping Live switch. Each bot keeps its own setup and stop/R:R policy.", color = TextSecondary, fontSize = 10.sp)
+                }
+                Chip(if (cfg.liveDaySquadEnabled) "ON" else "OFF", cfg.liveDaySquadEnabled) {
+                    DepartmentStore.update(cfg.copy(liveDaySquadEnabled = !cfg.liveDaySquadEnabled))
+                }
             }
         }
     }
