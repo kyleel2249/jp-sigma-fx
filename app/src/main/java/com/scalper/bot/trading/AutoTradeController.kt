@@ -869,6 +869,7 @@ object AutoTradeController {
         val key = "${dept.name}:$symbol"
         val live = mode == TradingModeStore.LIVE
         if (dept == TradingDept.DAY) {
+            AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
             val bot = DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId }
             if (bot != null) {
                 val strategyId = "DEPT:DAY:${bot.botId}"
@@ -878,7 +879,9 @@ object AutoTradeController {
                     openPositions.count { it.strategyId?.contains(bot.botId) == true }
                 }
                 if (openForBot >= bot.maxConcurrentPositions) {
-                    log("[BOT RISK BLOCK] ${bot.displayName}: ${openForBot}/${bot.maxConcurrentPositions} concurrent position limit reached.")
+                    val reason = "${openForBot}/${bot.maxConcurrentPositions} concurrent position limit reached."
+                    AgentActivityBus.operation(symbol, "BOT RISK BLOCK", "${bot.displayName}: $reason", signal.side, CycleDecision.BLOCKED)
+                    log("[BOT RISK BLOCK] ${bot.displayName}: $reason")
                     return
                 }
             }
@@ -922,6 +925,7 @@ object AutoTradeController {
         }
         if (reasons.isNotEmpty()) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
+            AgentActivityBus.operation(symbol, "RISK VETO", "${dept.label} ${signal.botName}: ${reasons.joinToString(" ")}", side, CycleDecision.BLOCKED)
             log("[RISK BLOCKED] $symbol ${dept.label}: ${reasons.joinToString(" ")}")
             return
         }
@@ -929,6 +933,7 @@ object AutoTradeController {
             usedSignals[key] = signal.barT
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = "DEPT:${dept.name}:${signal.botId}")
             if (!exec.accepted) {
+                AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
                 deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
                 if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
@@ -937,12 +942,13 @@ object AutoTradeController {
                 val opened = openDemo(cfg, candidate, side, capital, signal.tpPercent, signal.slPercent)
                 add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, "DEPT:${dept.name}:${signal.botId}", cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
                 journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
-                AgentActivityBus.operation(symbol, "DEPT POSITION", "${dept.label} opened $side; score ${signal.score}; $why", side, CycleDecision.TRADE)
+                AgentActivityBus.operation(symbol, "DEPT POSITION", "${dept.label} / ${signal.botName} [${signal.botId}] opened $side; score ${signal.score}; $why", side, CycleDecision.TRADE)
                 log("[DEMO OPEN] ${dept.label}: $symbol $side with ${String.format(Locale.US, "%.2f", capital)} USDT @ $price")
             } else {
                 persist()
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
+                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; exchange-side TP/SL protection submitted.", side, CycleDecision.TRADE)
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP/SL is active.")
             }
         }
