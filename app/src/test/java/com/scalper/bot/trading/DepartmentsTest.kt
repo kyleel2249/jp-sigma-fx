@@ -83,6 +83,21 @@ class DepartmentsTest {
     }
 
     @Test
+    fun daySquadOnlyEmitsInstitutional15mSmcConfirmedSignals() {
+        var baseSignals = 0
+        for (seed in 1L..300L) {
+            val candles = series(600, seed, 900_000L)
+            if (DayTradingStrategy.evaluate(candles).signal == null) continue
+            baseSignals++
+            val signal = DayTradingSquad.evaluate(candles).signal ?: continue
+            assertTrue("institutional_15m" in signal.tags)
+            assertTrue(signal.tags.any { it == "bos" || it == "choch" })
+            assertTrue(signal.tags.any { it in setOf("htf_liquidity_sweep", "session_sweep", "fvg_retest", "order_block") })
+        }
+        assertTrue("base day strategy should exercise the squad gate", baseSignals > 0)
+    }
+
+    @Test
     fun severalPositionsMayBeOpenButOnePerSymbolPerDepartment() {
         val cfg = DepartmentConfig(maxScalping = 2)
         val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING))
