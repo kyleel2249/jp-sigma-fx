@@ -215,13 +215,14 @@ enum class DayTradingBotPersona(
     val requiredTags: Set<String>,
     val minScore: Int,
     val maxStopPct: Double,
-    val minRewardRisk: Double
+    val minRewardRisk: Double,
+    val maxConcurrentPositions: Int
 ) {
-    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias", "bos", "choch"), 65, 1.60, 1.80),
-    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80),
-    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("session_breakout", "htf_bias"), 68, 1.50, 2.00),
-    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("session_sweep", "htf_bias"), 65, 1.70, 1.80),
-    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("fvg_retest", "order_block"), 68, 1.40, 2.00)
+    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias", "bos", "choch"), 65, 1.60, 1.80, 2),
+    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1),
+    VECTOR("day_vector", "Vector", "Session-range breakout aligned with higher-timeframe bias", setOf("session_breakout", "htf_bias"), 68, 1.50, 2.00, 2),
+    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("session_sweep", "htf_bias"), 65, 1.70, 1.80, 1),
+    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2)
 }
 
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
