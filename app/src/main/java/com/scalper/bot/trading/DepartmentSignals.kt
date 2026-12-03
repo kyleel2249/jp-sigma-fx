@@ -231,7 +231,23 @@ object DayTradingSquad {
     fun evaluate(s: Series): DeptDecision {
         val base = DayTradingStrategy.evaluate(s)
         val signal = base.signal ?: return base
+        // Institutional Candle Intelligence runs on the same closed 15m bars as the Day Trading engine.
+        val start = max(0, s.size - 250)
+        val institutionalBars = (start until s.size).map { i ->
+            MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i])
+        }
+        val institutional = InstitutionalCandleIntelligence.analyze(institutionalBars)
+        val expectedDirection = if (signal.direction > 0) SetupDirection.LONG else SetupDirection.SHORT
+        if (institutional.direction != expectedDirection || institutional.score < 40) {
+            return DeptDecision(null, "15m institutional intelligence did not confirm " + signal.side + ": " + institutional.direction + "/" + institutional.score + "; wait for displacement and alignment")
+        }
         val tags = signal.tags.toSet()
+        val hasSmcStructure = tags.any { it == "bos" || it == "choch" }
+        val hasLiquidity = tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" }
+        val hasFvgOrOrderBlock = tags.any { it == "fvg_retest" || it == "order_block" }
+        if (!hasSmcStructure || (!hasLiquidity && !hasFvgOrOrderBlock)) {
+            return DeptDecision(null, "15m SMC confluence incomplete: require BOS/CHoCH plus a confirmed liquidity sweep or FVG/order-block retest")
+        }
         val eligible = DayTradingBotPersona.values().mapNotNull { bot ->
             val trigger = bot.requiredTags.all { it in tags } && bot.triggerTags.any { it in tags }
             val confirmations = bot.requiredTags.count { it in tags } + bot.triggerTags.count { it in tags }
@@ -241,8 +257,12 @@ object DayTradingSquad {
             if (signal.slPercent > bot.maxStopPct) return@mapNotNull null
             if (rr < bot.minRewardRisk) return@mapNotNull null
             signal.copy(
-                score = adjustedScore.coerceAtMost(100),
-                reasons = signal.reasons + "Bot: ${bot.displayName} — ${bot.strategy}" +
+                score = (adjustedScore + (if (hasLiquidity && hasFvgOrOrderBlock) 4 else 0)).coerceAtMost(100),
+                tags = signal.tags + listOf("institutional_15m") + (if (hasLiquidity && hasFvgOrOrderBlock) listOf("liquidity_fvg_confluence") else emptyList()),
+                reasons = signal.reasons +
+                    "15m Institutional Candle Intelligence: ${institutional.direction}/${institutional.score}, regime ${institutional.regime}" +
+                    "; 15m SMC confluence: BOS/CHoCH + ${if (hasLiquidity && hasFvgOrOrderBlock) "liquidity sweep + FVG/OB retest" else if (hasLiquidity) "liquidity sweep" else "FVG/OB retest"}" +
+                    "; Bot: ${bot.displayName} — ${bot.strategy}" +
                     "; bot risk policy: stop ≤ ${f(bot.maxStopPct)}%, reward/risk ≥ ${f(bot.minRewardRisk)}R",
                 botId = bot.botId,
                 botName = bot.displayName
