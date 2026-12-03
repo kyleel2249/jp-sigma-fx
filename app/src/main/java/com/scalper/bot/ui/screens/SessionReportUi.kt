@@ -105,7 +105,7 @@ fun SessionReportList() {
     Column {
         Text("Session reports (PDF)", color = TextPrimary, fontSize = 12.sp)
         if (SessionReportCenter.reports.isEmpty()) Text("The first report appears when a session with activity ends.", color = TextSecondary, fontSize = 10.sp)
-        SessionReportCenter.reports.take(6).forEach { name ->
+        SessionReportCenter.reports.take(30).forEach { name ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(SessionReportCenter.title(name), color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { save(name) }) { Text("Download", color = BullCyan, fontSize = 11.sp) }
