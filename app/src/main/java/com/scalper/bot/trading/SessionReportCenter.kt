@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import com.scalper.bot.AppGraph
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.MainActivity
 import com.scalper.bot.history.PdfTextWriter
 import com.scalper.bot.history.SessionReport
