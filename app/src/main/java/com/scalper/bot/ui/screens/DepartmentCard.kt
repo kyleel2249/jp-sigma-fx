@@ -22,6 +22,7 @@ import com.scalper.bot.AppGraph
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ManagedPosition
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.PairUniverse
 import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.trading.DayTradingBotPersona
@@ -161,16 +162,20 @@ fun DayTradingSquadCard() {
                 val netPct = executed.sumOf { it.pnlPct }
                 val demoTrades = executed.count { it.executionMode.equals("DEMO", true) }
                 val liveTrades = executed.count { it.executionMode.equals("LIVE", true) }
+                val liveOpen = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId == "DEPT:DAY:${bot.botId}" }
+                val demoOpen = AutoTradeController.openPositions.count { it.strategyId?.contains(bot.botId) == true }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(bot.displayName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
                             when {
                                 !cfg.dayEnabled -> "OFF"
-                                !AutoTradeController.isRunning -> "READY"
-                                mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled -> "LIVE ELIGIBLE"
-                                mode == TradingModeStore.LIVE -> "LIVE GATED"
-                                else -> "DEMO SCAN"
+                                !AutoTradeController.isRunning -> "PAUSED"
+                                mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
+                                mode == TradingModeStore.LIVE && liveOpen > 0 -> "LIVE OPEN $liveOpen"
+                                mode == TradingModeStore.LIVE -> "LIVE SCANNING"
+                                demoOpen > 0 -> "DEMO OPEN $demoOpen"
+                                else -> "DEMO SCANNING"
                             },
                             color = if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled && cfg.dayEnabled) BullCyan else TextSecondary,
                             fontSize = 9.sp,
