@@ -340,7 +340,7 @@ object AutoTradeController {
     }
 
     private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
-        d.universe == PairUniverse.DEPARTMENTS && (mode != TradingModeStore.LIVE || d.liveDepartmentStrategies)
+        d.universe == PairUniverse.DEPARTMENTS && (mode != TradingModeStore.LIVE || d.liveDepartmentStrategies || (d.dayEnabled && d.liveDaySquadEnabled))
 
     private fun universeLine(): String {
         val d = DepartmentStore.config
@@ -807,6 +807,9 @@ object AutoTradeController {
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         for (dept in TradingDept.values()) {
             if (!departments.enabled(dept)) continue
+            // Day squad has its own Live switch; the existing Scalping Live switch remains independent.
+            if (mode == TradingModeStore.LIVE && dept == TradingDept.SCALPING && !departments.liveDepartmentStrategies) continue
+            if (mode == TradingModeStore.LIVE && dept == TradingDept.DAY && !departments.liveDaySquadEnabled) continue
             val now = System.currentTimeMillis()
             if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
             deptScanAt[dept] = now
