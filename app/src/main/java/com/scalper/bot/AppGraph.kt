@@ -15,6 +15,10 @@ import com.scalper.bot.agents.RuleText
 import com.scalper.bot.history.LearningRecorder
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.history.EventType
+import com.scalper.bot.history.JournalEvent
+import com.scalper.bot.agents.FloorEventKind
+import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.AgentsHub
 import com.scalper.bot.agents.HypothesisLedger
 import com.scalper.bot.agents.StrategyBook
@@ -53,7 +57,26 @@ object AppGraph {
             TradeHistory.init(context)
             val recorder = LearningRecorder(File(context.applicationContext.filesDir, "history/ideas_seen.txt"), TradeHistory::event)
             val firstRun = !TradeHistory.hasEvents
-            AgentActivityBus.sink = { TradeHistory.record("[FLOOR] ${it.title} ${it.symbol}: ${it.text}", it.atMs) }
+            AgentActivityBus.sink = { event ->
+                TradeHistory.record("[FLOOR] ${event.title} ${event.symbol}: ${event.text}", event.atMs)
+                val type = when (event.kind) {
+                    FloorEventKind.CYCLE_START, FloorEventKind.PHASE -> EventType.STUDY
+                    FloorEventKind.DECISION -> when (event.decision) {
+                        CycleDecision.TRADE -> EventType.APPROVED
+                        CycleDecision.BLOCKED -> EventType.DISCARDED
+                        else -> EventType.ACTIVITY
+                    }
+                    FloorEventKind.POSITION_OPENED -> EventType.ENTRY
+                    FloorEventKind.POSITION_CLOSED -> EventType.ACTIVITY
+                    FloorEventKind.SKIPPED -> EventType.ACTIVITY
+                    FloorEventKind.OPERATION -> when {
+                        event.decision == CycleDecision.BLOCKED || listOf("VETO", "BLOCK", "REJECT").any { event.text.contains(it, ignoreCase = true) } -> EventType.DISCARDED
+                        event.decision == CycleDecision.TRADE || listOf("APPROVED", "CONSENSUS", "ACCEPTED").any { event.text.contains(it, ignoreCase = true) } -> EventType.APPROVED
+                        else -> EventType.ACTIVITY
+                    }
+                }
+                TradeHistory.event(JournalEvent(event.atMs, type, event.symbol, "${event.title}: ${event.text}", listOfNotNull(event.side?.let { "side: $it" }, event.pnlUsd?.let { "PnL: $it USDT" })))
+            }
             hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
             // Keep ledger entries saved by earlier versions, then record every new discard as it happens.
             if (firstRun) ledger.entries().forEach { recorder.discarded(it, it.fingerprint) }
