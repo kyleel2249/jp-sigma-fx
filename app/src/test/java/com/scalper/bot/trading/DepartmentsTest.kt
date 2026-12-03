@@ -85,6 +85,8 @@ class DepartmentsTest {
         assertTrue(!DayBotRiskPolicy.blocks(-5.99, cap))
         assertTrue(!DayBotRiskPolicy.blocks(4.0, cap))
         assertEquals(0.0, DayBotRiskPolicy.dailyLossCapUsd(Double.NaN, 20, 1.0, 2.0), 0.0)
+        assertTrue(DayBotRiskPolicy.blocks(0.0, 0.0))
+        assertTrue(DayBotRiskPolicy.blocks(Double.NaN, cap))
     }
 
     @Test
