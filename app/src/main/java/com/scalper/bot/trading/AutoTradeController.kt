@@ -161,7 +161,7 @@ object AutoTradeController {
             log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
         }
         liveOrderNotice = ""
-        log("[OBJECTIVE] PROFIT-FIRST SCALPING in the Asia, London and New York sessions, with study one hour before each. Daily drawdown and loss-streak stops are disabled; execution integrity and exposure controls remain active.")
+        log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; entries only during Asia, London and New York sessions with one-hour pre-session study. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
         log("[SCANNER READY] Profit-first ranker ready: highest-scoring Bitget perpetual scalping opportunities.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
