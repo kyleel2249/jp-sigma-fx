@@ -65,6 +65,7 @@ import com.scalper.bot.agents.FloorEvent
 import com.scalper.bot.agents.FloorEventKind
 import com.scalper.bot.agents.FloorPosition
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
@@ -172,7 +173,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 pulses.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
                 bursts.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
             }
-            val busy = pulses.isNotEmpty() || bursts.isNotEmpty() || activeRole != null || AgentActivityBus.openPosition != null
+            val busy = pulses.isNotEmpty() || bursts.isNotEmpty() || activeRole != null || AgentActivityBus.openPosition != null || OrderLedger.all().any { it.mode == "live" && it.active }
             if (!expandedNow || !busy || !animate) delay(80)
         }
     }
@@ -278,6 +279,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
 
     // Real mark price for the open Demo position (no price = no PnL shown; nothing is invented).
     val pos = AgentActivityBus.openPosition
+    val liveOrder = OrderLedger.all().lastOrNull { it.mode == "live" && it.active }
     LaunchedEffect(pos?.id) {
         mark = null
         val p = pos ?: return@LaunchedEffect
@@ -308,14 +310,15 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         played.isEmpty() -> "Agents idle"
         else -> "Standing by"
     }
-    val dotColor = if (running || pos != null) BullCyan else TextSecondary
-    val coreTitle = (pos?.symbol ?: coreSymbol.ifBlank { "AGENTS" }).take(9)
+    val dotColor = if (running || pos != null || liveOrder != null) BullCyan else TextSecondary
+    val coreTitle = (pos?.symbol ?: liveOrder?.symbol ?: coreSymbol.ifBlank { "AGENTS" }).take(9)
     val coreSubPair: Pair<String, Color> = when {
         pos != null -> if (pnl != null) {
             String.format(Locale.US, "%+.4f", pnl) to (if (pnl >= 0.0) BullCyan else BearRed)
         } else {
             pos.side to floorSide(pos.side)
         }
+        liveOrder != null -> "${liveOrder.state} • ${liveOrder.side}" to floorSide(liveOrder.side)
         running -> "running" to FloorNeutral
         else -> "standby" to FloorDim
     }
@@ -374,6 +377,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     }
                 }
                 if (pos != null) FloorGauge(pos, m)
+                if (liveOrder != null) Text("LIVE ${liveOrder.state} • ${liveOrder.botName} • exchange protection ${if (liveOrder.protectionVerified) "verified" else "pending verification"}", color = BullCyan, fontSize = 10.sp)
                 Spacer(Modifier.height(6.dp))
                 val tape = played.takeLast(4).asReversed()
                 tape.forEach { FloorTapeRow(it) }
