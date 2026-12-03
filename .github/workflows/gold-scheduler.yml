@@ -1,0 +1,45 @@
+name: Gold strategy scheduler
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gold-strategy-scheduler
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
+      GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
+    steps:
+      - name: Validate scheduler configuration
+        shell: bash
+        run: |
+          test -n "$BACKEND_BASE_URL" || { echo "::error::Set BACKEND_BASE_URL repository variable."; exit 1; }
+          test -n "$GOLD_SCHEDULER_TOKEN" || { echo "::error::Set GOLD_SCHEDULER_TOKEN repository secret (at least 32 characters)."; exit 1; }
+          test "${#GOLD_SCHEDULER_TOKEN}" -ge 32 || { echo "::error::GOLD_SCHEDULER_TOKEN must be at least 32 characters."; exit 1; }
+      - name: Run Gold breakout/retest scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail-with-body --max-time 90 \
+            -X POST "${BACKEND_BASE_URL%/}/api/strategy/gold-scan" \
+            -H "x-gold-scheduler-token: ${GOLD_SCHEDULER_TOKEN}" \
+            -H "content-type: application/json" \
+            -d '{}')"
+          printf '%s' "$response" | node -e '
+            let s = "";
+            process.stdin.on("data", d => s += d).on("end", () => {
+              const r = JSON.parse(s);
+              if (r.ok !== true) process.exit(1);
+              console.log(JSON.stringify({symbol:r.symbol,decision:r.decision,reason:r.reason,signalRecorded:r.signalRecorded,execution:r.execution}));
+            });
+          '
