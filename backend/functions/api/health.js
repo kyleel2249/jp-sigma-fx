@@ -2,6 +2,7 @@ import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { probeBitget } from '../_lib/bitget-net.js';
+import { bitgetFetch, isEgressBlock, relayConfig } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
 
 async function goldStateStatus(env) {
@@ -111,7 +112,7 @@ export async function onRequestGet({ env, request }) {
   try { wantsProbe = Boolean(request?.url) && new URL(request.url).searchParams.get('probe') === 'bitget'; } catch { /* ignore */ }
   if (wantsProbe) {
     body.bitgetConnectivity = rateLimit(`hp:${clientKey(request)}`, 6, 60_000)
-      ? await probeBitget(env)
+      ? await probeBitget(env, { fetchImpl: bitgetFetch(env) })
       : { error: 'rate_limited' };
   }
   return json(body);

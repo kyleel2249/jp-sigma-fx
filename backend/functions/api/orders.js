@@ -6,12 +6,13 @@ import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession, isDayTraderSymbol } from '../_lib/session-intelligence.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
-import { bitgetFetch } from '../_lib/bitget-net.js';
+import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
+import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
-const fetch = (url, init) => bitgetFetch(url, init);
+const fetch = (url, init) => boundedFetch(url, init);
 
 /** Contracts the server Gold scheduler trades. When GOLD_EXECUTION_OWNER=server the app may not place live orders on them. */
 export const SERVER_GOLD_CONTRACTS = new Set(GOLD_AGENTS.filter((a) => a.contract).map((a) => a.contract));
@@ -415,7 +416,7 @@ export async function onRequestPost({ request, env }) {
     if (v.order.exchange !== 'bitget') return json({ ok:false, mode, error:'unsupported_exchange', message:'Demo currently mirrors the Bitget USDT-futures market.' },400,cors);
     try {
       const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
-      const tickerResponse = await bitgetFetch(env)(tickerUrl);
+      const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
       const tickerData = await tickerResponse.json().catch(() => null);
       const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
       if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
@@ -484,7 +485,7 @@ export async function onRequestPost({ request, env }) {
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return json({ ok: false, mode, error: endpoint.error, message: endpoint.error }, 503, cors);
     const tickerUrl = `${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
-    const tickerResponse = await bitgetFetch(env)(tickerUrl);
+    const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
     const tickerData = await tickerResponse.json().catch(() => null);
     price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
