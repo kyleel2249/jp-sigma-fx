@@ -163,11 +163,13 @@ test("Twelve Data daily series provide fresh prices and aligned XAU correlations
    return new Response(JSON.stringify({meta:{symbol},values}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
-   const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD"});
+   const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"});
    const gold=result.instruments.find(x=>x.symbol==="XAU/USD");
    const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
+   const btc=result.instruments.find(x=>x.symbol==="BTC/USD");
    assert.equal(gold.status,"ok"); assert.equal(eur.status,"ok");
-   assert.equal(eur.correlationObservations,11); assert.ok(eur.correlationToGold>0.99);
+   assert.equal(eur.correlationGoldObservations,11); assert.ok(eur.correlationToGold>0.99);
+   assert.equal(btc.status,"ok"); assert.equal(btc.correlationToBtc,1);
    assert.equal(result.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
 });
