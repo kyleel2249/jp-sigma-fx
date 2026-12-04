@@ -8,9 +8,21 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.Executors
 
-enum class ExportKind(val label: String, val slug: String) { LOGS("Trade logs", "trade-logs"), JOURNAL("Trade journal", "trade-journal"), LEDGER("Hypothesis Ledger", "hypothesis-ledger") }
+enum class ExportKind(val label: String, val slug: String) {
+    LOGS("Trade logs", "trade-logs"), JOURNAL("Trade journal", "trade-journal"),
+    LEDGER("Hypothesis Ledger", "hypothesis-ledger"), DESK("Desk paper journal", "desk-journal")
+}
 enum class ExportFormat(val extension: String, val mime: String) { TXT("txt", "text/plain"), PDF("pdf", "application/pdf") }
-enum class ExportRange(val label: String, val days: Long?) { TODAY("Today", 1), WEEK("7 days", 7), ALL("All", null) }
+
+/** A closed paper trade from the trading desk, already formatted for download. */
+data class DeskLine(val atMs: Long, val text: String)
+
+/** Records that live outside the history folder, read only when a download or listing needs them. */
+class ExportData(
+    val reports: () -> List<com.scalper.bot.agents.TradeReport> = { emptyList() },
+    val orders: () -> List<Pair<Long, String>> = { emptyList() },
+    val desk: () -> List<DeskLine> = { emptyList() }
+)
 
 /** Process-wide access to the permanent history. Writes happen in order on one background thread. */
 object TradeHistory {
@@ -59,47 +71,89 @@ object TradeHistory {
 
     fun sizeBytes(): Long = archive?.sizeBytes() ?: 0L
 
-    /** Writes the requested document. Call off the main thread. */
+    fun title(kind: ExportKind, range: ExportRange): String = "JP SIGMA FX ${kind.label} (${range.label})"
+
+    fun writeDocument(out: OutputStream, format: ExportFormat, title: String, lines: Sequence<String>) {
+        when (format) {
+            ExportFormat.PDF -> PdfTextWriter.write(out, title, lines)
+            ExportFormat.TXT -> {
+                // Flushed, not closed: the stream may be one entry of a batch ZIP.
+                val w = out.bufferedWriter(Charsets.UTF_8)
+                w.appendLine(title)
+                lines.forEach { w.appendLine(it) }
+                w.flush()
+            }
+        }
+    }
+
+    /** Writes the whole of one kind for one period as a single document. Call off the main thread. */
     fun export(
         out: OutputStream,
         kind: ExportKind,
         format: ExportFormat,
         range: ExportRange,
-        journal: () -> Pair<List<com.scalper.bot.agents.TradeReport>, List<String>>,
+        data: ExportData,
         zone: ZoneId = ZoneId.systemDefault()
     ) {
-        val since = range.days?.let { LocalDate.now(zone).minusDays(it - 1) }
-        val title = "JP SIGMA FX ${kind.label} (${range.label})"
-        fun emit(lines: Sequence<String>) {
-            when (format) {
-                ExportFormat.PDF -> PdfTextWriter.write(out, title, lines)
-                ExportFormat.TXT -> {
-                    val w = out.bufferedWriter(Charsets.UTF_8)
-                    w.appendLine(title)
-                    lines.forEach { w.appendLine(it) }
-                    w.flush()
-                }
-            }
-        }
+        val today = LocalDate.now(zone)
+        fun within(atMs: Long) = range.contains(atMs, zone, today)
+        fun emit(lines: Sequence<String>) = writeDocument(out, format, title(kind, range), lines)
         when (kind) {
             ExportKind.LOGS -> {
                 val a = checkNotNull(archive) { "History is not initialised" }
                 flush()
-                a.read(since) { seq -> emit(seq.map { ReportFormat.log(it, zone) }) }
+                a.read(range.fromDate(today), range.toDate(today)) { seq -> emit(seq.map { ReportFormat.log(it, zone) }) }
             }
             ExportKind.JOURNAL -> {
-                val (reports, orders) = journal()
-                val from = since?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
+                val reports = data.reports().filter { within(it.atMs) }
+                val orders = data.orders().filter { within(it.first) }.map { it.second }
                 val a = checkNotNull(events) { "History is not initialised" }
                 flush()
-                a.read { all -> emit(ReportFormat.journal(reports.filter { it.atMs >= from }, orders, zone) + ReportFormat.events(all.filter { it.atMs >= from }, zone)) }
+                a.read { all -> emit(ReportFormat.journal(reports, orders, zone) + ReportFormat.events(all.filter { within(it.atMs) }, zone)) }
             }
             ExportKind.LEDGER -> {
                 val a = checkNotNull(events) { "History is not initialised" }
-                val from = since?.atStartOfDay(zone)?.toInstant()?.toEpochMilli() ?: Long.MIN_VALUE
                 flush()
-                a.read { all -> emit(ReportFormat.ledger(all.filter { it.atMs >= from && it.type == EventType.DISCARDED }, zone)) }
+                a.read { all -> emit(ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone)) }
+            }
+            ExportKind.DESK -> emit(data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.asSequence().map { it.text })
+        }
+    }
+
+    /**
+     * The individual records of one kind in one period, newest first: a day of logs, a closed trade, a discarded
+     * idea or a desk paper trade. Call off the main thread.
+     */
+    fun items(kind: ExportKind, range: ExportRange, data: ExportData, zone: ZoneId = ZoneId.systemDefault()): List<ExportItem> {
+        val today = LocalDate.now(zone)
+        fun within(atMs: Long) = range.contains(atMs, zone, today)
+        fun stamp(atMs: Long) = BatchZip.safeName(ReportFormat.time(atMs, zone).take(19))
+        val found = when (kind) {
+            ExportKind.LOGS -> {
+                val a = archive ?: return emptyList()
+                flush()
+                a.dayList(range.fromDate(today), range.toDate(today)).map { day ->
+                    ExportItem("log:$day", "Logs for $day", "logs-$day", day.atStartOfDay(zone).toInstant().toEpochMilli()) {
+                        a.read(day, day) { seq -> seq.map { ReportFormat.log(it, zone) }.toList() }.asSequence()
+                    }
+                }
+            }
+            ExportKind.JOURNAL -> data.reports().filter { within(it.atMs) }.map { r ->
+                ExportItem("trade:${r.id}", "${ReportFormat.time(r.atMs, zone).take(16)} ${r.executionMode} ${r.symbol} ${r.side}",
+                    "trade-${stamp(r.atMs)}-${BatchZip.safeName(r.symbol)}", r.atMs) { ReportFormat.journal(listOf(r), emptyList(), zone) }
+            }
+            ExportKind.LEDGER -> {
+                val a = events ?: return emptyList()
+                flush()
+                a.read { all -> all.filter { it.type == EventType.DISCARDED && within(it.atMs) }.toList() }.map { e ->
+                    ExportItem("idea:${e.atMs}:${e.symbol}:${e.summary.hashCode()}", "${ReportFormat.time(e.atMs, zone).take(16)} ${e.symbol} ${e.summary.take(60)}",
+                        "hypothesis-${stamp(e.atMs)}-${BatchZip.safeName(e.symbol)}", e.atMs) { ReportFormat.ledger(sequenceOf(e), zone) }
+                }
+            }
+            ExportKind.DESK -> data.desk().filter { within(it.atMs) }.map { d ->
+                ExportItem("desk:${d.atMs}:${d.text.hashCode()}", d.text.take(80), "desk-${stamp(d.atMs)}", d.atMs) { sequenceOf(d.text) }
             }
         }
+        return found.sortedByDescending { it.atMs }
     }
 }

@@ -40,7 +40,7 @@ data class DeskView(
     /** Cumulative verified net percent per agent, oldest first. */
     val curves: Map<String, List<Double>> = emptyMap(),
     /** Most recent closed paper trades, newest first. */
-    val journal: List<Outcome> = emptyList(),
+    val journal: List<Outcome> = emptyList(),   // every verified closed paper trade, newest first
     val regimeTimeline: Map<String, List<RegimeStamp>> = emptyMap(),
     /** Symbols the desk refused to use this pass, with the reason. */
     val quality: Map<String, String> = emptyMap(),
@@ -350,7 +350,7 @@ object DeskRuntime {
             nextResearchMs = lastResearchMs + RESEARCH_MS,
             allocations = desk.allocations(),
             curves = DeskReport.curves(outcomes, agents),
-            journal = outcomes.filter { it.source.verified }.sortedByDescending { it.atMs }.take(60),
+            journal = outcomes.filter { it.source.verified }.sortedByDescending { it.atMs },
             regimeTimeline = timeline.mapValues { it.value.toList() },
             quality = quality,
             fills = fills,

@@ -1,20 +1,17 @@
 package com.scalper.bot.ui.screens
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,111 +24,168 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
-import com.scalper.bot.AppGraph
 import com.scalper.bot.history.ExportFormat
+import com.scalper.bot.history.ExportItem
 import com.scalper.bot.history.ExportKind
 import com.scalper.bot.history.ExportRange
-import com.scalper.bot.history.ReportFormat
 import com.scalper.bot.history.TradeHistory
-import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.OutputStream
-import java.time.LocalDate
-import java.time.ZoneId
 import java.util.Locale
 
-private fun writeExport(out: OutputStream, kind: ExportKind, format: ExportFormat, range: ExportRange) {
-    TradeHistory.export(out, kind, format, range, journal = {
-        val zone = ZoneId.systemDefault()
-        val from = range.days?.let { LocalDate.now(zone).minusDays(it - 1).atStartOfDay(zone).toInstant().toEpochMilli() } ?: Long.MIN_VALUE
-        val orders = OrderLedger.history().filter { it.createdAt >= from }.map {
-            "${ReportFormat.time(it.createdAt, zone)}  ${it.mode.uppercase(Locale.US)} ${it.exchange} ${it.symbol} ${it.side} " +
-                "capital=${it.capitalUsd} leverage=${it.leverage} state=${it.state} id=${it.exchangeOrderId ?: it.clientOrderId} ${it.note}"
-        }
-        AppGraph.hub.fullJournal() to orders
-    })
-}
+private const val PAGE = 20
 
-private fun fileName(kind: ExportKind, format: ExportFormat) = "jp-sigma-${kind.slug}-${LocalDate.now()}.${format.extension}"
+private const val DOC = "doc"
+private const val ITEMS = "items"
+private const val EVERYTHING = "everything"
 
-/** Download or share the permanent trade logs and trade journal as TXT or PDF. */
+/** Logs, trade journal, Hypothesis Ledger, desk journal and session reports, split by period, singly or in batch. */
 @Composable
 fun TradeHistoryCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var range by rememberSaveable { mutableStateOf(ExportRange.ALL) }
-    var pending by rememberSaveable { mutableStateOf<Pair<ExportKind, ExportFormat>?>(null) }
+    var range by rememberSaveable { mutableStateOf(ExportRange.TODAY) }
+    var open by rememberSaveable { mutableStateOf<ExportKind?>(null) }
     var status by remember { mutableStateOf("") }
 
-    fun save(uri: Uri?) {
-        val request = pending
-        pending = null
-        if (uri == null || request == null) return
-        status = "Saving..."
-        scope.launch {
-            status = try {
-                withContext(Dispatchers.IO) {
-                    val out = context.contentResolver.openOutputStream(uri, "wt") ?: error("The chosen location cannot be written")
-                    out.use { writeExport(it, request.first, request.second, range) }
-                }
-                "Saved ${request.first.label.lowercase(Locale.US)} (${request.second.extension.uppercase(Locale.US)})."
-            } catch (e: Exception) { "Download failed: ${e.message ?: e.javaClass.simpleName}" }
+    // request: type, range, kind, format, then selected ids (none = every record)
+    val save = rememberSaver({ status = it }) { out, request ->
+        val period = ExportRange.valueOf(request[1])
+        when (request[0]) {
+            DOC -> TradeHistory.export(out, ExportKind.valueOf(request[2]), ExportFormat.valueOf(request[3]), period, appExportData())
+            ITEMS -> {
+                val kind = ExportKind.valueOf(request[2])
+                val format = ExportFormat.valueOf(request[3])
+                val ids = request.drop(5).toSet()
+                if (request[4] == "single") {
+                    val item = TradeHistory.items(kind, period, appExportData()).firstOrNull { it.id in ids } ?: error("That record is no longer available")
+                    TradeHistory.writeDocument(out, format, "JP SIGMA FX ${item.title}", item.lines())
+                } else writeZip(out, itemParts(kind, format, period, ids.ifEmpty { null }, appExportData()))
+            }
+            else -> writeZip(out, everythingParts(period, appExportData()))
         }
     }
-    val txt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.TXT.mime)) { save(it) }
-    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ExportFormat.PDF.mime)) { save(it) }
 
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("History and downloads (logs, journal, ledger)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("History and downloads", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(String.format(Locale.US, "Logs are kept on this phone (%.2f MB so far).", TradeHistory.sizeBytes() / 1_048_576.0), color = TextSecondary, fontSize = 10.sp)
+            PeriodChips(range) { range = it; status = "" }
             Row {
-                ExportRange.values().forEach { r ->
-                    TextButton(onClick = { range = r }) {
-                        Text(r.label, color = if (r == range) BullCyan else TextSecondary, fontSize = 11.sp, fontWeight = if (r == range) FontWeight.Bold else FontWeight.Normal)
+                LinkButton("Download all (ZIP)") { save("jp-sigma-all-${range.name.lowercase(Locale.US)}.zip", ZIP_MIME, listOf(EVERYTHING, range.name)) }
+                LinkButton("Share all") {
+                    status = "Preparing..."
+                    val period = range
+                    scope.launch {
+                        status = shareBuilt(context, "jp-sigma-all-${period.name.lowercase(Locale.US)}.zip", ZIP_MIME, "JP SIGMA FX history") {
+                            writeZip(it, everythingParts(period, appExportData()))
+                        }
                     }
                 }
             }
             ExportKind.values().forEach { kind ->
+                Text(kind.label, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(kind.label, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     ExportFormat.values().forEach { format ->
-                        TextButton(onClick = {
-                            pending = kind to format
-                            try { (if (format == ExportFormat.PDF) pdf else txt).launch(fileName(kind, format)) }
-                            catch (e: Exception) { pending = null; status = "No file picker available; use Share instead." }
-                        }) { Text(format.extension.uppercase(Locale.US), color = BullCyan, fontSize = 11.sp) }
+                        LinkButton(format.extension.uppercase(Locale.US)) {
+                            save(documentName(kind, format, range), format.mime, listOf(DOC, range.name, kind.name, format.name))
+                        }
                     }
-                    TextButton(onClick = { share(context, scope, kind, range) { status = it } }) { Text("Share PDF", color = BullCyan, fontSize = 11.sp) }
+                    LinkButton("Share PDF") {
+                        status = "Preparing..."
+                        val period = range
+                        scope.launch {
+                            status = shareBuilt(context, documentName(kind, ExportFormat.PDF, period), ExportFormat.PDF.mime, kind.label) {
+                                TradeHistory.export(it, kind, ExportFormat.PDF, period, appExportData())
+                            }
+                        }
+                    }
+                    LinkButton(if (open == kind) "Hide" else "Browse") { open = if (open == kind) null else kind }
                 }
+                if (open == kind) RecordBrowser(kind, range, save) { status = it }
             }
             if (status.isNotBlank()) Text(status, color = TextSecondary, fontSize = 10.sp)
-            SessionReportList()
+            SessionReportList(range)
         }
     }
 }
 
-private fun share(context: Context, scope: CoroutineScope, kind: ExportKind, range: ExportRange, report: (String) -> Unit) {
-    report("Preparing...")
-    scope.launch {
-        try {
-            val file = withContext(Dispatchers.IO) {
-                val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-                File(dir, fileName(kind, ExportFormat.PDF)).also { f -> f.outputStream().use { writeExport(it, kind, ExportFormat.PDF, range) } }
-            }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val send = Intent(Intent.ACTION_SEND).setType(ExportFormat.PDF.mime).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(Intent.createChooser(send, kind.label))
-            report("")
-        } catch (e: Exception) { report("Share failed: ${e.message ?: e.javaClass.simpleName}") }
+@Composable
+private fun LinkButton(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick) { Text(label, color = BullCyan, fontSize = 11.sp) }
+}
+
+/** The individual records of one kind in the chosen period, with single and batch downloads. */
+@Composable
+private fun RecordBrowser(
+    kind: ExportKind,
+    range: ExportRange,
+    save: (String, String, List<String>) -> Unit,
+    report: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var items by remember(kind, range) { mutableStateOf<List<ExportItem>?>(null) }
+    var selected by remember(kind, range) { mutableStateOf(emptySet<String>()) }
+    var shown by remember(kind, range) { mutableStateOf(PAGE) }
+    var format by rememberSaveable { mutableStateOf(ExportFormat.PDF) }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(kind, range, reload) {
+        items = withContext(Dispatchers.IO) {
+            runCatching { TradeHistory.items(kind, range, appExportData()) }.getOrElse { report("Could not read history: ${it.message}"); emptyList() }
+        }
     }
+    val list = items
+    if (list == null) {
+        Text("Loading...", color = TextSecondary, fontSize = 10.sp)
+        return
+    }
+    if (list.isEmpty()) {
+        Text("No records for ${range.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 10.sp)
+        LinkButton("Refresh") { reload++ }
+        return
+    }
+    val batchName = "jp-sigma-${kind.slug}-${range.name.lowercase(Locale.US)}.zip"
+    val batch = if (selected.isEmpty()) "all ${list.size}" else "${selected.size} selected"
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("${list.size} records", color = TextSecondary, fontSize = 10.sp)
+        ExportFormat.values().forEach { f ->
+            TextButton(onClick = { format = f }) { Text(f.extension.uppercase(Locale.US), color = if (f == format) BullCyan else TextSecondary, fontSize = 11.sp) }
+        }
+        LinkButton("Refresh") { reload++ }
+    }
+    Row {
+        LinkButton(if (selected.size == list.size) "Clear" else "Select all") {
+            selected = if (selected.size == list.size) emptySet() else list.mapTo(HashSet()) { it.id }
+        }
+        LinkButton("ZIP ($batch)") {
+            // An empty id list means everything, which keeps the saved request small when all are chosen.
+            val ids = if (selected.size == list.size) emptyList() else selected.toList()
+            save(batchName, ZIP_MIME, listOf(ITEMS, range.name, kind.name, format.name, "batch") + ids)
+        }
+        LinkButton("Share ZIP") {
+            report("Preparing...")
+            val ids = selected.ifEmpty { null }
+            val chosen = format
+            scope.launch {
+                report(shareBuilt(context, batchName, ZIP_MIME, kind.label) { writeZip(it, itemParts(kind, chosen, range, ids, appExportData())) })
+            }
+        }
+    }
+    list.take(shown).forEach { item ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = item.id in selected, onCheckedChange = { on -> selected = if (on) selected + item.id else selected - item.id })
+            Text(item.title, color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            LinkButton("Save") {
+                save("jp-sigma-${item.fileStem}.${format.extension}", format.mime, listOf(ITEMS, range.name, kind.name, format.name, "single", item.id))
+            }
+        }
+    }
+    if (list.size > shown) LinkButton("Show more (${list.size - shown})") { shown += PAGE }
 }
