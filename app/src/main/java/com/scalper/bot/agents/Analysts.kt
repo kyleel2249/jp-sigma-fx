@@ -152,9 +152,6 @@ object MeridianAnalyst : Analyst {
         val m=i.market.correlatedMarkets
         if(m.isEmpty()) return AnalystNote(name, Stance.ABSTAIN, false, listOf("Correlated-market feed unavailable; no correlation conclusion drawn."))
         val reasons=mutableListOf<String>()
-        val realYield=m["US_10Y_REAL"]
-        val nominalYield=m["US_10Y"]
-        if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
         val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
         val pairs=if(isGold) listOf("EUR/USD","USD/JPY","GBP/USD","XAG/USD","XAUT/USD") else listOf("BTC/USD","ETH/USD","SOL/USD","XRP/USD","SOPH/USD")
         val suffix=if(isGold) "_CORR_XAU" else "_CORR_BTC"
@@ -171,10 +168,10 @@ object MeridianAnalyst : Analyst {
             reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-off headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
         if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
             reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-on tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
-        if(contributions.size < 2 && nominalYield == null && realYield == null)
+        if(contributions.size < 2)
             return AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data did not return enough timestamp-aligned observations for the selected asset class."))
         if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
-        if(crossAssetBias!=null || nominalYield!=null || realYield!=null)
+        if(crossAssetBias!=null)
             return AnalystNote(name,Stance.SUPPORT,false,listOf("Available Twelve Data cross-asset context does not currently oppose this direction."))
         return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments or sufficient aligned returns in this snapshot."))
     }
