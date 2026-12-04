@@ -153,19 +153,20 @@ object MeridianAnalyst : Analyst {
         }
         if(m.isEmpty() && matchingCatalysts.isEmpty() && headlineMatches.isEmpty())
             return AnalystNote(name, Stance.ABSTAIN, false, listOf("Meridian has no fresh correlated-market, relevant crypto-event or relevant FinancialJuice headline evidence for $symbol."))
+        val contextNotes=mutableListOf<String>()
+        if(i.market.economicEvents.isNotEmpty()) contextNotes += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
+        if(matchingCatalysts.isNotEmpty()) contextNotes += "Relevant CoinMarketCal catalyst(s): " + matchingCatalysts.take(3).joinToString("; ")
+        if(headlineMatches.isNotEmpty()) contextNotes += "Relevant FinancialJuice headline(s): " + headlineMatches.take(3).joinToString("; ")
+        if(i.market.cryptoEventStatus!="ok" && i.market.cryptoEventStatus!="unknown") contextNotes += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
+        if(i.market.financialNewsStatus!="ok" && i.market.financialNewsStatus!="unknown") contextNotes += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
         val reasons=mutableListOf<String>()
-        if(i.market.economicEvents.isNotEmpty()) reasons += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
-        if(matchingCatalysts.isNotEmpty()) reasons += "Relevant CoinMarketCal catalyst(s): " + matchingCatalysts.take(3).joinToString("; ")
-        if(headlineMatches.isNotEmpty()) reasons += "Relevant FinancialJuice headline(s): " + headlineMatches.take(3).joinToString("; ")
-        if(i.market.cryptoEventStatus!="ok") reasons += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
-        if(i.market.financialNewsStatus!="ok") reasons += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
         val realYield=m["US_10Y_REAL"]
         val nominalYield=m["US_10Y"]
         if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
         val pairs=listOf("EUR/USD","USD/JPY","GBP/USD","AUD/USD","XAG/USD")
-        val contributions=pairs.mapNotNull { symbol ->
-            val change=m["${symbol}_CHANGE_PCT"]
-            val correlation=m["${symbol}_CORR_XAU"]
+        val contributions=pairs.mapNotNull { pair ->
+            val change=m["${pair}_CHANGE_PCT"]
+            val correlation=m["${pair}_CORR_XAU"]
             if(change==null||correlation==null||abs(correlation)<0.15) null else correlation to change
         }
         val crossAssetBias=if(contributions.size>=2) {
@@ -176,9 +177,10 @@ object MeridianAnalyst : Analyst {
             reasons += "Timestamp-aligned cross-asset returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
         if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
             reasons += "Timestamp-aligned cross-asset returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
-        if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
+        if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons + contextNotes)
         if(nominalYield!=null || realYield!=null || crossAssetBias!=null)
-            return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates and rolling cross-asset context do not currently oppose this direction."))
+            return AnalystNote(name,Stance.SUPPORT,false,contextNotes + "Available rates and rolling cross-asset context do not currently oppose this direction.")
+        if(contextNotes.isNotEmpty()) return AnalystNote(name,Stance.ABSTAIN,false,contextNotes)
         return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments or sufficient aligned returns in this snapshot."))
     }
 }
