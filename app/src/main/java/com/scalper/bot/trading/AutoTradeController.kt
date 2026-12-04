@@ -1157,6 +1157,13 @@ object AutoTradeController {
     private class Evaluated(val symbol: String, val decision: DeptDecision)
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
+        // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
+        // the curated Solana ecosystem list: delisted or unsupported contracts must never become synthetic candidates.
+        InstrumentRepository.sync(force = false)
+        val listedBitgetUsdt = InstrumentRepository.all.value.asSequence()
+            .filter { it.exchange.equals("bitget", ignoreCase = true) && it.quote.equals("USDT", ignoreCase = true) }
+            .map { it.symbol }
+            .toSet()
         for (dept in TradingDept.values()) {
             if (!departments.enabled(dept)) continue
             // Day squad has its own Live switch; the existing Scalping Live switch remains independent.
@@ -1168,6 +1175,7 @@ object AutoTradeController {
             val live = mode == TradingModeStore.LIVE
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
             val targets = dept.pairs.filter { symbol ->
+                symbol in listedBitgetUsdt &&
                 (!live || PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol,
                     dept == TradingDept.SCALPING || departments.dayRequiresPromotion || SolanaEcosystemUniverse.contains(symbol)) == null) &&
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
