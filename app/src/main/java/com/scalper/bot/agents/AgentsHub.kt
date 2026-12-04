@@ -83,6 +83,10 @@ class AgentsHub(
         val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
         var blocked = false
         var eventStatus = "unknown"
+        var cryptoEventStatus = "unknown"
+        var financialNewsStatus = "unknown"
+        val cryptoCatalysts = mutableListOf<String>()
+        val financialHeadlines = mutableListOf<String>()
         val correlated = linkedMapOf<String,Double>()
         if (BackendConfig.isConfigured) try {
             val response = ApiClient.get("/api/intelligence", AuthRepository.idToken())
@@ -90,6 +94,27 @@ class AgentsHub(
                 val root = JSONObject(response.body)
                 blocked = root.optBoolean("highImpactEventBlocked", false)
                 eventStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
+                val crypto = root.optJSONObject("cryptoEvents")
+                cryptoEventStatus = crypto?.optString("status", "unknown") ?: "unknown"
+                val cryptoRows = crypto?.optJSONArray("events")
+                if (cryptoRows != null) for (i in 0 until cryptoRows.length()) {
+                    val item = cryptoRows.optJSONObject(i) ?: continue
+                    val coins = item.optJSONArray("coins")
+                    val symbols = if (coins == null) emptyList() else (0 until coins.length()).mapNotNull { coins.optJSONObject(it)?.optString("symbol")?.takeIf(String::isNotBlank)?.uppercase() }
+                    if (symbols.isEmpty()) continue
+                    val title = item.optString("title", "Crypto event")
+                    val date = item.optString("displayedDate", item.optString("time", "date unavailable"))
+                    val impact = item.optString("impact", "unrated")
+                    cryptoCatalysts += symbols.joinToString("/") + " | $title | $date | impact: $impact"
+                }
+                val news = root.optJSONObject("financialNews")
+                financialNewsStatus = news?.optString("status", "unknown") ?: "unknown"
+                val newsRows = news?.optJSONArray("items")
+                if (newsRows != null) for (i in 0 until minOf(newsRows.length(), 30)) {
+                    val item = newsRows.optJSONObject(i) ?: continue
+                    val title = item.optString("title").trim()
+                    if (title.isNotEmpty()) financialHeadlines += title
+                }
                 val rows = root.optJSONObject("correlatedMarkets")?.optJSONArray("instruments")
                 if (rows != null) for (i in 0 until rows.length()) {
                     val item = rows.optJSONObject(i) ?: continue
@@ -105,7 +130,7 @@ class AgentsHub(
                 }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
-        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated)
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, financialHeadlines, cryptoEventStatus, financialNewsStatus)
     }
 
     /**
