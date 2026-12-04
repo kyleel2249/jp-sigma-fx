@@ -33,8 +33,14 @@ object SessionRuntime {
     )
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
     private val dayTraderSymbols = setOf("BTCUSDT", "SOLUSDT", "SOPHUSDT", "XRPUSDT", "XAUTUSDT")
-    fun allowedSymbol(agentId: String, symbol: String): Boolean =
-        !agentId.trim().lowercase().replace("-", "_").replace(" ", "_").startsWith("day_") || symbol.trim().uppercase() in dayTraderSymbols
+    private fun isDayTrader(agentId: String, session: TradingSession?): Boolean {
+        val id = agentId.trim().lowercase().replace("-", "_").replace(" ", "_")
+        if (id.startsWith("day_") || id == "sage") return true
+        // Bare Atlas/Vega resolve to the Day squad in London; explicitly named bot_/agent_ IDs do not.
+        return session == TradingSession.LONDON && id in setOf("atlas", "vega")
+    }
+    fun allowedSymbol(agentId: String, symbol: String, session: TradingSession? = current()): Boolean =
+        !isDayTrader(agentId, session) || symbol.trim().uppercase() in dayTraderSymbols
     fun current(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("UTC"))): TradingSession? {
         fun active(zone:String,start:LocalTime,end:LocalTime):Boolean {
             val t=now.withZoneSameInstant(ZoneId.of(zone)).toLocalTime()
