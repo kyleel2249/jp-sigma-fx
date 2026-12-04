@@ -279,6 +279,9 @@ object ExecutionRouter {
             sessionEvidence.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
             sessionEvidence.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
             sessionEvidence.put("marketDataFresh", x.marketDataFresh)
+            sessionEvidence.put("bosConfirmed", x.bosConfirmed).put("vwapPrice", x.vwapPrice ?: JSONObject.NULL)
+            sessionEvidence.put("vwapDistancePct", x.vwapDistancePct ?: JSONObject.NULL)
+            sessionEvidence.put("fvgLower", x.fvgLower ?: JSONObject.NULL).put("fvgUpper", x.fvgUpper ?: JSONObject.NULL)
         }
         val body = JSONObject().put("clientOrderId", entry.clientOrderId).put("requestedMode", TradingModeStore.LIVE)
             .put("symbol", intent.symbol).put("exchange", ex).put("side", intent.side)

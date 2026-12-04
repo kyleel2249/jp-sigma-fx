@@ -558,6 +558,8 @@ object AutoTradeController {
         tape.add(MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt)
         val tapeReading = tape.reading(checkAt)
         val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null)
+        val institutional15m = InstitutionalCandleIntelligence.analyze(candles15m)
+        val fvgGap15m = institutional15m.bullishFvg ?: institutional15m.bearishFvg
         val marketContext = AppGraph.hub.marketContext(picked.symbol, picked.broker)
         val isLongBias = structural.bias == "long"
         val isShortBias = structural.bias == "short"
@@ -566,7 +568,9 @@ object AutoTradeController {
         val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
         val finalEvidence = structural.copy(
             cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
-            expectedSlippageBps = slip, economicEventFeedAvailable = marketContext.economicEventStatus == "ok"
+            expectedSlippageBps = slip, economicEventFeedAvailable = marketContext.economicEventStatus == "ok",
+            bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
+            fvgLower = fvgGap15m?.lower, fvgUpper = fvgGap15m?.upper
         )
         val finalGate = SessionRuntime.evaluate(cycle.session, finalEvidence, cycle.chosen?.spec?.family ?: "", live, marketContext.economicEventBlocked)
         AppGraph.hub.lastReport = cycle.copy(sessionGate = finalGate)

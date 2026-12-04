@@ -79,6 +79,7 @@ object SessionRuntime {
         when(session) {
             TradingSession.NEW_YORK -> {
                 if(e?.bias==null) reasons+="15m_bias_missing"
+                if(e?.bosConfirmed!=true) reasons+="15m_break_of_structure_missing"
                 if(e?.sweep!=true||e.reclaim!=true) reasons+="sweep_reclaim_missing"
                 if(e?.displacement!=true||e.fvg!=true) reasons+="displacement_fvg_missing"
                 if(e?.cvdConfirmed!=true||e.tapeAggressionConfirmed!=true) reasons+="verified_cvd_and_tape_required"
@@ -94,9 +95,9 @@ object SessionRuntime {
             }
             null -> Unit
         }
-        if(live&&(e?.spreadBps==null||e.expectedSlippageBps==null)) reasons+="live_spread_slippage_unavailable"
-        if(live&&e?.spreadBps?.let{it>if(session==TradingSession.ASIA)10.0 else 12.0}!=false) reasons+="spread_limit_failed"
-        if(live&&e?.expectedSlippageBps?.let{it>if(session==TradingSession.ASIA)6.0 else 8.0}!=false) reasons+="slippage_limit_failed"
+        if(e?.spreadBps==null||e.expectedSlippageBps==null) reasons+="spread_slippage_unavailable"
+        if(e?.spreadBps?.let{it>if(session==TradingSession.ASIA)10.0 else 12.0}!=false) reasons+="spread_limit_failed"
+        if(e?.expectedSlippageBps?.let{it>if(session==TradingSession.ASIA)6.0 else 8.0}!=false) reasons+="slippage_limit_failed"
         return SessionGate(reasons.isEmpty(),session,if(session==TradingSession.ASIA)"paper" else if(live)"live" else "paper",agents(session),reasons,e)
     }
 }
