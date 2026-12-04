@@ -154,6 +154,19 @@ class AgentsPipelineTest {
         assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -1.0)))).stance)
     }
 
+    @Test fun meridianUsesBitcoinCorrelationsForCryptoPairs() {
+        val riskOff = neutral.copy(correlatedMarkets = mapOf(
+            "BTC/USD_CHANGE_PCT" to -1.0, "BTC/USD_CORR_BTC" to 1.0,
+            "SOL/USD_CHANGE_PCT" to -0.8, "SOL/USD_CORR_BTC" to 0.9
+        ))
+        val riskOn = neutral.copy(correlatedMarkets = mapOf(
+            "BTC/USD_CHANGE_PCT" to 1.0, "BTC/USD_CORR_BTC" to 1.0,
+            "SOL/USD_CHANGE_PCT" to 0.8, "SOL/USD_CORR_BTC" to 0.9
+        ))
+        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, riskOff, symbol = "BTCUSDT")).stance)
+        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, riskOn, symbol = "BTCUSDT")).stance)
+    }
+
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {
         assertTrue(FundamentalsAnalyst.assess(input(1, neutral.copy(fundingRate = 0.002))).veto)
         assertTrue(FundamentalsAnalyst.assess(input(-1, neutral.copy(fundingRate = -0.002))).veto)
