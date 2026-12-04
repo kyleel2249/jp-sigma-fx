@@ -140,10 +140,10 @@ object MeridianAnalyst : Analyst {
         val realYield=m["US_10Y_REAL"]
         val nominalYield=m["US_10Y"]
         if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
-        val eur=m["EUR/USD"]; val jpy=m["USD/JPY"]
-        if(eur!=null && jpy!=null && i.side>0 && eur<0.0 && jpy>0.0) reasons += "USD-strength proxies are aligned against gold longs."
+        val eurChange=m["EUR/USD_CHANGE_PCT"]; val jpyChange=m["USD/JPY_CHANGE_PCT"]
+        if(eurChange!=null && jpyChange!=null && i.side>0 && eurChange<0.0 && jpyChange>0.0) reasons += "EUR weakness and JPY weakness indicate broad USD strength against gold longs."
         if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
-        if(nominalYield!=null || realYield!=null || eur!=null || jpy!=null) return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates/FX context does not currently oppose this direction; rolling correlations remain regime-dependent."))
+        if(nominalYield!=null || realYield!=null || eurChange!=null || jpyChange!=null) return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates/FX context does not currently oppose this direction; spot quotes are not a substitute for rolling correlations."))
         return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments in this snapshot."))
     }
 }

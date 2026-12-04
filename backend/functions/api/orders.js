@@ -316,7 +316,7 @@ export async function onRequestPost({ request, env }) {
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     const gate = evaluateSessionSetup(session, {
       ...x,
-      setupType: x.setupType,
+      setupType: x.setupType || body.setupType,
       evidenceFamilies: body.evidenceFamilies || {},
       riskApproved: true,
       marketDataFresh: x.marketDataFresh === true,

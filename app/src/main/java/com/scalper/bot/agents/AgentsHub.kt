@@ -97,6 +97,8 @@ class AgentsHub(
                     val key = item.optString("symbol")
                     val value = if (item.has("value")) item.optDouble("value", Double.NaN) else item.optDouble("price", Double.NaN)
                     if (key.isNotBlank() && value.isFinite()) correlated[key] = value
+                    val change = item.optDouble("changePercent", Double.NaN)
+                    if (key.isNotBlank() && change.isFinite()) correlated["${key}_CHANGE_PCT"] = change
                 }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
