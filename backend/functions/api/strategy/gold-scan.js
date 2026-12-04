@@ -3,7 +3,7 @@ import { normalizeBitgetKlines } from '../../_lib/exchanges.js';
 import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../../_lib/risk.js';
 import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolveExecution, liveTradingUids } from '../orders.js';
 import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
-import { executeDemoOrder, markDemoPositions } from '../../_lib/demo-execution.js';
+import { executeDemoOrder, markDemoPositions, markAllDemoPositions } from '../../_lib/demo-execution.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -288,6 +288,7 @@ export async function onRequestPost({ request, env }) {
   const base = 'https://api.bitget.com';
   const scanAt = Date.now();
   const results = [];
+  const demoReconciliation = executionEnv.TRADING_MODE === 'demo' ? await markAllDemoPositions(executionEnv, base, scanAt) : null;
   // One at a time, so the second contract's exposure check sees the first contract's order.
   for (const agent of GOLD_AGENTS.filter((a) => a.contract)) {
     try {
@@ -299,7 +300,7 @@ export async function onRequestPost({ request, env }) {
   }
   const ok = results.some((r) => !r.error);
   return json({
-    ok, scannedAt: scanAt, results,
+    ok, scannedAt: scanAt, results, demoReconciliation,
     mode: executionEnv.TRADING_MODE === 'demo' ? 'demo' : 'live-or-paper',
     note: executionEnv.TRADING_MODE === 'demo' ? 'Gold scheduler executed in isolated Demo using live Bitget market data; no private exchange order endpoints were called.' : 'Live execution remains subject to explicit server-side Live, UID, sizing, risk, exchange and D1 ledger gates.',
   }, ok ? 200 : 502);
