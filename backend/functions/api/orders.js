@@ -4,7 +4,7 @@ import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../_lib
 import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
-import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
+import { evaluateSessionSetup, marketIntelligence, currentTradingSession, isDayTraderSymbol } from '../_lib/session-intelligence.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
@@ -335,6 +335,10 @@ export async function onRequestPost({ request, env }) {
   }
 
   const automated = body.agentExecution === true || Boolean(body.strategyId);
+  const isDayTrader = [body.agentId, body.botId, body.botName].some(value => String(value || "").trim().toLowerCase().replace(/[ -]+/g, "_").startsWith("day_"));
+  if (isDayTrader && !isDayTraderSymbol(v.order.symbol)) {
+    return json({ ok:false, mode, error:"day_trader_symbol_not_allowed", allowedSymbols:["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"], message:"Day Traders may trade BTC, SOL, SOPH, XRP and XAUT only." }, 422, cors);
+  }
   if (automated && mode !== 'demo') {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
@@ -350,7 +354,7 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: false, mode, error: 'session_evidence_stale', message: 'Automated orders require session evidence observed within the last 60 seconds.' }, 422, cors);
     }
     const intelligence = await marketIntelligence(env);
-    if (intelligence.economicEvents?.status !== 'ok') return json({ ok: false, mode, error: 'economic_event_feed_unavailable' }, 503, cors);
+    if (intelligence.oracleMarketContext?.status !== 'ok') return json({ ok: false, mode, error: 'twelve_data_market_context_unavailable' }, 503, cors);
     if (mode === 'live') {
       if (!env.LEDGER_DB?.prepare) return json({ ok: false, mode, error: 'strategy_approval_store_unavailable' }, 503, cors);
       const validation = await env.LEDGER_DB.prepare("SELECT score FROM strategy_experiments WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND status='approve_paper' AND score>=80 ORDER BY created_at DESC LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();

@@ -1,5 +1,6 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
-import { fetchEventIntelligence } from "./event-intelligence.js";
+export const DAY_TRADER_SYMBOLS = Object.freeze(["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"]);
+export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
 const AGENTS = {
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
@@ -98,50 +99,14 @@ async function fetchJson(url, init={}) {
   finally { clearTimeout(timer); }
 }
 function iso(d) { return d.toISOString().slice(0,10); }
-export async function economicEvents(env, now=new Date()) {
-  const teKey=env.TRADING_ECONOMICS_API_KEY;
-  const finnhubKey=env.FINNHUB_API_KEY;
-  if(!teKey && !finnhubKey) return {provider:"economic_calendar",status:"not_configured",events:[],freshness:"unknown"};
-  const from=iso(now), to=iso(new Date(now.getTime()+2*86400000));
-  let primaryError=null;
-  if(teKey) {
-    try {
-      const data=await fetchJson("https://api.tradingeconomics.com/calendar?"+new URLSearchParams({c:teKey,d1:from,d2:to,importance:"2,3"}));
-      if(!Array.isArray(data)) throw new Error(data?.message||data?.error||"invalid_trading_economics_calendar_payload");
-      const events=data.map(e=>({
-        id:String(e.CalendarId||e.id||""),
-        title:e.Event||e.event||"Economic event",
-        country:e.Country||e.country||"",
-        currency:e.Currency||e.currency||"",
-        importance:num(e.Importance??e.importance),
-        time:e.Date||e.date||null,
-        actual:e.Actual??e.actual??null,
-        forecast:e.Forecast??e.forecast??null,
-        previous:e.Previous??e.previous??null,
-        source:"trading_economics"
-      }));
-      return {provider:"trading_economics",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
-    } catch(e) { primaryError=String(e.message||e); }
-  }
-  if(finnhubKey) {
-    try {
-      const data=await fetchJson("https://finnhub.io/api/v1/calendar/economic?"+new URLSearchParams({from,to,token:finnhubKey}));
-      if(!Array.isArray(data.economicCalendar)) throw new Error(data.error||"invalid_finnhub_economic_calendar_payload");
-      const events=data.economicCalendar.map(e=>({
-        id:String(e.id||String(e.country||"")+":"+String(e.event||"")+":"+String(e.time||"")),
-        title:e.event||"Economic event",
-        country:e.country||"",
-        currency:e.country==="US"?"USD":"",
-        importance:String(e.impact||"").toLowerCase()==="high"?3:String(e.impact||"").toLowerCase()==="medium"?2:1,
-        time:e.time||null, actual:e.actual??null, forecast:e.estimate??null, previous:e.prev??null,
-        source:"finnhub"
-      }));
-      return {provider:"finnhub",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current",...(primaryError?{fallbackFrom:"trading_economics",primaryError}: {})};
-    } catch(e) {
-      return {provider:teKey?"trading_economics+finnhub":"finnhub",status:"error",events:[],error:String(e.message||e),...(primaryError?{primaryError}:{}),freshness:"unknown"};
-    }
-  }
-  return {provider:"trading_economics",status:"error",events:[],error:primaryError||"provider_unavailable",freshness:"unknown"};
+/**
+ * Twelve Data is the only configured external market-data source.
+ * It does not provide a scheduled economic calendar; event risk is therefore
+ * explicitly unknown rather than being represented as a clear calendar.
+ */
+export async function economicEvents() {
+  return {provider:"twelve_data",status:"not_supported",events:[],freshness:"unavailable",
+    note:"Twelve Data provides market data, not a scheduled economic-event calendar."};
 }
 function pearsonCorrelation(xs,ys) {
   if(xs.length!==ys.length||xs.length<8) return null;
@@ -157,82 +122,82 @@ function dailyRows(payload) {
     .filter(row=>/^\d{4}-\d{2}-\d{2}$/.test(row.date)&&Number.isFinite(row.close)&&row.close>0)
     .sort((a,b)=>a.date.localeCompare(b.date));
 }
+function returnMap(rows) {
+  const out=new Map();
+  for(let i=1;i<rows.length;i++) out.set(rows[i].date,rows[i].close/rows[i-1].close-1);
+  return out;
+}
 export async function correlatedMarkets(env) {
-  const symbols=(env.CORRELATED_SYMBOLS||"XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD").split(",").map(s=>s.trim()).filter(Boolean);
-  const out=[];
-  if(env.TWELVE_DATA_API_KEY) {
-    const histories=new Map();
-    for(const symbol of symbols) {
-      try {
-        const payload=await fetchJson("https://api.twelvedata.com/time_series?"+new URLSearchParams({symbol,interval:"1day",outputsize:"35",timezone:"UTC",apikey:env.TWELVE_DATA_API_KEY}));
-        if(payload?.status==="error"||!Array.isArray(payload?.values)) throw new Error(payload?.message||"invalid_twelve_data_time_series");
-        const rows=dailyRows(payload), latest=rows.at(-1), previous=rows.at(-2);
-        if(!latest) { out.push({symbol,source:"twelve_data",status:"unavailable"}); continue; }
-        const ageDays=(Date.now()-Date.parse(latest.date+"T00:00:00Z"))/86400000;
-        if(ageDays>4) { out.push({symbol,source:"twelve_data",status:"stale",timestamp:latest.date}); continue; }
-        histories.set(symbol,new Map(rows.slice(1).map((row,i)=>[row.date,(row.close/rows[i].close)-1])));
-        out.push({symbol,price:latest.close,changePercent:previous?(latest.close/previous.close-1)*100:null,timestamp:latest.date,source:"twelve_data",status:"ok",observations:rows.length});
-      } catch(e) { out.push({symbol,source:"twelve_data",status:"error",error:String(e.message||e)}); }
-    }
-    const gold=histories.get("XAU/USD");
-    if(gold) for(const item of out) {
-      const other=histories.get(item.symbol);
-      if(!other||item.status!=="ok") continue;
-      const dates=[...gold.keys()].filter(date=>other.has(date)).sort().slice(-20);
-      item.correlationToGold=item.symbol==="XAU/USD"?1:pearsonCorrelation(dates.map(date=>gold.get(date)),dates.map(date=>other.get(date)));
-      item.correlationObservations=dates.length;
-    }
-  }
-  const fredKey=env.FRED_API_KEY;
-  if(!env.TWELVE_DATA_API_KEY && env.FINNHUB_API_KEY) {
-    const nowSeconds=Math.floor(Date.now()/1000), from=nowSeconds-5*86400;
-    for(const [providerSymbol,label] of [["OANDA:EUR_USD","EUR/USD"],["OANDA:USD_JPY","USD/JPY"],["OANDA:GBP_USD","GBP/USD"],["OANDA:AUD_USD","AUD/USD"]]) {
-      try {
-        const q=await fetchJson("https://finnhub.io/api/v1/forex/candle?"+new URLSearchParams({symbol:providerSymbol,resolution:"D",from:String(from),to:String(nowSeconds),token:env.FINNHUB_API_KEY}));
-        const closes=Array.isArray(q.c)?q.c:[], times=Array.isArray(q.t)?q.t:[];
-        const latestMs=times.at(-1)?Number(times.at(-1))*1000:0, fresh=latestMs>0&&Date.now()-latestMs<=3*86400000;
-        if(q.s==="ok"&&fresh&&closes.length>=2&&Number.isFinite(Number(closes.at(-1)))&&Number(closes.at(-2))>0)
-          out.push({symbol:label,price:Number(closes.at(-1)),changePercent:(Number(closes.at(-1))/Number(closes.at(-2))-1)*100,timestamp:new Date(latestMs).toISOString(),source:"finnhub",status:"ok"});
-        else out.push({symbol:label,source:"finnhub",status:fresh?"unavailable":"stale"});
-      } catch(e) { out.push({symbol:label,source:"finnhub",status:"error",error:String(e.message||e)}); }
-    }
-  }
-  if(fredKey) for(const [id,label] of [["DGS2","US_2Y"],["DGS10","US_10Y"],["DFII10","US_10Y_REAL"],["T10YIE","US_10Y_BREAKEVEN"]]) {
+  const defaultSymbols="XAU/USD,EUR/USD,USD/JPY,GBP/USD,XAG/USD,BTC/USD,ETH/USD,SOL/USD,XRP/USD,XAUT/USD,SOPH/USD";
+  const symbols=[...new Set(String(env.CORRELATED_SYMBOLS||defaultSymbols).split(",").map(s=>s.trim()).filter(Boolean))].slice(0,16);
+  if(!env.TWELVE_DATA_API_KEY) return {
+    instruments:symbols.map(symbol=>({symbol,source:"twelve_data",status:"not_configured"})),
+    configuredProviders:{twelveData:false},fetchedAt:new Date().toISOString(),
+    note:"Twelve Data API key is unavailable; Oracle and Meridian must abstain rather than infer missing context."
+  };
+  const results=await Promise.all(symbols.map(async symbol=>{
     try {
-      const j=await fetchJson("https://api.stlouisfed.org/fred/series/observations?"+new URLSearchParams({series_id:id,api_key:fredKey,file_type:"json",sort_order:"desc",limit:"1"}));
-      const o=j.observations?.[0], ageDays=o?.date?(Date.now()-Date.parse(o.date+"T00:00:00Z"))/86400000:Infinity, fresh=ageDays<=4;
-      out.push({symbol:label,series:id,value:o&&o.value!=="."&&fresh?num(o.value):null,timestamp:o?.date||null,source:"fred",status:o&&o.value!=="."?(fresh?"ok":"stale"):"unavailable"});
-    } catch(e) { out.push({symbol:label,series:id,source:"fred",status:"error",error:String(e.message||e)}); }
-  }
-  if(env.CBOE_VIX_URL) {
-    try { const v=await fetchJson(env.CBOE_VIX_URL,env.CBOE_VIX_BEARER_TOKEN?{headers:{authorization:"Bearer "+env.CBOE_VIX_BEARER_TOKEN}}:{}); out.push({symbol:"VIX",value:num(v.value??v.last??v.price,NaN),timestamp:v.timestamp||new Date().toISOString(),source:"cboe",status:"ok"}); }
-    catch(e) { out.push({symbol:"VIX",source:"cboe",status:"error",error:String(e.message||e)}); }
-  }
-  return {instruments:out,configuredProviders:{twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),coinMarketCal:Boolean(env.COINMARKETCAL_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)},fetchedAt:new Date().toISOString(),note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD when at least eight matched observations exist. These are macro/cross-asset context, not tick-level order flow; missing data is never treated as neutral."};
+      const payload=await fetchJson("https://api.twelvedata.com/time_series?"+new URLSearchParams({
+        symbol,interval:"1day",outputsize:"35",timezone:"UTC",apikey:env.TWELVE_DATA_API_KEY
+      }));
+      if(payload?.status==="error"||!Array.isArray(payload?.values)) throw new Error(payload?.message||"invalid_twelve_data_time_series");
+      const rows=dailyRows(payload), latest=rows.at(-1), previous=rows.at(-2);
+      if(!latest) return {symbol,source:"twelve_data",status:"unavailable"};
+      const ageDays=(Date.now()-Date.parse(latest.date+"T00:00:00Z"))/86400000;
+      if(ageDays>4) return {symbol,source:"twelve_data",status:"stale",timestamp:latest.date};
+      return {symbol,price:latest.close,changePercent:previous?(latest.close/previous.close-1)*100:null,
+        timestamp:latest.date,source:"twelve_data",status:"ok",observations:rows.length,_returns:returnMap(rows)};
+    } catch(e) { return {symbol,source:"twelve_data",status:"error",error:String(e.message||e)}; }
+  }));
+  const histories=new Map(results.filter(x=>x._returns).map(x=>[x.symbol,x._returns]));
+  const gold=histories.get("XAU/USD"), btc=histories.get("BTC/USD");
+  const instruments=results.map(({_returns,...item})=>{
+    if(!_returns) return item;
+    const enrich=(reference)=>{
+      if(!reference) return {correlation:null,observations:0};
+      const dates=[...reference.keys()].filter(date=>_returns.has(date)).sort().slice(-20);
+      return {correlation:pearsonCorrelation(dates.map(date=>reference.get(date)),dates.map(date=>_returns.get(date))),observations:dates.length};
+    };
+    const g=enrich(gold), b=enrich(btc);
+    return {...item,correlationToGold:item.symbol==="XAU/USD"?1:g.correlation,correlationGoldObservations:g.observations,
+      correlationToBtc:item.symbol==="BTC/USD"?1:b.correlation,correlationBtcObservations:b.observations};
+  });
+  const available=new Set(instruments.filter(x=>x.status==="ok").map(x=>x.symbol));
+  const coreCount=["XAU/USD","EUR/USD","USD/JPY","BTC/USD"].filter(x=>available.has(x)).length;
+  const riskSymbols=["BTC/USD","ETH/USD","SOL/USD","XRP/USD"];
+  const riskChanges=riskSymbols.map(symbol=>instruments.find(x=>x.symbol===symbol)?.changePercent).filter(Number.isFinite);
+  const oracleMarketContext={
+    provider:"twelve_data",status:available.size>=2?"ok":"degraded",
+    availableSymbols:[...available],coreProxyCount:coreCount,
+    riskAssetBreadthUp:riskChanges.length?riskChanges.filter(x=>x>0).length/riskChanges.length:null,
+    riskAssetAverageChangePct:riskChanges.length?riskChanges.reduce((a,b)=>a+b,0)/riskChanges.length:null,
+    goldChangePercent:instruments.find(x=>x.symbol==="XAU/USD")?.changePercent??null,
+    fxProxiesAvailable:["EUR/USD","USD/JPY","GBP/USD"].filter(x=>available.has(x)).length,
+    fetchedAt:new Date().toISOString()
+  };
+  return {instruments,configuredProviders:{twelveData:true},fetchedAt:new Date().toISOString(),oracleMarketContext,
+    note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD and BTC/USD when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
 }
 // Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
-// economic-calendar and multi-symbol quote request. Secrets are used only as an
-// in-memory cache discriminator and are never returned or logged.
+// multi-symbol Twelve Data snapshot. Secrets are used only as an in-memory cache
+// discriminator and are never returned or logged.
 const intelligenceCache = new Map();
-const INTELLIGENCE_CACHE_TTL_MS = 5 * 60_000;
+const INTELLIGENCE_CACHE_TTL_MS = 15 * 60_000;
 export async function marketIntelligence(env, now=new Date()) {
-  const cacheKey = JSON.stringify([
-    env.FINNHUB_API_KEY || "", env.COINMARKETCAL_API_KEY || "",
-    env.TWELVE_DATA_API_KEY || "", env.FRED_API_KEY || "",
-    env.CBOE_VIX_URL || "", env.CORRELATED_SYMBOLS || "",
-    num(env.EVENT_BLOCK_MINUTES,30), iso(now).slice(0,13)
-  ]);
-  const cached = intelligenceCache.get(cacheKey);
-  if (cached && Date.now()-cached.cachedAt < INTELLIGENCE_CACHE_TTL_MS) {
-    const events=cached.value.economicEvents;
-    const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
-    return {...cached.value,asOf:now.toISOString(),highImpactEventBlocked:Boolean(blocked),cached:true};
-  }
-  const [eventBundle,markets]=await Promise.all([fetchEventIntelligence(env,now),correlatedMarkets(env)]);
-  const events=eventBundle.economicEvents;
-  const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
-  const value={ok:true,asOf:now.toISOString(),economicEvents:events,cryptoEvents:eventBundle.cryptoEvents,financialNews:eventBundle.financialNews,providerHealth:eventBundle.providerHealth,correlatedMarkets:markets,highImpactEventBlocked:Boolean(blocked),dataQuality:{events:events.status,cryptoEvents:eventBundle.cryptoEvents.status,financialNews:eventBundle.financialNews.status,marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
-  if (intelligenceCache.size >= 100) intelligenceCache.delete(intelligenceCache.keys().next().value);
+  const cacheKey=JSON.stringify([env.TWELVE_DATA_API_KEY||"",env.CORRELATED_SYMBOLS||""]);
+  const cached=intelligenceCache.get(cacheKey);
+  if(cached&&Date.now()-cached.cachedAt<INTELLIGENCE_CACHE_TTL_MS)
+    return {...cached.value,asOf:now.toISOString(),highImpactEventBlocked:false,cached:true};
+  const [events,markets]=await Promise.all([economicEvents(env,now),correlatedMarkets(env)]);
+  const oracleMarketContext=markets.oracleMarketContext||{
+    provider:"twelve_data",status:env.TWELVE_DATA_API_KEY?"unavailable":"not_configured",
+    availableSymbols:markets.instruments.filter(x=>x.status==="ok").map(x=>x.symbol),fetchedAt:markets.fetchedAt
+  };
+  const value={ok:true,asOf:now.toISOString(),economicEvents:events,correlatedMarkets:markets,oracleMarketContext,
+    highImpactEventBlocked:false,
+    dataQuality:{events:"not_supported_by_provider",oracleMarket:oracleMarketContext.status,
+      marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
+  if(intelligenceCache.size>=100) intelligenceCache.delete(intelligenceCache.keys().next().value);
   intelligenceCache.set(cacheKey,{cachedAt:Date.now(),value});
   return {...value,cached:false};
 }

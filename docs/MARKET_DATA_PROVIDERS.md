@@ -1,43 +1,26 @@
 # External market intelligence provider setup
 
-The authenticated `GET /api/intelligence` endpoint now aggregates the following sources server-side:
+JP SIGMA FX uses **Twelve Data as its only configured external market-intelligence provider** for Oracle and Meridian.
 
-- **Forex Factory**: weekly economic calendar JSON export, including scheduled time, currency/country, impact, actual, forecast and previous values.
-- **Finnhub**: secondary economic calendar source and daily FX context when Twelve Data is unavailable.
-- **FinancialJuice**: public RSS headlines for market-moving news. This is a headlines feed, not the paid FinancialJuice economic-calendar API.
-- **CoinMarketCal**: curated upcoming crypto catalysts. Event impact can be null depending on the subscription tier; the integration preserves unknown impact rather than inventing a score.
-- **Twelve Data**: daily XAU/USD, FX and silver series used for timestamp-aligned returns and rolling correlations to gold.
-- **FRED**: US Treasury yields, real yields and breakeven inflation series.
+- **Twelve Data** supplies daily XAU/USD, FX, crypto and token time series used for timestamp-aligned returns, risk-asset breadth, and rolling correlations to XAU/USD and BTC/USD.
+- **Oracle** consumes the shared market snapshot to assess broad risk appetite and gold/FX proxies.
+- **Meridian** consumes the same snapshot for cross-asset correlation analysis.
+- The Twelve Data API does **not** provide a scheduled economic-event calendar. Oracle must report scheduled event risk as unverified; it must not claim that there are no high-impact events.
 
-## Configure encrypted Cloudflare Pages secrets
+## Configure the Cloudflare secret
 
-For the `jp-bots` project, configure these secrets in Production and Preview as required:
+The `jp-bots` Cloudflare Pages backend reads the server-only secret:
 
-- `FINNHUB_API_KEY`
-- `COINMARKETCAL_API_KEY`
 - `TWELVE_DATA_API_KEY`
 - `FRED_API_KEY`
 
-FinancialJuice RSS and the Forex Factory weekly JSON export do not require API credentials in this integration. Never put provider keys in `wrangler.toml`, source code, Android configuration, GitHub commits, or chat messages.
+Set it as an encrypted Pages secret for Production and Preview environments as required:
 
-Use **Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**. Alternatively, from a trusted terminal with Wrangler authenticated:
+**Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**
 
-```sh
-cd backend
-npx wrangler pages secret put FINNHUB_API_KEY --project-name jp-bots
-npx wrangler pages secret put COINMARKETCAL_API_KEY --project-name jp-bots
-npx wrangler pages secret put TWELVE_DATA_API_KEY --project-name jp-bots
-npx wrangler pages secret put FRED_API_KEY --project-name jp-bots
-```
+Never put the key in `wrangler.toml`, Android configuration, source code, GitHub commits, or chat messages. The Android app calls the authenticated backend endpoint and never receives the provider key.
 
-Paste each key only into Wrangler's secure prompt. Deploy/restart Pages after changing bindings so new isolates receive them.
-
-## Oracle and Meridian data flow
-
-- **Oracle** receives the normalized macro calendar status and high-impact event-window flag. The event blackout is recalculated against the current clock on each cache hit.
-- **Meridian** receives normalized macro event summaries, relevant CoinMarketCal catalysts, FinancialJuice headlines, and the existing timestamp-aligned cross-asset/rates context.
-- **Meridian** matches crypto catalysts and headlines against the currently analyzed instrument. Unknown impact, stale data, and missing provider responses remain explicit; they are not treated as neutral evidence.
-- Provider status is returned in `providerHealth`; data quality is returned in `dataQuality`.
+The local development template is `backend/.dev.vars.example`. Copy it to `.dev.vars` and provide the key locally; never commit the real `.dev.vars` file.
 
 ## Verification
 
@@ -51,10 +34,15 @@ Call authenticated `GET /api/intelligence` and inspect:
 
 A provider is **configured** only when its required secret exists. It is **working** only when the corresponding feed reports `status: ok`. The FinancialJuice RSS feed is cached to limit request frequency. CoinMarketCal is cached to respect plan quotas. Twelve Data daily bars are macro/cross-asset context, not tick-level CVD or order-flow data; exchange trades and order books remain the source for those execution signals.
 
-## Source terms and data rights
+- `oracleMarketContext.provider` and `oracleMarketContext.status`
+- `correlatedMarkets.configuredProviders.twelveData`
+- Each instrument's `source`, `status`, `timestamp`, `changePercent`, `correlationToGold`, and `correlationToBtc`
+- `dataQuality.oracleMarket` and `dataQuality.marketInstruments`
 
-Forex Factory's notices restrict copying, republication and redistribution of its calendar compilation without permission. The current adapter consumes the same weekly JSON export already referenced by the Android app, for this private authenticated workflow; obtain written permission before redistributing the feed or exposing it as a public calendar. FinancialJuice's RSS feed is used for headlines only; its paid API is required for the dedicated real-time calendar channel.
+A configured key is not proof that the feed is working. Oracle and Meridian should only use instruments with `status: ok` and fresh timestamps. Insufficient or stale observations remain unavailable and produce an abstention, not a fabricated neutral signal.
 
-## Caching and failure handling
+Twelve Data daily bars are macro/cross-asset context, not tick-level CVD, order-book or trade-tape data. Exchange order-book and trade feeds remain the source for those execution signals.
 
-Combined intelligence is cached for five minutes per provider configuration. High-impact-event blocking is recalculated against the current time on every cache hit. Individual source failures are reported in `providerHealth` and do not erase successful responses from other sources. Missing or stale data is not converted into a neutral/positive signal.
+## Request caching
+
+The backend caches the shared Twelve Data snapshot for 15 minutes to avoid repeatedly consuming API quota during rapid agent scans. The cache is keyed by the provider secret and configured symbol list; the secret itself is never returned or logged.

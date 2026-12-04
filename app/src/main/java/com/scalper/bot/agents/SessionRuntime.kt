@@ -15,7 +15,8 @@ data class SessionEvidence(
     val liquidityRejection: Boolean = false, val cvdConfirmed: Boolean = false,
     val tapeAggressionConfirmed: Boolean = false, val spreadBps: Double? = null,
     val expectedSlippageBps: Double? = null, val marketDataFresh: Boolean = false,
-    val economicEventFeedAvailable: Boolean = false,
+    val economicEventFeedAvailable: Boolean = false, // legacy; not a calendar feed
+    val marketIntelligenceAvailable: Boolean = false,
     val bosConfirmed: Boolean = false,
     val vwapPrice: Double? = null,
     val vwapDistancePct: Double? = null,
@@ -31,6 +32,15 @@ object SessionRuntime {
         TradingSession.ASIA to listOf("bot_shade","bot_wraith","bot_nyx","day_sage")
     )
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
+    private val dayTraderSymbols = setOf("BTCUSDT", "SOLUSDT", "SOPHUSDT", "XRPUSDT", "XAUTUSDT")
+    private fun isDayTrader(agentId: String, session: TradingSession?): Boolean {
+        val id = agentId.trim().lowercase().replace("-", "_").replace(" ", "_")
+        if (id.startsWith("day_") || id == "sage") return true
+        // Bare Atlas/Vega resolve to the Day squad in London; explicitly named bot_/agent_ IDs do not.
+        return session == TradingSession.LONDON && !id.startsWith("bot_") && !id.startsWith("agent_") && ("atlas" in id || "vega" in id)
+    }
+    fun allowedSymbol(agentId: String, symbol: String, session: TradingSession? = current()): Boolean =
+        !isDayTrader(agentId, session) || symbol.trim().uppercase() in dayTraderSymbols
     fun current(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("UTC"))): TradingSession? {
         fun active(zone:String,start:LocalTime,end:LocalTime):Boolean {
             val t=now.withZoneSameInstant(ZoneId.of(zone)).toLocalTime()
@@ -75,7 +85,7 @@ object SessionRuntime {
         if(session==TradingSession.ASIA) reasons+="asia_session_observation_only"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
-        if(e?.economicEventFeedAvailable!=true) reasons+="economic_event_feed_unavailable"
+        if(e?.marketIntelligenceAvailable!=true) reasons+="twelve_data_market_context_unavailable"
         if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) && direction != null && e?.bias?.let { it != direction.lowercase() } == true) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         when(session) {
