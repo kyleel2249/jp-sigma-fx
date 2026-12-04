@@ -40,7 +40,7 @@ export function diagnoseTrade(t={}) {
   if(Number(t.spreadBps)>Number(t.maxSpreadBps)) causes.push("spread_cost");
   if(Number(t.realizedSlippageBps)>Number(t.maxSlippageBps)) causes.push("slippage");
   if(t.stopPlacementValid===false) causes.push("stop_placement");
-  // Entries carry no stop-loss: a loss that never reached the trailing-arm point is an exit-management problem.
+  // Entries carry a structural stop-loss: a loss that never reached the trailing-arm point is an exit-management problem.
   if(t.trailingArmed===false && Number(t.pnl)<0) causes.push("never_reached_profit_lock");
   if(t.executionStatus==="rejected" || t.executionStatus==="failed" || t.executionStatus==="ambiguous") causes.push("execution_failure_or_uncertainty");
   if(!causes.length) causes.push("insufficient_evidence_or_unclassified");
@@ -49,7 +49,7 @@ export function diagnoseTrade(t={}) {
     {id:"H2",name:"market-regime mismatch",test:"Re-segment by trend/range/volatility regime without changing indicator thresholds."},
     {id:"H3",name:"countertrend or 15m bias conflict",test:"Compare aligned versus counter-bias entries using identical execution assumptions."},
     {id:"H4",name:"order-flow divergence or weak tape",test:"Ablate CVD and tape-aggression independently and jointly."},
-    {id:"H5",name:"execution friction or exit management",test:"Replay with observed spread/slippage and 2x costs; with no entry stop-loss, check whether the trade ever reached the 0.5R trailing-arm point before its TIME or liquidation exit."}
+    {id:"H5",name:"execution friction or exit management",test:"Replay with observed spread/slippage and 2x costs; with the structural stop, check whether the trade ever reached the 0.5R trailing-arm point before its TIME or liquidation exit."}
   ];
   return {causes,competingHypotheses:hypotheses.slice(0,5),evidenceRequired:["15m OHLC/structure","sweep/reclaim","BOS/displacement/FVG","CVD/tape aggression","VWAP","spread/slippage","orders and fills","entry session and exit session"]};
 }

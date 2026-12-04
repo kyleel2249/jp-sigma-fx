@@ -29,29 +29,29 @@ data class TrailingStopInput(
 )
 
 /**
- * Entry stop-loss policy: trades are opened WITHOUT a stop-loss. The planned structural stop (slPercent) is kept only
- * as a risk reference for sizing and for R-multiples. The only stop that is ever placed (Live: on the exchange; Demo:
- * simulated) is a profit-locking trailing stop, i.e. one that sits strictly beyond the entry price in the trade's
- * favour. Such a stop can only tighten.
+ * Stop policy: every trade is opened WITH a structural stop-loss (slPercent from the strategy), attached to the entry
+ * order on the exchange. A trailing stop is a profit stop only: it is placed or moved solely when it sits far enough
+ * beyond the entry to cover fees, and it can only tighten. No trailing stop ever sits in loss.
  */
 object EntryStopPolicy {
-    /** No stop-loss order is attached when a trade is placed. */
-    const val ATTACH_STOP_LOSS_AT_ENTRY = false
+    /** The structural stop-loss is attached when a trade is placed. */
+    const val ATTACH_STOP_LOSS_AT_ENTRY = true
 
     // Shared trailing parameters: the live/Demo engine and the strategy Backtester (Critic, gates, Breaker) use the same ones.
-    const val FEE_BUFFER_PCT = 0.08
+    const val FEE_BUFFER_PCT = TakeProfitLadder.BREAKEVEN_PCT
     const val BREAK_EVEN_AT_R = 0.5
     const val TRAIL_AT_R = 1.0
     const val ATR_MULTIPLE = 1.5
     const val MIN_TRAIL_DISTANCE_PCT = 0.15
 
-    /** True when [stop] locks profit: above entry for a LONG, below entry for a SHORT. */
+    /** True when [stop] locks profit after fees: beyond the entry by the round-trip cost, in the trade's favour. */
     fun isProfitLock(side: String, entryPrice: Double, stop: Double?): Boolean {
         if (stop == null || !stop.isFinite() || stop <= 0.0 || !entryPrice.isFinite() || entryPrice <= 0.0) return false
-        return if (side.equals("SHORT", true)) stop < entryPrice else side.equals("LONG", true) && stop > entryPrice
+        val needed = entryPrice * (TakeProfitLadder.ROUND_TRIP_PCT / 100.0) - entryPrice * 1e-9
+        return if (side.equals("SHORT", true)) entryPrice - stop >= needed else side.equals("LONG", true) && stop - entryPrice >= needed
     }
 
-    /** Planned (reference-only, never placed) structural stop price from the entry and slPercent. */
+    /** Structural stop price from the entry and slPercent. */
     fun referenceStop(side: String, entryPrice: Double, slPercent: Double): Double? {
         if (!entryPrice.isFinite() || entryPrice <= 0.0 || !slPercent.isFinite() || slPercent <= 0.0) return null
         val stop = entryPrice * (1.0 + (if (side.equals("SHORT", true)) 1 else -1) * slPercent / 100.0)

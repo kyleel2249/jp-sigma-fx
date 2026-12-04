@@ -44,12 +44,13 @@ class IntelligentTrailingStopTest {
     }
 
     @Test fun entryStopPolicyOnlyArmsProfitLockingStops() {
-        assertFalse(EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY)
+        assertTrue(EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY)
+        assertFalse("inside the fee band is not profit", EntryStopPolicy.isProfitLock("LONG", 100.0, 100.05))
         assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, 99.0))
         assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, 100.0))
-        assertTrue(EntryStopPolicy.isProfitLock("LONG", 100.0, 100.1))
+        assertTrue(EntryStopPolicy.isProfitLock("LONG", 100.0, 100.2))
         assertFalse(EntryStopPolicy.isProfitLock("SHORT", 100.0, 101.0))
-        assertTrue(EntryStopPolicy.isProfitLock("SHORT", 100.0, 99.9))
+        assertTrue(EntryStopPolicy.isProfitLock("SHORT", 100.0, 99.8))
         assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, null))
         assertEquals(99.0, EntryStopPolicy.referenceStop("LONG", 100.0, 1.0)!!, 1e-9)
         assertEquals(101.0, EntryStopPolicy.referenceStop("SHORT", 100.0, 1.0)!!, 1e-9)

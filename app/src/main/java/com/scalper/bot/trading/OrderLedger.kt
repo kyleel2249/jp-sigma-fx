@@ -38,7 +38,13 @@ data class LedgerEntry(
     val strategyVersion: String? = null,
     val holdoutFingerprint: String? = null,
     /** Null, "pending" (outcome unknown, never re-sent), "stop" (half closed, stop still to move), "done" or "failed". */
-    val partialState: String? = null
+    val partialState: String? = null,
+    /** Take-profit levels already taken, the position size before the first one, and failed stop placements. */
+    val tpLevel: Int = 0,
+    val initialSize: Double? = null,
+    val stopFailures: Int = 0,
+    /** A closed 15m candle beyond this price ends the trade (the setup is no longer valid). */
+    val invalidationPrice: Double? = null
 ) {
     /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
@@ -180,6 +186,7 @@ object OrderLedger {
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
         .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
         .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", e.holdoutFingerprint ?: JSONObject.NULL).put("partial", e.partialState ?: JSONObject.NULL)
+        .put("tpLevel", e.tpLevel).put("initSize", e.initialSize ?: JSONObject.NULL).put("stopFails", e.stopFailures).put("invalid", e.invalidationPrice ?: JSONObject.NULL)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
@@ -196,7 +203,12 @@ object OrderLedger {
             if (o.isNull("entrySession")) null else o.optString("entrySession"),
             if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
             if (o.isNull("holdoutFingerprint")) null else o.optString("holdoutFingerprint"),
-            if (o.isNull("partial")) null else o.optString("partial").takeIf { it.isNotEmpty() }
+            if (o.isNull("partial")) null else o.optString("partial").takeIf { it.isNotEmpty() },
+            // Orders saved before the ladder recorded one partial exit without a level.
+            o.optInt("tpLevel", if (o.optString("partial") in setOf("stop", "done", "pending")) 1 else 0),
+            if (o.isNull("initSize")) null else o.optDouble("initSize").takeIf { it.isFinite() && it > 0.0 },
+            o.optInt("stopFails", 0),
+            if (o.isNull("invalid")) null else o.optDouble("invalid").takeIf { it.isFinite() && it > 0.0 }
         )
     } catch (_: Exception) { null }
 }

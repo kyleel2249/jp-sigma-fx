@@ -39,7 +39,7 @@ data class SafetyContext(
  * Independent risk layer, evaluated for every order whatever route carries it. Critical failures automatically suspend
  * new trades: transient ones (stale data, no route, unreconciled orders) lift by themselves once the checks
  * have passed twice in a row; latched ones (missing exchange-side protection, repeated order failures)
- * stay until the user resumes. Open positions are never touched by a suspension: their exchange-side TP and trailing stop remain.
+ * stay until the user resumes. Open positions are never touched by a suspension: their exchange-side stop-loss and take-profit remain.
  */
 object SafetyGate {
     const val MAX_ORDER_FAILURES = 3
@@ -99,7 +99,7 @@ object SafetyGate {
             checks += SafetyCheck("Order reconciliation", c.unresolvedOrders == 0, true, false,
                 "${c.unresolvedOrders} order(s) have an unknown outcome")
             checks += SafetyCheck("Exchange protection", c.unprotectedPositions == 0, true, true,
-                "${c.unprotectedPositions} open position(s) have no exchange-side take-profit or trailing stop")
+                "${c.unprotectedPositions} open position(s) have no exchange-confirmed stop-loss")
             val rAge = c.reconcileAgeMs
             checks += SafetyCheck("Position sync", !c.hasLivePositions || (rAge != null && rAge <= 90_000L), true, false,
                 "open positions have not been reconciled with the exchange recently")

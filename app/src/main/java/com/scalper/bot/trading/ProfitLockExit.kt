@@ -4,10 +4,10 @@ package com.scalper.bot.trading
  * Bar-by-bar exit model shared by every simulator (strategy Backtester, desk lab, shadow book, department backtester), so
  * that research, validation and paper trading match live/Demo execution ([EntryStopPolicy]):
  *
- *  - NO stop-loss at entry. The planned stop distance ([riskDistance]) is only the R reference.
+ *  - A structural stop-loss at [riskDistance] from the entry is active from the first bar.
  *  - A profit-lock trailing stop arms at break-even + fee buffer once a close reaches 0.5R, trails by
  *    max(1.5 ATR, 0.15%) from 1R, stays behind the close and only tightens. It is never placed at or behind the entry.
- *  - Otherwise a trade ends on take-profit, its time limit, or a simulated exchange liquidation at 100/leverage %.
+ *  - Otherwise a trade ends on take-profit, its time limit (only when in profit), or a simulated liquidation at 100/leverage %.
  *
  * Within a bar the armed stop and liquidation are checked before the target (conservative). The stop is updated from the
  * bar's close and only applies from the next bar, so it never uses the same bar's future. A bar that gaps through the stop
@@ -16,7 +16,7 @@ package com.scalper.bot.trading
 object ProfitLockExit {
     data class Hit(val price: Double, val reason: String)
 
-    /** Mutable per-trade state; [stop] is NaN until the profit lock arms. */
+    /** Mutable per-trade state; [stop] is NaN until the profit lock arms (the structural stop applies until then). */
     class Trade(
         val dir: Int,
         val entry: Double,
@@ -28,11 +28,17 @@ object ProfitLockExit {
     ) {
         val liquidation: Double = entry * (1 - dir * (1.0 / leverage.coerceIn(1, 125)))
         val armed: Boolean get() = !stop.isNaN()
+        val structuralStop: Double = if (riskDistance > 0.0) entry - dir * riskDistance else Double.NaN
 
         /** Checks one bar for an exit, before the bar's close is used to move the stop. */
         fun check(open: Double, high: Double, low: Double): Hit? {
             if (armed && (if (dir > 0) low <= stop else high >= stop)) {
                 return Hit(if (dir > 0) minOf(stop, open) else maxOf(stop, open), REASON_TRAIL)
+            }
+            // The structural stop wins unless it sits beyond the liquidation price.
+            if (!armed && !structuralStop.isNaN() && dir * (structuralStop - liquidation) > 0.0 &&
+                (if (dir > 0) low <= structuralStop else high >= structuralStop)) {
+                return Hit(if (dir > 0) minOf(structuralStop, open) else maxOf(structuralStop, open), REASON_STOP)
             }
             if (if (dir > 0) low <= liquidation else high >= liquidation) return Hit(liquidation, REASON_LIQ)
             if (if (dir > 0) high >= takeProfit else low <= takeProfit) return Hit(takeProfit, REASON_TP)
@@ -61,6 +67,7 @@ object ProfitLockExit {
 
     const val REASON_TP = "TP"
     const val REASON_TRAIL = "TRAIL"
+    const val REASON_STOP = "SL"
     const val REASON_LIQ = "LIQ"
     const val REASON_TIME = "TIME"
 

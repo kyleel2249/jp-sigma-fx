@@ -56,13 +56,13 @@ class ShadowBookTest {
         assertEquals(0, book.openCount())
     }
 
-    @Test fun noEntryStopLossSoADipThroughThePlannedStopDoesNotClose() {
+    @Test fun structuralStopClosesADipThroughItEvenIfTheSameBarReachesTarget() {
         val book = ShadowBook()
         openLong(book)
-        // Low 98.5 is past the 1% planned stop; with no entry SL the trade survives and the same bar reaches TP.
+        // Low 98.5 is past the 1% stop. Within one bar the stop is assumed to come first.
         val out = book.resolve("BTCUSDT", bars(1, bar(100.0, 103.0, 98.5, 100.0)))
-        assertEquals("TP", out.single().exitReason)
-        assertTrue(out.single().pct > 0.0)
+        assertEquals("SL", out.single().exitReason)
+        assertTrue(out.single().pct < 0.0)
     }
 
     @Test fun profitLockTrailingStopArmsPersistsAndExits() {
@@ -96,7 +96,9 @@ class ShadowBookTest {
     @Test fun holdingLimitClosesAtTheBarClose() {
         val book = ShadowBook()
         openLong(book)
-        val flat = Array(5) { bar(100.0, 100.3, 99.8, 100.1) }
+        val under = Array(5) { bar(100.0, 100.3, 99.8, 100.0) }
+        assertTrue("the time limit never closes a trade that is not in profit", book.resolve("BTCUSDT", bars(1, *under)).isEmpty())
+        val flat = Array(6) { if (it < 5) under[it] else bar(100.0, 100.5, 99.9, 100.4) }
         val out = book.resolve("BTCUSDT", bars(1, *flat))
         assertEquals("TIME", out.single().exitReason)
     }
@@ -108,7 +110,7 @@ class ShadowBookTest {
         assertTrue(book.resolve("BTCUSDT", first).isEmpty())
         assertTrue(book.resolve("BTCUSDT", first).isEmpty())
         // Held for two bars so far; three more flat bars reach the five bar limit, not more.
-        val more = bars(1, bar(100.0, 100.3, 99.8, 100.1), bar(100.1, 100.4, 99.9, 100.2), bar(100.2, 100.4, 100.0, 100.2), bar(100.2, 100.4, 100.0, 100.2), bar(100.2, 100.4, 100.0, 100.2))
+        val more = bars(1, bar(100.0, 100.3, 99.8, 100.1), bar(100.1, 100.4, 99.9, 100.2), bar(100.2, 100.4, 100.0, 100.2), bar(100.2, 100.4, 100.0, 100.2), bar(100.2, 100.5, 100.0, 100.4))
         assertEquals("TIME", book.resolve("BTCUSDT", more).single().exitReason)
     }
 

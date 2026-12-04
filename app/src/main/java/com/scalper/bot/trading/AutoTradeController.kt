@@ -86,6 +86,7 @@ object AutoTradeController {
     private const val GOLD_MAX_DRIFT_ATR = 0.25
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
+    private const val MIN_PART_CAPITAL_USD = 0.05
     private const val PURE_BATCH = 8
 
     /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
@@ -855,9 +856,9 @@ object AutoTradeController {
                     // The order ledger tracks it and ExecutionRouter reconciles it against the exchange in the background;
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP submitted (no entry SL; trailing profit SL arms once in profit); awaiting exchange reconciliation.", side, CycleDecision.TRADE)
+                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Submitted with exchange-attached stop-loss and take-profit; protection is confirmed against the exchange.", side, CycleDecision.TRADE)
                     journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"))
-                    log("[LIVE ORDER ACCEPTED] $summary. Exchange TP is active; no entry SL, trailing profit SL arms once in profit; auto-trading continues scanning.")
+                    log("[LIVE ORDER ACCEPTED] $summary. Stop-loss and take-profit submitted with the entry; confirming on the exchange; auto-trading continues scanning.")
                 }
             }
         }
@@ -1111,7 +1112,10 @@ object AutoTradeController {
             val approvedSession = sessionGate.session ?: return skip("Gold session unavailable")
             GoldSessionApprovals.put(symbol, GoldSessionApproval(approvedSession, sessionGate, strategyVersion, fingerprint, nowMs))
         }
-        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl)
+        // A 15m close back inside the broken zone ends the setup (expressed in the ordered contract's prices).
+        val edge = if (dir > 0) signal.zone.high else signal.zone.low
+        val invalidation = read.contractClose * (1.0 - dir * abs(signal.entry - edge) / signal.entry)
+        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl, invalidation)
         var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
         if (reasons.isEmpty() && !live) {
             PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
@@ -1138,14 +1142,14 @@ object AutoTradeController {
                 val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
                     if (dir > 0) TradeSignalType.BUY else TradeSignalType.SELL, 80, "Gold")
                 val opened = openDemo(cfg, candidate, side, capital, tp, sl)
-                add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis()), null)
+                add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis(), invalidationPrice = invalidation), null)
                 journalEntry(symbol, side, price, "${agent.symbol} gold agent, Demo", null, details, opened.id)
                 AgentActivityBus.operation(agent.symbol, "GOLD POSITION", "Demo $side on $symbol", side, CycleDecision.TRADE)
                 log("[DEMO OPEN] ${agent.symbol} gold agent: $symbol $side @ $price")
             } else {
                 journalEntry(symbol, side, price, "${agent.symbol} gold agent, Live", null, details)
-                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol; exchange-side TP submitted (no entry SL).", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP is active; no entry SL, trailing profit SL arms once in profit.")
+                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol; submitted with exchange-attached stop-loss and take-profit.", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Stop-loss and take-profit submitted with the entry; confirming on the exchange.")
             }
         }
     }
@@ -1362,8 +1366,8 @@ object AutoTradeController {
                 persist()
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
-                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; exchange-side TP submitted (no entry SL; trailing profit SL arms once in profit).", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP is active; no entry SL, trailing profit SL arms once in profit.")
+                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; submitted with exchange-attached stop-loss and take-profit; protection is confirmed against the exchange.", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Stop-loss and take-profit submitted with the entry; confirming on the exchange.")
             }
         }
     }
@@ -1475,17 +1479,19 @@ object AutoTradeController {
             DeptBacktester.sessionLabel(m.openedAtMs.takeIf { it > 0L } ?: now)))
     }
 
-    /** Books half at 1R and moves the stop to the entry price. Pure Test positions are left whole. */
-    private fun takePartial(m: ManagedPosition, pnlUsd: Double, live: Double): ManagedPosition {
+    /** Books one take-profit level (an equal share of the opening capital) and locks the stop in profit behind it. */
+    private fun takeProfitLevel(m: ManagedPosition, level: Int, levels: Int, movePct: Double, live: Double): ManagedPosition {
         val p = m.position
-        val banked = pnlUsd * PartialExit.FRACTION
+        val part = (m.initialCapitalUsd / levels).coerceAtMost(p.allocatedCapitalUsd)
+        val banked = part * (movePct / 100.0) * m.leverage
         AppGraph.riskGuardFor(TradingModeStore.DEMO).recordRealized(banked)
         TradingModeStore.recordDemoRealized(banked)
-        log("[CLOSED • PARTIAL 1R] ${p.symbol} ${p.side}: half closed at $live, ${String.format(Locale.US, "%+.4f", banked)} USDT; stop moved to entry.")
-        val stop = if (p.side == "SHORT") minOf(p.stopLossPrice, p.entryPrice) else maxOf(p.stopLossPrice, p.entryPrice)
-        val rest = p.copy(allocatedCapitalUsd = p.allocatedCapitalUsd * (1.0 - PartialExit.FRACTION), stopLossPrice = stop,
-            currentPrice = live, unrealizedPnlUsd = pnlUsd - banked)
-        return m.copy(position = rest, bankedUsd = m.bankedUsd + banked, partialTaken = true,
+        val lock = TakeProfitLadder.lockStop(p.side, p.entryPrice, m.tpPercent, levels, level)
+        val stop = if (p.side == "SHORT") minOf(p.stopLossPrice, lock) else maxOf(p.stopLossPrice, lock)
+        log("[CLOSED • TP$level] ${p.symbol} ${p.side}: 1/$levels closed at $live, ${String.format(Locale.US, "%+.4f", banked)} USDT; stop locked in profit at $stop.")
+        val rest = p.copy(allocatedCapitalUsd = p.allocatedCapitalUsd - part, stopLossPrice = stop,
+            currentPrice = live, unrealizedPnlUsd = (p.allocatedCapitalUsd - part) * (movePct / 100.0) * m.leverage)
+        return m.copy(position = rest, bankedUsd = m.bankedUsd + banked, partialTaken = true, tpLevel = level,
             trailing = m.trailing?.copy(stopPrice = if (p.side == "SHORT") minOf(m.trailing.stopPrice, stop) else maxOf(m.trailing.stopPrice, stop)))
     }
 
@@ -1548,23 +1554,26 @@ object AutoTradeController {
                 AgentActivityBus.operation(pos.symbol, "TRAILING STOP", nextTrail.stage + "; stop=" + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R; stop only tightens.", pos.side)
             }
         }
-        val currentStop = trailing?.stopPrice ?: pos.stopLossPrice
+        // The trailing level replaces the structural stop only once it is in profit.
+        val currentStop = trailing?.stopPrice?.takeIf { EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, it) } ?: pos.stopLossPrice
         val hitTp = deltaPct >= m.tpPercent
-        // No stop-loss at entry (EntryStopPolicy): the planned stop is only an R reference. The position can be stopped
-        // out solely by a profit-locking trailing stop, i.e. one already beyond the entry price.
-        val stopArmed = EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
-        val hitTrailingSl = stopArmed && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
-        val hitSl = hitTrailingSl
-        // Without an entry stop the exchange's liquidation is the hard floor, so Demo simulates it for every position.
-        val liquidated = PureStrategy.isLiquidated(deltaPct, m.leverage)
-        val expired = m.expired(System.currentTimeMillis())
+        val hitSl = currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
+        val hitTrailingSl = hitSl && EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
+        val liquidated = !hitSl && PureStrategy.isLiquidated(deltaPct, m.leverage)
+        // Only candles that opened after the entry can invalidate it.
+        val invalid = quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
+            ?.let { TakeProfitLadder.invalidated(pos.side, it.close, m.invalidationPrice) } ?: false
+        val maxHold = m.dept?.maxHoldMs ?: TakeProfitLadder.maxHoldMs(m.strategyId)
+        val expired = maxHold != null && TakeProfitLadder.timeExitDue(m.openedAtMs, System.currentTimeMillis(), maxHold, deltaPct)
 
-        if (hitTp || hitSl || liquidated || expired) {
+        if (hitTp || hitSl || liquidated || invalid || expired) {
             val reason = when {
                 liquidated -> "LIQUIDATED"
                 hitTp -> "TP HIT"
                 hitTrailingSl -> "TRAILING PROFIT SL HIT"
-                else -> "TIME EXIT"
+                hitSl -> "STOP LOSS HIT"
+                invalid -> "SETUP INVALIDATED"
+                else -> "TIME EXIT IN PROFIT"
             }
             AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
             log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
@@ -1572,8 +1581,10 @@ object AutoTradeController {
         } else {
             var next = m.copy(position = pos.copy(currentPrice = live, stopLossPrice = currentStop, unrealizedPnlUsd = pnlUsd), trailing = trailing)
             val pure = m.strategyId?.startsWith(PureStrategy.ID_PREFIX) == true
-            if (mode == TradingModeStore.DEMO && !pure && PartialExit.due(deltaPct, m.slPercent, m.partialTaken, pos.allocatedCapitalUsd)) {
-                next = takePartial(next, pnlUsd, live)
+            if (mode == TradingModeStore.DEMO && !pure && TradingSettings.livePartials) {
+                val levels = TradingSettings.takeProfitLevels
+                val level = TakeProfitLadder.due(deltaPct, m.tpPercent, levels, m.tpLevel)
+                if (level != null && m.initialCapitalUsd / levels >= MIN_PART_CAPITAL_USD) next = takeProfitLevel(next, level, levels, deltaPct, live)
             }
             openPositions = openPositions.map { if (it.position.id == pos.id) next else it }
         }

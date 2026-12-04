@@ -84,7 +84,7 @@ object MarketPressure {
 /** Decides the Live partial exit: half the position at 1R, then the stop moves just past the entry. Pure Kotlin. */
 object LivePartial {
     /** Covers round-trip fees so a stopped remainder does not turn into a loss. */
-    const val BREAKEVEN_OFFSET_PCT = 0.12
+    const val BREAKEVEN_OFFSET_PCT = TakeProfitLadder.BREAKEVEN_PCT
 
     fun quantity(side: String, entry: Double, mark: Double, slPercent: Double, size: Double, qtyStep: Double, minQty: Double): Double? {
         if (!(entry > 0.0) || !(mark > 0.0) || !(slPercent > 0.0) || !(size > 0.0) || !(qtyStep > 0.0)) return null

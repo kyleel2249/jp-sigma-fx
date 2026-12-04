@@ -52,11 +52,8 @@ data class ExchangePosition(
     val symbol: String, val side: String, val size: Double, val entryPrice: Double,
     val stopLoss: Double?, val takeProfit: Double?, val notionalUsd: Double
 ) {
-    /**
-     * Has an exchange-side exit attached. Entries carry a take-profit only (no entry stop-loss, see [EntryStopPolicy]);
-     * a stop-loss appears later only as a profit-locking trailing stop.
-     */
-    val isProtected: Boolean get() = takeProfit != null || stopLoss != null
+    /** Protected only when the exchange itself reports a stop-loss on the position. A take-profit alone is not protection. */
+    val isProtected: Boolean get() = stopLoss != null
 }
 
 /** Pure normalisers for open-position payloads (mirrors backend/functions/_lib/positions.js). */
@@ -120,7 +117,7 @@ object ExchangePositions {
 /**
  * Signed, direct-to-exchange execution for Bybit v5 and Bitget v2 USDT perpetuals, used only when the backend cannot
  * carry an order. It mirrors backend/functions/api/orders.js: explicit leverage first, then a market order with
- * exchange-side take-profit (no entry stop-loss, see [EntryStopPolicy]), using the client order id as the exchange-side
+ * exchange-side take-profit and structural stop-loss (see [EntryStopPolicy]), using the client order id as the exchange-side
  * idempotency key.
  */
 class DirectExchange(
@@ -181,7 +178,7 @@ class DirectExchange(
 
         val long = o.side == "LONG"
         val body = JSONObject().put("category", "linear").put("symbol", o.symbol).put("side", if (long) "Buy" else "Sell")
-            .put("orderType", "Market").put("qty", s.qty).put("takeProfit", s.takeProfit)
+            .put("orderType", "Market").put("qty", s.qty).put("takeProfit", s.takeProfit).put("stopLoss", s.stopLoss)
             .put("orderLinkId", o.clientOrderId).toString()
         return when (val reply = call("POST", "$BYBIT/v5/order/create", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
             is Reply.Failed ->
@@ -231,7 +228,7 @@ class DirectExchange(
         }
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
             .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "market").put("force", "GTC")
-            .put("clientOid", marketId).put("presetStopSurplusPrice", s.takeProfit).toString()
+            .put("clientOid", marketId).put("presetStopSurplusPrice", s.takeProfit).put("presetStopLossPrice", s.stopLoss).toString()
         return when (val reply = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
             is Reply.Failed ->
                 if (definitelyNotSent(reply.e)) DirectOutcome(DirectStatus.NOT_SENT, null, "Bitget unreachable: ${describe(reply.e)}")
@@ -286,7 +283,7 @@ class DirectExchange(
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
             .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "limit").put("force", "post_only")
             .put("price", OrderMath.format(OrderMath.roundToTick(touch, inst.tickSize), inst.tickSize))
-            .put("clientOid", o.clientOrderId).put("presetStopSurplusPrice", s.takeProfit).toString()
+            .put("clientOid", o.clientOrderId).put("presetStopSurplusPrice", s.takeProfit).put("presetStopLossPrice", s.stopLoss).toString()
         fun unknown(why: String) = Maker.Done(DirectOutcome(DirectStatus.AMBIGUOUS, null, "Bitget post-only order outcome unknown ($why); it will be reconciled by client order id."))
         when (val reply = signedPost(c, "/api/v2/mix/order/place-order", body)) {
             is Reply.Failed ->
