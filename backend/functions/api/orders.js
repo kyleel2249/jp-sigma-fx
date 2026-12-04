@@ -1,11 +1,26 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
-import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
+import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
 import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession, isDayTraderSymbol } from '../_lib/session-intelligence.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
+import { bitgetFetch } from '../_lib/bitget-net.js';
+import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
+
+// All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
+// POST requests are never retried, so an ambiguous order is reconciled instead of resent.
+const fetch = (url, init) => bitgetFetch(url, init);
+
+/** Contracts the server Gold scheduler trades. When GOLD_EXECUTION_OWNER=server the app may not place live orders on them. */
+export const SERVER_GOLD_CONTRACTS = new Set(GOLD_AGENTS.filter((a) => a.contract).map((a) => a.contract));
+
+/** True when an order request originates from a Gold agent (agent/bot/strategy id starts with or contains "gold"). */
+export function isGoldAgentOrder(body) {
+  return [body?.agentId, body?.botId, body?.botName, body?.strategyId]
+    .some((value) => /gold/i.test(String(value || '')));
+}
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
 export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
@@ -322,6 +337,7 @@ export async function onRequestPost({ request, env }) {
   }
   const mode = decision.mode;
   const limits = limitsFromEnv(env);
+  const policy = riskPolicyFromEnv(env);
   // Demo removes strategy-quality and aggregate portfolio caps as hard blockers. Basic finite values,
   // valid direction, positive size and protective stop/target geometry remain mandatory.
   const validationLimits = mode === 'demo' ? {
@@ -334,6 +350,14 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode, error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
   }
 
+  // App Auto loop vs server scheduler: one owner places live Gold orders on the scheduler's contracts.
+  const goldOrder = isGoldAgentOrder(body);
+  if (mode === 'live' && goldOrder && policy.goldOwner === 'server' && SERVER_GOLD_CONTRACTS.has(v.order.symbol)) {
+    log('order_rejected_gold_owner', { uid: auth.uid, symbol: v.order.symbol, owner: policy.goldOwner });
+    return json({ ok: false, mode, error: 'gold_execution_owned_by_server',
+      message: 'Live Gold orders on this contract are placed by the server scheduler (GOLD_EXECUTION_OWNER=server).' }, 409, cors);
+  }
+
   const automated = body.agentExecution === true || Boolean(body.strategyId);
   const isDayTrader = [body.agentId, body.botId, body.botName].some(value => String(value || "").trim().toLowerCase().replace(/[ -]+/g, "_").startsWith("day_"));
   if (isDayTrader && !isDayTraderSymbol(v.order.symbol)) {
@@ -343,9 +367,13 @@ export async function onRequestPost({ request, env }) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
+    // self_approve: the owner-controlled allow-list (UID) is the approval; per-strategy D1 rows are not required.
+    const selfApprove = policy.governance === 'self_approve';
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
-    if (!['NEW_YORK','LONDON'].includes(session) || !body.strategyId || !body.strategyVersion ||
-        !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || !approvalLabelValid) {
+    const metadataComplete = selfApprove
+      ? Boolean(body.strategyId)
+      : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
+    if (!['NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require a session, version, sealed holdout fingerprint and mode-appropriate approval label.' }, 403, cors);
     }
     // Automated orders are accepted only during the London and New York execution windows.
@@ -355,7 +383,9 @@ export async function onRequestPost({ request, env }) {
     }
     const intelligence = await marketIntelligence(env);
     if (intelligence.oracleMarketContext?.status !== 'ok') return json({ ok: false, mode, error: 'twelve_data_market_context_unavailable' }, 503, cors);
-    if (mode === 'live') {
+    if (mode === 'live' && selfApprove) {
+      log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
+    } else if (mode === 'live') {
       if (!env.LEDGER_DB?.prepare) return json({ ok: false, mode, error: 'strategy_approval_store_unavailable' }, 503, cors);
       const validation = await env.LEDGER_DB.prepare("SELECT score FROM strategy_experiments WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND status='approve_paper' AND score>=80 ORDER BY created_at DESC LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();
       if (!validation) return json({ ok: false, mode, error: 'session_strategy_not_validated' }, 403, cors);
@@ -368,7 +398,7 @@ export async function onRequestPost({ request, env }) {
       ...x,
       setupType: x.setupType || body.setupType,
       direction: String(v.order.side || "").toLowerCase(),
-      strategyApproval: body.strategyApproval,
+      strategyApproval: selfApprove && mode === 'live' ? 'live_approved' : body.strategyApproval,
       evidenceFamilies: body.evidenceFamilies || {},
       riskApproved: v.ok,
       marketDataFresh: x.marketDataFresh === true,
@@ -414,14 +444,23 @@ export async function onRequestPost({ request, env }) {
   }
 
   // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.
+  // Advisory mode tolerates an unavailable position list for exposure purposes, but Gold orders still need it
+  // so that a second position on the same contract is never opened.
   const account = await fetchLivePositions(v.order.exchange, env);
-  if (!account.ok) {
+  if (!account.ok && (policy.portfolio !== 'advisory' || goldOrder)) {
     return json({ ok: false, mode, error: account.error, message: 'Unable to verify current exchange positions; live order was not sent.' }, 503, cors);
   }
-  const portfolioVerdict = validatePortfolioExposure(v.order, account.positions, limits);
+  if (goldOrder && account.ok && account.positions.some((p) => p.symbol === v.order.symbol && Number(p.size) > 0)) {
+    log('order_rejected_gold_duplicate_position', { uid: auth.uid, symbol: v.order.symbol });
+    return json({ ok: false, mode, error: 'contract_already_has_open_position', message: 'This contract already has an open position; Gold allows one position per contract.' }, 409, cors);
+  }
+  const portfolioVerdict = validatePortfolioExposure(v.order, account.ok ? account.positions : null, limits, policy.portfolio);
   if (!portfolioVerdict.ok) {
     log('order_rejected_portfolio_risk', { uid: auth.uid, exchange: v.order.exchange, symbol: v.order.symbol, errors: portfolioVerdict.errors });
     return json({ ok: false, mode, error: portfolioVerdict.errors.join('; '), message: portfolioVerdict.errors.join('; ') }, 422, cors);
+  }
+  if (portfolioVerdict.warnings?.length) {
+    log('order_portfolio_risk_advisory', { uid: auth.uid, exchange: v.order.exchange, symbol: v.order.symbol, warnings: portfolioVerdict.warnings });
   }
 
   try {
