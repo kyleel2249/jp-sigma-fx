@@ -237,6 +237,25 @@ object AgentCycle {
             CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs)
 
         if (c.session == null) { say(AgentRole.TRADER, "Outside configured entry windows; managing open positions only."); return empty(CycleDecision.NO_TRADE) }
+        val assignedAgents = SessionRuntime.agents(c.session)
+        val lead = c.leadAgent.lowercase().replace("-", "_").replace(" ", "_")
+        val namedAgent = when {
+            "vega" in lead -> if (c.session == TradingSession.LONDON && "day_vega" in assignedAgents && !lead.startsWith("bot_")) "day_vega" else "bot_vega"
+            "cipher" in lead -> "bot_cipher"
+            "nyx" in lead -> "bot_nyx"
+            "pulse" in lead -> "bot_pulse"
+            "atlas" in lead -> if (c.session == TradingSession.LONDON) "day_atlas" else "agent_atlas"
+            "kestrel" in lead -> "agent_kestrel"
+            "lyra" in lead -> "agent_lyra"
+            "shade" in lead -> "bot_shade"
+            "wraith" in lead -> "bot_wraith"
+            "sage" in lead -> "day_sage"
+            else -> null
+        }
+        if (namedAgent != null && namedAgent !in assignedAgents) {
+            say(AgentRole.TRADER, "Agent $namedAgent is not assigned to ${c.session}; this bot is not authorised to enter in this session.")
+            return empty(CycleDecision.BLOCKED)
+        }
         say(AgentRole.RESEARCHER, "Session ${c.session}; agents: ${SessionRuntime.agents(c.session).joinToString()}")
         val res = research(s)
         if (res == null || dn < 120) {
