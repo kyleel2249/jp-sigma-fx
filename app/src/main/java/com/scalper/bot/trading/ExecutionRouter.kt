@@ -3,6 +3,7 @@ package com.scalper.bot.trading
 import android.content.Context
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
@@ -200,12 +201,20 @@ object ExecutionRouter {
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
         if (strategyId != null) {
-            val report = AppGraph.hub.lastReport
+            var report = AppGraph.hub.lastReport
+            val current = SessionRuntime.current()
+            val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
+                report.intent?.symbol == intent.symbol && report.side == intent.side &&
+                report.sessionGate?.allowed == true && report.session == current
+            if (!alreadyApproved) {
+                report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId)
+            }
             if (report?.decision != com.scalper.bot.agents.CycleDecision.TRADE || report.intent?.symbol != intent.symbol ||
-                report.side != intent.side || report.sessionGate?.allowed != true || report.session != SessionRuntime.current()) {
-                return fail("Automated live order blocked: no current same-session policy-approved cycle.")
+                report.side != intent.side || report.sessionGate?.allowed != true || report.session != current) {
+                return fail("Automated live order blocked: the central session strategy cycle did not approve this exact symbol, side and session.")
             }
             if (report.session == com.scalper.bot.agents.TradingSession.ASIA) return fail("Asia session is paper-only.")
+            AppGraph.hub.lastReport = report
         }
         val backendUsable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
         val verdict = SafetyGate.evaluate(context(intent, backendUsable, directReady(ex)))
@@ -275,7 +284,8 @@ object ExecutionRouter {
             .put("symbol", intent.symbol).put("exchange", ex).put("side", intent.side)
             .put("capitalUsd", intent.capitalUsd).put("leverage", intent.leverage).put("tpPercent", intent.tpPercent)
             .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
-            .put("strategyId", strategyId ?: JSONObject.NULL)
+            .put("strategyId", report?.strategyVersion ?: strategyId ?: JSONObject.NULL)
+            .put("botId", strategyId ?: JSONObject.NULL)
             .put("session", report?.session?.name ?: JSONObject.NULL)
             .put("strategyVersion", report?.strategyVersion ?: JSONObject.NULL)
             .put("holdoutFingerprint", report?.holdoutFingerprint ?: JSONObject.NULL)
