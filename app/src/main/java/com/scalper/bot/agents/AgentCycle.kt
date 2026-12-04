@@ -379,7 +379,8 @@ object AgentCycle {
             series = s, spec = live.spec, side = sig, regime = res.regime, market = c.market,
             inSample = live.inSample, outOfSample = live.outOfSample,
             siblingFailures = c.ledger.siblingFailures(live.spec.family, c.symbol, regime, c.nowMs, c.session?.name),
-            realised = entry?.outcomes?.takeIf { it.size >= 5 }?.let { BacktestResult.of(it) }
+            realised = entry?.outcomes?.takeIf { it.size >= 5 }?.let { BacktestResult.of(it) },
+            symbol = c.symbol
         )
         val panel = Panel.consult(input)
         panel.notes.forEach { n ->
