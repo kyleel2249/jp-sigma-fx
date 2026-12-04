@@ -58,7 +58,7 @@ export function trailingProfitStopLossAllowed(side, stopLoss, position) {
   const long = side === 'LONG';
   const behindMark = long ? stopLoss < position.markPrice : stopLoss > position.markPrice;
   if (!behindMark) return false;
-  // A trailing stop is a profit stop only: it must sit beyond the entry by the round-trip cost.
+  // TPSL is a profit stop only: it must sit beyond the entry by the round-trip cost.
   if (!(position.entryPrice > 0)) return false;
   const needed = position.entryPrice * (ROUND_TRIP_PCT / 100) - position.entryPrice * 1e-9;
   if (!(long ? stopLoss - position.entryPrice >= needed : position.entryPrice - stopLoss >= needed)) return false;
@@ -127,11 +127,11 @@ export async function onRequestPost({ request, env }) {
     const current = normalizeBitgetPositions(await currentRes.json().catch(() => null));
     const p = current?.find(x => x.symbol === symbol && x.side === side);
     if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
-    if (!allowed(side, stopLoss, p)) return error(409, 'trailing_stop_must_lock_profit_tighten_and_remain_behind_mark');
+    if (!allowed(side, stopLoss, p)) return error(409, 'tpsl_must_lock_net_profit_tighten_and_remain_behind_mark');
     const path = '/api/v2/mix/order/place-tpsl-order';
     const payload = JSON.stringify({ productType: 'USDT-FUTURES', symbol, marginCoin: 'USDT',
       planType: 'pos_loss', holdSide: side.toLowerCase(), triggerPrice: String(stopLoss),
-      triggerType: 'mark_price', executePrice: '0', clientOid: 'trail_' + crypto.randomUUID().replaceAll('-', '').slice(0, 24) });
+      triggerType: 'mark_price', executePrice: '0', clientOid: 'tpsl_' + crypto.randomUUID().replaceAll('-', '').slice(0, 24) });
     const headers = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
       passphrase: env.BITGET_API_PASSPHRASE, method: 'POST', requestPath: path, body: payload });
     const res = await fetch(`${endpoint.base}${path}`, { method: 'POST', headers, body: payload });
