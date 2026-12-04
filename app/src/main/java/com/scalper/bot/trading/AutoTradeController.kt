@@ -1076,6 +1076,17 @@ object AutoTradeController {
         )
         val sessionGate = SessionRuntime.evaluate(activeSession, goldEvidence, "trend", live, goldMarket.economicEventBlocked, side)
         if (!sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
+        if (live) {
+            val goldSeries = Series.from(closedM15)
+            val holdoutStart = goldSeries.size - AgentCycle.sealedBars(goldSeries.size, Gates())
+            val fingerprint = AgentCycle.fingerprintHoldout(goldSeries, holdoutStart)
+                ?: return skip("Gold strategy holdout fingerprint unavailable")
+            val strategyVersion = java.security.MessageDigest.getInstance("SHA-256")
+                .digest("GoldBreakoutRetest-v1|${agent.id}|${GoldParams()}".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val approvedSession = sessionGate.session ?: return skip("Gold session unavailable")
+            GoldSessionApprovals.put(symbol, GoldSessionApproval(approvedSession, sessionGate, strategyVersion, fingerprint, nowMs))
+        }
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl)
         var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
         if (reasons.isEmpty() && !live) {

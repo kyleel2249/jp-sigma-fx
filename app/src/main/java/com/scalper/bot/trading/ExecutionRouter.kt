@@ -202,7 +202,11 @@ object ExecutionRouter {
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
         var approvedReport: CycleReport? = null
-        if (strategyId != null) {
+        val goldApproval = if (strategyId?.startsWith("GOLD:") == true) GoldSessionApprovals.take(intent.symbol) else null
+        if (strategyId?.startsWith("GOLD:") == true && (goldApproval == null || !goldApproval.gate.allowed || goldApproval.session != SessionRuntime.current())) {
+            return fail("Gold agent order rejected: no fresh session-approved Gold evidence is attached.")
+        }
+        if (strategyId != null && !strategyId.startsWith("GOLD:")) {
             var report = AppGraph.hub.lastReport
             val current = SessionRuntime.current()
             val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
@@ -230,9 +234,9 @@ object ExecutionRouter {
         val entry = when (val begin = OrderLedger.begin(
             intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
-            entrySession = approvedReport?.session?.name,
-            strategyVersion = approvedReport?.strategyVersion ?: strategyId,
-            holdoutFingerprint = approvedReport?.holdoutFingerprint
+            entrySession = approvedReport?.session?.name ?: goldApproval?.session?.name,
+            strategyVersion = approvedReport?.strategyVersion ?: goldApproval?.strategyVersion ?: strategyId,
+            holdoutFingerprint = approvedReport?.holdoutFingerprint ?: goldApproval?.holdoutFingerprint
         )) {
             is BeginResult.Allowed -> begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
@@ -240,7 +244,7 @@ object ExecutionRouter {
 
         var backendNote = ""
         if (backendUsable) {
-            when (val attempt = tryBackend(entry, intent, ex, strategyId)) {
+            when (val attempt = tryBackend(entry, intent, ex, strategyId, goldApproval)) {
                 is BackendAttempt.Done -> return finishBackend(entry, attempt, price, ex)
                 is BackendAttempt.Ambiguous -> {
                     resolve(entry, OrderState.AMBIGUOUS, "backend", null, attempt.reason, price)
@@ -265,10 +269,10 @@ object ExecutionRouter {
         return runDirect(entry, intent, ex, price, backendNote)
     }
 
-    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?): BackendAttempt {
+    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, goldApproval: GoldSessionApproval? = null): BackendAttempt {
         val token = AuthRepository.idToken() ?: return BackendAttempt.NotSent("Not signed in to the backend.", backendFault = false)
-        val report = AppGraph.hub.lastReport
-        val x = report?.sessionGate?.evidence
+        val report = if (goldApproval == null) AppGraph.hub.lastReport else null
+        val x = goldApproval?.gate?.evidence ?: report?.sessionGate?.evidence
         val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
             JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))
@@ -278,7 +282,7 @@ object ExecutionRouter {
             .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
             .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
             .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
-            .put("risk_market_regime", family("session risk and regime", report?.sessionGate?.allowed == true, "risk"))
+            .put("risk_market_regime", family("session risk and regime", goldApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
         val sessionEvidence = JSONObject()
         if (x != null) {
             sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL).put("direction", intent.side.lowercase())
@@ -288,7 +292,7 @@ object ExecutionRouter {
             sessionEvidence.put("liquidityRejection", x.liquidityRejection).put("cvdConfirmed", x.cvdConfirmed)
             sessionEvidence.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
             sessionEvidence.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
-            sessionEvidence.put("marketDataFresh", x.marketDataFresh).put("observedAtMs", report?.atMs ?: System.currentTimeMillis())
+            sessionEvidence.put("marketDataFresh", x.marketDataFresh).put("observedAtMs", goldApproval?.observedAtMs ?: report?.atMs ?: System.currentTimeMillis())
             sessionEvidence.put("clearMarketFit", x.rangeRegime || x.liquidityRejection)
             sessionEvidence.put("bosConfirmed", x.bosConfirmed).put("vwapPrice", x.vwapPrice ?: JSONObject.NULL)
             sessionEvidence.put("vwapDistancePct", x.vwapDistancePct ?: JSONObject.NULL)
@@ -300,10 +304,10 @@ object ExecutionRouter {
             .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
             .put("strategyId", report?.strategyVersion ?: strategyId ?: JSONObject.NULL)
             .put("botId", strategyId ?: JSONObject.NULL)
-            .put("session", report?.session?.name ?: JSONObject.NULL)
-            .put("strategyVersion", report?.strategyVersion ?: JSONObject.NULL)
-            .put("holdoutFingerprint", report?.holdoutFingerprint ?: JSONObject.NULL)
-            .put("strategyApproval", if (report?.session == com.scalper.bot.agents.TradingSession.ASIA || TradingModeStore.current() != TradingModeStore.LIVE) "paper_approved" else "live_approved")
+            .put("session", goldApproval?.session?.name ?: report?.session?.name ?: JSONObject.NULL)
+            .put("strategyVersion", goldApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
+            .put("holdoutFingerprint", goldApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
+            .put("strategyApproval", if (goldApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA || TradingModeStore.current() != TradingModeStore.LIVE) "paper_approved" else "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
             .put("setupType", if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
             .toString()
