@@ -1,5 +1,15 @@
 package com.scalper.bot.trading
 
+/** Curated Solana ecosystem contracts. A symbol is tradable only when it is also present in the live Bitget USDT-perpetual catalogue. */
+object SolanaEcosystemUniverse {
+    val pairs = listOf(
+        "SOLUSDT", "JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT",
+        "BONKUSDT", "ORCAUSDT", "HNTUSDT", "DRIFTUSDT", "KMNOUSDT", "TNSRUSDT"
+    )
+
+    fun contains(symbol: String): Boolean = symbol.uppercase() in pairs
+}
+
 /** The two trading departments and the pairs each one is allowed to trade (Bitget USDT-margined perpetuals). */
 enum class TradingDept(
     val label: String,
@@ -18,7 +28,7 @@ enum class TradingDept(
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
         "Higher-timeframe liquidity, session ranges, BOS/CHoCH, FVG, volume profile, VWAP",
-        listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT")
+        listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs
     );
 
     companion object {
