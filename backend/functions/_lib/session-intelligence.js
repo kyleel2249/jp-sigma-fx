@@ -220,7 +220,7 @@ export async function correlatedMarkets(env) {
 // economic-calendar and multi-symbol quote request. Secrets are used only as an
 // in-memory cache discriminator and are never returned or logged.
 const intelligenceCache = new Map();
-const INTELLIGENCE_CACHE_TTL_MS = 45_000;
+const INTELLIGENCE_CACHE_TTL_MS = 5 * 60_000;
 export async function marketIntelligence(env, now=new Date()) {
   const cacheKey = JSON.stringify([
     env.TRADING_ECONOMICS_API_KEY || "", env.FINNHUB_API_KEY || "",
@@ -229,8 +229,11 @@ export async function marketIntelligence(env, now=new Date()) {
     num(env.EVENT_BLOCK_MINUTES,30), iso(now).slice(0,13)
   ]);
   const cached = intelligenceCache.get(cacheKey);
-  if (cached && Date.now()-cached.cachedAt < INTELLIGENCE_CACHE_TTL_MS)
-    return {...cached.value,asOf:now.toISOString(),cached:true};
+  if (cached && Date.now()-cached.cachedAt < INTELLIGENCE_CACHE_TTL_MS) {
+    const events=cached.value.economicEvents;
+    const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
+    return {...cached.value,asOf:now.toISOString(),highImpactEventBlocked:Boolean(blocked),cached:true};
+  }
   const [events,markets]=await Promise.all([economicEvents(env,now),correlatedMarkets(env)]);
   const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
   const value={ok:true,asOf:now.toISOString(),economicEvents:events,correlatedMarkets:markets,highImpactEventBlocked:Boolean(blocked),dataQuality:{events:events.status,marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
