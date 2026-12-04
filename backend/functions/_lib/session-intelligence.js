@@ -87,13 +87,28 @@ async function fetchJson(url, init={}) {
 function iso(d) { return d.toISOString().slice(0,10); }
 export async function economicEvents(env, now=new Date()) {
   const key=env.TRADING_ECONOMICS_API_KEY;
-  if(!key) return { provider:"trading_economics", status:"not_configured", events:[], freshness:"unknown" };
+  const finnhubKey=env.FINNHUB_API_KEY;
+  if(!key && !finnhubKey) return { provider:"economic_calendar", status:"not_configured", events:[], freshness:"unknown" };
   const from=iso(now), to=iso(new Date(now.getTime()+2*86400000));
   try {
-    const data=await fetchJson("https://api.tradingeconomics.com/calendar?"+new URLSearchParams({c:key,d1:from,d2:to,importance:"2,3"}));
-    const events=(Array.isArray(data)?data:[]).map(e=>({ id:String(e.CalendarId||e.id||""), title:e.Event||e.event||"Economic event", country:e.Country||e.country||"", currency:e.Currency||e.currency||"", importance:num(e.Importance||e.importance), time:e.Date||e.date||null, actual:e.Actual??null, forecast:e.Forecast??null, previous:e.Previous??null, source:"trading_economics" }));
-    return {provider:"trading_economics",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
-  } catch(e) { return {provider:"trading_economics",status:"error",events:[],error:String(e.message||e),freshness:"unknown"}; }
+    if(key) {
+      const data=await fetchJson("https://api.tradingeconomics.com/calendar?"+new URLSearchParams({c:key,d1:from,d2:to,importance:"2,3"}));
+      const events=(Array.isArray(data)?data:[]).map(e=>({ id:String(e.CalendarId||e.id||""), title:e.Event||e.event||"Economic event", country:e.Country||e.country||"", currency:e.Currency||e.currency||"", importance:num(e.Importance||e.importance), time:e.Date||e.date||null, actual:e.Actual??null, forecast:e.Forecast??null, previous:e.Previous??null, source:"trading_economics" }));
+      return {provider:"trading_economics",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
+    }
+    const data=await fetchJson("https://finnhub.io/api/v1/calendar/economic?"+new URLSearchParams({from,to,token:finnhubKey}));
+    const rows=Array.isArray(data.economicCalendar)?data.economicCalendar:[];
+    const events=rows.map(e=>({
+      id:String(e.id||String(e.country||"")+":"+String(e.event||"")+":"+String(e.time||"")),
+      title:e.event||"Economic event",
+      country:e.country||"",
+      currency:e.country==="US"?"USD":"",
+      importance:String(e.impact||"").toLowerCase()==="high"?3:String(e.impact||"").toLowerCase()==="medium"?2:1,
+      time:e.time||null, actual:e.actual??null, forecast:e.estimate??null, previous:e.prev??null,
+      source:"finnhub"
+    }));
+    return {provider:"finnhub",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
+  } catch(e) { return {provider:key?"trading_economics":"finnhub",status:"error",events:[],error:String(e.message||e),freshness:"unknown"}; }
 }
 export async function correlatedMarkets(env) {
   const symbols=(env.CORRELATED_SYMBOLS||"XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD").split(",").map(s=>s.trim()).filter(Boolean);

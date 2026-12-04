@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies} from "../functions/_lib/session-intelligence.js";
+import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
@@ -66,4 +66,21 @@ test("six-family confirmation counts four directional families and two hard gate
 test("conflicting-direction evidence is not counted",()=>{
  const r=evaluateEvidenceFamilies({market_structure:{confirmed:true,signals:[{name:"bullish structure",correlationGroup:"s",direction:"long"}]}},"short","NEW_YORK");
  assert.equal(r.familyCount,0); assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
+});
+
+test("Finnhub economic calendar is a configured fallback when Trading Economics is absent",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async url=>{
+   assert.match(String(url),/finnhub\.io\/api\/v1\/calendar\/economic/);
+   return new Response(JSON.stringify({economicCalendar:[
+     {id:"us-cpi",event:"CPI",country:"US",impact:"high",time:"2026-12-04T13:30:00Z",estimate:"0.3",prev:"0.2"}
+   ]}),{status:200,headers:{"content-type":"application/json"}});
+ };
+ try {
+   const result=await economicEvents({FINNHUB_API_KEY:"test-key"},new Date("2026-12-04T12:00:00Z"));
+   assert.equal(result.status,"ok");
+   assert.equal(result.provider,"finnhub");
+   assert.equal(result.events[0].importance,3);
+   assert.equal(result.events[0].currency,"USD");
+ } finally { globalThis.fetch=original; }
 });
