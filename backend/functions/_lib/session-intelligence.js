@@ -54,6 +54,9 @@ export function evaluateSessionSetup(session, x={}) {
   const reasons = [];
   const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.bias || "short", s);
   if (!familyResult.allowed) reasons.push(...familyResult.reasons);
+  if (s === "NEW_YORK" || s === "LONDON") {
+    if (x.bias && x.direction && String(x.bias).toLowerCase() !== String(x.direction).toLowerCase()) reasons.push("15m_bias_conflicts_with_entry");
+  }
   if (s === "NEW_YORK") {
     if (!x.structure15m || !["long","short"].includes(x.bias)) reasons.push("15m_structure_or_bias_missing");
     if (x.bosConfirmed !== true) reasons.push("15m_break_of_structure_missing");

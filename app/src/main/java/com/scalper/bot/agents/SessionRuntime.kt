@@ -69,12 +69,13 @@ object SessionRuntime {
         val bias=when { bars.takeLast(10).last().close>bars.takeLast(10).first().close->"long"; bars.takeLast(10).last().close<bars.takeLast(10).first().close->"short"; else->null }
         return SessionEvidence(bias,sweepHi||sweepLo,sweepHi||sweepLo,displacement,fvg,retest,range,meanRev,sweepHi||sweepLo,marketDataFresh=fresh,vwapPrice=vwap,vwapDistancePct=abs(last.close-vwap)/last.close*100.0)
     }
-    fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean):SessionGate {
+    fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean,direction:String?=null):SessionGate {
         val reasons=mutableListOf<String>()
         if(session==null) reasons+="outside_configured_trading_sessions"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
         if(e?.economicEventFeedAvailable!=true) reasons+="economic_event_feed_unavailable"
+        if(session in setOf(TradingSession.NEW_YORK, TradingSession.LONDON) && direction != null && e?.bias != direction.lowercase()) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         when(session) {
             TradingSession.NEW_YORK -> {

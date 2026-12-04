@@ -325,6 +325,7 @@ export async function onRequestPost({ request, env }) {
     const gate = evaluateSessionSetup(session, {
       ...x,
       setupType: x.setupType || body.setupType,
+      direction: String(v.order.side || "").toLowerCase(),
       evidenceFamilies: body.evidenceFamilies || {},
       riskApproved: v.ok,
       marketDataFresh: x.marketDataFresh === true,

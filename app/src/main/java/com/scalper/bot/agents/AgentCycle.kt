@@ -349,7 +349,7 @@ object AgentCycle {
         }
         val sig = CompiledStrategy(live.spec, s).signalAt(s.size - 2)
         val side = if (sig > 0) "LONG" else "SHORT"
-        val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked)
+        val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked, side)
         if (!sessionGate.allowed) {
             say(AgentRole.TRADER, "Session policy blocked $side ${live.spec.id}: ${sessionGate.reasons.joinToString("; ")}")
             return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)

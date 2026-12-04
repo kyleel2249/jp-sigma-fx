@@ -266,7 +266,7 @@ object ExecutionRouter {
         val token = AuthRepository.idToken() ?: return BackendAttempt.NotSent("Not signed in to the backend.", backendFault = false)
         val report = AppGraph.hub.lastReport
         val x = report?.sessionGate?.evidence
-        val direction = x?.bias ?: "neutral"
+        val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
             JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))
         val evidenceFamilies = JSONObject()
@@ -278,7 +278,7 @@ object ExecutionRouter {
             .put("risk_market_regime", family("session risk and regime", report?.sessionGate?.allowed == true, "risk"))
         val sessionEvidence = JSONObject()
         if (x != null) {
-            sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL)
+            sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL).put("direction", intent.side.lowercase())
             sessionEvidence.put("liquiditySweep", x.sweep).put("reclaim", x.reclaim).put("displacement", x.displacement)
             sessionEvidence.put("fvgConfirmed", x.fvg).put("retestConfirmed", x.retest)
             sessionEvidence.put("rangeRegime", x.rangeRegime).put("vwapMeanReversion", x.vwapMeanReversion)

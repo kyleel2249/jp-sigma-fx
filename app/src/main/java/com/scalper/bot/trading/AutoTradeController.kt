@@ -1044,6 +1044,37 @@ object AutoTradeController {
         if (busy) return block("$symbol already has an open position")
 
         val capital = VolatilitySizing.capital(cfg.capitalUsd, sl, 1.0)
+        // Gold agents pass the same closed-15m institutional/session gate as the main agent cycle.
+        val activeSession = SessionRuntime.current()
+        val goldMarket = AppGraph.hub.marketContext(symbol, ExchangePolicy.LABEL)
+        val m15 = MarketRepository.klines(symbol, ExchangePolicy.LABEL, "15m", 120)
+        val closedM15 = m15.filter { it.t + 15 * 60_000L <= System.currentTimeMillis() }
+        val m15Candles = closedM15.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        val goldBook = MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
+        val bookFlow = OrderBookStrategy.evaluate(goldBook, price)
+        val nowMs = System.currentTimeMillis()
+        val tape = synchronized(tapes) { tapes.getOrPut(symbol) { TradeTape() } }
+        tape.add(MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs)
+        val tapeReading = tape.reading(nowMs)
+        val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && goldBook != null && price > 0.0)
+        val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
+        val gap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
+        val cvdConfirmed = tapeReading?.let { if (dir > 0) it.cvdSlope > 0.05 else it.cvdSlope < -0.05 } ?: false
+        val tapeConfirmed = tapeReading?.let { if (dir > 0) it.buyShare >= 0.55 else it.buyShare <= 0.45 } ?: false
+        val notional = capital * cfg.leverage
+        val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
+        val goldEvidence = structural.copy(
+            cvdConfirmed = cvdConfirmed,
+            tapeAggressionConfirmed = tapeConfirmed,
+            spreadBps = bookFlow.spreadBps,
+            expectedSlippageBps = slippageEstimate,
+            economicEventFeedAvailable = goldMarket.economicEventStatus == "ok",
+            bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
+            fvgLower = gap?.lower,
+            fvgUpper = gap?.upper
+        )
+        val sessionGate = SessionRuntime.evaluate(activeSession, goldEvidence, "trend", live, goldMarket.economicEventBlocked, side)
+        if (!sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl)
         var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
         if (reasons.isEmpty() && !live) {
