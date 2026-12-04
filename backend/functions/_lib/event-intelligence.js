@@ -15,7 +15,7 @@ async function request(url, init={}) {
     return r;
   } finally { clearTimeout(timer); }
 }
-const currencyByCountry = { "UNITED STATES":"USD",US:"USD",USD:"USD","EURO AREA":"EUR",EU:"EUR",UNITED_KINGDOM:"GBP",UK:"GBP",GB:"GBP",JAPAN:"JPY",JP:"JPY",CANADA:"CAD",CA:"CAD",AUSTRALIA:"AUD",AU:"AUD",NEW_ZEALAND:"NZD",NZ:"NZD",SWITZERLAND:"CHF",CH:"CHF" };
+const currencyByCountry = { "UNITED STATES":"USD",US:"USD",USD:"USD","EURO AREA":"EUR",EU:"EUR",EUR:"EUR","UNITED KINGDOM":"GBP",UNITED_KINGDOM:"GBP",UK:"GBP",GB:"GBP",GBP:"GBP",JAPAN:"JPY",JP:"JPY",JPY:"JPY",CANADA:"CAD",CA:"CAD",CAD:"CAD",AUSTRALIA:"AUD",AU:"AUD",AUD:"AUD","NEW ZEALAND":"NZD",NEW_ZEALAND:"NZD",NZ:"NZD",NZD:"NZD",SWITZERLAND:"CHF",CH:"CHF",CHF:"CHF" };
 function normalizeFf(row) {
   const country=String(row.country||"").trim(), impact=String(row.impact||"").toLowerCase();
   const time=row.date||row.datetime||null;
@@ -28,7 +28,7 @@ function parseFinancialJuice(xml) {
   const out=[];
   for(const match of String(xml).matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
     const body=match[1], field=name=>decodeXml(body.match(new RegExp("<"+name+"[^>]*>([\\s\\S]*?)</"+name+">","i"))?.[1]||"").trim();
-    const title=field("title").replace(/^FinancialJuice:\\s*/i,""), url=field("link"), published=field("pubDate"), guid=field("guid");
+    const title=field("title").replace(/^FinancialJuice:\s*/i,""), url=field("link"), published=field("pubDate"), guid=field("guid");
     const time=published?Date.parse(published):NaN;
     if(!title) continue;
     out.push({id:guid||"fj:"+title+":"+published,title,url,publishedAt:Number.isFinite(time)?new Date(time).toISOString():null,description:field("description")||null,source:"financial_juice",impact:"unrated"});
