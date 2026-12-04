@@ -52,3 +52,30 @@ Session minima: New York requires all four directional families; London requires
 ## Automated execution enforcement
 
 Every bot-originated Live order must obtain a current same-symbol, same-side approval from the central session cycle. The cycle enforces the assigned agent roster, 15-minute structure, session-specific setup family, live order-flow evidence, event-feed availability, and strict spread/slippage limits. If the central cycle or backend is unavailable, automated Live direct fallback is refused; manual Live orders retain their existing configuration and server risk checks. Asia remains paper-only. Provider keys and explicit D1 governance approvals are deployment prerequisites, not defaults.
+
+
+## External intelligence providers
+
+The backend `/api/intelligence` adapter supports the following server-side credentials:
+
+- `TRADING_ECONOMICS_API_KEY`: primary economic-calendar provider.
+- `FINNHUB_API_KEY`: economic-calendar fallback when Trading Economics is unavailable; also supplies daily FX candle context when Twelve Data is not configured.
+- `TWELVE_DATA_API_KEY`: daily time-series for configured cross-asset symbols. The adapter aligns daily returns by date and calculates rolling Pearson correlation to `XAU/USD` when at least eight matched returns are available.
+- `FRED_API_KEY`: Treasury nominal/real-yield and breakeven context.
+
+Set Trading Economics and Twelve Data as encrypted Cloudflare Pages secrets for the `jp-bots` project (do not put keys in source control or Android configuration):
+
+```sh
+npx wrangler pages secret put TRADING_ECONOMICS_API_KEY --project-name jp-bots
+npx wrangler pages secret put TWELVE_DATA_API_KEY --project-name jp-bots
+```
+
+The same names are listed in `backend/.dev.vars.example` for local development. After setting secrets, verify `/api/intelligence` reports `economicEvents.status = ok`, `configuredProviders.tradingEconomics = true`, `configuredProviders.twelveData = true`, and fresh instrument rows. A provider being configured does not guarantee that every symbol is available on its subscription tier.
+
+Twelve Data's daily cross-asset returns are macro context, not tick-level order flow. The app passes the correlation and daily-return fields to Meridian; CVD, tape aggression, spread, and expected slippage continue to come from exchange market data.
+
+## Why the agents may scan without entering
+
+The agent cycle can return a no-trade result at several distinct stages: no strategy passes the design/OOS/holdout checks; no approved strategy emits an entry on the latest closed candle; session structure, sweep/reclaim, displacement/FVG/retest or order-flow evidence is incomplete; execution data is missing or outside spread/slippage limits; the shared indicator library disagrees; the analyst panel rejects the direction; or portfolio risk rejects the order. A 15-minute strategy is evaluated from closed candles, so the loop may inspect the same 15-minute setup repeatedly while waiting for the next close.
+
+The session evaluator also fails closed when the economic-calendar feed is unavailable. This is intentional event-risk protection, not evidence that the strategy has found a valid entry. The app's cycle report should be used to identify the exact reason rather than relaxing risk limits or forcing an order.
