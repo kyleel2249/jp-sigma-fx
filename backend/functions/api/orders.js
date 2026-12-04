@@ -6,8 +6,8 @@ import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
 
-/** Entry orders carry no stop-loss; a stop is only placed later by the trailing engine once it locks in profit. */
-export const ENTRY_STOP_LOSS_POLICY = 'none_trailing_profit_lock_only';
+/** Every live entry must carry its structural stop on the exchange at submission. */
+export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
 
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
 export function tradingMode(env, requestedMode) {
@@ -137,7 +137,7 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
   if (Number.isFinite(maxLeverage) && maxLeverage > 0 && order.leverage > maxLeverage) {
     return { ok: false, status: 422, error: 'bybit_contract_leverage_limit_exceeded' };
   }
-  const qtyValue = floorToStep((order.capitalUsd * order.leverage) / price, step);
+  const qtyValue = floorToStep((order.positionNotionalUsd * 1) / price, step);
   if (!(qtyValue > 0) || (Number.isFinite(minQty) && minQty > 0 && qtyValue < minQty) ||
       (Number.isFinite(maxMarketQty) && maxMarketQty > 0 && qtyValue > maxMarketQty) ||
       (Number.isFinite(minNotional) && minNotional > 0 && qtyValue * price < minNotional)) {
@@ -145,10 +145,11 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
   }
   const isLong = order.side === 'LONG';
   const tpValue = roundToTick(price * (1 + (isLong ? 1 : -1) * (order.tpPercent / 100)), tick);
-  // No stop-loss is attached at entry (ENTRY_STOP_LOSS_POLICY). slPercent remains the planned structural risk used for
-  // sizing and for the trailing engine's R-multiples; the only stop ever placed is a profit-locking trailing stop.
-  const exitsOnCorrectSide = isLong ? tpValue > price : (tpValue > 0 && tpValue < price);
-  if (!exitsOnCorrectSide) return { ok: false, status: 422, error: 'bybit_tp_sl_below_tick_resolution' };
+  const stopValue = roundToTick(price * (1 - (isLong ? 1 : -1) * (order.slPercent / 100)), tick);
+  const exitsOnCorrectSide = isLong
+    ? tpValue > price && stopValue > 0 && stopValue < price
+    : tpValue > 0 && tpValue < price && stopValue > price;
+  if (!exitsOnCorrectSide) return { ok: false, status: 422, error: 'bybit_tp_or_structural_sl_invalid_at_tick_resolution' };
 
   // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
   // retCode 110043 means the leverage already has the requested value.
@@ -169,7 +170,11 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
     side: isLong ? 'Buy' : 'Sell',
     orderType: 'Market',
     qty: qtyValue.toFixed(decimalsOf(step)),
+    tpslMode: 'Full',
     takeProfit: tpValue.toFixed(decimalsOf(tick)),
+    stopLoss: stopValue.toFixed(decimalsOf(tick)),
+    tpTriggerBy: 'MarkPrice',
+    slTriggerBy: 'MarkPrice',
     orderLinkId: order.clientOrderId, // exchange-side idempotency key
   });
   const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body });
@@ -178,7 +183,7 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
   if (!res.ok || !data || data.retCode !== 0) {
     return { ok: false, status: 502, error: `bybit_rejected:${data ? data.retCode : res.status}` };
   }
-  return { ok: true, exchangeOrderId: data.result && data.result.orderId };
+  return { ok: true, exchangeOrderId: data.result && data.result.orderId, stopLossPrice: stopValue, protectionAccepted: true };
 }
 
 
@@ -191,10 +196,7 @@ export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
   return { ok: true, base: parsed.origin };
 }
 
-/**
- * Places a USDT-margined Bitget v2 futures market order with an exchange-side preset take-profit only.
- * No entry stop-loss is sent: protection comes from the profit-locking trailing stop (POST /api/positions/trailing-stop).
- */
+/** Places a Bitget futures market order with exchange-attached structural SL and TP protection. */
 export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
     return { ok: false, status: 503, error: 'bitget_credentials_not_configured' };
@@ -217,7 +219,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   if (Number.isFinite(maxLeverage) && maxLeverage > 0 && order.leverage > maxLeverage) {
     return { ok: false, status: 422, error: 'bitget_contract_leverage_limit_exceeded' };
   }
-  const rawSize = (order.capitalUsd * order.leverage) / price;
+  const rawSize = order.positionNotionalUsd / price;
   const multiplier = Number(contract.sizeMultiplier);
   const volumePlace = Number(contract.volumePlace);
   if (!(rawSize > 0) || !(multiplier > 0) || !Number.isInteger(volumePlace) || volumePlace < 0 || volumePlace > 12) {
@@ -239,6 +241,11 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     return { ok: false, status: 422, error: 'bitget_contract_price_rules_invalid' };
   }
   const takeProfit = (price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100)).toFixed(pricePlace);
+  const stopLoss = (price * (1 - (isLong ? 1 : -1) * order.slPercent / 100)).toFixed(pricePlace);
+  const stopLossNumber = Number(stopLoss);
+  if (!(stopLossNumber > 0) || (isLong ? stopLossNumber >= price : stopLossNumber <= price)) {
+    return { ok: false, status: 422, error: 'bitget_structural_sl_invalid_at_price_precision' };
+  }
   const credentials = { apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE };
 
   // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
@@ -265,25 +272,15 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     force: 'GTC',
     clientOid: order.clientOrderId,
     presetStopSurplusPrice: takeProfit,
-  };
-  const waitMs = makerWaitMs(env);
-  if (waitMs > 0) {
-    const maker = await tryMakerEntry({
-      base: endpoint.base, credentials, orderBody: entry, symbol: order.symbol, long: isLong, pricePlace, waitMs, fetchImpl,
-    });
-    if (maker.outcome === 'filled') return { ok: true, exchangeOrderId: maker.orderId, clientOrderId: order.clientOrderId, maker: true };
-    // An unknown post-only outcome is never followed by a market order.
-    if (maker.outcome === 'unknown') return { ok: false, status: 502, error: 'bitget_maker_outcome_unknown' };
-    if (maker.outcome === 'fallback') entry.clientOid = `${order.clientOrderId}${MARKET_SUFFIX}`;
-  }
-  const body = JSON.stringify(entry);
+    presetStopLossPrice: stopLoss,
+  });
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
   const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
     return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}` };
   }
-  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId };
+  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId, stopLossPrice: stopLossNumber, protectionAccepted: true };
 }
 
 export async function onRequestPost({ request, env }) {
@@ -392,7 +389,8 @@ export async function onRequestPost({ request, env }) {
       const r = await placeBybitLiveOrder(v.order, env, fetch, price);
       log('order_live', { uid: auth.uid, exchange: 'bybit', symbol: v.order.symbol, ok: r.ok });
       if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error }, r.status, cors);
-      return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, message: 'Bybit order accepted by exchange.' }, 200, cors);
+      return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
+        message: 'Bybit entry accepted with exchange-attached structural stop-loss and take-profit.' }, 200, cors);
     }
 
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
@@ -407,7 +405,8 @@ export async function onRequestPost({ request, env }) {
     const r = await placeBitgetLiveOrder(v.order, env, fetch, price);
     log('order_live', { uid: auth.uid, exchange: 'bitget', symbol: v.order.symbol, ok: r.ok });
     if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error }, r.status, cors);
-    return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, message: 'Bitget USDT futures order accepted by exchange.' }, 200, cors);
+    return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
+      message: 'Bitget entry accepted with exchange-attached structural stop-loss and take-profit.' }, 200, cors);
   } catch (e) {
     log('order_live_failed', { uid: auth.uid, exchange: v.order.exchange, message: String(e.message || e) });
     return json({ ok: false, mode, error: 'exchange_unreachable', message: 'exchange_unreachable' }, 502, cors);

@@ -60,11 +60,15 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 
 ### Entry stop-loss policy
 
-- **No stop-loss is attached when a trade is placed** (backend `orders.js`, the app's direct-exchange fallback and Demo). Entries carry a take-profit only.
-- The planned structural stop (`slPercent`) is still computed and used **only** as a reference for position sizing and for the trailing engine's R-multiples. It is never sent to the exchange and never closes a Demo position.
-- The only stop ever placed is a **trailing profit stop**: the `IntelligentTrailingStop` engine arms it once the trade has moved in profit (break-even + fee buffer at 0.5R, ATR/structure trailing from 1R). It must sit strictly beyond the entry price, behind the mark, and can only tighten. `POST /api/positions/trailing-stop` enforces the same rules server-side.
-- **Simulators use the same rule** through the shared `ProfitLockExit` model: the strategy `Backtester` (Critic, gates, Breaker), the desk lab (`DeskBacktester`), the desk shadow book and `DeptBacktester`. None of them exits on the planned stop. They exit on take-profit, the profit-lock trailing stop, the time limit or simulated liquidation (default 20x).
-- **Risk note:** without an entry stop, a trade that goes against you is held until TP, the trailing stop (only after it was in profit), a manual close, or exchange liquidation. Demo simulates liquidation for every position and caps the loss at the posted margin. Keep leverage and per-trade capital sized for that.
+- **Every Live entry carries an exchange-attached structural stop-loss and take-profit at submission.** Bitget uses `presetStopLossPrice` and `presetStopSurplusPrice`; the retained Bybit adapter uses `stopLoss`, `takeProfit` and full-position TP/SL mode.
+- The strategy supplies the structural invalidation distance as `slPercent`. The server risk engine independently calculates a risk budget (default 1% of allocated `capitalUsd`, configurable with `RISK_PER_TRADE_PERCENT`, capped at 2%) and sizes notional to the smaller of the leverage/margin ceiling and risk-budget/stop-distance. The existing maximum notional and portfolio exposure limits still apply.
+- The stop price is calculated from the live exchange ticker and rounded to the venue's price precision. Invalid, zero, wrong-side or unrepresentable stops reject the entry before submission. The order response reports the accepted structural stop price and protection status.
+- **Fail closed:** no valid structural stop means no live entry. If the exchange rejects the entry request (including its attached protection parameters), the backend reports failure and does not retry an unprotected order.
+- The existing trailing engine remains a separate post-entry management layer. It may tighten protection after the trade moves in profit; it does not replace or delay the initial structural stop.
+- Paper/Demo validation shares the same server-side risk sizing and structural stop validation, but does not submit exchange orders.
+
+**Risk note:** an exchange-accepted stop is not a guaranteed execution price. Gaps, slippage, trigger-price selection, venue outages and liquidation mechanics can still produce losses beyond the planned stop distance. The risk budget is a sizing target, not a guarantee.
+
 
 Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 
@@ -85,7 +89,7 @@ The app includes a foreground service, notification, wake lock, optional Wi-Fi l
 
 ### Android
 
-Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds.
+Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds. Backend CI covers risk-budget sizing and exchange-attached structural SL/TP request payloads.
 
 A release APK built with the temporary fallback key is **test-only**. It cannot update an installation signed with a different production keystore. Production distribution requires a valid persistent keystore and matching signing secrets.
 

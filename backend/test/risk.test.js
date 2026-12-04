@@ -15,6 +15,21 @@ test('bad fields collected', () => {
   assert.ok(r.errors.length >= 5);
 });
 test('reward-to-risk enforced', () => assert.equal(validateOrder({ ...base, tpPercent: 0.1 }, limits, weekday).ok, false));
+test('structural stop determines risk-budget position size', () => {
+  const result = validateOrder(base, limits, weekday);
+  assert.equal(result.ok, true);
+  assert.equal(result.order.riskBudgetUsd, 0.1);
+  assert.equal(result.order.positionNotionalUsd, 50);
+  assert.ok(result.order.positionNotionalUsd * (base.slPercent / 100) <= result.order.riskBudgetUsd + 1e-9);
+});
+test('risk-based size is bounded by leverage, configured notional, and per-trade risk', () => {
+  const tight = validateOrder({ ...base, slPercent: 0.05 }, limits, weekday).order;
+  assert.equal(tight.positionNotionalUsd, 100);
+  const wide = validateOrder({ ...base, slPercent: 2 }, limits, weekday).order;
+  assert.equal(wide.positionNotionalUsd, 5);
+  const custom = limitsFromEnv({ RISK_PER_TRADE_PERCENT: '0.5' });
+  assert.equal(validateOrder(base, custom, weekday).order.riskBudgetUsd, 0.05);
+});
 test('non-object body rejected', () => assert.equal(validateOrder(null, limits, weekday).ok, false));
 test('env limits override defaults', () => {
   const l = limitsFromEnv({ MAX_CAPITAL_USD: '5' });
@@ -60,6 +75,7 @@ test('portfolio exposure blocks when open-position count has reached its cap', (
 test('default server limits permit the profit-first scalping profile', () => {
   assert.equal(limits.maxLeverage, 50);
   assert.equal(limits.maxSlPercent, 2.5);
+  assert.equal(limits.riskPerTradePercent, 1);
   assert.equal(limits.maxOrderNotionalUsd, 500);
   assert.equal(limits.maxOpenPositions, 8);
   assert.equal(limits.maxTotalExposureUsd, 2500);

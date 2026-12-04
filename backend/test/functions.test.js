@@ -31,7 +31,7 @@ const bybitRouter = (calls, { instrument = bybitInstrument(), leverage = { retCo
   return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 });
 };
 
-const bybitOrder = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
+const bybitOrder = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, positionNotionalUsd: 100, tpPercent: 0.4, slPercent: 0.2 };
 const bybitEnv = { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com' };
 
 test('health reports paper mode by default and never leaks secrets', async () => {
@@ -115,9 +115,12 @@ test('live order fails closed without credentials and signs when present', async
   assert.equal(leverageBody.sellLeverage, '10');
   const sent = JSON.parse(calls[2].init.body);
   assert.equal(sent.orderLinkId, bybitOrder.clientOrderId);
-  assert.equal(sent.qty, '1.000'); // 10 USD * 10x / price 100, on a 0.001 quantity step
+  assert.equal(sent.qty, '1.000'); // risk engine's approved 100 USD notional / price 100
   assert.equal(sent.takeProfit, '100.4');
-  assert.equal(sent.stopLoss, undefined, 'no stop-loss is attached at entry');
+  assert.equal(sent.stopLoss, '99.8', 'structural stop is attached with exchange-side protection');
+  assert.equal(sent.tpslMode, 'Full');
+  assert.equal(ok.protectionAccepted, true);
+  assert.equal(ok.stopLossPrice, 99.8);
   assert.ok(calls[2].init.headers['X-BAPI-SIGN']);
 });
 
@@ -167,13 +170,13 @@ test('Bybit endpoint resolver rejects missing, invalid and untrusted endpoints',
 });
 
 test('Bitget live order requires API key, secret and passphrase', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const missing = await placeBitgetLiveOrder(order, { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's' }, fetch, 100);
   assert.equal(missing.error, 'bitget_credentials_not_configured');
 });
 
-test('Bitget live order sets leverage then submits market order with exchange TP and no entry SL', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+test('Bitget live order sets leverage then submits market order with exchange TP and structural entry SL', async () => {
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const calls = [];
   const fake = async (url, init) => {
     calls.push({ url, init });
@@ -199,7 +202,9 @@ test('Bitget live order sets leverage then submits market order with exchange TP
   assert.equal(body.clientOid, order.clientOrderId);
   assert.equal(body.size, '0.500');
   assert.ok(Number(body.presetStopSurplusPrice) < 100);
-  assert.equal(body.presetStopLossPrice, undefined, 'no stop-loss is attached at entry');
+  assert.equal(body.presetStopLossPrice, '100.2', 'short structural stop is above entry');
+  assert.equal(result.protectionAccepted, true);
+  assert.equal(result.stopLossPrice, 100.2);
   assert.ok(calls[2].init.headers['ACCESS-SIGN']);
 });
 
