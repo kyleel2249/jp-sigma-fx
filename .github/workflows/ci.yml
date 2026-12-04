@@ -27,7 +27,7 @@ jobs:
           node-version: 24
       - name: Install backend dependencies
         working-directory: backend
-        run: npm ci --no-audit --no-fund
+        run: npm install --no-audit --no-fund
       - name: Backend unit tests
         working-directory: backend
         run: npm test
