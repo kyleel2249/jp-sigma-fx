@@ -326,6 +326,7 @@ export async function onRequestPost({ request, env }) {
       ...x,
       setupType: x.setupType || body.setupType,
       direction: String(v.order.side || "").toLowerCase(),
+      strategyApproval: body.strategyApproval,
       evidenceFamilies: body.evidenceFamilies || {},
       riskApproved: v.ok,
       marketDataFresh: x.marketDataFresh === true,
