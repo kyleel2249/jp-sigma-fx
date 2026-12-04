@@ -52,7 +52,7 @@ object ExecutionRepository {
                 val body = JSONObject(response.body)
                 val accepted = response.code in 200..299 && body.optBoolean("ok", false)
                 val message = body.optString("message", body.optString("error", "Demo execution failed."))
-                OrderResult(accepted, "demo", message, body.optString("simulatedOrderId").takeIf { it.isNotBlank() && it != "null" })
+                OrderResult(accepted, "demo", message, body.optString("simulatedOrderId").takeIf { it.isNotBlank() && it != "null" }, body.optDouble("entryPrice").takeIf { it.isFinite() && it > 0.0 })
             } catch (e: Exception) {
                 OrderResult(false, "demo", "Demo backend unavailable; no local-only fill was fabricated.", null)
             }
