@@ -6,6 +6,7 @@ export function limitsFromEnv(env) {
     maxCapitalUsd: n(env.MAX_CAPITAL_USD, 1000),
     maxLeverage: n(env.MAX_LEVERAGE, 50),
     maxSlPercent: n(env.MAX_SL_PERCENT, 2.5),
+    riskPerTradePercent: Math.min(2, n(env.RISK_PER_TRADE_PERCENT, 1)),
     maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 500),
     maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 8))),
     maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 2500),
@@ -32,6 +33,8 @@ export function validateOrder(body, limits, now = new Date()) {
     leverage: Number(b.leverage),
     tpPercent: Number(b.tpPercent),
     slPercent: Number(b.slPercent),
+    positionNotionalUsd: 0,
+    riskBudgetUsd: 0,
   };
   if (!/^[A-Za-z0-9-]{8,36}$/.test(order.clientOrderId)) errors.push('clientOrderId must be 8-36 chars [A-Za-z0-9-]');
   if (!/^[A-Z0-9]{3,20}$/.test(order.symbol)) errors.push('symbol is invalid');
@@ -45,6 +48,14 @@ export function validateOrder(body, limits, now = new Date()) {
   if (!(order.slPercent > 0) || order.slPercent > limits.maxSlPercent) errors.push(`slPercent must be >0 and <= ${limits.maxSlPercent}`);
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
   if (order.slPercent > 0 && order.tpPercent / order.slPercent < limits.minRewardToRisk) errors.push(`reward-to-risk must be >= ${limits.minRewardToRisk}`);
+  if (order.slPercent > 0 && Number.isFinite(order.capitalUsd)) {
+    // capitalUsd is the maximum margin allocation; size is capped by both leverage and a fixed
+    // percentage of allocated capital at risk to the structural invalidation level.
+    order.riskBudgetUsd = order.capitalUsd * (limits.riskPerTradePercent / 100);
+    const riskSizedNotional = order.riskBudgetUsd / (order.slPercent / 100);
+    order.positionNotionalUsd = Math.min(order.capitalUsd * order.leverage, riskSizedNotional, limits.maxOrderNotionalUsd);
+    if (!(order.positionNotionalUsd > 0) || !Number.isFinite(order.positionNotionalUsd)) errors.push('risk-based position size is invalid');
+  }
   // USDT perpetual futures trade 24/7; weekends are valid scalping sessions.
   return { ok: errors.length === 0, errors, order };
 }
@@ -63,7 +74,7 @@ export function validatePortfolioExposure(order, positions, limits) {
   const currentTotal = open.reduce((sum, p) => sum + Number(p.notionalUsd), 0);
   const currentSymbol = open.filter((p) => p.symbol === order.symbol)
     .reduce((sum, p) => sum + Number(p.notionalUsd), 0);
-  const nextNotional = order.capitalUsd * order.leverage;
+  const nextNotional = Number(order.positionNotionalUsd) > 0 ? Number(order.positionNotionalUsd) : order.capitalUsd * order.leverage;
   const errors = [];
   if (open.length >= limits.maxOpenPositions) errors.push(`open position count ${open.length} reached limit ${limits.maxOpenPositions}`);
   if (currentTotal + nextNotional > limits.maxTotalExposureUsd) {
