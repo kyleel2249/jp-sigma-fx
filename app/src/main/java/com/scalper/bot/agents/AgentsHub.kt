@@ -258,9 +258,20 @@ class AgentsHub(
                     ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", entrySession).put("trade", trade).toString(), token)
                     if (pnlUsd < 0.0) {
                         val aligned = e?.bias?.equals(side, ignoreCase = true)
+                        val regime = cycle?.research?.regime?.name
+                        val family = cycle?.chosen?.spec?.family
+                        val regimeFit = when (family) {
+                            "trend" -> regime == "TRENDING_UP" || regime == "TRENDING_DOWN"
+                            "momentum" -> regime != null && regime != "RANGING"
+                            "meanrev" -> regime == "RANGING"
+                            else -> true
+                        }
+                        val stopPct = cycle?.chosen?.spec?.slPct
+                        val atrPct = cycle?.research?.atrPct
+                        val stopValid = if (stopPct != null && atrPct != null) stopPct >= atrPct * 0.5 && stopPct <= atrPct * 3.0 else null
                         val lossTrade = JSONObject().put("tradeId", reportId).put("strategyId", strategyId ?: JSONObject.NULL)
                             .put("structure15mAligned", aligned ?: false).put("entryAgainstBias", aligned == false)
-                            .put("marketRegimeFit", cycle?.sessionGate?.allowed == true)
+                            .put("marketRegimeFit", regimeFit).put("stopPlacementValid", stopValid ?: JSONObject.NULL)
                             .put("sweepConfirmed", e?.sweep == true && e.reclaim)
                             .put("displacementConfirmed", e?.displacement == true).put("fvgConfirmed", e?.fvg == true)
                             .put("cvdConfirmed", e?.cvdConfirmed == true).put("tapeAggressionConfirmed", e?.tapeAggressionConfirmed == true)
