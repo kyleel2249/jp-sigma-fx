@@ -105,41 +105,88 @@ async function fetchJson(url, init={}) {
 }
 function iso(d) { return d.toISOString().slice(0,10); }
 export async function economicEvents(env, now=new Date()) {
-  const key=env.TRADING_ECONOMICS_API_KEY;
+  const teKey=env.TRADING_ECONOMICS_API_KEY;
   const finnhubKey=env.FINNHUB_API_KEY;
-  if(!key && !finnhubKey) return { provider:"economic_calendar", status:"not_configured", events:[], freshness:"unknown" };
+  if(!teKey && !finnhubKey) return {provider:"economic_calendar",status:"not_configured",events:[],freshness:"unknown"};
   const from=iso(now), to=iso(new Date(now.getTime()+2*86400000));
-  try {
-    if(key) {
-      const data=await fetchJson("https://api.tradingeconomics.com/calendar?"+new URLSearchParams({c:key,d1:from,d2:to,importance:"2,3"}));
-      const events=(Array.isArray(data)?data:[]).map(e=>({ id:String(e.CalendarId||e.id||""), title:e.Event||e.event||"Economic event", country:e.Country||e.country||"", currency:e.Currency||e.currency||"", importance:num(e.Importance||e.importance), time:e.Date||e.date||null, actual:e.Actual??null, forecast:e.Forecast??null, previous:e.Previous??null, source:"trading_economics" }));
+  let primaryError=null;
+  if(teKey) {
+    try {
+      const data=await fetchJson("https://api.tradingeconomics.com/calendar?"+new URLSearchParams({c:teKey,d1:from,d2:to,importance:"2,3"}));
+      if(!Array.isArray(data)) throw new Error(data?.message||data?.error||"invalid_trading_economics_calendar_payload");
+      const events=data.map(e=>({
+        id:String(e.CalendarId||e.id||""),
+        title:e.Event||e.event||"Economic event",
+        country:e.Country||e.country||"",
+        currency:e.Currency||e.currency||"",
+        importance:num(e.Importance??e.importance),
+        time:e.Date||e.date||null,
+        actual:e.Actual??e.actual??null,
+        forecast:e.Forecast??e.forecast??null,
+        previous:e.Previous??e.previous??null,
+        source:"trading_economics"
+      }));
       return {provider:"trading_economics",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
+    } catch(e) { primaryError=String(e.message||e); }
+  }
+  if(finnhubKey) {
+    try {
+      const data=await fetchJson("https://finnhub.io/api/v1/calendar/economic?"+new URLSearchParams({from,to,token:finnhubKey}));
+      if(!Array.isArray(data.economicCalendar)) throw new Error(data.error||"invalid_finnhub_economic_calendar_payload");
+      const events=data.economicCalendar.map(e=>({
+        id:String(e.id||String(e.country||"")+":"+String(e.event||"")+":"+String(e.time||"")),
+        title:e.event||"Economic event",
+        country:e.country||"",
+        currency:e.country==="US"?"USD":"",
+        importance:String(e.impact||"").toLowerCase()==="high"?3:String(e.impact||"").toLowerCase()==="medium"?2:1,
+        time:e.time||null, actual:e.actual??null, forecast:e.estimate??null, previous:e.prev??null,
+        source:"finnhub"
+      }));
+      return {provider:"finnhub",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current",...(primaryError?{fallbackFrom:"trading_economics",primaryError}: {})};
+    } catch(e) {
+      return {provider:teKey?"trading_economics+finnhub":"finnhub",status:"error",events:[],error:String(e.message||e),...(primaryError?{primaryError}:{}),freshness:"unknown"};
     }
-    const data=await fetchJson("https://finnhub.io/api/v1/calendar/economic?"+new URLSearchParams({from,to,token:finnhubKey}));
-    if(!Array.isArray(data.economicCalendar)) throw new Error(data.error||"invalid_economic_calendar_payload");
-    const rows=data.economicCalendar;
-    const events=rows.map(e=>({
-      id:String(e.id||String(e.country||"")+":"+String(e.event||"")+":"+String(e.time||"")),
-      title:e.event||"Economic event",
-      country:e.country||"",
-      currency:e.country==="US"?"USD":"",
-      importance:String(e.impact||"").toLowerCase()==="high"?3:String(e.impact||"").toLowerCase()==="medium"?2:1,
-      time:e.time||null, actual:e.actual??null, forecast:e.estimate??null, previous:e.prev??null,
-      source:"finnhub"
-    }));
-    return {provider:"finnhub",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
-  } catch(e) { return {provider:key?"trading_economics":"finnhub",status:"error",events:[],error:String(e.message||e),freshness:"unknown"}; }
+  }
+  return {provider:"trading_economics",status:"error",events:[],error:primaryError||"provider_unavailable",freshness:"unknown"};
+}
+function pearsonCorrelation(xs,ys) {
+  if(xs.length!==ys.length||xs.length<8) return null;
+  const mx=xs.reduce((a,b)=>a+b,0)/xs.length, my=ys.reduce((a,b)=>a+b,0)/ys.length;
+  let numerator=0, dx=0, dy=0;
+  for(let i=0;i<xs.length;i++){const x=xs[i]-mx,y=ys[i]-my;numerator+=x*y;dx+=x*x;dy+=y*y;}
+  const denominator=Math.sqrt(dx*dy);
+  return denominator>0?numerator/denominator:null;
+}
+function dailyRows(payload) {
+  const rows=Array.isArray(payload?.values)?payload.values:[];
+  return rows.map(row=>({date:String(row.datetime||row.date||"").slice(0,10),close:Number(row.close)}))
+    .filter(row=>/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date)&&Number.isFinite(row.close)&&row.close>0)
+    .sort((a,b)=>a.date.localeCompare(b.date));
 }
 export async function correlatedMarkets(env) {
   const symbols=(env.CORRELATED_SYMBOLS||"XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD").split(",").map(s=>s.trim()).filter(Boolean);
   const out=[];
   if(env.TWELVE_DATA_API_KEY) {
+    const histories=new Map();
     for(const symbol of symbols) {
       try {
-        const q=await fetchJson("https://api.twelvedata.com/quote?"+new URLSearchParams({symbol,apikey:env.TWELVE_DATA_API_KEY}));
-        if(!q.status && (q.close||q.price)) out.push({symbol,price:num(q.close||q.price),changePercent:num(q.percent_change,NaN),timestamp:q.datetime||new Date().toISOString(),source:"twelve_data",status:"ok"});
-        else out.push({symbol,source:"twelve_data",status:"unavailable"});
+        const payload=await fetchJson("https://api.twelvedata.com/time_series?"+new URLSearchParams({symbol,interval:"1day",outputsize:"35",timezone:"UTC",apikey:env.TWELVE_DATA_API_KEY}));
+        if(payload?.status==="error"||!Array.isArray(payload?.values)) throw new Error(payload?.message||"invalid_twelve_data_time_series");
+        const rows=dailyRows(payload), latest=rows.at(-1), previous=rows.at(-2);
+        if(!latest) { out.push({symbol,source:"twelve_data",status:"unavailable"}); continue; }
+        const ageDays=(Date.now()-Date.parse(latest.date+"T00:00:00Z"))/86400000;
+        if(ageDays>4) { out.push({symbol,source:"twelve_data",status:"stale",timestamp:latest.date}); continue; }
+        histories.set(symbol,new Map(rows.slice(1).map((row,i)=>[row.date,(row.close/rows[i].close)-1])));
+        out.push({symbol,price:latest.close,changePercent:previous?(latest.close/previous.close-1)*100:null,timestamp:latest.date,source:"twelve_data",status:"ok",observations:rows.length});
       } catch(e) { out.push({symbol,source:"twelve_data",status:"error",error:String(e.message||e)}); }
+    }
+    const gold=histories.get("XAU/USD");
+    if(gold) for(const item of out) {
+      const other=histories.get(item.symbol);
+      if(!other||item.status!=="ok") continue;
+      const dates=[...gold.keys()].filter(date=>other.has(date)).sort().slice(-20);
+      item.correlationToGold=item.symbol==="XAU/USD"?1:pearsonCorrelation(dates.map(date=>gold.get(date)),dates.map(date=>other.get(date)));
+      item.correlationObservations=dates.length;
     }
   }
   const fredKey=env.FRED_API_KEY;
@@ -148,20 +195,18 @@ export async function correlatedMarkets(env) {
     for(const [providerSymbol,label] of [["OANDA:EUR_USD","EUR/USD"],["OANDA:USD_JPY","USD/JPY"],["OANDA:GBP_USD","GBP/USD"],["OANDA:AUD_USD","AUD/USD"]]) {
       try {
         const q=await fetchJson("https://finnhub.io/api/v1/forex/candle?"+new URLSearchParams({symbol:providerSymbol,resolution:"D",from:String(from),to:String(nowSeconds),token:env.FINNHUB_API_KEY}));
-        const closes=Array.isArray(q.c)?q.c:[];
-        const times=Array.isArray(q.t)?q.t:[];
-        const latestMs=times.at(-1)?Number(times.at(-1))*1000:0;
-        const fresh=latestMs>0 && Date.now()-latestMs<=3*86400000;
-        if(q.s==="ok" && fresh && closes.length>=2 && Number.isFinite(Number(closes.at(-1))) && Number(closes.at(-2))>0) {
+        const closes=Array.isArray(q.c)?q.c:[], times=Array.isArray(q.t)?q.t:[];
+        const latestMs=times.at(-1)?Number(times.at(-1))*1000:0, fresh=latestMs>0&&Date.now()-latestMs<=3*86400000;
+        if(q.s==="ok"&&fresh&&closes.length>=2&&Number.isFinite(Number(closes.at(-1)))&&Number(closes.at(-2))>0)
           out.push({symbol:label,price:Number(closes.at(-1)),changePercent:(Number(closes.at(-1))/Number(closes.at(-2))-1)*100,timestamp:new Date(latestMs).toISOString(),source:"finnhub",status:"ok"});
-        } else out.push({symbol:label,source:"finnhub",status:fresh?"unavailable":"stale"});
+        else out.push({symbol:label,source:"finnhub",status:fresh?"unavailable":"stale"});
       } catch(e) { out.push({symbol:label,source:"finnhub",status:"error",error:String(e.message||e)}); }
     }
   }
   if(fredKey) for(const [id,label] of [["DGS2","US_2Y"],["DGS10","US_10Y"],["DFII10","US_10Y_REAL"],["T10YIE","US_10Y_BREAKEVEN"]]) {
     try {
       const j=await fetchJson("https://api.stlouisfed.org/fred/series/observations?"+new URLSearchParams({series_id:id,api_key:fredKey,file_type:"json",sort_order:"desc",limit:"1"}));
-      const o=j.observations?.[0]; const ageDays=o?.date?(Date.now()-Date.parse(o.date+"T00:00:00Z"))/86400000:Infinity; const fresh=ageDays<=4;
+      const o=j.observations?.[0], ageDays=o?.date?(Date.now()-Date.parse(o.date+"T00:00:00Z"))/86400000:Infinity, fresh=ageDays<=4;
       out.push({symbol:label,series:id,value:o&&o.value!=="."&&fresh?num(o.value):null,timestamp:o?.date||null,source:"fred",status:o&&o.value!=="."?(fresh?"ok":"stale"):"unavailable"});
     } catch(e) { out.push({symbol:label,series:id,source:"fred",status:"error",error:String(e.message||e)}); }
   }
@@ -169,7 +214,7 @@ export async function correlatedMarkets(env) {
     try { const v=await fetchJson(env.CBOE_VIX_URL,env.CBOE_VIX_BEARER_TOKEN?{headers:{authorization:"Bearer "+env.CBOE_VIX_BEARER_TOKEN}}:{}); out.push({symbol:"VIX",value:num(v.value??v.last??v.price,NaN),timestamp:v.timestamp||new Date().toISOString(),source:"cboe",status:"ok"}); }
     catch(e) { out.push({symbol:"VIX",source:"cboe",status:"error",error:String(e.message||e)}); }
   }
-  return { instruments:out, configuredProviders:{twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)}, fetchedAt:new Date().toISOString(), note:"Spot quotes and macro series are context feeds, not synchronized tick-level order flow. Compute rolling correlations from timestamp-aligned returns; never infer neutral from missing data." };
+  return {instruments:out,configuredProviders:{tradingEconomics:Boolean(env.TRADING_ECONOMICS_API_KEY),twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)},fetchedAt:new Date().toISOString(),note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD when at least eight matched observations exist. These are macro/cross-asset context, not tick-level order flow; missing data is never treated as neutral."};
 }
 export async function marketIntelligence(env, now=new Date()) {
   const [events,markets]=await Promise.all([economicEvents(env,now),correlatedMarkets(env)]);
