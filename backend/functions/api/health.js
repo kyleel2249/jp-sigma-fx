@@ -80,5 +80,8 @@ export async function onRequestGet({ env }) {
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
     automatedSessions: ['LONDON', 'NEW_YORK'],
     trailingProtection: 'trailing_profit_stop_loss_only',
+    tpslGuardianEnabled: env.DEPT_GUARD_ENABLED === 'true' && readiness.liveMode,
+    tpslArmPct: Number(env.DEPT_GUARD_ARM_PCT || 0.4),
+    tpslTrailPct: Number(env.DEPT_GUARD_TRAIL_PCT || 0.25),
   });
 }

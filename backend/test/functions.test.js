@@ -38,6 +38,7 @@ test('health reports paper mode by default and never leaks secrets', async () =>
   const r = await health({ env: { BYBIT_API_SECRET: 'topsecret', FIREBASE_PROJECT_ID: 'p' } });
   const j = await r.json();
   assert.equal(j.tradingMode, 'paper');
+  assert.equal(j.tpslGuardianEnabled, false, 'the live-only guardian must not manage positions in paper mode');
   assert.equal(JSON.stringify(j).includes('topsecret'), false);
 });
 

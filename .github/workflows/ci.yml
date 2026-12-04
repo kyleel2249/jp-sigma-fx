@@ -353,6 +353,9 @@ jobs:
             MTM_INTERVAL_SECONDS: process.env.MTM_INTERVAL_SECONDS || '5',
             RECONCILE_INTERVAL_SECONDS: process.env.RECONCILE_INTERVAL_SECONDS || '30',
             REQUIRE_FRESH_DATA_FOR_TRADING: process.env.REQUIRE_FRESH_DATA_FOR_TRADING || 'true',
+            DEPT_GUARD_ENABLED: process.env.DEPT_GUARD_ENABLED || 'true',
+            DEPT_GUARD_ARM_PCT: process.env.DEPT_GUARD_ARM_PCT || '0.4',
+            DEPT_GUARD_TRAIL_PCT: process.env.DEPT_GUARD_TRAIL_PCT || '0.25',
             GOLD_AUTO_EXECUTE: process.env.GOLD_AUTO_EXECUTE || 'false',
             GOLD_AUTOTRADE_UID: process.env.GOLD_AUTOTRADE_UID || '',
             GOLD_AUTO_CAPITAL_USD: process.env.GOLD_AUTO_CAPITAL_USD || '10',
@@ -509,12 +512,14 @@ jobs:
                       j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
-                      j.trailingProtection==="trailing_profit_stop_loss_only";
+                      j.trailingProtection==="trailing_profit_stop_loss_only" && j.tpslGuardianEnabled===true &&
+            j.tpslArmPct===0.4 && j.tpslTrailPct===0.25;
                     if(!valid) process.exit(1);
                     console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
                       " liveExecutionReady="+j.liveExecutionReady+" exchangeCredentialsConfigured="+
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+
                       " sessions="+j.automatedSessions.join(",")+" protection="+j.trailingProtection+
+            " guardian="+j.tpslGuardianEnabled+" armPct="+j.tpslArmPct+" trailPct="+j.tpslTrailPct+
                       " ledger="+j.ledger+" strategyState="+j.goldStrategyState);
                   } catch { process.exit(1); }
                 });'; then
@@ -525,7 +530,7 @@ jobs:
             done
             echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and TPSL."
             if [ -n "$body" ]; then
-              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection}))}catch{console.log("No valid health payload")}})'
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
             fi
             return 1
           }
