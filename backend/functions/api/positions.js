@@ -47,7 +47,8 @@ export async function onRequestGet({ request, env }) {
 }
 
 
-const ROUND_TRIP_PCT = 0.12;
+// Fees 0.12 + slippage 0.05 + spread 0.02 + funding buffer 0.01; keep in sync with TakeProfitLadder.ROUND_TRIP_PCT.
+const ROUND_TRIP_PCT = 0.20;
 
 /**
  * TPSL is a profit-only trailing stop: it must lock net profit after estimated round-trip costs, remain behind mark,

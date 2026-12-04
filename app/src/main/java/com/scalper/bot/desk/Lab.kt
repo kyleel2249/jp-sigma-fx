@@ -67,7 +67,7 @@ object DeskBacktester {
             }
             val entryIdx = i + 1
             val entry = s.o[entryIdx] * (1 + sig * (slip + latency))
-            val trade = ProfitLockExit.Trade(sig, entry, entry * p.slPct / 100.0, entry * (1 + sig * p.tpPct / 100.0), cfg.leverage)
+            val trade = ProfitLockExit.Trade(sig, entry, entry * p.slPct / 100.0, entry * (1 + sig * p.tpPct / 100.0), cfg.leverage, levels = com.scalper.bot.trading.TakeProfitLadder.DEFAULT_LEVELS)
             var exit = Double.NaN
             var reason = "END"
             var j = entryIdx
@@ -85,7 +85,7 @@ object DeskBacktester {
                 j = end - 1
             }
             val exitAdj = exit * (1 - sig * slip)
-            var pct = sig * (exitAdj / entry - 1.0) * 100.0 - 2 * costs.feePctPerSide
+            var pct = trade.grossPct(exit, slip) - 2 * costs.feePctPerSide
             if (costs.fundingPctPer8h != 0.0) {
                 val crossings = Math.floorDiv(s.t[j], CostModel.FUNDING_MS) - Math.floorDiv(s.t[entryIdx], CostModel.FUNDING_MS)
                 pct -= crossings * costs.fundingPctPer8h * (if (costs.signedFunding) sig else 1)

@@ -75,7 +75,7 @@ object Backtester {
             if (sig == 0) { i++; continue }
             val entryIdx = i + 1
             val entry = s.o[entryIdx] * (1 + sig * slip)
-            val trade = ProfitLockExit.Trade(sig, entry, entry * spec.slPct / 100.0, entry * (1 + sig * spec.tpPct / 100.0), cfg.leverage)
+            val trade = ProfitLockExit.Trade(sig, entry, entry * spec.slPct / 100.0, entry * (1 + sig * spec.tpPct / 100.0), cfg.leverage, levels = com.scalper.bot.trading.TakeProfitLadder.DEFAULT_LEVELS)
             var exit = Double.NaN
             var reason = "END"
             var j = entryIdx
@@ -90,7 +90,7 @@ object Backtester {
             }
             if (exit.isNaN()) { exit = s.c[end - 1]; j = end - 1 }
             val exitAdj = exit * (1 - sig * slip)
-            val pct = sig * (exitAdj / entry - 1.0) * 100.0 - 2 * cfg.feePctPerSide
+            val pct = trade.grossPct(exit, slip) - 2 * cfg.feePctPerSide
             pcts += pct
             records += TradeRecord(entryIdx, j, sig, pct, reason)
             i = j + 1

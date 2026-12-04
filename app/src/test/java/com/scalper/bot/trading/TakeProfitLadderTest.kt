@@ -34,8 +34,8 @@ class TakeProfitLadderTest {
 
     @Test fun timeExitNeedsProfitAfterFees() {
         assertFalse(TakeProfitLadder.timeExitDue(1L, 10_001L, 10_000L, -1.0))
-        assertFalse(TakeProfitLadder.timeExitDue(1L, 10_001L, 10_000L, 0.1))
-        assertTrue(TakeProfitLadder.timeExitDue(1L, 10_001L, 10_000L, 0.2))
+        assertFalse(TakeProfitLadder.timeExitDue(1L, 10_001L, 10_000L, 0.19))
+        assertTrue(TakeProfitLadder.timeExitDue(1L, 10_001L, 10_000L, 0.3))
         assertFalse(TakeProfitLadder.timeExitDue(1L, 5_000L, 10_000L, 5.0))
         assertFalse(TakeProfitLadder.timeExitDue(0L, 10_001L, 10_000L, 5.0))
     }
@@ -50,5 +50,25 @@ class TakeProfitLadderTest {
     @Test fun maximumHoldFollowsTheStrategy() {
         assertEquals(TradingDept.DAY.maxHoldMs, TakeProfitLadder.maxHoldMs("GOLD:XAUUSD"))
         assertNull(TakeProfitLadder.maxHoldMs(null))
+    }
+
+    @Test fun breakEvenCoversFeesSlippageSpreadAndFunding() {
+        val allIn = TakeProfitLadder.FEE_ROUND_TRIP_PCT + TakeProfitLadder.SLIPPAGE_ROUND_TRIP_PCT +
+            TakeProfitLadder.SPREAD_PCT + TakeProfitLadder.FUNDING_BUFFER_PCT
+        assertEquals(allIn, TakeProfitLadder.ROUND_TRIP_PCT, 1e-12)
+        assertTrue(TakeProfitLadder.BREAKEVEN_PCT > allIn)
+        assertTrue(TakeProfitLadder.lockStop("LONG", 100.0, 2.0, 4, 1) > 100.0 * (1 + allIn / 100.0))
+        assertTrue(TakeProfitLadder.lockStop("SHORT", 100.0, 2.0, 4, 1) < 100.0 * (1 - allIn / 100.0))
+    }
+
+    @Test fun simulatedLadderBanksPartialsAndNeverLosesAfterTp1() {
+        // Long, 2% target, 4 levels: TP1 at +0.5%. Bar 1 reaches it, then price falls back through the lock stop.
+        val t = ProfitLockExit.Trade(1, 100.0, 1.0, 102.0, 20, levels = 4)
+        assertNull(t.check(100.0, 100.6, 99.9))
+        assertEquals(1, t.taken)
+        t.advance(100.4, 0.1)
+        val hit = t.check(100.3, 100.4, 99.0)!!
+        assertEquals(ProfitLockExit.REASON_TRAIL, hit.reason)
+        assertTrue("net of all-in costs this exit is not a loss", t.grossPct(hit.price, 0.0) - TakeProfitLadder.FEE_ROUND_TRIP_PCT > 0.0)
     }
 }

@@ -24,8 +24,21 @@ object ProfitLockExit {
         val takeProfit: Double,
         leverage: Int,
         var stop: Double = Double.NaN,
-        var best: Double = entry
+        var best: Double = entry,
+        /** TP ladder size; 1 keeps the single-target behaviour. TP1..TPn-1 close equal shares, the last level is [takeProfit]. */
+        val levels: Int = 1
     ) {
+        /** Share of the position still open, percent already banked (of entry, before costs) and the last level taken. */
+        var remaining: Double = 1.0
+        var banked: Double = 0.0
+        var taken: Int = 0
+        private val tpPercent: Double = Math.abs(takeProfit / entry - 1.0) * 100.0
+        private val sideName: String get() = if (dir > 0) "LONG" else "SHORT"
+
+        /** Blended gross result in percent for a final exit at [exit], with [slip] (fraction) applied to every fill. */
+        fun grossPct(exit: Double, slip: Double): Double =
+            banked + remaining * dir * (exit * (1 - dir * slip) / entry - 1.0) * 100.0
+
         val liquidation: Double = entry * (1 - dir * (1.0 / leverage.coerceIn(1, 125)))
         val armed: Boolean get() = !stop.isNaN()
         val structuralStop: Double = if (riskDistance > 0.0) entry - dir * riskDistance else Double.NaN
@@ -42,12 +55,29 @@ object ProfitLockExit {
             }
             if (if (dir > 0) low <= liquidation else high >= liquidation) return Hit(liquidation, REASON_LIQ)
             if (if (dir > 0) high >= takeProfit else low <= takeProfit) return Hit(takeProfit, REASON_TP)
+            takePartials(if (dir > 0) high else low)
             return null
+        }
+
+        /** Banks every partial level the bar's best price reached; the stop then locks profit from the next bar. */
+        private fun takePartials(extreme: Double, slip: Double = 0.0) {
+            while (true) {
+                val move = dir * (extreme / entry - 1.0) * 100.0
+                val level = TakeProfitLadder.due(move, tpPercent, levels, taken) ?: break
+                val price = entry * (1 + dir * TakeProfitLadder.triggerPct(tpPercent, levels, level) / 100.0)
+                banked += (1.0 / levels) * dir * (price * (1 - dir * slip) / entry - 1.0) * 100.0
+                remaining -= 1.0 / levels
+                taken = level
+            }
         }
 
         /** Updates the best close and the profit-lock stop from a closed bar. */
         fun advance(close: Double, atr: Double) {
             if (!close.isFinite() || close <= 0.0 || !(riskDistance > 0.0)) return
+            if (taken > 0) {
+                val lock = TakeProfitLadder.lockStop(sideName, entry, tpPercent, levels, taken)
+                if (dir * (close - lock) > 0.0) stop = if (!armed) lock else if (dir > 0) maxOf(stop, lock) else minOf(stop, lock)
+            }
             best = if (dir > 0) maxOf(best, close) else minOf(best, close)
             val r = dir * (best - entry) / riskDistance
             var candidate = Double.NaN

@@ -14,10 +14,16 @@ import java.math.RoundingMode
 object TakeProfitLadder {
     const val DEFAULT_LEVELS = 4
     const val MAX_LEVELS = 5
-    /** Estimated round-trip cost in percent of price. A stop or time exit must be beyond this to count as profit. */
-    const val ROUND_TRIP_PCT = 0.12
-    /** Stop offset past the entry after TP1; slightly above the round trip so tick rounding stays in profit. */
-    const val BREAKEVEN_PCT = 0.14
+    /** Round-trip cost components in percent of price. Break-even is the sum plus a tick-rounding margin, never fees alone. */
+    const val FEE_ROUND_TRIP_PCT = 0.12      // taker 0.06% in + out
+    const val SLIPPAGE_ROUND_TRIP_PCT = 0.05 // market-order slippage allowance, both legs
+    const val SPREAD_PCT = 0.02              // half-spread crossed on exit
+    const val FUNDING_BUFFER_PCT = 0.01      // one funding interval at a typical rate
+    const val TICK_MARGIN_PCT = 0.03
+    /** Estimated all-in round-trip cost in percent of price. A stop or time exit must be beyond this to count as profit. */
+    const val ROUND_TRIP_PCT = FEE_ROUND_TRIP_PCT + SLIPPAGE_ROUND_TRIP_PCT + SPREAD_PCT + FUNDING_BUFFER_PCT
+    /** Stop offset past the entry after TP1; above the all-in round trip so tick rounding still stays in profit. */
+    const val BREAKEVEN_PCT = ROUND_TRIP_PCT + TICK_MARGIN_PCT
 
     private fun dir(side: String) = if (side.equals("SHORT", true)) -1.0 else 1.0
 
