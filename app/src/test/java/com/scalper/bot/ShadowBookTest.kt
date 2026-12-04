@@ -56,13 +56,13 @@ class ShadowBookTest {
         assertEquals(0, book.openCount())
     }
 
-    @Test fun noEntryStopLossSoADipThroughThePlannedStopDoesNotClose() {
+    @Test fun structuralStopClosesADipThroughItEvenIfTheSameBarReachesTarget() {
         val book = ShadowBook()
         openLong(book)
-        // Low 98.5 is past the 1% planned stop; with no entry SL the trade survives and the same bar reaches TP.
+        // Low 98.5 is past the 1% stop. Within one bar the stop is assumed to come first.
         val out = book.resolve("BTCUSDT", bars(1, bar(100.0, 103.0, 98.5, 100.0)))
-        assertEquals("TP", out.single().exitReason)
-        assertTrue(out.single().pct > 0.0)
+        assertEquals("SL", out.single().exitReason)
+        assertTrue(out.single().pct < 0.0)
     }
 
     @Test fun profitLockTrailingStopArmsPersistsAndExits() {

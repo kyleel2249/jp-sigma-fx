@@ -93,7 +93,9 @@ class DeskLiveTest {
         val a = mapOf(agent.id to agent)
         val sig = AgentSignal(agent.id, agent.style, Department.DAY_TRADING, 1, 60, 1.0, SignalMode.PAPER_ONLY, MarketRegime.TRENDING)
         book.open("BTCUSDT", listOf(sig), a, 0L, 100.0, 300_000L, 1L, fill)
-        val flat = Series(LongArray(5) { (1 + it) * 300_000L }, DoubleArray(5) { 100.0 }, DoubleArray(5) { 100.3 }, DoubleArray(5) { 99.8 }, DoubleArray(5) { 100.0 }, DoubleArray(5) { 1.0 })
+        val flat = Series(LongArray(5) { (1 + it) * 300_000L }, DoubleArray(5) { 100.0 }, DoubleArray(5) { if (it == 4) 100.6 else 100.3 }, DoubleArray(5) { 99.8 },
+            // The last close is in profit: the holding limit only closes winning trades.
+            DoubleArray(5) { if (it == 4) 100.5 else 100.0 }, DoubleArray(5) { 1.0 })
         return book.resolve("BTCUSDT", flat).single().pct
     }
 
