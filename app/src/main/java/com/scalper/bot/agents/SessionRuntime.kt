@@ -53,21 +53,21 @@ object SessionRuntime {
     fun analyze(candles:List<MarketCandle>,fresh:Boolean):SessionEvidence {
         if(candles.size<25) return SessionEvidence()
         val bars=candles.dropLast(1); val last=bars.last(); val prior=bars.dropLast(1).takeLast(20)
-        val hi=prior.maxOf{it.h}; val lo=prior.minOf{it.l}
-        val sweepHi=last.h>hi && last.c<hi; val sweepLo=last.l<lo && last.c>lo
-        val avgBody=prior.map{abs(it.c-it.o)}.average().coerceAtLeast(1e-9)
-        val displacement=abs(last.c-last.o)>=avgBody*1.5
+        val hi=prior.maxOf{it.high}; val lo=prior.minOf{it.low}
+        val sweepHi=last.high>hi && last.close<hi; val sweepLo=last.low<lo && last.close>lo
+        val avgBody=prior.map{abs(it.close-it.open)}.average().coerceAtLeast(1e-9)
+        val displacement=abs(last.close-last.open)>=avgBody*1.5
         val twoBack=bars[bars.lastIndex-2]
-        val fvg=last.l>twoBack.h || last.h<twoBack.l
-        val retest=fvg && (last.c in minOf(twoBack.h,last.l)..maxOf(twoBack.h,last.l) || last.c in minOf(twoBack.l,last.h)..maxOf(twoBack.l,last.h))
-        val recent=bars.takeLast(20); val rangeHigh=recent.maxOf{it.h}; val rangeLow=recent.minOf{it.l}
-        val avgRange=recent.map{it.h-it.l}.average().coerceAtLeast(1e-9)
+        val fvg=last.low>twoBack.high || last.high<twoBack.low
+        val retest=fvg && (last.close in minOf(twoBack.high,last.low)..maxOf(twoBack.high,last.low) || last.close in minOf(twoBack.low,last.high)..maxOf(twoBack.low,last.high))
+        val recent=bars.takeLast(20); val rangeHigh=recent.maxOf{it.high}; val rangeLow=recent.minOf{it.low}
+        val avgRange=recent.map{it.high-it.low}.average().coerceAtLeast(1e-9)
         val range=rangeHigh-rangeLow<=avgRange*4.0
-        val v=recent.sumOf{it.v}.coerceAtLeast(1e-9)
-        val vwap=recent.sumOf{((it.h+it.l+it.c)/3.0)*it.v}/v
-        val meanRev=range && abs(last.c-vwap)>=avgRange*0.35 && abs(last.c-vwap)<=avgRange*1.5
-        val bias=when { bars.takeLast(10).last().c>bars.takeLast(10).first().c->"long"; bars.takeLast(10).last().c<bars.takeLast(10).first().c->"short"; else->null }
-        return SessionEvidence(bias,sweepHi||sweepLo,sweepHi||sweepLo,displacement,fvg,retest,range,meanRev,sweepHi||sweepLo,marketDataFresh=fresh,vwapPrice=vwap,vwapDistancePct=abs(last.c-vwap)/last.c*100.0)
+        val v=recent.sumOf{it.volume}.coerceAtLeast(1e-9)
+        val vwap=recent.sumOf{((it.high+it.low+it.close)/3.0)*it.volume}/v
+        val meanRev=range && abs(last.close-vwap)>=avgRange*0.35 && abs(last.close-vwap)<=avgRange*1.5
+        val bias=when { bars.takeLast(10).last().close>bars.takeLast(10).first().close->"long"; bars.takeLast(10).last().close<bars.takeLast(10).first().close->"short"; else->null }
+        return SessionEvidence(bias,sweepHi||sweepLo,sweepHi||sweepLo,displacement,fvg,retest,range,meanRev,sweepHi||sweepLo,marketDataFresh=fresh,vwapPrice=vwap,vwapDistancePct=abs(last.close-vwap)/last.close*100.0)
     }
     fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean):SessionGate {
         val reasons=mutableListOf<String>()
