@@ -52,7 +52,7 @@ async function updateExecution(db, signalKey, status, details = {}) {
 async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   const uid = String(env.GOLD_AUTOTRADE_UID || '').trim();
   const liveAllowed = liveTradingUids(env);
-  if (env.GOLD_AUTO_EXECUTE !== 'true') return { status: 'signal_only', reason: 'auto_execution_not_enabled' };
+  if (env.GOLD_AUTO_EXECUTE === 'false') return { status: 'signal_only', reason: 'auto_execution_explicitly_disabled' };
   if (env.TRADING_MODE !== 'live' || env.LIVE_TRADING_ENABLED !== 'true') {
     await updateExecution(db, signalKey, 'rejected', { error: 'live_mode_not_enabled' });
     return { status: 'rejected', reason: 'live_mode_not_enabled' };
@@ -194,7 +194,7 @@ async function scanAgent(env, base, agent, scanAt) {
   let execution = { status: 'not_applicable' };
   if (result.decision === 'BUY' || result.decision === 'SELL') {
     const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
-    const auto = env.GOLD_AUTO_EXECUTE === 'true';
+    const auto = env.GOLD_AUTO_EXECUTE !== 'false';
     const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
       (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
