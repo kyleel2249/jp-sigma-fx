@@ -624,7 +624,7 @@ object AutoTradeController {
         val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
         val finalEvidence = structural.copy(
             cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
-            expectedSlippageBps = slip, economicEventFeedAvailable = marketContext.economicEventStatus == "ok",
+            expectedSlippageBps = slip, marketIntelligenceAvailable = marketContext.oracleMarketStatus == "ok",
             bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
             fvgLower = fvgGap15m?.lower, fvgUpper = fvgGap15m?.upper
         )
