@@ -9,8 +9,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-unit-verification-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep main-branch push runs independent; cancel only superseded runs for the same PR.
+  group: android-unit-verification-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-unit-tests:
