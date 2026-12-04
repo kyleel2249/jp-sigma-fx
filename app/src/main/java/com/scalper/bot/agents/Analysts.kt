@@ -171,7 +171,8 @@ object MeridianAnalyst : Analyst {
             reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-off headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
         if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
             reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-on tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
-        if(contributions.isEmpty()) reasons += "Twelve Data did not return enough timestamp-aligned observations for the selected asset class."
+        if(contributions.size < 2 && nominalYield == null && realYield == null)
+            return AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data did not return enough timestamp-aligned observations for the selected asset class."))
         if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
         if(crossAssetBias!=null || nominalYield!=null || realYield!=null)
             return AnalystNote(name,Stance.SUPPORT,false,listOf("Available Twelve Data cross-asset context does not currently oppose this direction."))
