@@ -27,7 +27,36 @@ object ExecutionRepository {
         strategyId: String? = null
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
-        if (requestedMode == TradingModeStore.DEMO) return OrderResult(true, "demo", "Demo order simulated locally; live market data remains enabled and no exchange order was sent.", null)
+        if (requestedMode == TradingModeStore.DEMO) {
+            if (!BackendConfig.isConfigured) return OrderResult(false, "demo", "Demo backend is not configured; no simulated order was created.", null)
+            val token = AuthRepository.idToken()
+                ?: return OrderResult(false, "demo", "Sign in to create a server-recorded Demo order.", null)
+            val payload = JSONObject().apply {
+                put("requestedMode", "demo")
+                put("clientOrderId", clientOrderId)
+                put("symbol", intent.symbol)
+                put("exchange", "bitget")
+                put("side", intent.side.uppercase())
+                put("capitalUsd", intent.capitalUsd)
+                put("leverage", intent.leverage)
+                put("tpPercent", intent.tpPercent)
+                put("slPercent", intent.slPercent)
+                put("agentExecution", strategyId != null)
+                if (strategyId != null) put("strategyId", strategyId)
+                put("strategyApproval", "observed_not_required")
+                put("strategyValidation", "observational_only")
+                put("botName", botName)
+            }.toString()
+            return try {
+                val response = ApiClient.postJson("/api/orders", payload, token)
+                val body = JSONObject(response.body)
+                val accepted = response.code in 200..299 && body.optBoolean("ok", false)
+                val message = body.optString("message", body.optString("error", "Demo execution failed."))
+                OrderResult(accepted, "demo", message, body.optString("simulatedOrderId").takeIf { it.isNotBlank() && it != "null" }, body.optDouble("entryPrice").takeIf { it.isFinite() && it > 0.0 })
+            } catch (e: Exception) {
+                OrderResult(false, "demo", "Demo backend unavailable; no local-only fill was fabricated.", null)
+            }
+        }
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
     }

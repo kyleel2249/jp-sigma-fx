@@ -54,12 +54,13 @@ object MarketParsers {
             accepted = o.optBoolean("ok", false),
             mode = o.optString("mode", "unknown"),
             message = o.optString("message", o.optString("error", "")),
-            exchangeOrderId = if (o.isNull("exchangeOrderId")) null else o.optString("exchangeOrderId")
+            exchangeOrderId = if (o.isNull("exchangeOrderId")) null else o.optString("exchangeOrderId"),
+            entryPrice = if (o.isNull("entryPrice")) null else o.optDouble("entryPrice")
         )
     }
 }
 
-data class OrderResult(val accepted: Boolean, val mode: String, val message: String, val exchangeOrderId: String?)
+data class OrderResult(val accepted: Boolean, val mode: String, val message: String, val exchangeOrderId: String?, val entryPrice: Double? = null)
 
 data class BookEntry(val price: Double, val qty: Double)
 data class OrderBook(val bids: List<BookEntry>, val asks: List<BookEntry>) {

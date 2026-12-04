@@ -19,6 +19,7 @@ jobs:
     env:
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
       GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
+      GOLD_SCHEDULER_MODE: ${{ vars.GOLD_SCHEDULER_MODE || 'demo' }}
     steps:
       - name: Validate scheduler configuration
         id: config
@@ -41,6 +42,7 @@ jobs:
             -X POST "${BACKEND_BASE_URL%/}/api/strategy/gold-scan" \
             -H "x-gold-scheduler-token: ${GOLD_SCHEDULER_TOKEN}" \
             -H "content-type: application/json" \
+            -H "x-jp-execution-mode: ${GOLD_SCHEDULER_MODE}" \
             -d '{}')"
           printf '%s' "$response" | node -e '
             let s = "";

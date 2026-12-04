@@ -1,0 +1,35 @@
+CREATE TABLE IF NOT EXISTS demo_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_order_id TEXT NOT NULL UNIQUE,
+  uid TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'app',
+  agent_id TEXT,
+  strategy_id TEXT,
+  symbol TEXT NOT NULL,
+  exchange TEXT NOT NULL,
+  side TEXT NOT NULL CHECK(side IN ('LONG','SHORT')),
+  status TEXT NOT NULL CHECK(status IN ('open','closed','rejected')),
+  quantity REAL NOT NULL,
+  notional_usd REAL NOT NULL,
+  leverage INTEGER NOT NULL,
+  reference_price REAL NOT NULL,
+  entry_price REAL NOT NULL,
+  stop_loss REAL NOT NULL,
+  take_profit REAL NOT NULL,
+  mark_price REAL NOT NULL,
+  entry_fee_usd REAL NOT NULL DEFAULT 0,
+  exit_fee_usd REAL NOT NULL DEFAULT 0,
+  funding_usd REAL NOT NULL DEFAULT 0,
+  slippage_usd REAL NOT NULL DEFAULT 0,
+  gross_pnl_usd REAL NOT NULL DEFAULT 0,
+  net_pnl_usd REAL NOT NULL DEFAULT 0,
+  exit_price REAL,
+  exit_reason TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  closed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_demo_orders_uid_status ON demo_orders(uid,status);
+CREATE INDEX IF NOT EXISTS idx_demo_orders_symbol_status ON demo_orders(symbol,status);
+CREATE INDEX IF NOT EXISTS idx_demo_orders_created ON demo_orders(created_at);
