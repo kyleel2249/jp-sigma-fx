@@ -190,7 +190,7 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
 export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
   let parsed;
   try { parsed = new URL(value); } catch { return { ok: false, error: 'invalid_bitget_base_url' }; }
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'api.bitget.com') {
+  if (parsed.protocol !== 'https:' || !['api.bitget.com', 'capi.bitget.com'].includes(parsed.hostname)) {
     return { ok: false, error: 'untrusted_bitget_base_url' };
   }
   return { ok: true, base: parsed.origin };
