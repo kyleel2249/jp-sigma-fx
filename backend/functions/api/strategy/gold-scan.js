@@ -282,13 +282,16 @@ export async function onRequestPost({ request, env }) {
   if (!expected || expected.length < 32 || !safeEqual(supplied, expected)) return json({ ok: false, error: 'unauthorized_scheduler' }, 401);
   if (!dbReady(env)) return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
 
+  const requestedMode = String(request.headers.get('x-jp-execution-mode') || '').toLowerCase();
+  // Scheduler defaults to Demo via its workflow header. Live still requires existing server-side gates.
+  const executionEnv = requestedMode === 'demo' ? { ...env, TRADING_MODE:'demo' } : env;
   const base = 'https://api.bitget.com';
   const scanAt = Date.now();
   const results = [];
   // One at a time, so the second contract's exposure check sees the first contract's order.
   for (const agent of GOLD_AGENTS.filter((a) => a.contract)) {
     try {
-      results.push(await scanAgent(env, base, agent, scanAt));
+      results.push(await scanAgent(executionEnv, base, agent, scanAt));
     } catch (error) {
       const known = error?.message === 'market_data_unavailable' || error?.message === 'invalid_market_data';
       results.push({ agentId: agent.id, symbol: agent.symbol, error: known ? error.message : 'gold_scan_failed' });
@@ -297,6 +300,7 @@ export async function onRequestPost({ request, env }) {
   const ok = results.some((r) => !r.error);
   return json({
     ok, scannedAt: scanAt, results,
-    note: 'XAUUSD (XAUUSDT) and XAUTUSDT are scanned. Any live order requires all explicit server-side live, UID, sizing, risk, exchange and D1 ledger gates.',
+    mode: executionEnv.TRADING_MODE === 'demo' ? 'demo' : 'live-or-paper',
+    note: executionEnv.TRADING_MODE === 'demo' ? 'Gold scheduler executed in isolated Demo using live Bitget market data; no private exchange order endpoints were called.' : 'Live execution remains subject to explicit server-side Live, UID, sizing, risk, exchange and D1 ledger gates.',
   }, ok ? 200 : 502);
 }
