@@ -119,7 +119,7 @@ function pearsonCorrelation(xs,ys) {
 function dailyRows(payload) {
   const rows=Array.isArray(payload?.values)?payload.values:[];
   return rows.map(row=>({date:String(row.datetime||row.date||"").slice(0,10),close:Number(row.close)}))
-    .filter(row=>/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date)&&Number.isFinite(row.close)&&row.close>0)
+    .filter(row=>/^\d{4}-\d{2}-\d{2}$/.test(row.date)&&Number.isFinite(row.close)&&row.close>0)
     .sort((a,b)=>a.date.localeCompare(b.date));
 }
 function returnMap(rows) {
