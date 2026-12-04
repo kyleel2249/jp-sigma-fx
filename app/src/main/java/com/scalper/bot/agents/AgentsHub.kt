@@ -18,6 +18,9 @@ import com.scalper.bot.trading.InstitutionalCandleIntelligence
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.StrategyIndicatorLibrary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -39,6 +42,7 @@ class AgentsHub(
 
     @Volatile private var store: AgentStore? = null
     @Volatile private var journal: JournalArchive? = null
+    private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Full journal history. Imports whatever the recent list already holds, so earlier reports are kept too. */
     fun attachJournal(j: JournalArchive) {
@@ -174,16 +178,38 @@ class AgentsHub(
         changes.filter { it.to == StrategyStatus.DEMOTED }.forEach {
             book.get(it.id)?.let { e -> ledger.record(e.spec, symbol, regime, "DEMOTED", it.reason, null, System.currentTimeMillis()) }
         }
+        val reportId = positionId.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val report = TradeReporter.build(
-            UUID.randomUUID().toString(), closedAtMs, symbol, broker, side, entryPrice, exitPrice,
+            reportId, closedAtMs, symbol, broker, side, entryPrice, exitPrice,
             pnlPct, pnlUsd, exitReason, cycle, strategyId, book, executionMode
         )
         val entry = TradeContexts.take(executionMode, symbol, side, positionId)
+        val entryLabel = entry?.details?.firstOrNull { it.startsWith("session:") }?.substringAfter("session:")?.trim()?.uppercase()?.replace(" ", "_")
+        val entrySession = when (entryLabel) { "NEW_YORK", "NEWYORK" -> "NEW_YORK"; "LONDON" -> "LONDON"; "ASIA" -> "ASIA"; else -> report.entrySession }
         val withReview = report.copy(
+            entrySession = entrySession,
+            exitSession = SessionRuntime.current()?.name ?: "OUTSIDE_SESSION",
             notes = report.notes + (entry?.details ?: emptyList()) + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." },
             openedAtMs = entry?.openedAtMs ?: openedAtMs
         )
-        tradeReports.add(0, withReview)
+        val existingIndex = tradeReports.indexOfFirst { it.id == reportId }
+        if (existingIndex >= 0) tradeReports[existingIndex] = withReview else tradeReports.add(0, withReview)
+        if (entrySession in setOf("NEW_YORK", "LONDON", "ASIA")) {
+            lifecycleScope.launch {
+                try {
+                    val token = AuthRepository.idToken() ?: return@launch
+                    val trade = JSONObject().put("tradeId", reportId)
+                        .put("entrySession", entrySession)
+                        .put("entryTime", java.time.Instant.ofEpochMilli(withReview.openedAtMs.takeIf { it > 0L } ?: closedAtMs).toString())
+                        .put("exitSession", withReview.exitSession)
+                        .put("exitTime", java.time.Instant.ofEpochMilli(closedAtMs).toString())
+                        .put("strategyId", strategyId ?: JSONObject.NULL)
+                        .put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
+                        .put("holdoutFingerprint", withReview.holdoutFingerprint ?: JSONObject.NULL)
+                    ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", entrySession).put("trade", trade).toString(), token)
+                } catch (_: Exception) { /* local journal remains authoritative until backend reconnects */ }
+            }
+        }
         archive(listOf(withReview))
         while (tradeReports.size > 200) tradeReports.removeAt(tradeReports.size - 1)
         persist()

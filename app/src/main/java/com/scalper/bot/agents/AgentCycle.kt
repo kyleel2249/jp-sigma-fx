@@ -248,8 +248,9 @@ object AgentCycle {
         say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. Sealed $sealedN of ${s.size} candles (${(sealedN * 100 / s.size)}%) for the Breaker.")
 
         // Code: propose, after checking the ledger and the book so known-bad ideas are not tested twice.
-        val generated = generate(res).filter { SessionRuntime.allowedFamily(c.session, it.family) }
-        val reused = c.book.reusable().map { it.spec }
+        val sessionPrefix = "${c.session!!.name}:"
+        val generated = generate(res).filter { SessionRuntime.allowedFamily(c.session, it.family) }.map { it.copy(id = sessionPrefix + it.id) }
+        val reused = c.book.reusable().map { it.spec }.filter { it.id.startsWith(sessionPrefix) }
         var skipped = 0
         val fresh = (generated + reused).distinctBy { it.id }.filter { sp ->
             val bad = c.book.isDemoted(sp.id) || c.ledger.isKnownBad(sp, c.symbol, regime, c.nowMs) != null
@@ -265,7 +266,9 @@ object AgentCycle {
         failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs) }
         say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size} failures written to the ledger.")
 
-        // Critic: exact losing trades -> rewrite one rule. Uses the in-sample slice only.
+        // Independent Critic records competing explanations before any parameter change.
+        say(AgentRole.CRITIC, "Competing root-cause hypotheses: " + Critic.competingHypotheses().joinToString(" | ") { "${it.id}: ${it.title}" })
+        // Critic: bounded rewrite on design data only; sealed holdout remains untouched.
         val isEnd = (design.size * g.inSampleFraction).toInt()
         val parents = HashMap<String, String>()
         val changes = ArrayList<CriticChange>()

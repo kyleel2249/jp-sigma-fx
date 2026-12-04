@@ -14,7 +14,8 @@ data class SessionEvidence(
     val rangeRegime: Boolean = false, val vwapMeanReversion: Boolean = false,
     val liquidityRejection: Boolean = false, val cvdConfirmed: Boolean = false,
     val tapeAggressionConfirmed: Boolean = false, val spreadBps: Double? = null,
-    val expectedSlippageBps: Double? = null, val marketDataFresh: Boolean = false
+    val expectedSlippageBps: Double? = null, val marketDataFresh: Boolean = false,
+    val economicEventFeedAvailable: Boolean = false
 )
 data class SessionGate(val allowed: Boolean, val session: TradingSession?, val executionMode: String, val agents: List<String>, val reasons: List<String>, val evidence: SessionEvidence?)
 
@@ -68,6 +69,7 @@ object SessionRuntime {
         if(session==null) reasons+="outside_configured_trading_sessions"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
+        if(e?.economicEventFeedAvailable!=true) reasons+="economic_event_feed_unavailable"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         when(session) {
             TradingSession.NEW_YORK -> {
