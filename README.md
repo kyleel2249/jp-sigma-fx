@@ -33,7 +33,7 @@ The MT5-related feature branches are divergent and are not integrated into the c
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Entries follow the session rule (Asia, London, New York) when it is on. Signals use closed candles only.
-- **Live:** the department strategies are new and have no backtest or forward record, so they place real orders only if "Department strategies on Live" is switched on. While it is off, Live trades the department pairs through the existing agent and veto pipeline. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders rely on exchange-side TP/SL; the maximum hold time applies to Demo only.
+- **Live:** the department strategies are new and have no backtest or forward record, so they place real orders only if "Department strategies on Live" is switched on. While it is off, Live trades the department pairs through the existing agent and veto pipeline. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side TP only (see the entry stop-loss policy below); the maximum hold time applies to Demo only.
 - Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
 
@@ -57,6 +57,13 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
 
 ## Live execution and risk controls
+
+### Entry stop-loss policy
+
+- **No stop-loss is attached when a trade is placed** (backend `orders.js`, the app's direct-exchange fallback and Demo). Entries carry a take-profit only.
+- The planned structural stop (`slPercent`) is still computed and used **only** as a reference for position sizing and for the trailing engine's R-multiples. It is never sent to the exchange and never closes a Demo position.
+- The only stop ever placed is a **trailing profit stop**: the `IntelligentTrailingStop` engine arms it once the trade has moved in profit (break-even + fee buffer at 0.5R, ATR/structure trailing from 1R). It must sit strictly beyond the entry price, behind the mark, and can only tighten. `POST /api/positions/trailing-stop` enforces the same rules server-side.
+- **Risk note:** without an entry stop, a trade that goes against you is held until TP, the trailing stop (only after it was in profit), a manual close, or exchange liquidation. Demo simulates liquidation for every position and caps the loss at the posted margin. Keep leverage and per-trade capital sized for that.
 
 Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 

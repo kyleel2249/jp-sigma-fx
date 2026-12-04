@@ -5,6 +5,9 @@ import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/posit
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
 
+/** Entry orders carry no stop-loss; a stop is only placed later by the trailing engine once it locks in profit. */
+export const ENTRY_STOP_LOSS_POLICY = 'none_trailing_profit_lock_only';
+
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
 export function tradingMode(env, requestedMode) {
   if (requestedMode === 'demo') return 'demo';
@@ -141,8 +144,9 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
   }
   const isLong = order.side === 'LONG';
   const tpValue = roundToTick(price * (1 + (isLong ? 1 : -1) * (order.tpPercent / 100)), tick);
-  const slValue = roundToTick(price * (1 + (isLong ? -1 : 1) * (order.slPercent / 100)), tick);
-  const exitsOnCorrectSide = isLong ? (tpValue > price && slValue > 0 && slValue < price) : (tpValue > 0 && tpValue < price && slValue > price);
+  // No stop-loss is attached at entry (ENTRY_STOP_LOSS_POLICY). slPercent remains the planned structural risk used for
+  // sizing and for the trailing engine's R-multiples; the only stop ever placed is a profit-locking trailing stop.
+  const exitsOnCorrectSide = isLong ? tpValue > price : (tpValue > 0 && tpValue < price);
   if (!exitsOnCorrectSide) return { ok: false, status: 422, error: 'bybit_tp_sl_below_tick_resolution' };
 
   // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
@@ -165,7 +169,6 @@ export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) 
     orderType: 'Market',
     qty: qtyValue.toFixed(decimalsOf(step)),
     takeProfit: tpValue.toFixed(decimalsOf(tick)),
-    stopLoss: slValue.toFixed(decimalsOf(tick)),
     orderLinkId: order.clientOrderId, // exchange-side idempotency key
   });
   const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body });
@@ -187,7 +190,10 @@ export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
   return { ok: true, base: parsed.origin };
 }
 
-/** Places a USDT-margined Bitget v2 futures market order with exchange-side preset TP/SL. */
+/**
+ * Places a USDT-margined Bitget v2 futures market order with an exchange-side preset take-profit only.
+ * No entry stop-loss is sent: protection comes from the profit-locking trailing stop (POST /api/positions/trailing-stop).
+ */
 export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
     return { ok: false, status: 503, error: 'bitget_credentials_not_configured' };
@@ -232,7 +238,6 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     return { ok: false, status: 422, error: 'bitget_contract_price_rules_invalid' };
   }
   const takeProfit = (price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100)).toFixed(pricePlace);
-  const stopLoss = (price * (1 + (isLong ? -1 : 1) * order.slPercent / 100)).toFixed(pricePlace);
   const credentials = { apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE };
 
   // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
@@ -259,7 +264,6 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     force: 'GTC',
     clientOid: order.clientOrderId,
     presetStopSurplusPrice: takeProfit,
-    presetStopLossPrice: stopLoss,
   });
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
   const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });

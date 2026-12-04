@@ -831,9 +831,9 @@ object AutoTradeController {
                     // The order ledger tracks it and ExecutionRouter reconciles it against the exchange in the background;
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP/SL protection submitted; awaiting exchange reconciliation.", side, CycleDecision.TRADE)
+                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP submitted (no entry SL; trailing profit SL arms once in profit); awaiting exchange reconciliation.", side, CycleDecision.TRADE)
                     journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}"))
-                    log("[LIVE ORDER ACCEPTED] $summary. Exchange TP/SL is active; auto-trading continues scanning.")
+                    log("[LIVE ORDER ACCEPTED] $summary. Exchange TP is active; no entry SL, trailing profit SL arms once in profit; auto-trading continues scanning.")
                 }
             }
         }
@@ -1120,8 +1120,8 @@ object AutoTradeController {
                 log("[DEMO OPEN] ${agent.symbol} gold agent: $symbol $side @ $price")
             } else {
                 journalEntry(symbol, side, price, "${agent.symbol} gold agent, Live", null, details)
-                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol; exchange-side TP/SL submitted.", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP/SL is active.")
+                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol; exchange-side TP submitted (no entry SL).", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP is active; no entry SL, trailing profit SL arms once in profit.")
             }
         }
     }
@@ -1331,8 +1331,8 @@ object AutoTradeController {
                 persist()
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
-                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; exchange-side TP/SL protection submitted.", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP/SL is active.")
+                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; exchange-side TP submitted (no entry SL; trailing profit SL arms once in profit).", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Exchange TP is active; no entry SL, trailing profit SL arms once in profit.")
             }
         }
     }
@@ -1400,7 +1400,8 @@ object AutoTradeController {
         val pos = m.position
         val id = m.strategyId
         val pure = mode == TradingModeStore.DEMO && id != null && id.startsWith(PureStrategy.ID_PREFIX)
-        var realized = grossUsd
+        // A liquidation can never lose more than the posted margin.
+        var realized = if (liquidated) maxOf(grossUsd, -pos.allocatedCapitalUsd) else grossUsd
         if (pure) {
             val fees = PureStrategy.fees(pos.allocatedCapitalUsd, m.leverage)
             realized = PureStrategy.netPnl(grossUsd, pos.allocatedCapitalUsd, m.leverage)
@@ -1517,18 +1518,20 @@ object AutoTradeController {
         }
         val currentStop = trailing?.stopPrice ?: pos.stopLossPrice
         val hitTp = deltaPct >= m.tpPercent
-        val hitInitialSl = deltaPct <= -m.slPercent
-        val hitTrailingSl = if (pos.side == "SHORT") live >= currentStop else live <= currentStop
-        val hitSl = hitInitialSl || hitTrailingSl
-        val liquidated = m.strategyId?.startsWith(PureStrategy.ID_PREFIX) == true && PureStrategy.isLiquidated(deltaPct, m.leverage)
+        // No stop-loss at entry (EntryStopPolicy): the planned stop is only an R reference. The position can be stopped
+        // out solely by a profit-locking trailing stop, i.e. one already beyond the entry price.
+        val stopArmed = EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
+        val hitTrailingSl = stopArmed && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
+        val hitSl = hitTrailingSl
+        // Without an entry stop the exchange's liquidation is the hard floor, so Demo simulates it for every position.
+        val liquidated = PureStrategy.isLiquidated(deltaPct, m.leverage)
         val expired = m.expired(System.currentTimeMillis())
 
         if (hitTp || hitSl || liquidated || expired) {
             val reason = when {
                 liquidated -> "LIQUIDATED"
                 hitTp -> "TP HIT"
-                hitTrailingSl -> "TRAILING SL HIT"
-                hitInitialSl -> "CAPITAL GUARD SL"
+                hitTrailingSl -> "TRAILING PROFIT SL HIT"
                 else -> "TIME EXIT"
             }
             AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
