@@ -252,7 +252,45 @@ object DayBotRiskPolicy {
 
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
 object DayTradingSquad {
+    /**
+     * Runs the SMC confluence squad and the break-and-retest setup on the same closed 15m candles. Break-and-retest signals
+     * belong to Vector, obey Vector's score, stop and reward/risk policy, and compete with a confluence signal on score.
+     */
     fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision {
+        val confluence = evaluateConfluence(s, paused)
+        val retest = BreakRetestStrategy.evaluate(s, paused)
+        val raw = retest.signal ?: return if (confluence.signal == null && s.size >= DayTradingStrategy.MIN_BARS)
+            confluence.copy(note = confluence.note + "; break-retest: " + retest.note) else confluence
+        val vector = DayTradingBotPersona.VECTOR
+        val rr = raw.tpPercent / raw.slPercent
+        val blocked = when {
+            raw.score < vector.minScore -> "Break-retest score ${raw.score} is below bot threshold ${vector.minScore}"
+            raw.slPercent > vector.maxStopPct -> "Break-retest stop ${f(raw.slPercent)}% exceeds bot ceiling ${f(vector.maxStopPct)}%"
+            rr < vector.minRewardRisk -> "Break-retest reward/risk ${f(rr)}R is below bot floor ${f(vector.minRewardRisk)}R"
+            else -> null
+        }
+        if (blocked != null) {
+            val assessments = confluence.botAssessments.map {
+                if (it.botId == vector.botId && confluence.signal == null) DayBotAssessment(it.botId, it.displayName, "RISK_BLOCKED", blocked) else it
+            }
+            return confluence.copy(note = if (confluence.signal == null) confluence.note + "; " + blocked else confluence.note, botAssessments = assessments)
+        }
+        val qualified = raw.copy(
+            reasons = raw.reasons + "Bot: ${vector.displayName} — ${vector.strategy}; bot risk policy: stop ≤ ${f(vector.maxStopPct)}%, reward/risk ≥ ${f(vector.minRewardRisk)}R",
+            botId = vector.botId,
+            botName = vector.displayName
+        )
+        val other = confluence.signal
+        val pick = if (other == null || qualified.score >= other.score) qualified else other
+        val assessments = confluence.botAssessments.map {
+            if (it.botId == vector.botId && pick === qualified)
+                DayBotAssessment(it.botId, it.displayName, "QUALIFIED", "15m break-and-retest qualified at score ${qualified.score}; shared risk, exposure and execution gates still decide whether an order is sent")
+            else it
+        }
+        return DeptDecision(pick, "Day Trading squad: ${pick.botName} selected", confluence.personaVotes, assessments)
+    }
+
+    private fun evaluateConfluence(s: Series, paused: Set<String> = emptySet()): DeptDecision {
         val base = DayTradingStrategy.evaluate(s, paused)
         if (s.size < DayTradingStrategy.MIN_BARS) {
             return base.copy(botAssessments = DayTradingBotPersona.values().map {

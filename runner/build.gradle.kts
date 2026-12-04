@@ -22,6 +22,7 @@ sourceSets {
             "com/scalper/bot/engine/AlphaAgentEngine.kt",
             "com/scalper/bot/desk/intel/Auction.kt",
             "com/scalper/bot/trading/AuctionMarketStrategyEngine.kt",
+            "com/scalper/bot/trading/BreakRetestStrategy.kt",
             "com/scalper/bot/desk/intel/Context.kt",
             "com/scalper/bot/trading/DepartmentSignals.kt",
             "com/scalper/bot/trading/Departments.kt",
