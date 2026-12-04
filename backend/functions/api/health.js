@@ -16,16 +16,16 @@ function liveReadiness(env) {
   const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
   const allowlistConfigured = String(env.LIVE_TRADING_UIDS || '').split(',').some((uid) => uid.trim().length > 0);
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
-  const bybitCredentialsConfigured = Boolean(env.BYBIT_API_KEY && env.BYBIT_API_SECRET);
-  const bybitProductionEndpoint = env.BYBIT_BASE_URL === 'https://api.bybit.com';
-  const exchangeCredentialsConfigured = bitgetCredentialsConfigured || (bybitCredentialsConfigured && bybitProductionEndpoint);
+  const bitgetProductionEndpoint = !env.BITGET_BASE_URL || env.BITGET_BASE_URL === 'https://api.bitget.com';
+  // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
+  const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
   return {
     liveExecutionReady: liveMode && allowlistConfigured && exchangeCredentialsConfigured,
     liveMode,
+    liveExchange: 'bitget',
     allowlistConfigured,
     bitgetCredentialsConfigured,
-    bybitCredentialsConfigured,
-    bybitProductionEndpoint,
+    bitgetProductionEndpoint,
     exchangeCredentialsConfigured,
   };
 }
