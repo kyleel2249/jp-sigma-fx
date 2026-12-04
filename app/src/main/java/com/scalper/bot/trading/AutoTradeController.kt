@@ -781,7 +781,7 @@ object AutoTradeController {
             }
         }
         val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
-        if (mode != TradingModeStore.DEMO && !verdict.allowed)
+        if (mode != TradingModeStore.DEMO && !verdict.allowed) {
             pickedPair = null
             if (live) {
                 // Live keeps running after a policy veto; no daily-loss or loss-streak stop is configured.
