@@ -106,6 +106,8 @@ class SessionAndLearningTest {
         listOf("ETHUSDT", "DOGEUSDT", "ADAUSDT").forEach {
             assertFalse(SessionRuntime.allowedSymbol("day_vega", it))
         }
-        assertTrue(SessionRuntime.allowedSymbol("bot_vega", "ETHUSDT"))
+        assertTrue(SessionRuntime.allowedSymbol("bot_vega", "ETHUSDT", com.scalper.bot.agents.TradingSession.NEW_YORK))
+        assertFalse(SessionRuntime.allowedSymbol("Vega", "ETHUSDT", com.scalper.bot.agents.TradingSession.LONDON))
+        assertTrue(SessionRuntime.allowedSymbol("Vega", "ETHUSDT", com.scalper.bot.agents.TradingSession.NEW_YORK))
     }
 }
