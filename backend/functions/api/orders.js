@@ -331,7 +331,7 @@ export async function onRequestPost({ request, env }) {
   const v = validateOrder(body, validationLimits);
   if (!v.ok) {
     log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
-    return json({ ok: false, mode: tradingMode(env), error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
+    return json({ ok: false, mode, error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
   }
 
   const automated = body.agentExecution === true || Boolean(body.strategyId);
@@ -387,7 +387,7 @@ export async function onRequestPost({ request, env }) {
       }
       const simulation = await executeDemoOrder(env,v.order,price,{
         uid:auth.uid,source:automated?'app-agent':'app',agentId:body.agentId,
-        session:body.session,strategyApproval:body.strategyApproval,
+        session:body.session,strategyApproval:body.strategyApproval,strategyId:body.strategyId,
         strategyValidation:body.strategyValidation || 'observational_only',
       });
       if (!simulation.ok) return json({ok:false,mode,error:simulation.error,message:simulation.error},simulation.status||503,cors);
