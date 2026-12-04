@@ -46,6 +46,7 @@ test("missing API keys are explicit and do not fabricate crypto events", async (
   };
   try {
     const result=await fetchEventIntelligence({},new Date("2026-12-04T12:00:00Z"));
+    assert.equal(result.economicEvents.status,"ok");
     assert.equal(result.cryptoEvents.status,"not_configured");
     assert.equal(result.economicEvents.sources.finnhub,"not_configured");
     assert.deepEqual(result.cryptoEvents.events,[]);
