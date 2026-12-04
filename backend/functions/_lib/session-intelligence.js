@@ -1,4 +1,5 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
+import { fetchEventIntelligence } from "./event-intelligence.js";
 const AGENTS = {
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
@@ -216,7 +217,7 @@ const intelligenceCache = new Map();
 const INTELLIGENCE_CACHE_TTL_MS = 5 * 60_000;
 export async function marketIntelligence(env, now=new Date()) {
   const cacheKey = JSON.stringify([
-    env.TRADING_ECONOMICS_API_KEY || "", env.FINNHUB_API_KEY || "",
+    env.FINNHUB_API_KEY || "", env.COINMARKETCAL_API_KEY || "",
     env.TWELVE_DATA_API_KEY || "", env.FRED_API_KEY || "",
     env.CBOE_VIX_URL || "", env.CORRELATED_SYMBOLS || "",
     num(env.EVENT_BLOCK_MINUTES,30), iso(now).slice(0,13)
@@ -227,9 +228,10 @@ export async function marketIntelligence(env, now=new Date()) {
     const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
     return {...cached.value,asOf:now.toISOString(),highImpactEventBlocked:Boolean(blocked),cached:true};
   }
-  const [events,markets]=await Promise.all([economicEvents(env,now),correlatedMarkets(env)]);
+  const [eventBundle,markets]=await Promise.all([fetchEventIntelligence(env,now),correlatedMarkets(env)]);
+  const events=eventBundle.economicEvents;
   const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
-  const value={ok:true,asOf:now.toISOString(),economicEvents:events,correlatedMarkets:markets,highImpactEventBlocked:Boolean(blocked),dataQuality:{events:events.status,marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
+  const value={ok:true,asOf:now.toISOString(),economicEvents:events,cryptoEvents:eventBundle.cryptoEvents,financialNews:eventBundle.financialNews,providerHealth:eventBundle.providerHealth,correlatedMarkets:markets,highImpactEventBlocked:Boolean(blocked),dataQuality:{events:events.status,cryptoEvents:eventBundle.cryptoEvents.status,financialNews:eventBundle.financialNews.status,marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
   if (intelligenceCache.size >= 100) intelligenceCache.delete(intelligenceCache.keys().next().value);
   intelligenceCache.set(cacheKey,{cachedAt:Date.now(),value});
   return {...value,cached:false};
