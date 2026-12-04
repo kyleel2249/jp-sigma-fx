@@ -216,8 +216,25 @@ export async function correlatedMarkets(env) {
   }
   return {instruments:out,configuredProviders:{tradingEconomics:Boolean(env.TRADING_ECONOMICS_API_KEY),twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)},fetchedAt:new Date().toISOString(),note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD when at least eight matched observations exist. These are macro/cross-asset context, not tick-level order flow; missing data is never treated as neutral."};
 }
+// Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
+// economic-calendar and multi-symbol quote request. Secrets are used only as an
+// in-memory cache discriminator and are never returned or logged.
+const intelligenceCache = new Map();
+const INTELLIGENCE_CACHE_TTL_MS = 45_000;
 export async function marketIntelligence(env, now=new Date()) {
+  const cacheKey = JSON.stringify([
+    env.TRADING_ECONOMICS_API_KEY || "", env.FINNHUB_API_KEY || "",
+    env.TWELVE_DATA_API_KEY || "", env.FRED_API_KEY || "",
+    env.CBOE_VIX_URL || "", env.CORRELATED_SYMBOLS || "",
+    num(env.EVENT_BLOCK_MINUTES,30), iso(now).slice(0,13)
+  ]);
+  const cached = intelligenceCache.get(cacheKey);
+  if (cached && Date.now()-cached.cachedAt < INTELLIGENCE_CACHE_TTL_MS)
+    return {...cached.value,asOf:now.toISOString(),cached:true};
   const [events,markets]=await Promise.all([economicEvents(env,now),correlatedMarkets(env)]);
   const blocked=events.status==="ok" && events.events.some(e=>e.importance>=3 && e.time && Math.abs(new Date(e.time).getTime()-now.getTime())<=num(env.EVENT_BLOCK_MINUTES,30)*60000);
-  return {ok:true,asOf:now.toISOString(),economicEvents:events,correlatedMarkets:markets,highImpactEventBlocked:Boolean(blocked),dataQuality:{events:events.status,marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
+  const value={ok:true,asOf:now.toISOString(),economicEvents:events,correlatedMarkets:markets,highImpactEventBlocked:Boolean(blocked),dataQuality:{events:events.status,marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length}};
+  if (intelligenceCache.size >= 100) intelligenceCache.delete(intelligenceCache.keys().next().value);
+  intelligenceCache.set(cacheKey,{cachedAt:Date.now(),value});
+  return {...value,cached:false};
 }
