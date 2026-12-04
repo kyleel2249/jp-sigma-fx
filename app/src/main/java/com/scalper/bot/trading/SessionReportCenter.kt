@@ -14,7 +14,9 @@ import androidx.core.app.NotificationCompat
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.MainActivity
+import com.scalper.bot.history.ExportRange
 import com.scalper.bot.history.PdfTextWriter
+import com.scalper.bot.history.SessionReportNames
 import com.scalper.bot.history.SessionReport
 import com.scalper.bot.history.SessionWindow
 import com.scalper.bot.history.TradeHistory
@@ -28,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -56,6 +59,12 @@ object SessionReportCenter {
         private set
 
     fun file(name: String): File? = dir?.let { File(it, name) }?.takeIf { it.isFile }
+
+    /** Stored report names belonging to a period, newest first. */
+    fun reportsIn(range: ExportRange, zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): List<String> = reports.filter { name ->
+        val date = SessionReportNames.date(name)
+        if (date != null) range.containsDate(date, today) else range.contains(file(name)?.lastModified() ?: 0L, zone, today)
+    }
 
     fun title(name: String): String = name.removePrefix("jp-sigma-session-").removeSuffix(".pdf").replace('_', ' ')
 

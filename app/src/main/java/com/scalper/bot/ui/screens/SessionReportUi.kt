@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,8 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.scalper.bot.history.ExportRange
 import com.scalper.bot.trading.SessionReportCenter
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.TextPrimary
@@ -28,6 +31,7 @@ import com.scalper.bot.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /** Returns a function that asks where to save a stored report and copies it there. */
 @Composable
@@ -93,25 +97,57 @@ fun SessionReportPopup() {
     )
 }
 
-/** Earlier session reports, for downloading again at any time. */
+/** Stored session reports by period: download or share one, or any number as a ZIP. */
 @Composable
-fun SessionReportList() {
+fun SessionReportList(period: ExportRange? = null) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf("") }
+    var own by rememberSaveable { mutableStateOf(ExportRange.TODAY) }
+    val range = period ?: own
+    var selected by remember(range) { mutableStateOf(emptySet<String>()) }
+    var shown by remember(range) { mutableStateOf(10) }
     val save = rememberReportSaver { name, ok, message ->
         status = message
         if (ok) SessionReportCenter.dismiss(name)
     }
+    val saveZip = rememberSaver({ status = it }) { out, names -> writeZip(out, sessionReportParts(names)) }
+    val names = SessionReportCenter.reportsIn(range)
+    val batch = names.filter { selected.isEmpty() || it in selected }
+    val zipName = "jp-sigma-session-reports-${range.name.lowercase(Locale.US)}.zip"
+
     Column {
-        Text("Session reports (PDF)", color = TextPrimary, fontSize = 12.sp)
-        if (SessionReportCenter.reports.isEmpty()) Text("The first report appears when a session with activity ends.", color = TextSecondary, fontSize = 10.sp)
-        SessionReportCenter.reports.take(90).forEach { name ->
+        Text("Session reports (PDF)", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        if (period == null) PeriodChips(own) { own = it; status = "" }
+        if (names.isEmpty()) {
+            Text(
+                if (SessionReportCenter.reports.isEmpty()) "The first report appears when a session ends."
+                else "No session reports for ${range.label.lowercase(Locale.US)}.",
+                color = TextSecondary, fontSize = 10.sp
+            )
+        } else {
+            Row {
+                TextButton(onClick = { selected = if (selected.size == names.size) emptySet() else names.toSet() }) {
+                    Text(if (selected.size == names.size) "Clear" else "Select all", color = BullCyan, fontSize = 11.sp)
+                }
+                TextButton(onClick = { saveZip(zipName, ZIP_MIME, batch) }) {
+                    Text("ZIP (${if (selected.isEmpty()) "all ${names.size}" else "${batch.size} selected"})", color = BullCyan, fontSize = 11.sp)
+                }
+                TextButton(onClick = {
+                    val chosen = batch
+                    scope.launch { status = shareBuilt(context, zipName, ZIP_MIME, "Session reports") { writeZip(it, sessionReportParts(chosen)) } }
+                }) { Text("Share ZIP", color = BullCyan, fontSize = 11.sp) }
+            }
+        }
+        names.take(shown).forEach { name ->
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = name in selected, onCheckedChange = { on -> selected = if (on) selected + name else selected - name })
                 Text(SessionReportCenter.title(name), color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { save(name) }) { Text("Download", color = BullCyan, fontSize = 11.sp) }
+                TextButton(onClick = { save(name) }) { Text("Save", color = BullCyan, fontSize = 11.sp) }
                 TextButton(onClick = { status = shareReport(context, name) }) { Text("Share", color = BullCyan, fontSize = 11.sp) }
             }
         }
+        if (names.size > shown) TextButton(onClick = { shown += 10 }) { Text("Show more (${names.size - shown})", color = BullCyan, fontSize = 11.sp) }
         if (status.isNotBlank()) Text(status, color = TextSecondary, fontSize = 10.sp)
     }
 }

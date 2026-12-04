@@ -1,5 +1,8 @@
 package com.scalper.bot.ui.screens
 
+import java.time.ZoneId
+import com.scalper.bot.history.ExportRange
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +84,14 @@ fun AgentsScreen() {
     val rev = hub.revision                       // read so the lists below refresh after each cycle/trade
     val report = hub.lastReport
     val book = remember(rev) { hub.book.snapshot().sortedBy { it.status.ordinal } }
-    val ledger = remember(rev) { hub.ledger.entries().asReversed().take(40) }
+    var ledgerPeriod by rememberSaveable { mutableStateOf(ExportRange.TODAY) }
+    var reportPeriod by rememberSaveable { mutableStateOf(ExportRange.TODAY) }
+    val zone = ZoneId.systemDefault()
+    val ledgerAll = remember(rev) { hub.ledger.entries().asReversed() }
+    val ledgerInPeriod = ledgerAll.filter { ledgerPeriod.contains(it.atMs, zone) }
+    val ledger = ledgerInPeriod.take(40)
+    val journal = remember(rev) { hub.fullJournal().sortedByDescending { it.atMs } }
+    val reportsInPeriod = journal.filter { reportPeriod.contains(it.atMs, zone) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(BgBlack),
@@ -218,9 +228,11 @@ fun AgentsScreen() {
         }
 
         item {
-            Card("Hypothesis ledger (${hub.ledger.entries().size} failed ideas)") {
+            Card("Hypothesis ledger (${ledgerInPeriod.size} of ${ledgerAll.size} failed ideas)") {
+                PeriodChips(ledgerPeriod) { ledgerPeriod = it }
                 Text("Agents check this before proposing, so the same bad idea is not tested twice in the same symbol and regime.", color = TextSecondary, fontSize = 11.sp)
-                if (ledger.isEmpty()) Text("Empty.", color = TextSecondary, fontSize = 12.sp)
+                if (ledger.isEmpty()) Text("No failed ideas for ${ledgerPeriod.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 12.sp)
+                if (ledgerInPeriod.size > ledger.size) Text("Showing the newest ${ledger.size}. Use History and downloads for the rest.", color = TextSecondary, fontSize = 10.sp)
                 ledger.forEach { l ->
                     Text("${l.stage} • ${l.symbol} • ${l.regime} • ${fmtTime(l.atMs)}", color = BearRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text("${l.specId}: ${l.reason}", color = TextSecondary, fontSize = 11.sp)
@@ -231,9 +243,12 @@ fun AgentsScreen() {
         item { TradeHistoryCard() }
 
         item {
-            Card("Trade reports (${hub.tradeReports.size})") {
-                if (hub.tradeReports.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)
-                hub.tradeReports.take(30).forEach { r ->
+            Card("Trade reports (${reportsInPeriod.size} of ${journal.size})") {
+                PeriodChips(reportPeriod) { reportPeriod = it }
+                if (journal.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)
+                else if (reportsInPeriod.isEmpty()) Text("No trade reports for ${reportPeriod.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 12.sp)
+                else if (reportsInPeriod.size > 30) Text("Showing the newest 30. Use History and downloads for the rest.", color = TextSecondary, fontSize = 10.sp)
+                reportsInPeriod.take(30).forEach { r ->
                     val c = if (r.pnlUsd > 0) BullCyan else BearRed
                     Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.executionMode} • ${r.dataMode} • entry ${r.entrySession} → exit ${r.exitSession}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("PnL ${String.format(Locale.US, "%+.4f", r.pnlUsd)} USDT (${String.format(Locale.US, "%+.3f", r.pnlPct)}%) • ${r.strategyId ?: "no strategy"}", color = TextPrimary, fontSize = 11.sp)

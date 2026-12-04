@@ -1,5 +1,11 @@
 package com.scalper.bot.ui.screens
 
+import java.time.ZoneId
+import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.history.ExportRange
+import com.scalper.bot.history.ExportKind
+import com.scalper.bot.history.ExportFormat
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -121,6 +127,14 @@ private fun AgentCard(r: RankedAgent) {
 @Composable
 fun DeskScreen() {
     val v = DeskRuntime.view
+    var period by rememberSaveable { mutableStateOf(ExportRange.TODAY) }
+    var shown by rememberSaveable { mutableStateOf(25) }
+    var journalStatus by remember { mutableStateOf("") }
+    val saveJournal = rememberSaver({ journalStatus = it }) { out, request ->
+        TradeHistory.export(out, ExportKind.DESK, ExportFormat.valueOf(request[0]), ExportRange.valueOf(request[1]), appExportData())
+    }
+    val zone = ZoneId.systemDefault()
+    val journal = v.journal.filter { period.contains(it.atMs, zone) }
     LazyColumn(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Card {
@@ -180,13 +194,24 @@ fun DeskScreen() {
         item {
             Card {
                 Text("PAPER TRADE JOURNAL (newest first)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                if (v.journal.isEmpty()) Text("No closed paper trades yet.", color = TextSecondary, fontSize = 10.sp)
-                v.journal.take(25).forEach { o ->
+                PeriodChips(period) { period = it; shown = 25; journalStatus = "" }
+                if (journal.isEmpty()) Text("No closed paper trades for ${period.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 10.sp)
+                else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${journal.size} trades", color = TextSecondary, fontSize = 10.sp)
+                    ExportFormat.values().forEach { format ->
+                        DeskChip("Download ${format.extension.uppercase(Locale.US)}", BullCyan) {
+                            saveJournal(documentName(ExportKind.DESK, format, period), format.mime, listOf(format.name, period.name))
+                        }
+                    }
+                }
+                journal.take(shown).forEach { o ->
                     Text(
                         String.format(Locale.US, "%s  %s  %+.2f%%  %s  %s", clock(o.atMs), o.agentId, o.pct, o.exitReason, o.regime.name.lowercase()),
                         color = if (o.pct >= 0) BullCyan else BearRed, fontSize = 10.sp
                     )
                 }
+                if (journal.size > shown) DeskChip("Show more (${journal.size - shown})", BullCyan) { shown += 25 }
+                if (journalStatus.isNotBlank()) Text(journalStatus, color = TextSecondary, fontSize = 10.sp)
             }
         }
         item {

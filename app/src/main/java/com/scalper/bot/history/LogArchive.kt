@@ -23,12 +23,16 @@ class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.system
         File(dir, "log-$day.tsv").appendText("$atMs\t$clean\n")
     }
 
-    /** Day files, oldest first, optionally only from [since] onwards. */
-    private fun files(since: LocalDate? = null): List<File> = (dir.listFiles() ?: emptyArray())
+    /** Day files, oldest first, optionally limited to [since]..[until] inclusive. */
+    private fun dated(since: LocalDate? = null, until: LocalDate? = null): List<Pair<LocalDate, File>> = (dir.listFiles() ?: emptyArray())
         .mapNotNull { f -> name.matchEntire(f.name)?.let { LocalDate.parse(it.groupValues[1]) to f } }
-        .filter { since == null || !it.first.isBefore(since) }
+        .filter { (since == null || !it.first.isBefore(since)) && (until == null || !it.first.isAfter(until)) }
         .sortedBy { it.first }
-        .map { it.second }
+
+    private fun files(since: LocalDate? = null, until: LocalDate? = null): List<File> = dated(since, until).map { it.second }
+
+    /** Days that have stored lines, oldest first. */
+    fun dayList(since: LocalDate? = null, until: LocalDate? = null): List<LocalDate> = dated(since, until).map { it.first }
 
     private fun parse(line: String): LogLine? {
         val tab = line.indexOf('\t')
@@ -38,8 +42,8 @@ class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.system
     }
 
     /** Streams history oldest first without loading it all into memory. */
-    fun <T> read(since: LocalDate? = null, block: (Sequence<LogLine>) -> T): T =
-        block(files(since).asSequence().flatMap { f -> f.readLines().asSequence() }.mapNotNull(::parse))
+    fun <T> read(since: LocalDate? = null, until: LocalDate? = null, block: (Sequence<LogLine>) -> T): T =
+        block(files(since, until).asSequence().flatMap { f -> f.readLines().asSequence() }.mapNotNull(::parse))
 
     /** Up to [limit] most recent lines, newest first. Only the tail of each file is read. */
     fun recent(limit: Int, maxBytesPerFile: Int = 512 * 1024): List<LogLine> {
