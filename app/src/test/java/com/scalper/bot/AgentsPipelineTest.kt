@@ -55,9 +55,9 @@ class AgentsPipelineTest {
     @Test fun secondCycleDoesNotRetestKnownBadIdeas() {
         val s = walk(600, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
-        fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "Cipher", book, ledger, RiskGuard(today = { weekday }), false,
+        fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
             MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 5_000L,
-            session = TradingSession.LONDON, leadAgent = "day_vega",
+            session = TradingSession.LONDON,
             sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
         fun gateFailures() = ledger.entries().count { it.stage == "GATES" }
         val first = AgentCycle.run(s, ctx())

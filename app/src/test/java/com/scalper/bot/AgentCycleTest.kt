@@ -44,7 +44,7 @@ class AgentCycleTest {
     }
 
     private fun ctx(book: StrategyBook = StrategyBook(), ledger: HypothesisLedger = HypothesisLedger(), requireProven: Boolean = false) =
-        CycleContext("BTCUSDT", "Bybit", 10.0, 10, "Cipher", book, ledger, RiskGuard(today = { weekday }), requireProven,
+        CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), requireProven,
             MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 1_000_000L,
             session = TradingSession.LONDON,
             sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
