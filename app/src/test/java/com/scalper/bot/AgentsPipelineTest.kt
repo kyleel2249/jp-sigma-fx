@@ -56,9 +56,9 @@ class AgentsPipelineTest {
         val s = walk(400, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
         fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
-            MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 5_000L,
+            MarketContext(0.0001, 1.0, 0.6, 3, oracleMarketStatus = "ok"), "REAL", nowMs = 5_000L,
             session = TradingSession.LONDON,
-            sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
+            sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, marketIntelligenceAvailable = true))
         fun gateFailures() = ledger.entries().count { it.stage == "GATES" }
         val first = AgentCycle.run(s, ctx())
         val after1 = ledger.entries().size
