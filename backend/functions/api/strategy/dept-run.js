@@ -39,17 +39,23 @@ export async function notifyTelegram(env, text, fetchImpl = fetch) {
 }
 
 /** The break-even stop the server may place once a position has moved far enough, or null. */
-export function guardStop(position, armPct) {
-  if (!(position?.entryPrice > 0) || !(position.markPrice > 0) || !(armPct > 0.15)) return null;
+export function guardStop(position, armPct, trailPct = 0.25) {
+  if (!(position?.entryPrice > 0) || !(position.markPrice > 0) ||
+      !(armPct > 0.15) || !(trailPct > 0 && trailPct < 2)) return null;
   const dir = position.side === 'LONG' ? 1 : -1;
-  if (dir * (position.markPrice / position.entryPrice - 1) * 100 < armPct) return null;
-  const stop = position.entryPrice * (1 + dir * 0.0012);
+  const movePct = dir * (position.markPrice / position.entryPrice - 1) * 100;
+  if (movePct < armPct) return null;
+  // Trail from the current favorable extreme. The shared TPSL validator makes this ratchet-only:
+  // a pullback can never lower an existing stop, and the stop must lock profit after costs.
+  const stop = position.markPrice * (1 - dir * trailPct / 100);
   return trailingStopAllowed(position.side, stop, position) ? stop : null;
 }
 
 /** Server-side position guardian: only ever adds or tightens a profit-locking stop. Never opens or closes a position. */
 export async function runGuard(env, fetchImpl = fetch) {
-  if (env.DEPT_GUARD_ENABLED !== 'true') return { enabled: false, moved: [] };
+  if (env.DEPT_GUARD_ENABLED !== 'true' || env.TRADING_MODE !== 'live' || env.LIVE_TRADING_ENABLED !== 'true') {
+    return { enabled: false, moved: [] };
+  }
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return { enabled: true, error: 'bitget_credentials_not_configured', moved: [] };
   const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
   if (!endpoint.ok) return { enabled: true, error: endpoint.error, moved: [] };
@@ -61,21 +67,23 @@ export async function runGuard(env, fetchImpl = fetch) {
   if (!listResponse.ok || !positions) return { enabled: true, error: 'bitget_positions_unavailable', moved: [] };
   const moved = [];
   for (const p of positions) {
-    const stop = guardStop(p, Number(env.DEPT_GUARD_ARM_PCT || 0.4));
+    const stop = guardStop(p, Number(env.DEPT_GUARD_ARM_PCT || 0.4), Number(env.DEPT_GUARD_TRAIL_PCT || 0.25));
     if (stop === null) continue;
     const contract = await fetchImpl(`${endpoint.base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${p.symbol}`);
     const places = Number((await contract.json().catch(() => null))?.data?.[0]?.pricePlace);
     if (!Number.isInteger(places) || places < 0 || places > 12) continue;
+    const roundedStop = Number(stop.toFixed(places));
+    if (!trailingStopAllowed(p.side, roundedStop, p)) continue;
     const path = '/api/v2/mix/order/place-tpsl-order';
     const body = JSON.stringify({
       productType: 'USDT-FUTURES', symbol: p.symbol, marginCoin: 'USDT', planType: 'pos_loss',
-      holdSide: p.side.toLowerCase(), triggerPrice: stop.toFixed(places), triggerType: 'mark_price', executePrice: '0',
+      holdSide: p.side.toLowerCase(), triggerPrice: roundedStop.toFixed(places), triggerType: 'mark_price', executePrice: '0',
       clientOid: `guard_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`,
     });
     const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
     const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
     const ok = response.ok && (await response.json().catch(() => null))?.code === '00000';
-    if (ok) moved.push({ symbol: p.symbol, side: p.side, stop: stop.toFixed(places) });
+    if (ok) moved.push({ symbol: p.symbol, side: p.side, stop: roundedStop.toFixed(places) });
   }
   return { enabled: true, moved };
 }
