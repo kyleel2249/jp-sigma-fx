@@ -18,7 +18,8 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   const allowlist = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
   const allowlistConfigured = allowlist.length > 0 && !allowlist.includes('*');
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
-  const bitgetProductionEndpoint = !env.BITGET_BASE_URL || env.BITGET_BASE_URL === 'https://api.bitget.com';
+  const configuredBitgetBase = env.BITGET_BASE_URL || 'https://api.bitget.com';
+  const bitgetProductionEndpoint = ['https://api.bitget.com', 'https://capi.bitget.com'].includes(configuredBitgetBase);
   // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
   const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
   let bitgetApiAuthenticated = false;
@@ -36,7 +37,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
         method: 'GET',
         requestPath,
       });
-      const response = await fetchImpl(`https://api.bitget.com${requestPath}`, { headers });
+      const response = await fetchImpl(`${configuredBitgetBase}${requestPath}`, { headers });
       const responseText = await response.text();
       let payload = null;
       try { payload = JSON.parse(responseText); } catch { /* non-JSON gateway response */ }
