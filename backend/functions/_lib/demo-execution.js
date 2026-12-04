@@ -96,3 +96,24 @@ export async function markDemoPositions(env, symbol, markPrice, now = Date.now()
   }
   return { ok:true,marked:results.length,closed:updated };
 }
+
+/** Scheduled account-wide mark pass so app-originated Demo positions share the same simulated portfolio journal. */
+export async function markAllDemoPositions(env, base = 'https://api.bitget.com', now = Date.now(), fetchImpl = fetch) {
+  const db = env?.LEDGER_DB;
+  if (!db?.prepare) return {ok:false,error:'demo_database_unavailable',marked:0,closed:0};
+  const {results=[]} = await db.prepare("SELECT DISTINCT symbol FROM demo_orders WHERE status='open'").all();
+  let marked=0,closed=0,failed=0;
+  for (const row of results) {
+    const symbol=String(row.symbol||'');
+    if (!/^[A-Z0-9]{3,20}$/.test(symbol)) continue;
+    try {
+      const response=await fetchImpl(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(symbol)}`);
+      const payload=await response.json().catch(()=>null);
+      const price=Number((Array.isArray(payload?.data)?payload.data[0]:payload?.data)?.lastPr);
+      if (!response.ok || payload?.code!=='00000' || !(price>0)) { failed++; continue; }
+      const result=await markDemoPositions(env,symbol,price,now);
+      marked+=result.marked||0; closed+=result.closed||0;
+    } catch { failed++; }
+  }
+  return {ok:failed===0,marked,closed,failed};
+}
