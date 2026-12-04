@@ -3,7 +3,7 @@ import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
 import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
-import { evaluateSessionSetup, marketIntelligence } from '../_lib/session-intelligence.js';
+import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
 
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
 export function tradingMode(env, requestedMode) {
@@ -303,6 +303,7 @@ export async function onRequestPost({ request, env }) {
   if (automated) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
+    if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
     if (!['NEW_YORK','LONDON','ASIA'].includes(session) || !body.strategyId || !body.strategyVersion ||
         !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || !approvalLabelValid) {

@@ -12,6 +12,22 @@ export const SESSION_POLICIES = {
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
+function localMinutes(date, timeZone) {
+  const parts=new Intl.DateTimeFormat("en-US",{timeZone,hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(date);
+  const hour=Number(parts.find(p=>p.type==="hour")?.value), minute=Number(parts.find(p=>p.type==="minute")?.value);
+  return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:null;
+}
+function activeWindow(date, timeZone, startHour, endHour) {
+  const minutes=localMinutes(date,timeZone);
+  return minutes!==null && minutes>=startHour*60 && minutes<endHour*60;
+}
+/** Server-authoritative session resolution; priority mirrors Android SessionRuntime. */
+export function currentTradingSession(now=new Date()) {
+  if(activeWindow(now,"America/New_York",8,17)) return "NEW_YORK";
+  if(activeWindow(now,"Europe/London",8,17)) return "LONDON";
+  if(activeWindow(now,"Asia/Tokyo",9,17)) return "ASIA";
+  return null;
+}
 export function sessionPolicy(session) { return SESSION_POLICIES[String(session||"").toUpperCase()] || null; }
 // Six evidence families. Individual indicators are evidence details, never independent votes.
 export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow","execution_conditions","risk_market_regime"];

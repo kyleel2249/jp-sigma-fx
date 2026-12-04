@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets} from "../functions/_lib/session-intelligence.js";
+import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
@@ -110,4 +110,11 @@ test("stale Finnhub FX candles are not promoted as current correlated data",asyn
    const result=await correlatedMarkets({FINNHUB_API_KEY:"test-key"});
    assert.equal(result.instruments.find(x=>x.symbol==="EUR/USD").status,"stale");
  } finally { globalThis.fetch=original; }
+});
+
+test("server session clock uses exchange-local windows and deterministic priority",()=>{
+ assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),"ASIA");
+ assert.equal(currentTradingSession(new Date("2026-12-04T09:00:00Z")),"LONDON");
+ assert.equal(currentTradingSession(new Date("2026-12-04T14:00:00Z")),"NEW_YORK");
+ assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null);
 });
