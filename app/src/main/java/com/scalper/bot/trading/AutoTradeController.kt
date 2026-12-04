@@ -538,25 +538,32 @@ object AutoTradeController {
         }
         val ranked = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
         val briefed = briefedFirst(ranked)
-        val pickedCandidate = briefed.firstOrNull()
-        val picked = pickedCandidate?.let { candidate ->
-            MarketRepository.lastPrice(candidate.symbol, candidate.broker)?.let { price ->
-                candidate.copy(price = price)
-            }
+        // Do not let one stale top-ranked quote starve every other candidate.
+        // Pick the highest-ranked candidate that still has a fresh executable price.
+        val picked = briefed.firstNotNullOfOrNull { candidate ->
+            MarketRepository.lastPrice(candidate.symbol, candidate.broker)
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { price -> candidate.copy(price = price) }
         }
         if (PerpetualUniverseScanner.status.warning != null) {
             log("[SCANNER] ${PerpetualUniverseScanner.status.warning}")
         }
         log("[SCANNER] universe=${PerpetualUniverseScanner.status.instruments}, tickers=${PerpetualUniverseScanner.status.tickers}, eligible=${PerpetualUniverseScanner.status.eligible}, source=${PerpetualUniverseScanner.status.source}")
         if (picked == null) {
-            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = "No candidate cleared spread, signal and confidence filters with a fresh executable price; no order attempted.")
-            log("[SCAN] No candidate cleared the profit-first opportunity filters with a fresh broker price; re-scanning...")
+            val spreadRejected = scanned.count { !it.spreadScoreOk }
+            val noSignal = scanned.count { it.signal == TradeSignalType.NONE }
+            val lowConfidence = scanned.count { it.confidence < ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE }
+            val noExecutablePrice = briefed.size
+            val detail = "No executable candidate. universe=${scanned.size}, ranked=${ranked.size}, briefed=${briefed.size}, spreadRejected=$spreadRejected, noSignal=$noSignal, lowConfidence=$lowConfidence, missingFreshPrice=$noExecutablePrice."
+            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = detail)
+            log("[SCAN] $detail Re-scanning on the next tick.")
             return
         }
         AgentActivityBus.operation(picked.symbol, "CANDIDATE", "Selected ${picked.symbol} on ${picked.broker} at ${picked.price}; confidence ${picked.confidence}.")
         // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
         val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName, interval = "15m")
         if (cycle == null) {
+            AgentActivityBus.operation(picked.symbol, "DATA BLOCK", "No fresh broker 15m candles; this candidate was skipped and no order was attempted.")
             log("[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Demo requires live market data.")
             return
         }
