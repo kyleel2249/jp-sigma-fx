@@ -15,7 +15,7 @@ export function validatePartialClose(body) {
   if (String(body?.exchange || '').toLowerCase() !== 'bitget') return null;
   if (!/^[A-Z0-9]{3,20}$/.test(symbol) || !['LONG', 'SHORT'].includes(side)) return null;
   if (!/^\d+(\.\d+)?$/.test(size) || !(Number(size) > 0) || !/^[A-Za-z0-9_-]{8,50}$/.test(clientOrderId)) return null;
-  return { symbol, side, size, clientOrderId };
+  return { symbol, side, size, clientOrderId, full: body?.full === true };
 }
 
 /** Sends one reduce-only market close. Hedge mode first, then one-way mode when the account rejects the hedge form. */
@@ -28,8 +28,9 @@ export async function closeBitgetPart(order, env, fetchImpl = fetch) {
   const positions = normalizeBitgetPositions(await read.json().catch(() => null));
   if (!read.ok || !positions) return { ok: false, status: 502, error: 'bitget_positions_unavailable' };
   const open = positions.find((p) => p.symbol === order.symbol && p.side === order.side);
-  // A partial close must leave part of the position open.
-  if (!open || !(Number(open.size) > Number(order.size))) return { ok: false, status: 409, error: 'position_not_found_or_too_small' };
+  // A partial close must leave part of the position open; a full close (exit or unprotected position) may take it all.
+  const enough = open && (order.full ? Number(open.size) >= Number(order.size) : Number(open.size) > Number(order.size));
+  if (!enough) return { ok: false, status: 409, error: 'position_not_found_or_too_small' };
   const long = order.side === 'LONG';
   const base = {
     productType: 'USDT-FUTURES', symbol: order.symbol, marginMode: 'crossed', marginCoin: 'USDT',

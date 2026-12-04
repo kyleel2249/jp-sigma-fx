@@ -7,7 +7,7 @@ data class BacktestConfig(
     val feePctPerSide: Double = 0.06,   // taker-like fee
     val slippagePct: Double = 0.02,
     val warmupBars: Int = 60,
-    /** Account leverage used only to simulate exchange liquidation, the hard floor now that entries carry no stop-loss. */
+    /** Account leverage used only to simulate exchange liquidation, the hard floor beyond the structural stop. */
     val leverage: Int = ProfitLockExit.DEFAULT_LEVERAGE
 )
 
@@ -56,7 +56,7 @@ object Backtester {
     /**
      * Next-bar-open entries (no look-ahead), one position at a time, costs on both sides.
      *
-     * Exit model mirrors live/Demo execution ([com.scalper.bot.trading.EntryStopPolicy]): NO stop-loss at entry.
+     * Exit model mirrors live/Demo execution ([com.scalper.bot.trading.EntryStopPolicy]): structural stop-loss at entry, profit-only trailing.
      * spec.slPct is only the R reference. A profit-lock stop arms at break-even + fee buffer once the close has reached
      * 0.5R, trails by max(1.5 ATR, 0.15%) from 1R, and only tightens. Adverse exits are otherwise only TIME or a
      * simulated liquidation at 100/leverage %. Within a bar, the armed stop and liquidation are checked before the
@@ -84,7 +84,7 @@ object Backtester {
                 bars++
                 val hit = trade.check(s.o[j], s.h[j], s.l[j])
                 if (hit != null) { exit = hit.price; reason = hit.reason; break }
-                if (bars >= spec.maxBars) { exit = s.c[j]; reason = ProfitLockExit.REASON_TIME; break }
+                if (bars >= spec.maxBars && sig * (s.c[j] / entry - 1.0) * 100.0 > com.scalper.bot.trading.TakeProfitLadder.ROUND_TRIP_PCT) { exit = s.c[j]; reason = ProfitLockExit.REASON_TIME; break }
                 trade.advance(s.c[j], atr[j])
                 j++
             }

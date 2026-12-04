@@ -153,7 +153,9 @@ fun DeptDashboard() {
             var maker by remember { mutableStateOf(TradingSettings.makerFirst) }
             var partials by remember { mutableStateOf(TradingSettings.livePartials) }
             Action(if (maker) "Maker-first entries: ON (direct route)" else "Maker-first entries: OFF") { maker = !maker; TradingSettings.makerFirst = maker }
-            Action(if (partials) "Live partial exit at 1R: ON" else "Live partial exit at 1R: OFF") { partials = !partials; TradingSettings.livePartials = partials }
+            Action(if (partials) "Take-profit ladder: ON" else "Take-profit ladder: OFF") { partials = !partials; TradingSettings.livePartials = partials }
+            var tpLevels by remember { mutableStateOf(TradingSettings.takeProfitLevels) }
+            Action("Take-profit levels: TP1 to TP$tpLevels") { tpLevels = if (tpLevels >= com.scalper.bot.trading.TakeProfitLadder.MAX_LEVELS) 2 else tpLevels + 1; TradingSettings.takeProfitLevels = tpLevels }
 
             Heading("TELEGRAM ALERTS AND REMOTE STOP")
             var botToken by remember { mutableStateOf("") }

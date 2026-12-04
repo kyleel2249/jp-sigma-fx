@@ -4,6 +4,7 @@ import com.scalper.bot.strategy.BacktestConfig
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.ProfitLockExit
+import com.scalper.bot.trading.TakeProfitLadder
 
 /** One open forward paper trade of one desk agent. Closed by later candles only; nothing here touches an exchange. */
 data class ShadowPosition(
@@ -11,7 +12,7 @@ data class ShadowPosition(
     val symbol: String,
     val side: Int,
     val entry: Double,
-    /** Planned structural stop: the R reference only. It is never used as an exit (no stop-loss at entry). */
+    /** Structural stop-loss price. */
     val sl: Double,
     val tp: Double,
     val maxBars: Int,
@@ -35,7 +36,7 @@ data class ShadowPosition(
 /**
  * Forward paper trading on live candles. Agents that passed the lab (PROBATION and ACTIVE) trade a simulated book with the same
  * conventions and costs as the backtester, so they earn verified Demo results without any order reaching an exchange.
- * Entry is at the open of the candle after the signal candle. Exits follow live execution ([ProfitLockExit]): no stop-loss
+ * Entry is at the open of the candle after the signal candle. Exits follow live execution ([ProfitLockExit]): structural stop-loss
  * at entry; a trade ends on its profit-lock trailing stop, target, holding limit or a simulated liquidation. Pure Kotlin; single-threaded use by the desk loop.
  */
 class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
@@ -67,7 +68,7 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                 lastT = t
                 val hit = trade.check(closed.o[j], closed.h[j], closed.l[j])
                 if (hit != null) { exit = hit.price; reason = hit.reason; exitT = t; break }
-                if (held >= pos.maxBars) { exit = closed.c[j]; reason = ProfitLockExit.REASON_TIME; exitT = t; break }
+                if (held >= pos.maxBars && pos.side * (closed.c[j] / pos.entry - 1.0) * 100.0 > TakeProfitLadder.ROUND_TRIP_PCT) { exit = closed.c[j]; reason = ProfitLockExit.REASON_TIME; exitT = t; break }
                 trade.advance(closed.c[j], atr[j])
             }
             val k = key(pos.agentId, pos.symbol)

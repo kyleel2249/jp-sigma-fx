@@ -10,10 +10,13 @@ class ProfitLockExitTest {
     private fun long() = ProfitLockExit.Trade(1, 100.0, 1.0, 102.0, 20)
     private fun short() = ProfitLockExit.Trade(-1, 100.0, 1.0, 98.0, 20)
 
-    @Test fun noStopExistsAtEntry() {
+    @Test fun structuralStopIsActiveFromEntry() {
         val t = long()
         assertFalse(t.armed)
-        assertNull("a 4% dip is not an exit without an entry stop", t.check(100.0, 100.0, 96.0))
+        assertNull(t.check(100.0, 100.2, 99.5))
+        val hit = t.check(100.0, 100.0, 96.0)!!
+        assertEquals(ProfitLockExit.REASON_STOP, hit.reason)
+        assertEquals(99.0, hit.price, 1e-9)
     }
 
     @Test fun losingClosesNeverArmAStop() {
@@ -50,7 +53,8 @@ class ProfitLockExitTest {
     }
 
     @Test fun liquidationIsTheHardFloorAndBeatsTargetInTheSameBar() {
-        val t = long()
+        // A structural stop beyond the liquidation price can never trigger first.
+        val t = ProfitLockExit.Trade(1, 100.0, 8.0, 102.0, 20)
         val hit = t.check(100.0, 103.0, 94.0)!!
         assertEquals(ProfitLockExit.REASON_LIQ, hit.reason)
         assertEquals(95.0, hit.price, 1e-9)

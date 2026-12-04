@@ -21,7 +21,9 @@ data class OrderIntent(
     val capitalUsd: Double,
     val leverage: Int,
     val tpPercent: Double,
-    val slPercent: Double
+    val slPercent: Double,
+    /** A closed 15m candle beyond this price invalidates the setup and ends the trade. */
+    val invalidationPrice: Double? = null
 )
 
 data class RiskVerdict(val allowed: Boolean, val reasons: List<String>)

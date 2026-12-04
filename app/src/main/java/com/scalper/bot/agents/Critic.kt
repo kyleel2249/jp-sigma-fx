@@ -36,7 +36,7 @@ data class CriticChange(
 
 /**
  * Critic: strategy research, failure diagnosis and independent validation.
- * Backtests use the live exit model (no entry stop-loss; profit-lock trailing stop, TP, TIME or liquidation only).
+ * Backtests use the live exit model (structural stop-loss, profit-lock trailing stop, TP, TIME in profit or liquidation).
  * Finds the exact losing trades on DESIGN data (in-sample slice only, so out-of-sample and sealed data stay clean),
  * then rewrites exactly ONE entry rule if that measurably avoids losers without giving up profit or safety.
  */
@@ -50,7 +50,7 @@ object Critic {
         CriticHypothesis("H2","Wrong market regime","Re-segment trend, range and volatility regimes without tuning indicators."),
         CriticHypothesis("H3","Countertrend or poor 15m timing","Compare aligned and counter-bias entries with identical costs."),
         CriticHypothesis("H4","Weak CVD/tape confirmation","Ablate CVD and tape aggression independently and jointly."),
-        CriticHypothesis("H5","Execution friction / exit management","Replay spread and slippage; with no entry stop-loss, check how often the trade never reached the 0.5R trailing-arm point and ended on TIME or liquidation.")
+        CriticHypothesis("H5","Execution friction / exit management","Replay spread and slippage; with the structural stop, check how often the trade never reached the 0.5R trailing-arm point and ended on TIME or liquidation.")
     )
     data class Slot(val long: Boolean, val index: Int)
 

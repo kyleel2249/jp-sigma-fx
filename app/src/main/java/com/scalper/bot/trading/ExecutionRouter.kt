@@ -150,6 +150,11 @@ object ExecutionRouter {
 
     private fun fail(message: String) = OrderResult(false, "none", message, null)
 
+    /** How long the exchange is given to show the preset stop before it is placed separately. */
+    private const val STOP_CONFIRM_MS = 8_000L
+    private const val PROTECTION_GRACE_MS = 45_000L
+    private const val MAX_STOP_FAILURES = 3
+
     private fun note(route: String, detail: String) {
         lastRoute = route; lastDetail = detail.take(160); lastAt = System.currentTimeMillis()
         publish()
@@ -169,15 +174,16 @@ object ExecutionRouter {
             openPositions = live.size, openNotionalUsd = live.sumOf { it.notionalUsd },
             symbolNotionalUsd = if (intent == null) 0.0 else live.filter { it.symbol == intent.symbol }.sumOf { it.notionalUsd },
             dataAgeMs = 0L, backendUsable = backendUsable, directReady = directReady,
-            unresolvedOrders = OrderLedger.unresolved().size, unprotectedPositions = live.count { !it.protectionVerified },
+            unresolvedOrders = OrderLedger.unresolved().size, // A fresh fill is given time to be confirmed by the exchange before it counts against the account.
+            unprotectedPositions = live.count { !it.protectionVerified && now - it.createdAt > PROTECTION_GRACE_MS },
             reconcileAgeMs = lastReconcileAt?.let { now - it }, hasLivePositions = live.isNotEmpty(),
             consecutiveOrderFailures = orderFailures
         )
     }
 
-    private fun resolve(entry: LedgerEntry, state: OrderState, route: String, id: String?, note: String, price: Double?, protectedNow: Boolean = false) {
+    private fun resolve(entry: LedgerEntry, state: OrderState, route: String, id: String?, note: String, price: Double?) {
         OrderLedger.update(entry.clientOrderId) {
-            it.copy(state = state, route = route, exchangeOrderId = id ?: it.exchangeOrderId, entryPrice = price ?: it.entryPrice, note = note.take(200), protectionVerified = protectedNow)
+            it.copy(state = state, route = route, exchangeOrderId = id ?: it.exchangeOrderId, entryPrice = price ?: it.entryPrice, note = note.take(200), protectionVerified = false)
         }
         if (entry.state != state) {
             val stage = when (state) {
@@ -243,7 +249,7 @@ object ExecutionRouter {
             strategyVersion = approvedReport?.strategyVersion ?: goldApproval?.strategyVersion ?: strategyId,
             holdoutFingerprint = approvedReport?.holdoutFingerprint ?: goldApproval?.holdoutFingerprint
         )) {
-            is BeginResult.Allowed -> begin.entry
+            is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) { it.copy(invalidationPrice = intent.invalidationPrice) } ?: begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
         }
 
@@ -331,7 +337,7 @@ object ExecutionRouter {
     private suspend fun finishBackend(entry: LedgerEntry, a: BackendAttempt.Done, price: Double, ex: String): OrderResult {
         if (a.result.accepted) {
             orderFailures = 0
-            resolve(entry, OrderState.CONFIRMED, "backend", a.result.exchangeOrderId, a.result.message, price, protectedNow = true)
+            resolve(entry, OrderState.CONFIRMED, "backend", a.result.exchangeOrderId, a.result.message, price)
             persistLifecycle(entry, closed = false)
             note("backend", "${VaultFormat.displayName(ex)} ${entry.symbol} ${entry.side} accepted via backend")
         } else {
@@ -370,7 +376,7 @@ object ExecutionRouter {
         return when (out.status) {
             DirectStatus.ACCEPTED -> {
                 orderFailures = 0
-                resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price, protectedNow = true)
+                resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price)
                 note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($backendNote)")
                 scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                 OrderResult(true, "live", "$venue order accepted through the direct route because the backend was unavailable.", out.exchangeOrderId)
@@ -485,7 +491,7 @@ object ExecutionRouter {
                         if (s.contains("cancel") || s.contains("reject") || s == "deactivated") {
                             resolve(e, OrderState.REJECTED, e.route, lookup.exchangeOrderId, "Exchange reports $s", null)
                         } else {
-                            resolve(e, OrderState.CONFIRMED, e.route, lookup.exchangeOrderId, "Confirmed by reconciliation (${lookup.status})", lookup.avgPrice, protectedNow = true)
+                            resolve(e, OrderState.CONFIRMED, e.route, lookup.exchangeOrderId, "Confirmed by reconciliation (${lookup.status})", lookup.avgPrice)
                         }
                     }
                     OrderLookup.NotFound ->
@@ -497,22 +503,9 @@ object ExecutionRouter {
             val positions = fetchPositions(ex, isDirect, creds, token)
             if (positions == null) { allOk = false; continue }
             for (e in list.mapNotNull { OrderLedger.get(it.clientOrderId) }.filter { it.state == OrderState.CONFIRMED }) {
-                val p = positions.firstOrNull { it.symbol == e.symbol }
+                val p = positions.firstOrNull { it.symbol == e.symbol && it.side == e.side }
                 if (p != null) {
-                    // Give a fresh fill a moment before judging its protection.
-                    val settled = now - e.createdAt > 20_000L
-                    OrderLedger.update(e.clientOrderId) {
-                        it.copy(
-                            protectionVerified = if (settled) p.isProtected else it.protectionVerified,
-                            entryPrice = p.entryPrice.takeIf { px -> px > 0.0 } ?: it.entryPrice,
-                            note = if (settled && !p.isProtected) "Open position has no exchange-side take-profit or trailing stop" else it.note
-                        )
-                    }
-                    // No stop-loss exists at entry; the partial exit or trailing engine places the first stop once it can lock profit.
-                    if (p.isProtected && p.entryPrice > 0.0) {
-                        val current = OrderLedger.get(e.clientOrderId) ?: e
-                        if (!managePartial(current, p, isDirect, creds, token)) updateLiveTrailingStop(current, p, isDirect, creds, token)
-                    }
+                    managePositionOnExchange(e, p, now, isDirect, creds, token)
                 } else if (now - e.createdAt > 15_000L) {
                     val closed = OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }
                     if (closed != null) persistLifecycle(closed, closed = true)
@@ -524,6 +517,110 @@ object ExecutionRouter {
         if (allOk) lastReconcileAt = now
     }
 
+
+    /**
+     * One reconciliation pass over a confirmed Live position, in order: make sure the exchange holds a stop-loss, then
+     * invalidation and maximum-holding-time exits, then the take-profit ladder, then the profit-only trailing stop.
+     * Only a position whose stop the exchange has reported or accepted is marked protected.
+     */
+    private suspend fun managePositionOnExchange(e: LedgerEntry, p: ExchangePosition, now: Long, isDirect: Boolean, creds: VenueCredentials?, token: String?) {
+        OrderLedger.update(e.clientOrderId) {
+            it.copy(entryPrice = p.entryPrice.takeIf { px -> px > 0.0 } ?: it.entryPrice, initialSize = it.initialSize ?: p.size.takeIf { s -> s > 0.0 })
+        }
+        if (p.stopLoss != null) {
+            if (!e.protectionVerified || e.stopFailures > 0) {
+                OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Protected: exchange holds a stop-loss at ${p.stopLoss}") }
+            }
+        } else if (now - e.createdAt > STOP_CONFIRM_MS) {
+            ensureStop(OrderLedger.get(e.clientOrderId) ?: e, p, isDirect, creds, token)
+            return
+        } else return
+        val current = OrderLedger.get(e.clientOrderId) ?: return
+        if (exitIfDue(current, p, now, isDirect, creds, token)) return
+        if (p.entryPrice > 0.0 && !managePartial(current, p, isDirect, creds, token)) updateLiveTrailingStop(current, p, isDirect, creds, token)
+    }
+
+    /** Places the missing structural stop. If the exchange refuses it repeatedly, the unprotected position is closed. */
+    private suspend fun ensureStop(entry: LedgerEntry, position: ExchangePosition, isDirect: Boolean, creds: VenueCredentials?, token: String?) {
+        val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return
+        val entryPx = position.entryPrice.takeIf { it > 0.0 } ?: entry.entryPrice ?: return
+        val raw = EntryStopPolicy.referenceStop(entry.side, entryPx, entry.slPercent) ?: return
+        val stop = OrderMath.roundToTick(raw, instrument.tickSize)
+        if (moveStop(entry, position, stop, isDirect, creds, token, protective = true)) {
+            OrderLedger.update(entry.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Protected: stop-loss placed at $stop") }
+            AgentActivityBus.operation(entry.symbol, "STOP-LOSS PLACED", "Exchange accepted a protective stop at $stop.", entry.side)
+            return
+        }
+        val failures = entry.stopFailures + 1
+        OrderLedger.update(entry.clientOrderId) { it.copy(protectionVerified = false, stopFailures = failures, note = "NOT PROTECTED: stop-loss was not accepted ($failures)") }
+        TelegramBridge.alert("UNPROTECTED POSITION: ${entry.symbol} ${entry.side} has no exchange stop-loss (attempt $failures).")
+        if (failures >= MAX_STOP_FAILURES) closeAll(entry, position, "no stop-loss could be placed", isDirect, creds, token)
+    }
+
+    /** Invalidation (closed 15m candle back through the setup level) and maximum holding time (only when in profit). */
+    private suspend fun exitIfDue(entry: LedgerEntry, position: ExchangePosition, now: Long, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
+        if (entry.partialState == "pending" || entry.partialState == "closing") return false
+        val level = entry.invalidationPrice
+        if (level != null) {
+            val bar = MarketRepository.klines(entry.symbol, entry.exchange, "15m", 4)
+                .lastOrNull { it.t + 15 * 60_000L <= now && it.t >= entry.createdAt }
+            if (bar != null && TakeProfitLadder.invalidated(entry.side, bar.c, level)) {
+                return closeAll(entry, position, "setup invalidated (15m close ${bar.c} through $level)", isDirect, creds, token)
+            }
+        }
+        val maxHold = TakeProfitLadder.maxHoldMs(entry.strategyId) ?: return false
+        val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return false
+        val entryPx = position.entryPrice.takeIf { it > 0.0 } ?: return false
+        val movePct = (if (entry.side == "SHORT") -1.0 else 1.0) * (mark / entryPx - 1.0) * 100.0
+        if (!TakeProfitLadder.timeExitDue(entry.createdAt, now, maxHold, movePct)) return false
+        return closeAll(entry, position, "maximum holding time reached in profit", isDirect, creds, token)
+    }
+
+    /** Market-closes the whole remaining position. Sent at most once while its outcome is unknown. */
+    private suspend fun closeAll(entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
+        if (entry.exchange != "bitget") return false
+        val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return false
+        val size = OrderMath.format(position.size, instrument.qtyStep)
+        val before = entry.partialState
+        OrderLedger.update(entry.clientOrderId) { it.copy(partialState = "closing") }
+        val clientOid = "x${System.currentTimeMillis() % 100_000}-" + entry.clientOrderId.take(36)
+        val (status, detail) = sendClose(entry, size, clientOid, true, isDirect, creds, token)
+        val note = when (status) {
+            DirectStatus.ACCEPTED -> "Position closed: $why."
+            DirectStatus.AMBIGUOUS -> "Close outcome unknown ($detail); check the position. Reason: $why."
+            else -> "Close failed ($detail); will retry. Reason: $why."
+        }
+        if (status == DirectStatus.REJECTED || status == DirectStatus.NOT_SENT) OrderLedger.update(entry.clientOrderId) { it.copy(partialState = before) }
+        OrderLedger.update(entry.clientOrderId) { it.copy(note = note.take(200)) }
+        AgentActivityBus.operation(entry.symbol, "LIVE EXIT", note, entry.side)
+        TelegramBridge.alert("${entry.symbol} ${entry.side}: $note")
+        return status != DirectStatus.NOT_SENT
+    }
+
+    private suspend fun sendClose(
+        entry: LedgerEntry, size: String, clientOid: String, full: Boolean, isDirect: Boolean, creds: VenueCredentials?, token: String?
+    ): Pair<DirectStatus, String> {
+        if (isDirect) {
+            if (creds == null) return DirectStatus.NOT_SENT to "no device API keys"
+            val r = direct.closePartial(creds, entry.symbol, entry.side, size, clientOid)
+            return r.status to r.message
+        }
+        if (token == null) return DirectStatus.NOT_SENT to "not signed in"
+        return try {
+            val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol).put("side", entry.side)
+                .put("size", size).put("clientOrderId", clientOid).put("full", full).toString()
+            val r = ApiClient.postJson("/api/positions/partial-close", body, token)
+            val j = try { JSONObject(r.body) } catch (_: Exception) { null }
+            val status = when {
+                j != null && j.optBoolean("ok", false) -> DirectStatus.ACCEPTED
+                j != null && r.code in 400..499 -> DirectStatus.REJECTED
+                else -> DirectStatus.AMBIGUOUS
+            }
+            status to j?.optString("error").orEmpty().ifEmpty { "HTTP ${r.code}" }
+        } catch (c: CancellationException) { throw c } catch (e: Exception) {
+            (if (DirectExchange.definitelyNotSent(e)) DirectStatus.NOT_SENT else DirectStatus.AMBIGUOUS) to DirectExchange.describe(e)
+        }
+    }
 
     /**
      * Runs on the router's background reconciliation cadence for every confirmed live position.
@@ -548,8 +645,7 @@ object ExecutionRouter {
         if (initialRisk <= 0.0) return
         val oldBest = entry.trailingBestPrice ?: mark
         val entryPx = entry.entryPrice ?: position.entryPrice
-        // Positions open without a stop-loss: until a profit-lock stop exists, the planned structural stop is only the
-        // R reference for the trailing engine and is never sent to the exchange.
+        // The structural stop is the R reference; the trailing engine only ever moves it once the new level is in profit.
         val referenceStop = EntryStopPolicy.referenceStop(entry.side, entryPx, entry.slPercent) ?: return
         val oldStop = entry.trailingStopPrice ?: position.stopLoss ?: referenceStop
         val previous = TrailingStopState(
@@ -578,7 +674,7 @@ object ExecutionRouter {
         val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
         if (!tightensExchangeStop || !placeable) {
             if (bestImproved || next.breakEvenLocked != entry.trailingBreakEvenLocked || next.activated != entry.trailingActivated) {
-                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = effectiveExchangeStop.takeIf { v -> v.isFinite() && v > 0.0 }, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
+                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = effectiveExchangeStop.takeIf { v -> EntryStopPolicy.isProfitLock(entry.side, entryPx, v) }, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
             }
             return
         }
@@ -586,7 +682,7 @@ object ExecutionRouter {
         if (updated) {
             OrderLedger.update(entry.clientOrderId) {
                 it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = roundedStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked,
-                    note = (if (position.stopLoss == null && entry.trailingStopPrice == null) "Profit-lock trailing SL placed at " else "Exchange trailing SL updated to ") + roundedStop)
+                    note = (if (entry.trailingStopPrice == null) "Profit-lock trailing SL placed at " else "Profit-lock trailing SL tightened to ") + roundedStop)
             }
             AgentActivityBus.operation(entry.symbol, "LIVE TRAILING STOP", next.stage + "; exchange-side stop tightened to " + next.stopPrice +
                 "; favorable excursion=" + String.format(java.util.Locale.US, "%.2f", next.favorableR) + "R.", entry.side)
@@ -597,12 +693,15 @@ object ExecutionRouter {
     }
 
     /** Moves the exchange-side stop on whichever account carries the position. True only when the exchange confirmed it. */
-    private suspend fun moveStop(entry: LedgerEntry, position: ExchangePosition, stopPrice: Double, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
+    private suspend fun moveStop(
+        entry: LedgerEntry, position: ExchangePosition, stopPrice: Double, isDirect: Boolean, creds: VenueCredentials?, token: String?,
+        protective: Boolean = false
+    ): Boolean {
         if (isDirect) return creds != null && direct.amendStopLoss(entry.exchange, creds, position, stopPrice)
         if (token == null) return false
         return try {
             val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol)
-                .put("side", entry.side).put("stopLoss", stopPrice).toString()
+                .put("side", entry.side).put("stopLoss", stopPrice).put("protective", protective).toString()
             val response = ApiClient.postJson("/api/positions/trailing-stop", body, token)
             response.code in 200..299 && JSONObject(response.body).optBoolean("ok", false)
         } catch (c: CancellationException) { throw c } catch (_: Exception) { false }
@@ -615,61 +714,43 @@ object ExecutionRouter {
     }
 
     /**
-     * Closes half of a Live position at 1R, then moves its stop past the entry. The close is sent at most once per order.
+     * Take-profit ladder: closes one equal share at each of TP1..TPn-1, then locks profit with the stop. The exchange
+     * take-profit closes what is left at the last level. Each close is sent at most once.
      * Returns true when it acted, so the trailing stop waits for the next pass and a fresh position reading.
      */
     private suspend fun managePartial(entry: LedgerEntry, position: ExchangePosition, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
         if (entry.exchange != "bitget") return false
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return false
+        val levels = TradingSettings.takeProfitLevels
         if (entry.partialState == "stop") {
-            val stop = LivePartial.breakevenStop(entry.side, position.entryPrice, instrument.tickSize)
+            val raw = TakeProfitLadder.lockStop(entry.side, position.entryPrice, entry.tpPercent, levels.coerceAtLeast(2), entry.tpLevel)
+            val stop = OrderMath.roundToTick(raw, instrument.tickSize)
             val held = position.stopLoss
             val already = held != null && if (entry.side == "LONG") held >= stop else held <= stop
             if (already || moveStop(entry, position, stop, isDirect, creds, token)) {
-                setPartial(entry, "done", "Stop moved past entry to $stop after the partial exit.")
+                setPartial(entry, "done", "TP${entry.tpLevel}: stop locked in profit at $stop.")
                 return true
             }
             return false
         }
-        if (entry.partialState != null || !TradingSettings.livePartials) return false
+        if ((entry.partialState != null && entry.partialState != "done") || !TradingSettings.livePartials) return false
         val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return false
-        val qty = LivePartial.quantity(entry.side, position.entryPrice, mark, entry.slPercent, position.size, instrument.qtyStep, instrument.minQty) ?: return false
+        val movePct = (if (entry.side == "SHORT") -1.0 else 1.0) * (mark / position.entryPrice - 1.0) * 100.0
+        val level = TakeProfitLadder.due(movePct, entry.tpPercent, levels, entry.tpLevel) ?: return false
+        val qty = TakeProfitLadder.quantity(entry.initialSize ?: position.size, position.size, levels, instrument.qtyStep, instrument.minQty) ?: return false
         val size = OrderMath.format(qty, instrument.qtyStep)
-        val clientOid = "p-" + entry.clientOrderId.take(36)
+        val clientOid = "p$level-" + entry.clientOrderId.take(36)
         // Recorded before sending, so a crash or lost answer can never send a second close.
         OrderLedger.update(entry.clientOrderId) { it.copy(partialState = "pending") }
-        val outcome: DirectStatus
-        val detail: String
-        if (isDirect) {
-            if (creds == null) { OrderLedger.update(entry.clientOrderId) { it.copy(partialState = null) }; return false }
-            val r = direct.closePartial(creds, entry.symbol, entry.side, size, clientOid)
-            outcome = r.status; detail = r.message
-        } else {
-            if (token == null) { OrderLedger.update(entry.clientOrderId) { it.copy(partialState = null) }; return false }
-            var status = DirectStatus.AMBIGUOUS
-            var text = "No answer from the backend."
-            try {
-                val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol).put("side", entry.side)
-                    .put("size", size).put("clientOrderId", clientOid).toString()
-                val r = ApiClient.postJson("/api/positions/partial-close", body, token)
-                val j = try { JSONObject(r.body) } catch (_: Exception) { null }
-                status = when {
-                    j != null && j.optBoolean("ok", false) -> DirectStatus.ACCEPTED
-                    j != null && r.code in 400..499 -> DirectStatus.REJECTED
-                    else -> DirectStatus.AMBIGUOUS
-                }
-                text = j?.optString("error").orEmpty().ifEmpty { "HTTP ${r.code}" }
-            } catch (c: CancellationException) { throw c } catch (e: Exception) {
-                if (DirectExchange.definitelyNotSent(e)) status = DirectStatus.NOT_SENT
-                text = DirectExchange.describe(e)
-            }
-            outcome = status; detail = text
-        }
+        val (outcome, detail) = sendClose(entry, size, clientOid, false, isDirect, creds, token)
         when (outcome) {
-            DirectStatus.ACCEPTED -> setPartial(entry, "stop", "Half ($size) closed at 1R.")
-            DirectStatus.REJECTED -> setPartial(entry, "failed", "Partial exit refused ($detail); the full position keeps its stop and target.")
-            DirectStatus.NOT_SENT -> OrderLedger.update(entry.clientOrderId) { it.copy(partialState = null) }
-            DirectStatus.AMBIGUOUS -> setPartial(entry, "pending", "Partial exit outcome unknown ($detail); it will not be re-sent. Check the position size.")
+            DirectStatus.ACCEPTED -> {
+                OrderLedger.update(entry.clientOrderId) { it.copy(tpLevel = level) }
+                setPartial(entry, "stop", "TP$level of $levels: $size closed.")
+            }
+            DirectStatus.REJECTED -> setPartial(entry, "failed", "TP$level close refused ($detail); the rest keeps its stop and target.")
+            DirectStatus.NOT_SENT -> OrderLedger.update(entry.clientOrderId) { it.copy(partialState = entry.partialState) }
+            DirectStatus.AMBIGUOUS -> setPartial(entry, "pending", "TP$level close outcome unknown ($detail); it will not be re-sent. Check the position size.")
         }
         return outcome != DirectStatus.NOT_SENT
     }

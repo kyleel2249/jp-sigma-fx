@@ -34,7 +34,7 @@ data class CostModel(
 
 /**
  * Same conventions as the app's Backtester: next-bar-open entry, costs both sides, and the live exit model
- * ([ProfitLockExit]): no entry stop-loss, a profit-lock trailing stop, take-profit, time limit or simulated liquidation.
+ * ([ProfitLockExit]): a structural stop-loss, a profit-lock trailing stop, take-profit, time limit or simulated liquidation.
  */
 object DeskBacktester {
     fun run(
@@ -76,7 +76,7 @@ object DeskBacktester {
                 bars++
                 val hit = trade.check(s.o[j], s.h[j], s.l[j])
                 if (hit != null) { exit = hit.price; reason = hit.reason; break }
-                if (bars >= p.maxBars) { exit = s.c[j]; reason = ProfitLockExit.REASON_TIME; break }
+                if (bars >= p.maxBars && sig * (s.c[j] / entry - 1.0) * 100.0 > com.scalper.bot.trading.TakeProfitLadder.ROUND_TRIP_PCT) { exit = s.c[j]; reason = ProfitLockExit.REASON_TIME; break }
                 trade.advance(s.c[j], atr[j])
                 j++
             }

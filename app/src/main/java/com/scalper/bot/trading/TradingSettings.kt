@@ -40,7 +40,12 @@ object TradingSettings {
         get() = prefs?.getBoolean("maker_first", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("maker_first", v)?.apply() }
 
-    /** Close half a Live position at 1R and move its stop past the entry. */
+    /** Number of take-profit levels (TP1..TPn); the last one is the full target. */
+    var takeProfitLevels: Int
+        get() = (prefs?.getInt("tp_levels", TakeProfitLadder.DEFAULT_LEVELS) ?: TakeProfitLadder.DEFAULT_LEVELS).coerceIn(1, TakeProfitLadder.MAX_LEVELS)
+        set(v) { prefs?.edit()?.putInt("tp_levels", v.coerceIn(1, TakeProfitLadder.MAX_LEVELS))?.apply() }
+
+    /** Take profit in equal parts at each TP level and lock the stop in profit behind it. */
     var livePartials: Boolean
         get() = prefs?.getBoolean("live_partials", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("live_partials", v)?.apply() }

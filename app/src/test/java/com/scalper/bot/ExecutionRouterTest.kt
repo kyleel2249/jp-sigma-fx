@@ -65,11 +65,11 @@ class ExecutionRouterTest {
         assertNull(ExchangePositions.fromBybit("not json"))
     }
 
-    @Test fun takeProfitOnlyPositionIsProtectedWithoutAnEntryStop() {
+    @Test fun takeProfitAloneIsNotProtection() {
         val body = "{\"ok\":true,\"positions\":[{\"symbol\":\"BTCUSDT\",\"side\":\"LONG\",\"size\":0.002,\"entryPrice\":50000,\"stopLoss\":null,\"takeProfit\":50225,\"notionalUsd\":100}]}"
         val list = ExchangePositions.fromBackend(body)!!
         assertEquals(1, list.size)
         assertNull(list[0].stopLoss)
-        assertTrue("TP-only is the expected state: no entry SL", list[0].isProtected)
+        assertFalse("a position without an exchange stop is unprotected", list[0].isProtected)
     }
 }

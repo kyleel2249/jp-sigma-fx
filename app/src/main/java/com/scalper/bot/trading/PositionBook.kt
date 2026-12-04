@@ -16,7 +16,10 @@ data class ManagedPosition(
     /** Profit already booked by a partial exit, and whether it happened. */
     val bankedUsd: Double = 0.0,
     val partialTaken: Boolean = false,
-    val initialCapitalUsd: Double = position.allocatedCapitalUsd
+    val initialCapitalUsd: Double = position.allocatedCapitalUsd,
+    /** Take-profit levels already booked, and the level whose breach ends the trade. */
+    val tpLevel: Int = 0,
+    val invalidationPrice: Double? = null
 ) {
     val notionalUsd: Double get() = position.allocatedCapitalUsd * leverage
 

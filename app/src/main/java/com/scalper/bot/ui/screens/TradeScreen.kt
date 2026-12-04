@@ -164,7 +164,7 @@ fun TradeScreen(
                 } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
                     // A manual Live order no longer stops auto-trading or waits for an acknowledgement; the order ledger tracks it.
-                    AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. Exchange TP is active; no entry SL, trailing profit SL arms once in profit; no local simulated position or synthetic close will be reported.")
+                    AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. Stop-loss and take-profit submitted with the entry; confirming on the exchange; no local simulated position or synthetic close will be reported.")
                 }
             } catch (e: Exception) { AutoTradeController.log("[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
             finally { submittingManual = false }

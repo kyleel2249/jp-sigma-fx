@@ -16,8 +16,8 @@ data class BacktestReport(
 
 /**
  * Replays a department strategy over closed candles. Entry is the next bar's open with slippage; exits follow the live
- * model ([ProfitLockExit]): no entry stop-loss, a profit-lock trailing stop, target, max hold or simulated liquidation;
- * fees apply to both sides; half is taken at 1R like the Demo book. History holds no order
+ * model ([ProfitLockExit]): a structural stop-loss, a profit-lock trailing stop, target, max hold or simulated liquidation;
+ * fees apply to both sides; profit is taken at TP1..TP4 like the Demo book. History holds no order
  * book or tape, so scalping is replayed with a neutral book and candle-derived flow: treat its figures as indicative.
  */
 object DeptBacktester {
@@ -49,21 +49,30 @@ object DeptBacktester {
             val dir = signal.direction
             val entry = s.o[entryBar] * (1 + dir * slip)
             val trade = ProfitLockExit.Trade(dir, entry, entry * signal.slPercent / 100.0, entry * (1 + dir * signal.tpPercent / 100.0), ProfitLockExit.DEFAULT_LEVERAGE)
-            val oneR = entry * (1 + dir * signal.slPercent / 100.0)
             var remaining = 1.0
             var banked = 0.0
+            var taken = 0
+            val levels = TakeProfitLadder.DEFAULT_LEVELS
             var j = entryBar
             var exit = Double.NaN
             while (j < s.size) {
                 val hit = trade.check(s.o[j], s.h[j], s.l[j])
                 if (hit != null) { exit = hit.price; break }
-                val hitOneR = if (dir > 0) s.h[j] >= oneR else s.l[j] <= oneR
-                if (remaining == 1.0 && hitOneR) {
-                    banked = PartialExit.FRACTION * dir * (oneR * (1 - dir * slip) / entry - 1.0) * 100.0
-                    remaining = 1.0 - PartialExit.FRACTION
+                // TP1..TPn-1 close equal shares; the stop then locks profit from the next bar.
+                while (true) {
+                    val best = dir * ((if (dir > 0) s.h[j] else s.l[j]) / entry - 1.0) * 100.0
+                    val level = TakeProfitLadder.due(best, signal.tpPercent, levels, taken) ?: break
+                    val price = entry * (1 + dir * TakeProfitLadder.triggerPct(signal.tpPercent, levels, level) / 100.0)
+                    banked += (1.0 / levels) * dir * (price * (1 - dir * slip) / entry - 1.0) * 100.0
+                    remaining -= 1.0 / levels
+                    taken = level
                 }
-                if (j - entryBar + 1 >= maxBars) { exit = s.c[j]; break }
+                if (j - entryBar + 1 >= maxBars && dir * (s.c[j] / entry - 1.0) * 100.0 > TakeProfitLadder.ROUND_TRIP_PCT) { exit = s.c[j]; break }
                 trade.advance(s.c[j], atr[j])
+                if (taken > 0) {
+                    val lock = TakeProfitLadder.lockStop(if (dir > 0) "LONG" else "SHORT", entry, signal.tpPercent, levels, taken)
+                    if (dir * (s.c[j] - lock) > 0.0) trade.stop = if (!trade.armed) lock else if (dir > 0) maxOf(trade.stop, lock) else minOf(trade.stop, lock)
+                }
                 j++
             }
             // A trade still open when the data ends is not counted: its result is unknown.
