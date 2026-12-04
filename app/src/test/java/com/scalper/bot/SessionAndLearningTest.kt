@@ -99,4 +99,13 @@ class SessionAndLearningTest {
         assertFalse(LossQueue.retry(item.copy(tries = LossQueue.MAX_TRIES - 1)))
         assertEquals(1, LossQueue.size())
     }
+
+    @Test fun dayTradersCanOnlyScanTheApprovedFiveSymbols() {
+        val allowed = listOf("BTCUSDT", "SOLUSDT", "SOPHUSDT", "XRPUSDT", "XAUTUSDT")
+        allowed.forEach { assertTrue(SessionRuntime.allowedSymbol("day_atlas", it)) }
+        listOf("ETHUSDT", "DOGEUSDT", "ADAUSDT").forEach {
+            assertFalse(SessionRuntime.allowedSymbol("day_vega", it))
+        }
+        assertTrue(SessionRuntime.allowedSymbol("bot_vega", "ETHUSDT"))
+    }
 }
