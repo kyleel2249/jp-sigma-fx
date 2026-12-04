@@ -86,6 +86,7 @@ class AgentsHub(
         var cryptoEventStatus = "unknown"
         var financialNewsStatus = "unknown"
         val cryptoCatalysts = mutableListOf<String>()
+        val economicEventSummaries = mutableListOf<String>()
         val financialHeadlines = mutableListOf<String>()
         val correlated = linkedMapOf<String,Double>()
         if (BackendConfig.isConfigured) try {
@@ -94,6 +95,15 @@ class AgentsHub(
                 val root = JSONObject(response.body)
                 blocked = root.optBoolean("highImpactEventBlocked", false)
                 eventStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
+                val macroRows = root.optJSONObject("economicEvents")?.optJSONArray("events")
+                if (macroRows != null) for (i in 0 until minOf(macroRows.length(), 40)) {
+                    val item = macroRows.optJSONObject(i) ?: continue
+                    val title = item.optString("title").trim()
+                    val time = item.optString("time").trim()
+                    val currency = item.optString("currency").trim()
+                    val impact = item.optInt("importance", 0)
+                    if (title.isNotEmpty()) economicEventSummaries += "${currency.ifBlank { item.optString("country") }} | $title | $time | impact: $impact"
+                }
                 val crypto = root.optJSONObject("cryptoEvents")
                 cryptoEventStatus = crypto?.optString("status", "unknown") ?: "unknown"
                 val cryptoRows = crypto?.optJSONArray("events")
@@ -130,7 +140,7 @@ class AgentsHub(
                 }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
-        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, financialHeadlines, cryptoEventStatus, financialNewsStatus)
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, economicEventSummaries, financialHeadlines, cryptoEventStatus, financialNewsStatus)
     }
 
     /**
