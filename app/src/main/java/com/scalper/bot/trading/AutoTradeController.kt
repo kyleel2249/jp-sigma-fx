@@ -792,7 +792,7 @@ object AutoTradeController {
         // The order and the bookkeeping that records it must not be torn apart by a stop request: a Live order whose
         // outcome was never recorded would be an unreconciled position.
         withContext(NonCancellable) {
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode)
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = cycle.chosen?.spec?.id)
             when {
                 !exec.accepted -> {
                     AgentActivityBus.operation(picked.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
