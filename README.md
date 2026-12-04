@@ -89,7 +89,7 @@ The app includes a foreground service, notification, wake lock, optional Wi-Fi l
 
 ### Android
 
-Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds.
+Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds. Backend CI covers risk-budget sizing and exchange-attached structural SL/TP request payloads.
 
 A release APK built with the temporary fallback key is **test-only**. It cannot update an installation signed with a different production keystore. Production distribution requires a valid persistent keystore and matching signing secrets.
 
