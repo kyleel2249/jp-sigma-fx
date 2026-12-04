@@ -3,6 +3,7 @@ package com.scalper.bot.trading
 import android.content.Context
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
@@ -220,7 +221,7 @@ object ExecutionRouter {
 
         var backendNote = ""
         if (backendUsable) {
-            when (val attempt = tryBackend(entry, intent, ex)) {
+            when (val attempt = tryBackend(entry, intent, ex, strategyId)) {
                 is BackendAttempt.Done -> return finishBackend(entry, attempt, price, ex)
                 is BackendAttempt.Ambiguous -> {
                     resolve(entry, OrderState.AMBIGUOUS, "backend", null, attempt.reason, price)
@@ -237,47 +238,51 @@ object ExecutionRouter {
         } else {
             backendNote = if (!BackendConfig.isConfigured) "Backend is not configured." else "Backend is offline (${BackendHealthMonitor.health.value.detail})."
         }
-        if (strategyId != null) return fail("Automated live orders require the backend online for server-side session validation; direct fallback is blocked.")
+        if (strategyId != null) {
+            val msg = "Automated live orders require the backend online for server-side session validation; direct fallback is blocked."
+            resolve(entry, OrderState.REJECTED, "backend", null, msg, null)
+            return fail(msg)
+        }
         return runDirect(entry, intent, ex, price, backendNote)
     }
 
-    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String): BackendAttempt {
+    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?): BackendAttempt {
         val token = AuthRepository.idToken() ?: return BackendAttempt.NotSent("Not signed in to the backend.", backendFault = false)
+        val report = AppGraph.hub.lastReport
+        val x = report?.sessionGate?.evidence
+        val direction = x?.bias ?: "neutral"
+        fun family(name: String, confirmed: Boolean, group: String) =
+            JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))
+        val evidenceFamilies = JSONObject()
+            .put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
+            .put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
+            .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
+            .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
+            .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
+            .put("risk_market_regime", family("session risk and regime", report?.sessionGate?.allowed == true, "risk"))
+        val sessionEvidence = JSONObject()
+        if (x != null) {
+            sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL)
+            sessionEvidence.put("liquiditySweep", x.sweep).put("reclaim", x.reclaim).put("displacement", x.displacement)
+            sessionEvidence.put("fvgConfirmed", x.fvg).put("retestConfirmed", x.retest)
+            sessionEvidence.put("rangeRegime", x.rangeRegime).put("vwapMeanReversion", x.vwapMeanReversion)
+            sessionEvidence.put("liquidityRejection", x.liquidityRejection).put("cvdConfirmed", x.cvdConfirmed)
+            sessionEvidence.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
+            sessionEvidence.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
+            sessionEvidence.put("marketDataFresh", x.marketDataFresh)
+        }
         val body = JSONObject().put("clientOrderId", entry.clientOrderId).put("requestedMode", TradingModeStore.LIVE)
             .put("symbol", intent.symbol).put("exchange", ex).put("side", intent.side)
             .put("capitalUsd", intent.capitalUsd).put("leverage", intent.leverage).put("tpPercent", intent.tpPercent)
-            .put("slPercent", intent.slPercent)
-            .put("agentExecution", strategyId != null)
+            .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
             .put("strategyId", strategyId ?: JSONObject.NULL)
-            .put("session", AppGraph.hub.lastReport?.session?.name ?: JSONObject.NULL)
-            .put("strategyVersion", AppGraph.hub.lastReport?.strategyVersion ?: JSONObject.NULL)
-            .put("holdoutFingerprint", AppGraph.hub.lastReport?.holdoutFingerprint ?: JSONObject.NULL)
-            .put("strategyApproval", if (AppGraph.hub.lastReport?.decision == com.scalper.bot.agents.CycleDecision.TRADE) "live_approved" else "unapproved")
-            .put("sessionEvidence", JSONObject().also { e ->
-                val x = AppGraph.hub.lastReport?.sessionGate?.evidence
-                if (x != null) {
-                    e.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL)
-                    e.put("liquiditySweep", x.sweep).put("reclaim", x.reclaim).put("displacement", x.displacement)
-                    e.put("fvgConfirmed", x.fvg).put("retestConfirmed", x.retest)
-                    e.put("rangeRegime", x.rangeRegime).put("vwapMeanReversion", x.vwapMeanReversion)
-                    e.put("liquidityRejection", x.liquidityRejection).put("cvdConfirmed", x.cvdConfirmed)
-                    e.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
-                    e.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
-                    e.put("marketDataFresh", x.marketDataFresh)
-                }
-            })
-            .put("evidenceFamilies", JSONObject().also { f ->
-                val x = AppGraph.hub.lastReport?.sessionGate?.evidence
-                val dir = x?.bias ?: "neutral"
-                fun family(name: String, confirmed: Boolean, group: String) = JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", dir)))
-                f.put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
-                f.put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
-                f.put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
-                f.put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
-                f.put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
-                f.put("risk_market_regime", family("session risk and regime", AppGraph.hub.lastReport?.sessionGate?.allowed == true, "risk"))
-            }).toString()                }
-            }).toString()
+            .put("session", report?.session?.name ?: JSONObject.NULL)
+            .put("strategyVersion", report?.strategyVersion ?: JSONObject.NULL)
+            .put("holdoutFingerprint", report?.holdoutFingerprint ?: JSONObject.NULL)
+            .put("strategyApproval", if (report?.decision == com.scalper.bot.agents.CycleDecision.TRADE) "live_approved" else "unapproved")
+            .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
+            .put("setupType", if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
+            .toString()
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
         return try {
             val r = ApiClient.postJson("/api/orders", body, token)

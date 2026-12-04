@@ -27,6 +27,7 @@ import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.SessionRuntime
+import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.CriticLab
 import com.scalper.bot.agents.TradeContext
 import com.scalper.bot.agents.TradeContexts
@@ -553,9 +554,26 @@ object AutoTradeController {
         val amd = SessionAmdIntelligence.evaluate(candles5m)
         val liveBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
         val orderFlow = OrderBookStrategy.evaluate(liveBook, picked.price)
-        if (cycle.session == null || cycle.session != SessionRuntime.current() || cycle.sessionGate?.allowed != true) {
-            val reasons = cycle.sessionGate?.reasons?.joinToString("; ") ?: "session context missing"
-            AgentActivityBus.operation(picked.symbol, "SESSION POLICY VETO", "Session changed or policy evidence failed at final pre-order check: $reasons", decision = CycleDecision.BLOCKED)
+        val checkAt = System.currentTimeMillis()
+        val tape = tapes.getOrPut(picked.symbol) { TradeTape() }
+        tape.add(MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt)
+        val tapeReading = tape.reading(checkAt)
+        val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null)
+        val marketContext = AppGraph.hub.marketContext(picked.symbol, picked.broker)
+        val isLongBias = structural.bias == "long"
+        val isShortBias = structural.bias == "short"
+        val cvdOk = tapeReading?.let { if (isLongBias) it.cvdSlope > 0.05 else if (isShortBias) it.cvdSlope < -0.05 else false } ?: false
+        val tapeOk = tapeReading?.let { if (isLongBias) it.buyShare >= 0.55 else if (isShortBias) it.buyShare <= 0.45 else false } ?: false
+        val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
+        val finalEvidence = structural.copy(
+            cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
+            expectedSlippageBps = slip, economicEventFeedAvailable = marketContext.economicEventStatus == "ok"
+        )
+        val finalGate = SessionRuntime.evaluate(cycle.session, finalEvidence, cycle.chosen?.spec?.family ?: "", live, marketContext.economicEventBlocked)
+        AppGraph.hub.lastReport = cycle.copy(sessionGate = finalGate)
+        if (cycle.session == null || cycle.session != SessionRuntime.current() || !finalGate.allowed) {
+            val reasons = finalGate.reasons.joinToString("; ")
+            AgentActivityBus.operation(picked.symbol, "SESSION POLICY VETO", "Final pre-order validation failed: $reasons", decision = CycleDecision.BLOCKED)
             log("[SESSION POLICY BLOCK] ${picked.symbol}: $reasons; no order was sent.")
             return
         }
