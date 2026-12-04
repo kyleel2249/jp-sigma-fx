@@ -3,6 +3,7 @@ package com.scalper.bot.trading
 import android.content.Context
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.data.ApiClient
@@ -200,6 +201,7 @@ object ExecutionRouter {
             return fail("${intent.broker} live execution is not available: only Bybit and Bitget can be traded live.")
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
+        var approvedReport: CycleReport? = null
         if (strategyId != null) {
             var report = AppGraph.hub.lastReport
             val current = SessionRuntime.current()
@@ -215,6 +217,7 @@ object ExecutionRouter {
             }
             if (report.session == com.scalper.bot.agents.TradingSession.ASIA) return fail("Asia session is paper-only.")
             AppGraph.hub.lastReport = report
+            approvedReport = report
         }
         val backendUsable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
         val verdict = SafetyGate.evaluate(context(intent, backendUsable, directReady(ex)))
@@ -222,7 +225,10 @@ object ExecutionRouter {
 
         val entry = when (val begin = OrderLedger.begin(
             intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
-            TradingModeStore.LIVE, botName, strategyId
+            TradingModeStore.LIVE, botName, strategyId,
+            entrySession = approvedReport?.session?.name,
+            strategyVersion = approvedReport?.strategyVersion ?: strategyId,
+            holdoutFingerprint = approvedReport?.holdoutFingerprint
         )) {
             is BeginResult.Allowed -> begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
@@ -309,10 +315,11 @@ object ExecutionRouter {
         }
     }
 
-    private fun finishBackend(entry: LedgerEntry, a: BackendAttempt.Done, price: Double, ex: String): OrderResult {
+    private suspend fun finishBackend(entry: LedgerEntry, a: BackendAttempt.Done, price: Double, ex: String): OrderResult {
         if (a.result.accepted) {
             orderFailures = 0
             resolve(entry, OrderState.CONFIRMED, "backend", a.result.exchangeOrderId, a.result.message, price, protectedNow = true)
+            persistLifecycle(entry, closed = false)
             note("backend", "${VaultFormat.displayName(ex)} ${entry.symbol} ${entry.side} accepted via backend")
         } else {
             if (a.serverFailure) orderFailures++
@@ -362,6 +369,30 @@ object ExecutionRouter {
 
     // ---------------------------------------------------------------------------------------------------------------
     // Maintenance: reconcile, sync, safety
+
+    /** Persist one exchange order lifecycle under its original entry session, even when it closes in another session. */
+    private suspend fun persistLifecycle(entry: LedgerEntry, closed: Boolean) {
+        val session = entry.entrySession ?: return
+        if (session !in setOf("NEW_YORK", "LONDON", "ASIA") || entry.strategyId == null) return
+        val token = AuthRepository.idToken() ?: return
+        val trade = JSONObject()
+            .put("tradeId", entry.clientOrderId)
+            .put("entrySession", session)
+            .put("entryTime", java.time.Instant.ofEpochMilli(entry.createdAt).toString())
+            .put("exitSession", if (closed) SessionRuntime.current()?.name ?: "OUTSIDE_SESSION" else JSONObject.NULL)
+            .put("exitTime", if (closed) java.time.Instant.now().toString() else JSONObject.NULL)
+            .put("strategyId", entry.strategyId)
+            .put("strategyVersion", entry.strategyVersion ?: entry.strategyId)
+            .put("holdoutFingerprint", entry.holdoutFingerprint ?: JSONObject.NULL)
+            .put("context", JSONObject().put("symbol", entry.symbol).put("exchange", entry.exchange)
+                .put("side", entry.side).put("capitalUsd", entry.capitalUsd).put("leverage", entry.leverage)
+                .put("entryPrice", entry.entryPrice ?: JSONObject.NULL).put("exchangeOrderId", entry.exchangeOrderId ?: JSONObject.NULL)
+                .put("note", entry.note).put("exitPnl", "not_available_from_position_snapshot"))
+        try {
+            ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", session).put("trade", trade).toString(), token)
+        } catch (c: CancellationException) { throw c } catch (_: Exception) { /* local order ledger remains available for retry/reconciliation */ }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
 
     private suspend fun tick(full: Boolean) = maintenance.withLock {
@@ -462,7 +493,8 @@ object ExecutionRouter {
                         updateLiveTrailingStop(e, p, isDirect, creds, token)
                     }
                 } else if (now - e.createdAt > 15_000L) {
-                    OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }
+                    val closed = OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }
+                    if (closed != null) persistLifecycle(closed, closed = true)
                     AgentActivityBus.operation(e.symbol, "LIVE POSITION CLOSED", "Exchange no longer reports this position; likely exchange TP/SL or manual close. Realized PnL is not inferred.", e.side)
                 }
             }

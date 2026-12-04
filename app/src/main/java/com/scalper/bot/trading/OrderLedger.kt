@@ -33,7 +33,10 @@ data class LedgerEntry(
     val trailingBestPrice: Double? = null,
     val trailingStopPrice: Double? = null,
     val trailingActivated: Boolean = false,
-    val trailingBreakEvenLocked: Boolean = false
+    val trailingBreakEvenLocked: Boolean = false,
+    val entrySession: String? = null,
+    val strategyVersion: String? = null,
+    val holdoutFingerprint: String? = null
 ) {
     /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
@@ -78,7 +81,8 @@ object OrderLedger {
     @Synchronized
     fun begin(
         symbol: String, exchange: String, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double,
-        mode: String, botName: String, strategyId: String?, now: Long = System.currentTimeMillis()
+        mode: String, botName: String, strategyId: String?, now: Long = System.currentTimeMillis(),
+        entrySession: String? = null, strategyVersion: String? = null, holdoutFingerprint: String? = null
     ): BeginResult {
         val ex = exchange.lowercase()
         val clash = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.active }
@@ -89,7 +93,8 @@ object OrderLedger {
         if (recent != null) return BeginResult.Duplicate("Duplicate prevented: $symbol $side was submitted ${(now - recent.createdAt) / 1000}s ago.")
         val entry = LedgerEntry(
             UUID.randomUUID().toString(), symbol, ex, side, capitalUsd, leverage, tpPercent, slPercent, mode, "pending", OrderState.PENDING,
-            null, null, capitalUsd * leverage, now, now, "", false, botName, strategyId, false
+            null, null, capitalUsd * leverage, now, now, "", false, botName, strategyId, false,
+            entrySession = entrySession, strategyVersion = strategyVersion, holdoutFingerprint = holdoutFingerprint
         )
         entries += entry
         prune(now)
@@ -172,6 +177,7 @@ object OrderLedger {
         .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
         .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
+        .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", e.holdoutFingerprint ?: JSONObject.NULL)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
@@ -184,7 +190,10 @@ object OrderLedger {
             if (o.isNull("strat")) null else o.optString("strat"), o.optBoolean("synced"),
             if (o.isNull("trailBest")) null else o.optDouble("trailBest").takeIf { it.isFinite() && it > 0.0 },
             if (o.isNull("trailStop")) null else o.optDouble("trailStop").takeIf { it.isFinite() && it > 0.0 },
-            o.optBoolean("trailActive"), o.optBoolean("trailBe")
+            o.optBoolean("trailActive"), o.optBoolean("trailBe"),
+            if (o.isNull("entrySession")) null else o.optString("entrySession"),
+            if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
+            if (o.isNull("holdoutFingerprint")) null else o.optString("holdoutFingerprint")
         )
     } catch (_: Exception) { null }
 }
