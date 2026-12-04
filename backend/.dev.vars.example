@@ -18,3 +18,8 @@ EVENT_BLOCK_MINUTES=30
 # Required for Live Bybit execution; choose ONE explicitly. Testnet example:
 BYBIT_BASE_URL=https://api-testnet.bybit.com
 LIVE_TRADING_UIDS=
+
+# Server department runner (32+ random characters) and optional alerts
+DEPT_RUNNER_TOKEN=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=

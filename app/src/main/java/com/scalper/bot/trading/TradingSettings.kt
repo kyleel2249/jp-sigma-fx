@@ -35,6 +35,16 @@ object TradingSettings {
         get() = prefs?.getBoolean("direct_fallback", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("direct_fallback", v)?.apply() }
 
+    /** Rest a post-only entry briefly before paying the taker fee. */
+    var makerFirst: Boolean
+        get() = prefs?.getBoolean("maker_first", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("maker_first", v)?.apply() }
+
+    /** Close half a Live position at 1R and move its stop past the entry. */
+    var livePartials: Boolean
+        get() = prefs?.getBoolean("live_partials", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("live_partials", v)?.apply() }
+
     var capitalUsd: Double
         get() = str("capital", "1").toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(1.0) ?: 1.0
         set(v) = put("capital", v.toString())

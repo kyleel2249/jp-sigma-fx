@@ -3,6 +3,7 @@ import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
 import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
+import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
@@ -259,7 +260,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     return { ok: false, status: 502, error: `bitget_leverage_rejected:${leverageData?.code ?? leverageResponse.status}` };
   }
 
-  const body = JSON.stringify({
+  const entry = {
     productType: 'USDT-FUTURES',
     symbol: order.symbol,
     marginMode: 'crossed',
@@ -272,14 +273,29 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     clientOid: order.clientOrderId,
     presetStopSurplusPrice: takeProfit,
     presetStopLossPrice: stopLoss,
-  });
+  };
+  const protection = { stopLossPrice: stopLossNumber, protectionAccepted: true };
+  const waitMs = makerWaitMs(env);
+  if (waitMs > 0) {
+    // The post-only order carries the same exchange-attached SL and TP as the market order.
+    const maker = await tryMakerEntry({
+      base: endpoint.base, credentials, orderBody: entry, symbol: order.symbol, long: isLong, pricePlace, waitMs, fetchImpl,
+    });
+    if (maker.outcome === 'filled') {
+      return { ok: true, exchangeOrderId: maker.orderId, clientOrderId: order.clientOrderId, maker: true, ...protection };
+    }
+    // An unknown post-only outcome is never followed by a market order.
+    if (maker.outcome === 'unknown') return { ok: false, status: 502, error: 'bitget_maker_outcome_unknown' };
+    if (maker.outcome === 'fallback') entry.clientOid = `${order.clientOrderId}${MARKET_SUFFIX}`;
+  }
+  const body = JSON.stringify(entry);
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
   const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
     return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}` };
   }
-  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId, stopLossPrice: stopLossNumber, protectionAccepted: true };
+  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId, ...protection };
 }
 
 export async function onRequestPost({ request, env }) {
@@ -397,7 +413,7 @@ export async function onRequestPost({ request, env }) {
     const tickerUrl = `${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
     const tickerResponse = await fetch(tickerUrl);
     const tickerData = await tickerResponse.json().catch(() => null);
-    price = Number(tickerData?.data?.lastPr);
+    price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
     }

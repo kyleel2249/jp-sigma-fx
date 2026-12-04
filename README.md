@@ -132,3 +132,5 @@ See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules]
 - Exchange market-data and order routes have fixture/mock coverage, not end-to-end real-account certification.
 - No guarantee is made about profitability, continuous background operation, or execution availability during exchange/network outages.
 - The production Android signing key currently needs repair/validation before production updates can be signed.
+
+See [docs/DEPARTMENT_EDGE.md](docs/DEPARTMENT_EDGE.md) for the backtester, live feed, flow filters, partial exits, alerts and server runner.

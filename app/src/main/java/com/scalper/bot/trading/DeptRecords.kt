@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Series
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,16 @@ object DeptRecords {
     var pausedUntilMs by mutableStateOf(0L)
         private set
 
+    var calendarEnabled by mutableStateOf(true)
+        private set
+    var calendarUrl by mutableStateOf(CalendarFeed.DEFAULT_URL)
+        private set
+    var calendarStatus by mutableStateOf("Calendar not loaded yet")
+        private set
+    private var calendarEvents by mutableStateOf<List<NewsEvent>>(emptyList())
+    private var calendarTriedMs = 0L
+    private const val CALENDAR_EVERY_MS = 6 * 60 * 60_000L
+
     @Synchronized
     fun init(context: Context) {
         if (file != null) return
@@ -44,6 +55,9 @@ object DeptRecords {
         prefs = p
         newsText = p.getString("events", "").orEmpty()
         pausedUntilMs = p.getLong("until", 0L)
+        calendarEnabled = p.getBoolean("calendar", true)
+        calendarUrl = p.getString("calendar_url", null) ?: CalendarFeed.DEFAULT_URL
+        calendarEvents = p.getString("calendar_body", null)?.let { CalendarFeed.parse(it) } ?: emptyList()
     }
 
     @Synchronized
@@ -67,7 +81,40 @@ object DeptRecords {
         prefs?.edit()?.putLong("until", pausedUntilMs)?.apply()
     }
 
-    fun blackout(nowMs: Long): String? = NewsBlackout.active(NewsBlackout.parse(newsText), pausedUntilMs, nowMs)
+    fun blackout(nowMs: Long): String? = NewsBlackout.active(
+        NewsBlackout.parse(newsText) + if (calendarEnabled) calendarEvents else emptyList(), pausedUntilMs, nowMs)
+
+    fun setCalendar(enabled: Boolean, url: String = calendarUrl) {
+        calendarEnabled = enabled
+        calendarUrl = url.trim()
+        prefs?.edit()?.putBoolean("calendar", enabled)?.putString("calendar_url", calendarUrl)?.apply()
+        if (enabled) refreshCalendar(force = true)
+    }
+
+    fun upcoming(nowMs: Long): List<NewsEvent> = if (!calendarEnabled) emptyList() else calendarEvents.filter { it.atMs >= nowMs }.sortedBy { it.atMs }
+
+    /** Reloads the calendar at most every six hours. A failed load keeps the last good copy. */
+    fun refreshCalendar(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!calendarEnabled || !calendarUrl.startsWith("https://") || (!force && now - calendarTriedMs < CALENDAR_EVERY_MS)) return
+        calendarTriedMs = now
+        scope.launch {
+            try {
+                val r = ApiClient.getUrl(calendarUrl)
+                val events = if (r.code == 200) CalendarFeed.parse(r.body) else null
+                if (events == null) calendarStatus = "Calendar unavailable (HTTP ${r.code}); keeping ${calendarEvents.size} cached event(s)"
+                else {
+                    calendarEvents = events
+                    prefs?.edit()?.putString("calendar_body", r.body)?.apply()
+                    calendarStatus = "Calendar loaded: ${events.size} high-impact USD event(s) this week"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                calendarStatus = "Calendar unreachable; keeping ${calendarEvents.size} cached event(s)"
+            }
+        }
+    }
 
     /** Replays every enabled department pair on the latest candles the market feed returns. */
     fun runBacktests() {
