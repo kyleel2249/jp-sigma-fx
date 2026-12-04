@@ -2,9 +2,11 @@ package com.scalper.bot.desk
 
 import com.scalper.bot.strategy.BacktestConfig
 import com.scalper.bot.strategy.BacktestResult
+import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.TradeRecord
 import com.scalper.bot.desk.intel.Resampler
+import com.scalper.bot.trading.ProfitLockExit
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -29,7 +31,10 @@ data class CostModel(
     }
 }
 
-/** Same conventions as the app's Backtester: next-bar-open entry, costs both sides, stop assumed first when a bar touches both. */
+/**
+ * Same conventions as the app's Backtester: next-bar-open entry, costs both sides, and the live exit model
+ * ([ProfitLockExit]): no entry stop-loss, a profit-lock trailing stop, take-profit, time limit or simulated liquidation.
+ */
 object DeskBacktester {
     fun run(
         s: Series,
@@ -45,6 +50,7 @@ object DeskBacktester {
         val pcts = ArrayList<Double>()
         val records = ArrayList<TradeRecord>()
         val slip = costs.slippagePct / 100.0
+        val atr = Indicators.atr(s.h, s.l, s.c, 14)
         var latency = 0.0
         if (costs.latencyMs > 0L && end > 2) {
             var moves = 0.0
@@ -60,19 +66,17 @@ object DeskBacktester {
             }
             val entryIdx = i + 1
             val entry = s.o[entryIdx] * (1 + sig * (slip + latency))
-            val sl = entry * (1 - sig * p.slPct / 100.0)
-            val tp = entry * (1 + sig * p.tpPct / 100.0)
+            val trade = ProfitLockExit.Trade(sig, entry, entry * p.slPct / 100.0, entry * (1 + sig * p.tpPct / 100.0), cfg.leverage)
             var exit = Double.NaN
             var reason = "END"
             var j = entryIdx
             var bars = 0
             while (j < end) {
                 bars++
-                val hitSl = if (sig > 0) s.l[j] <= sl else s.h[j] >= sl
-                val hitTp = if (sig > 0) s.h[j] >= tp else s.l[j] <= tp
-                if (hitSl) { exit = sl; reason = "SL"; break }
-                if (hitTp) { exit = tp; reason = "TP"; break }
-                if (bars >= p.maxBars) { exit = s.c[j]; reason = "TIME"; break }
+                val hit = trade.check(s.o[j], s.h[j], s.l[j])
+                if (hit != null) { exit = hit.price; reason = hit.reason; break }
+                if (bars >= p.maxBars) { exit = s.c[j]; reason = ProfitLockExit.REASON_TIME; break }
+                trade.advance(s.c[j], atr[j])
                 j++
             }
             if (exit.isNaN()) {

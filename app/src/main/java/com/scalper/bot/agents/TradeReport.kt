@@ -48,7 +48,7 @@ object TradeReporter {
     ): TradeReport {
         val notes = mutableListOf<String>()
         val won = pnlUsd > 0.0
-        notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason); loss was capped by the strategy's stop-loss."
+        notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason); no stop-loss is placed at entry, so this loss was not capped by one."
         val expected = cycle?.chosen?.let { minOf(it.inSample.profitFactor, it.outOfSample.profitFactor) }
         if (strategyId == null) {
             notes += "No agent strategy was attached to this trade, so there is no backtest to compare against."

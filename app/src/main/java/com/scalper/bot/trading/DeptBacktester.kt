@@ -1,6 +1,7 @@
 package com.scalper.bot.trading
 
 import com.scalper.bot.desk.intel.DepthReading
+import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 
 data class BacktestReport(
@@ -14,8 +15,9 @@ data class BacktestReport(
 }
 
 /**
- * Replays a department strategy over closed candles. Entry is the next bar's open with slippage; a bar touching both stop
- * and target counts as the stop; fees apply to both sides; half is taken at 1R like the Demo book. History holds no order
+ * Replays a department strategy over closed candles. Entry is the next bar's open with slippage; exits follow the live
+ * model ([ProfitLockExit]): no entry stop-loss, a profit-lock trailing stop, target, max hold or simulated liquidation;
+ * fees apply to both sides; half is taken at 1R like the Demo book. History holds no order
  * book or tape, so scalping is replayed with a neutral book and candle-derived flow: treat its figures as indicative.
  */
 object DeptBacktester {
@@ -36,6 +38,7 @@ object DeptBacktester {
         val barMs = if (dept == TradingDept.SCALPING) 60_000L else 900_000L
         val maxBars = (dept.maxHoldMs / barMs).toInt()
         val slip = SLIPPAGE_PCT / 100.0
+        val atr = Indicators.atr(s.h, s.l, s.c, 14)
         var i = minBars(dept)
         while (i < s.size - 1) {
             val view = s.slice(maxOf(0, i + 1 - size), i + 1)
@@ -45,25 +48,22 @@ object DeptBacktester {
             if (signal == null || (sessionsOnly && !SessionSchedule.status(s.t[entryBar]).canTrade)) { i++; continue }
             val dir = signal.direction
             val entry = s.o[entryBar] * (1 + dir * slip)
-            var stop = entry * (1 - dir * signal.slPercent / 100.0)
-            val target = entry * (1 + dir * signal.tpPercent / 100.0)
+            val trade = ProfitLockExit.Trade(dir, entry, entry * signal.slPercent / 100.0, entry * (1 + dir * signal.tpPercent / 100.0), ProfitLockExit.DEFAULT_LEVERAGE)
             val oneR = entry * (1 + dir * signal.slPercent / 100.0)
             var remaining = 1.0
             var banked = 0.0
             var j = entryBar
             var exit = Double.NaN
             while (j < s.size) {
-                val hitStop = if (dir > 0) s.l[j] <= stop else s.h[j] >= stop
-                val hitTarget = if (dir > 0) s.h[j] >= target else s.l[j] <= target
-                if (hitStop) { exit = stop; break }
-                if (hitTarget) { exit = target; break }
+                val hit = trade.check(s.o[j], s.h[j], s.l[j])
+                if (hit != null) { exit = hit.price; break }
                 val hitOneR = if (dir > 0) s.h[j] >= oneR else s.l[j] <= oneR
                 if (remaining == 1.0 && hitOneR) {
                     banked = PartialExit.FRACTION * dir * (oneR * (1 - dir * slip) / entry - 1.0) * 100.0
                     remaining = 1.0 - PartialExit.FRACTION
-                    stop = entry
                 }
                 if (j - entryBar + 1 >= maxBars) { exit = s.c[j]; break }
+                trade.advance(s.c[j], atr[j])
                 j++
             }
             // A trade still open when the data ends is not counted: its result is unknown.

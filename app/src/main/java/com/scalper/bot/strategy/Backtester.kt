@@ -1,6 +1,6 @@
 package com.scalper.bot.strategy
 
-import com.scalper.bot.trading.EntryStopPolicy
+import com.scalper.bot.trading.ProfitLockExit
 import kotlin.math.max
 
 data class BacktestConfig(
@@ -8,7 +8,7 @@ data class BacktestConfig(
     val slippagePct: Double = 0.02,
     val warmupBars: Int = 60,
     /** Account leverage used only to simulate exchange liquidation, the hard floor now that entries carry no stop-loss. */
-    val leverage: Int = 20
+    val leverage: Int = ProfitLockExit.DEFAULT_LEVERAGE
 )
 
 /** One simulated trade, kept so the Critic can point at the exact losers. */
@@ -70,50 +70,22 @@ object Backtester {
         val records = ArrayList<TradeRecord>()
         val slip = cfg.slippagePct / 100.0
         val atr = Indicators.atr(s.h, s.l, s.c, 14)
-        val liqMove = 1.0 / cfg.leverage.coerceIn(1, 125)
         while (i < end - 1) {
             val sig = cs.signalAt(i)
             if (sig == 0) { i++; continue }
             val entryIdx = i + 1
             val entry = s.o[entryIdx] * (1 + sig * slip)
-            val risk = entry * spec.slPct / 100.0
-            val tp = entry * (1 + sig * spec.tpPct / 100.0)
-            val liq = entry * (1 - sig * liqMove)
-            val breakEven = entry * (1 + sig * EntryStopPolicy.FEE_BUFFER_PCT / 100.0)
-            var stop = Double.NaN          // no stop until it can lock profit
-            var best = entry
+            val trade = ProfitLockExit.Trade(sig, entry, entry * spec.slPct / 100.0, entry * (1 + sig * spec.tpPct / 100.0), cfg.leverage)
             var exit = Double.NaN
             var reason = "END"
             var j = entryIdx
             var bars = 0
             while (j < end) {
                 bars++
-                val armed = !stop.isNaN()
-                val hitStop = armed && (if (sig > 0) s.l[j] <= stop else s.h[j] >= stop)
-                val hitLiq = if (sig > 0) s.l[j] <= liq else s.h[j] >= liq
-                val hitTp = if (sig > 0) s.h[j] >= tp else s.l[j] <= tp
-                if (hitStop) { exit = if (sig > 0) minOf(stop, s.o[j]) else maxOf(stop, s.o[j]); reason = "TRAIL"; break }
-                if (hitLiq) { exit = liq; reason = "LIQ"; break }
-                if (hitTp) { exit = tp; reason = "TP"; break }
-                if (bars >= spec.maxBars) { exit = s.c[j]; reason = "TIME"; break }
-                // Update the profit-lock trailing stop from this bar's close (used from the next bar on).
-                val close = s.c[j]
-                best = if (sig > 0) maxOf(best, close) else minOf(best, close)
-                val r = if (risk > 0.0) sig * (best - entry) / risk else 0.0
-                var candidate = Double.NaN
-                if (r >= EntryStopPolicy.BREAK_EVEN_AT_R) candidate = breakEven
-                if (r >= EntryStopPolicy.TRAIL_AT_R) {
-                    val a = atr[j].takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-                    val dist = maxOf(a * EntryStopPolicy.ATR_MULTIPLE, close * EntryStopPolicy.MIN_TRAIL_DISTANCE_PCT / 100.0)
-                    val trail = close - sig * dist
-                    candidate = if (candidate.isNaN()) trail else if (sig > 0) maxOf(candidate, trail) else minOf(candidate, trail)
-                }
-                if (!candidate.isNaN()) {
-                    candidate = if (sig > 0) minOf(candidate, close * 0.9995) else maxOf(candidate, close * 1.0005)
-                    if (EntryStopPolicy.isProfitLock(if (sig > 0) "LONG" else "SHORT", entry, candidate)) {
-                        stop = if (stop.isNaN()) candidate else if (sig > 0) maxOf(stop, candidate) else minOf(stop, candidate)
-                    }
-                }
+                val hit = trade.check(s.o[j], s.h[j], s.l[j])
+                if (hit != null) { exit = hit.price; reason = hit.reason; break }
+                if (bars >= spec.maxBars) { exit = s.c[j]; reason = ProfitLockExit.REASON_TIME; break }
+                trade.advance(s.c[j], atr[j])
                 j++
             }
             if (exit.isNaN()) { exit = s.c[end - 1]; j = end - 1 }

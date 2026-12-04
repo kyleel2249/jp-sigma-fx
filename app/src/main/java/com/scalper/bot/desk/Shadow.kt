@@ -1,7 +1,9 @@
 package com.scalper.bot.desk
 
 import com.scalper.bot.strategy.BacktestConfig
+import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.ProfitLockExit
 
 /** One open forward paper trade of one desk agent. Closed by later candles only; nothing here touches an exchange. */
 data class ShadowPosition(
@@ -9,6 +11,7 @@ data class ShadowPosition(
     val symbol: String,
     val side: Int,
     val entry: Double,
+    /** Planned structural stop: the R reference only. It is never used as an exit (no stop-loss at entry). */
     val sl: Double,
     val tp: Double,
     val maxBars: Int,
@@ -18,14 +21,18 @@ data class ShadowPosition(
     val regime: MarketRegime,
     val barsHeld: Int = 0,
     /** Open time of the last candle already applied to this trade. */
-    val lastBarT: Long = entryBarT - 1
+    val lastBarT: Long = entryBarT - 1,
+    /** Profit-lock trailing stop; NaN until it arms (see [ProfitLockExit]). */
+    val trailStop: Double = Double.NaN,
+    /** Best close since entry, used to trail the stop. */
+    val bestClose: Double = entry
 )
 
 /**
  * Forward paper trading on live candles. Agents that passed the lab (PROBATION and ACTIVE) trade a simulated book with the same
  * conventions and costs as the backtester, so they earn verified Demo results without any order reaching an exchange.
- * Entry is at the open of the candle after the signal candle, a bar that touches stop and target stops out first, and a
- * trade ends on stop, target or its holding limit. Pure Kotlin; single-threaded use by the desk loop.
+ * Entry is at the open of the candle after the signal candle. Exits follow live execution ([ProfitLockExit]): no stop-loss
+ * at entry; a trade ends on its profit-lock trailing stop, target, holding limit or a simulated liquidation. Pure Kotlin; single-threaded use by the desk loop.
  */
 class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
     private val positions = LinkedHashMap<String, ShadowPosition>()
@@ -40,7 +47,10 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
     fun resolve(symbol: String, closed: Series): List<Outcome> {
         val done = ArrayList<Outcome>()
         val slip = cfg.slippagePct / 100.0
+        val atr = Indicators.atr(closed.h, closed.l, closed.c, 14)
         for (pos in positions.values.filter { it.symbol == symbol }) {
+            val trade = ProfitLockExit.Trade(pos.side, pos.entry, kotlin.math.abs(pos.entry - pos.sl), pos.tp, cfg.leverage,
+                stop = pos.trailStop, best = pos.bestClose)
             var held = pos.barsHeld
             var lastT = pos.lastBarT
             var exit = Double.NaN
@@ -51,15 +61,14 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                 if (t <= pos.lastBarT || t < pos.entryBarT) continue
                 held++
                 lastT = t
-                val hitSl = if (pos.side > 0) closed.l[j] <= pos.sl else closed.h[j] >= pos.sl
-                val hitTp = if (pos.side > 0) closed.h[j] >= pos.tp else closed.l[j] <= pos.tp
-                if (hitSl) { exit = pos.sl; reason = "SL"; exitT = t; break }
-                if (hitTp) { exit = pos.tp; reason = "TP"; exitT = t; break }
-                if (held >= pos.maxBars) { exit = closed.c[j]; reason = "TIME"; exitT = t; break }
+                val hit = trade.check(closed.o[j], closed.h[j], closed.l[j])
+                if (hit != null) { exit = hit.price; reason = hit.reason; exitT = t; break }
+                if (held >= pos.maxBars) { exit = closed.c[j]; reason = ProfitLockExit.REASON_TIME; exitT = t; break }
+                trade.advance(closed.c[j], atr[j])
             }
             val k = key(pos.agentId, pos.symbol)
             if (reason.isEmpty()) {
-                positions[k] = pos.copy(barsHeld = held, lastBarT = lastT)
+                positions[k] = pos.copy(barsHeld = held, lastBarT = lastT, trailStop = trade.stop, bestClose = trade.best)
             } else {
                 val exitAdj = exit * (1 - pos.side * slip)
                 val pct = pos.side * (exitAdj / pos.entry - 1.0) * 100.0 - 2 * cfg.feePctPerSide
@@ -115,7 +124,7 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
 
     fun encode(): String = buildString {
         positions.values.forEach {
-            append(listOf("P", it.agentId, it.symbol, it.side, it.entry, it.sl, it.tp, it.maxBars, it.openedAtMs, it.entryBarT, it.regime.name, it.barsHeld, it.lastBarT).joinToString("\t")).append('\n')
+            append(listOf("P", it.agentId, it.symbol, it.side, it.entry, it.sl, it.tp, it.maxBars, it.openedAtMs, it.entryBarT, it.regime.name, it.barsHeld, it.lastBarT, it.trailStop, it.bestClose).joinToString("\t")).append('\n')
         }
         lastSignalBar.forEach { (k, t) -> append(listOf("L", k, t).joinToString("\t")).append('\n') }
     }
@@ -131,7 +140,10 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                         "P" -> {
                             val p = ShadowPosition(
                                 f[1], f[2], f[3].toInt(), f[4].toDouble(), f[5].toDouble(), f[6].toDouble(), f[7].toInt(),
-                                f[8].toLong(), f[9].toLong(), MarketRegime.valueOf(f[10]), f[11].toInt(), f[12].toLong()
+                                f[8].toLong(), f[9].toLong(), MarketRegime.valueOf(f[10]), f[11].toInt(), f[12].toLong(),
+                                // Older saves have no trailing state: start unarmed at the entry.
+                                trailStop = f.getOrNull(13)?.toDoubleOrNull() ?: Double.NaN,
+                                bestClose = f.getOrNull(14)?.toDoubleOrNull() ?: f[4].toDouble()
                             )
                             book.positions[book.key(p.agentId, p.symbol)] = p
                         }
