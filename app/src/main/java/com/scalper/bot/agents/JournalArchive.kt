@@ -7,6 +7,9 @@ import java.io.File
 class JournalArchive(private val file: File) {
     private var ids: HashSet<String>? = null
 
+    /** Folder the permanent history files live in; the Critic record sits beside the journal. */
+    val directory: File? get() = file.parentFile
+
     private fun known(): HashSet<String> = ids ?: HashSet(all().map { it.id }).also { ids = it }
 
     /** Appends reports not already stored. */

@@ -41,6 +41,10 @@ object CriticLab {
         val isEnd = (design.size * gates.inSampleFraction).toInt()
         val attempts = ArrayList<Attempt>()
         var current = scopedSpec
+        // Permanent Critic record: one dossier per attempt (see CriticRecord). Never affects the outcome.
+        fun record(change: CriticChange, approved: Boolean, stage: String, verdict: String, breaker: BreakerVerdict?) = CriticRecord.rewrite(
+            series, design.size, isEnd, current, spec.id, change, cfg, approved, stage, verdict, breaker, book, symbol, session, regime, nowMs
+        )
         repeat(MAX_ROUNDS) {
             val change = Critic.rewrite(design, current, cfg, isEnd, ledger, symbol, regime, nowMs, realLossTimes, rejected)
                 ?: return LabResult(attempts, null, "No further single-rule rewrite improves ${current.id} on this data.")
@@ -49,16 +53,19 @@ object CriticLab {
                 val why = failed.firstOrNull()?.second ?: "failed gates"
                 ledger.record(change.newSpec, symbol, regime, "CRITIC", why, change.parentId, nowMs)
                 attempts += Attempt(change, false, "Failed gates: $why")
+                record(change, false, "OUT_OF_SAMPLE_GATES", why, null)
             } else {
                 val verdict = Breaker.test(series, designSize, change.newSpec, cfg, gates)
                 if (verdict.passed) {
                     book.register(change.newSpec, Backtester.run(design, change.newSpec, cfg, 0, isEnd))
                     attempts += Attempt(change, true, "Passed gates and the Breaker on sealed data.")
+                    record(change, true, "APPROVED", "Passed the out-of-sample gates and the Breaker on sealed data at 2x costs", verdict)
                     return LabResult(attempts, change.newSpec, "Adopted ${change.newSpec.id}.")
                 }
                 val why = verdict.reasons.joinToString("; ")
                 ledger.record(change.newSpec, symbol, regime, "BREAKER", why, change.parentId, nowMs)
                 attempts += Attempt(change, false, "Broken on sealed data: $why")
+                record(change, false, "SEALED_BREAKER", why, verdict)
             }
             current = change.newSpec
         }
