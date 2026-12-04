@@ -28,7 +28,7 @@ data class MarketContext(
     val correlatedMarkets: Map<String, Double> = emptyMap(),
     val instrumentSymbol: String = "",
     val cryptoCatalysts: List<String> = emptyList(),
-    val economicEventSummaries: List<String> = emptyList(),
+    val economicEvents: List<String> = emptyList(),
     val financialHeadlines: List<String> = emptyList(),
     val cryptoEventStatus: String = "unknown",
     val financialNewsStatus: String = "unknown"
