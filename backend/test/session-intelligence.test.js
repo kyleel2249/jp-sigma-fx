@@ -102,3 +102,12 @@ test("Finnhub daily FX candles provide timestamped correlated return context",as
    assert.equal(eur.source,"finnhub");
  } finally { globalThis.fetch=original; }
 });
+
+test("stale Finnhub FX candles are not promoted as current correlated data",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>new Response(JSON.stringify({s:"ok",c:[1.08,1.09],t:[1700000000,1700086400]}),{status:200,headers:{"content-type":"application/json"}});
+ try {
+   const result=await correlatedMarkets({FINNHUB_API_KEY:"test-key"});
+   assert.equal(result.instruments.find(x=>x.symbol==="EUR/USD").status,"stale");
+ } finally { globalThis.fetch=original; }
+});

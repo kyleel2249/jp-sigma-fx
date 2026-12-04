@@ -100,7 +100,8 @@ export async function economicEvents(env, now=new Date()) {
       return {provider:"trading_economics",status:"ok",events,fetchedAt:new Date().toISOString(),freshness:"current"};
     }
     const data=await fetchJson("https://finnhub.io/api/v1/calendar/economic?"+new URLSearchParams({from,to,token:finnhubKey}));
-    const rows=Array.isArray(data.economicCalendar)?data.economicCalendar:[];
+    if(!Array.isArray(data.economicCalendar)) throw new Error(data.error||"invalid_economic_calendar_payload");
+    const rows=data.economicCalendar;
     const events=rows.map(e=>({
       id:String(e.id||String(e.country||"")+":"+String(e.event||"")+":"+String(e.time||"")),
       title:e.event||"Economic event",
@@ -133,16 +134,19 @@ export async function correlatedMarkets(env) {
         const q=await fetchJson("https://finnhub.io/api/v1/forex/candle?"+new URLSearchParams({symbol:providerSymbol,resolution:"D",from:String(from),to:String(nowSeconds),token:env.FINNHUB_API_KEY}));
         const closes=Array.isArray(q.c)?q.c:[];
         const times=Array.isArray(q.t)?q.t:[];
-        if(q.s==="ok" && closes.length>=2 && Number.isFinite(Number(closes.at(-1))) && Number(closes.at(-2))>0) {
-          out.push({symbol:label,price:Number(closes.at(-1)),changePercent:(Number(closes.at(-1))/Number(closes.at(-2))-1)*100,timestamp:times.at(-1)?new Date(Number(times.at(-1))*1000).toISOString():new Date().toISOString(),source:"finnhub",status:"ok"});
-        } else out.push({symbol:label,source:"finnhub",status:"unavailable"});
+        const latestMs=times.at(-1)?Number(times.at(-1))*1000:0;
+        const fresh=latestMs>0 && Date.now()-latestMs<=3*86400000;
+        if(q.s==="ok" && fresh && closes.length>=2 && Number.isFinite(Number(closes.at(-1))) && Number(closes.at(-2))>0) {
+          out.push({symbol:label,price:Number(closes.at(-1)),changePercent:(Number(closes.at(-1))/Number(closes.at(-2))-1)*100,timestamp:new Date(latestMs).toISOString(),source:"finnhub",status:"ok"});
+        } else out.push({symbol:label,source:"finnhub",status:fresh?"unavailable":"stale"});
       } catch(e) { out.push({symbol:label,source:"finnhub",status:"error",error:String(e.message||e)}); }
     }
   }
   if(fredKey) for(const [id,label] of [["DGS2","US_2Y"],["DGS10","US_10Y"],["DFII10","US_10Y_REAL"],["T10YIE","US_10Y_BREAKEVEN"]]) {
     try {
       const j=await fetchJson("https://api.stlouisfed.org/fred/series/observations?"+new URLSearchParams({series_id:id,api_key:fredKey,file_type:"json",sort_order:"desc",limit:"1"}));
-      const o=j.observations?.[0]; out.push({symbol:label,series:id,value:o&&o.value!=="."?num(o.value):null,timestamp:o?.date||null,source:"fred",status:o&&o.value!=="."?"ok":"unavailable"});
+      const o=j.observations?.[0]; const ageDays=o?.date?(Date.now()-Date.parse(o.date+"T00:00:00Z"))/86400000:Infinity; const fresh=ageDays<=4;
+      out.push({symbol:label,series:id,value:o&&o.value!=="."&&fresh?num(o.value):null,timestamp:o?.date||null,source:"fred",status:o&&o.value!=="."?(fresh?"ok":"stale"):"unavailable"});
     } catch(e) { out.push({symbol:label,series:id,source:"fred",status:"error",error:String(e.message||e)}); }
   }
   if(env.CBOE_VIX_URL) {
