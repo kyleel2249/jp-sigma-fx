@@ -10,7 +10,7 @@ export const SESSION_POLICIES = {
   ASIA: { agents: AGENTS.ASIA, mode: "paper_only", setup: "range_vwap_mean_reversion_liquidity_rejection", requirements: ["range regime","VWAP mean-reversion or liquidity rejection","clear strategy/market fit","paper-only until sealed OOS pass"], maxSpreadBps: 10, maxSlippageBps: 6, minConfirmations: 3, requireRangeOrRejection: true, allowTrend: false, allowReversal: true }
 };
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
-const finite = (v) => Number.isFinite(Number(v));
+const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
 export function sessionPolicy(session) { return SESSION_POLICIES[String(session||"").toUpperCase()] || null; }
 export function evaluateSessionSetup(session, x={}) {
