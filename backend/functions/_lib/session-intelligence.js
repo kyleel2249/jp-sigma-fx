@@ -68,7 +68,7 @@ export function evaluateSessionSetup(session, x={}) {
   const s = String(session||"").toUpperCase(), p = sessionPolicy(s);
   if (!p) return { allowed:false, session:s, reasons:["unknown_session"] };
   const reasons = [];
-  const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.bias || "short", s);
+  const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.direction || x.bias || "short", s);
   if (!familyResult.allowed) reasons.push(...familyResult.reasons);
   if (s === "NEW_YORK" || s === "LONDON") {
     if (x.bias && x.direction && String(x.bias).toLowerCase() !== String(x.direction).toLowerCase()) reasons.push("15m_bias_conflicts_with_entry");
