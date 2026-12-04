@@ -140,6 +140,20 @@ class AgentsPipelineTest {
         assertEquals(setOf("Price", "Fundamentals", "Macro", "Oracle", "Meridian", "Skeptic"), forward.map { it.agent }.toSet())
     }
 
+    @Test fun meridianUsesRollingXauCorrelationsWithoutInventingMissingValues() {
+        val headwind = neutral.copy(correlatedMarkets = mapOf(
+            "EUR/USD_CHANGE_PCT" to -1.0, "EUR/USD_CORR_XAU" to 0.9,
+            "XAG/USD_CHANGE_PCT" to -0.8, "XAG/USD_CORR_XAU" to 0.85
+        ))
+        val tailwind = neutral.copy(correlatedMarkets = mapOf(
+            "EUR/USD_CHANGE_PCT" to 1.0, "EUR/USD_CORR_XAU" to 0.9,
+            "XAG/USD_CHANGE_PCT" to 0.8, "XAG/USD_CORR_XAU" to 0.85
+        ))
+        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, headwind)).stance)
+        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, tailwind)).stance)
+        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -1.0)))).stance)
+    }
+
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {
         assertTrue(FundamentalsAnalyst.assess(input(1, neutral.copy(fundingRate = 0.002))).veto)
         assertTrue(FundamentalsAnalyst.assess(input(-1, neutral.copy(fundingRate = -0.002))).veto)
