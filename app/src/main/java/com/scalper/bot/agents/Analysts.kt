@@ -28,6 +28,7 @@ data class MarketContext(
     val correlatedMarkets: Map<String, Double> = emptyMap(),
     val instrumentSymbol: String = "",
     val cryptoCatalysts: List<String> = emptyList(),
+    val economicEvents: List<String> = emptyList(),
     val financialHeadlines: List<String> = emptyList(),
     val cryptoEventStatus: String = "unknown",
     val financialNewsStatus: String = "unknown"
@@ -153,6 +154,7 @@ object MeridianAnalyst : Analyst {
         if(m.isEmpty() && matchingCatalysts.isEmpty() && headlineMatches.isEmpty())
             return AnalystNote(name, Stance.ABSTAIN, false, listOf("Meridian has no fresh correlated-market, relevant crypto-event or relevant FinancialJuice headline evidence for $symbol."))
         val reasons=mutableListOf<String>()
+        if(i.market.economicEvents.isNotEmpty()) reasons += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
         if(matchingCatalysts.isNotEmpty()) reasons += "Relevant CoinMarketCal catalyst(s): " + matchingCatalysts.take(3).joinToString("; ")
         if(headlineMatches.isNotEmpty()) reasons += "Relevant FinancialJuice headline(s): " + headlineMatches.take(3).joinToString("; ")
         if(i.market.cryptoEventStatus!="ok") reasons += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
