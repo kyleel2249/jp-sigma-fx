@@ -130,7 +130,7 @@ object OracleAnalyst : Analyst {
     }
 }
 
-/** Meridian consumes the normalized correlated-market snapshot; it never substitutes missing values with zero. */
+/** Meridian consumes timestamp-aligned cross-asset returns and their rolling XAU correlations; missing values stay missing. */
 object MeridianAnalyst : Analyst {
     override val name = "Meridian"
     override fun assess(i: AnalystInput): AnalystNote {
@@ -140,11 +140,24 @@ object MeridianAnalyst : Analyst {
         val realYield=m["US_10Y_REAL"]
         val nominalYield=m["US_10Y"]
         if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
-        val eurChange=m["EUR/USD_CHANGE_PCT"]; val jpyChange=m["USD/JPY_CHANGE_PCT"]
-        if(eurChange!=null && jpyChange!=null && i.side>0 && eurChange<0.0 && jpyChange>0.0) reasons += "EUR weakness and JPY weakness indicate broad USD strength against gold longs."
+        val pairs=listOf("EUR/USD","USD/JPY","GBP/USD","AUD/USD","XAG/USD")
+        val contributions=pairs.mapNotNull { symbol ->
+            val change=m["${symbol}_CHANGE_PCT"]
+            val correlation=m["${symbol}_CORR_XAU"]
+            if(change==null||correlation==null||abs(correlation)<0.15) null else correlation to change
+        }
+        val crossAssetBias=if(contributions.size>=2) {
+            val weight=contributions.sumOf { abs(it.first) }
+            if(weight>0.0) contributions.sumOf { it.first*it.second }/weight else null
+        } else null
+        if(crossAssetBias!=null && i.side>0 && crossAssetBias < -0.15)
+            reasons += "Timestamp-aligned cross-asset returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
+        if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
+            reasons += "Timestamp-aligned cross-asset returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
         if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
-        if(nominalYield!=null || realYield!=null || eurChange!=null || jpyChange!=null) return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates/FX context does not currently oppose this direction; spot quotes are not a substitute for rolling correlations."))
-        return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments in this snapshot."))
+        if(nominalYield!=null || realYield!=null || crossAssetBias!=null)
+            return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates and rolling cross-asset context do not currently oppose this direction."))
+        return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments or sufficient aligned returns in this snapshot."))
     }
 }
 
