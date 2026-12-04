@@ -15,7 +15,7 @@ async function request(url, init={}) {
     return r;
   } finally { clearTimeout(timer); }
 }
-const currencyByCountry = { "UNITED STATES":"USD",US:"USD","EURO AREA":"EUR",EU:"EUR",UNITED_KINGDOM:"GBP",UK:"GBP",GB:"GBP",JAPAN:"JPY",JP:"JPY",CANADA:"CAD",CA:"CAD",AUSTRALIA:"AUD",AU:"AUD",NEW_ZEALAND:"NZD",NZ:"NZD",SWITZERLAND:"CHF",CH:"CHF" };
+const currencyByCountry = { "UNITED STATES":"USD",US:"USD",USD:"USD","EURO AREA":"EUR",EU:"EUR",UNITED_KINGDOM:"GBP",UK:"GBP",GB:"GBP",JAPAN:"JPY",JP:"JPY",CANADA:"CAD",CA:"CAD",AUSTRALIA:"AUD",AU:"AUD",NEW_ZEALAND:"NZD",NZ:"NZD",SWITZERLAND:"CHF",CH:"CHF" };
 function normalizeFf(row) {
   const country=String(row.country||"").trim(), impact=String(row.impact||"").toLowerCase();
   const time=row.date||row.datetime||null;
