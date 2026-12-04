@@ -228,11 +228,11 @@ enum class DayTradingBotPersona(
     val maxConcurrentPositions: Int,
     val maxDailyLossR: Double
 ) {
-    ATLAS("day_atlas", "Atlas", "1h/4h trend continuation with BOS/CHoCH confirmation", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
-    VEGA("day_vega", "Vega", "Higher-timeframe liquidity sweep and session reclaim", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
-    VECTOR("day_vector", "Vector", "Session-range breakout and 15m break-and-retest aligned with the 1h trend", setOf("htf_bias"), setOf("session_breakout", "break_retest"), 68, 1.50, 2.00, 2, 3.0),
-    LYRA("day_lyra", "Lyra", "Asia-range sweep/reclaim and London-session continuation", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
-    SAGE("day_sage", "Sage", "Fair-value-gap/order-block pullback with VWAP confirmation", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2, 2.5)
+    ATLAS("day_atlas", "Atlas", "Higher-timeframe and 15m market structure", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
+    VEGA("day_vega", "Vega", "Liquidity levels and sweep/reclaim confirmation", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
+    VECTOR("day_vector", "Vector", "Breakout, displacement and retest validation", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2, 3.0),
+    LYRA("day_lyra", "Lyra", "UTC day-open range and opening-range behaviour", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
+    SAGE("day_sage", "Sage", "Day-trading signal quality and strategy coordination", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2, 2.5)
 }
 
 

@@ -95,7 +95,7 @@ object PersonaStrategies {
                 family == null -> neutral(id, when (agent) {
                     AlphaAgentPersona.ORACLE -> "Abstains: no economic calendar feed is configured"
                     AlphaAgentPersona.MERIDIAN -> "Abstains: no correlated-market feed for this pair"
-                    else -> "Risk and regime filter, not a directional strategy"
+                    else -> "Risk, regime and emergency-veto filter, not a directional strategy"
                 })
                 agent == AlphaAgentPersona.LYRA && range == null -> neutral(id, "Abstains: the opening range is not complete")
                 else -> AlphaAgentEngine.evaluate(agent, rows, intel, range ?: SessionOpeningRange("none", 0f, 0f, false), calendar, risk)

@@ -84,9 +84,9 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     await updateExecution(db, signalKey, 'rejected', { error: endpoint.error });
     return { status: 'rejected', reason: endpoint.error };
   }
-  const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.symbol}`);
+  const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
   const tickerData = await tickerResponse.json().catch(() => null);
-  const price = Number(tickerData?.data?.lastPr);
+  const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
   if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
     await updateExecution(db, signalKey, 'rejected', { error: 'bitget_ticker_unavailable' });
     return { status: 'rejected', reason: 'bitget_ticker_unavailable' };
@@ -111,9 +111,9 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     return { status: 'rejected', reason: 'invalid_stop_distance' };
   }
   const capitalUsd = Math.min(capitalConfigured, maxRiskUsd / riskFraction);
-  const clientOrderId = `gold-${candleAt}-${result.decision}`;
+  const clientOrderId = `gold-${agent.contract}-${candleAt}-${result.decision}`;
   const candidate = {
-    clientOrderId, symbol: agent.symbol, exchange: 'bitget',
+    clientOrderId, symbol: agent.contract, exchange: 'bitget',
     side: isLong ? 'LONG' : 'SHORT', capitalUsd, leverage, tpPercent, slPercent,
   };
   const limits = limitsFromEnv(env);
@@ -126,6 +126,10 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   if (!account.ok) {
     await updateExecution(db, signalKey, 'rejected', { error: account.error });
     return { status: 'rejected', reason: account.error };
+  }
+  if (account.positions.some((p) => p.symbol === agent.contract && Number(p.size) > 0)) {
+    await updateExecution(db, signalKey, 'rejected', { error: 'contract_already_has_open_position' });
+    return { status: 'rejected', reason: 'contract_already_has_open_position' };
   }
   const exposure = validatePortfolioExposure(validation.order, account.positions, limits);
   if (!exposure.ok) {
@@ -166,6 +170,47 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   }
 }
 
+async function scanAgent(env, base, agent, scanAt) {
+  const contractResponse = await fetch(`${base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${agent.contract}`);
+  const contractPayload = await contractResponse.json().catch(() => null);
+  const contract = contractPayload?.code === '00000' && Array.isArray(contractPayload.data)
+    ? contractPayload.data.find((item) => item.symbol === agent.contract && item.symbolStatus === 'normal') : null;
+  if (!contractResponse.ok || !contract) return { agentId: agent.id, symbol: agent.symbol, error: 'contract_not_verified' };
+
+  const [candles15m, candles1h] = await Promise.all([
+    fetchBars(base, agent.contract, '15m', 220),
+    fetchBars(base, agent.contract, '1H', 400),
+  ]);
+  if (candles15m.length < 40 || candles1h.length < 201) {
+    return { agentId: agent.id, symbol: agent.symbol, error: 'insufficient_completed_market_history' };
+  }
+
+  const result = evaluateGoldBreakoutRetest({ symbol: agent.symbol, candles15m, candles1h });
+  const lastCandleAt = candles15m.at(-1)?.t || null;
+  const state = result.state || await loadState(env.LEDGER_DB, agent.id);
+  await saveState(env.LEDGER_DB, agent.id, agent.symbol, state, scanAt, lastCandleAt);
+
+  let signalRecorded = false;
+  let execution = { status: 'not_applicable' };
+  if (result.decision === 'BUY' || result.decision === 'SELL') {
+    const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
+    const auto = env.GOLD_AUTO_EXECUTE === 'true';
+    const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
+      (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
+      .bind(signalKey, agent.id, agent.symbol, result.decision, JSON.stringify(result), scanAt, auto ? 'pending' : 'signal_only').run();
+    signalRecorded = Number(insert?.meta?.changes || 0) > 0;
+    if (signalRecorded && auto) execution = await executeGoldSignal(env, env.LEDGER_DB, result, agent, lastCandleAt, signalKey);
+    else if (!auto) execution = { status: 'signal_only', reason: 'auto_execution_not_enabled' };
+    else execution = { status: 'already_recorded', reason: 'duplicate_signal_not_reexecuted' };
+  }
+  return {
+    agentId: agent.id, symbol: agent.symbol, contract: agent.contract,
+    decision: result.decision, reason: result.reason, signalRecorded,
+    execution: execution.status, executionReason: execution.reason || null,
+  };
+}
+
 /** POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job. */
 export async function onRequestPost({ request, env }) {
   const expected = env.GOLD_SCHEDULER_TOKEN;
@@ -173,51 +218,21 @@ export async function onRequestPost({ request, env }) {
   if (!expected || expected.length < 32 || !safeEqual(supplied, expected)) return json({ ok: false, error: 'unauthorized_scheduler' }, 401);
   if (!dbReady(env)) return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
 
-  const agent = GOLD_AGENTS.find((item) => item.symbol === 'XAUTUSDT');
-  if (!agent) return json({ ok: false, error: 'gold_agent_not_registered' }, 500);
   const base = 'https://api.bitget.com';
   const scanAt = Date.now();
-  try {
-    const contractResponse = await fetch(`${base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=XAUTUSDT`);
-    const contractPayload = await contractResponse.json().catch(() => null);
-    const contract = contractPayload?.code === '00000' && Array.isArray(contractPayload.data)
-      ? contractPayload.data.find((item) => item.symbol === 'XAUTUSDT' && item.symbolStatus === 'normal') : null;
-    if (!contractResponse.ok || !contract) return json({ ok: false, error: 'xautusdt_contract_not_verified' }, 422);
-
-    const [candles15m, candles1h] = await Promise.all([
-      fetchBars(base, 'XAUTUSDT', '15m', 220),
-      fetchBars(base, 'XAUTUSDT', '1H', 260),
-    ]);
-    if (candles15m.length < 22 || candles1h.length < 201) return json({ ok: false, error: 'insufficient_completed_market_history' }, 502);
-
-    const state = await loadState(env.LEDGER_DB, agent.id);
-    const result = evaluateGoldBreakoutRetest({ symbol: agent.symbol, candles15m, candles1h, state });
-    const lastCandleAt = candles15m.at(-1)?.t || null;
-    const nextState = result.state || state;
-    await saveState(env.LEDGER_DB, agent.id, agent.symbol, nextState, scanAt, lastCandleAt);
-
-    let signalRecorded = false;
-    let execution = { status: 'not_applicable' };
-    if (result.decision === 'BUY' || result.decision === 'SELL') {
-      const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
-      const auto = env.GOLD_AUTO_EXECUTE === 'true';
-      const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
-        (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
-        .bind(signalKey, agent.id, agent.symbol, result.decision, JSON.stringify(result), scanAt, auto ? 'pending' : 'signal_only').run();
-      signalRecorded = Number(insert?.meta?.changes || 0) > 0;
-      if (signalRecorded && auto) execution = await executeGoldSignal(env, env.LEDGER_DB, result, agent, lastCandleAt, signalKey);
-      else if (!auto) execution = { status: 'signal_only', reason: 'auto_execution_not_enabled' };
-      else execution = { status: 'already_recorded', reason: 'duplicate_signal_not_reexecuted' };
+  const results = [];
+  // One at a time, so the second contract's exposure check sees the first contract's order.
+  for (const agent of GOLD_AGENTS.filter((a) => a.contract)) {
+    try {
+      results.push(await scanAgent(env, base, agent, scanAt));
+    } catch (error) {
+      const known = error?.message === 'market_data_unavailable' || error?.message === 'invalid_market_data';
+      results.push({ agentId: agent.id, symbol: agent.symbol, error: known ? error.message : 'gold_scan_failed' });
     }
-    return json({
-      ok: true, scannedAt: scanAt, agentId: agent.id, symbol: agent.symbol,
-      decision: result.decision, reason: result.reason, signalRecorded,
-      execution: execution.status, executionReason: execution.reason || null,
-      note: 'Only verified XAUTUSDT Bitget USDT-Futures is scanned. Any live order requires all explicit server-side live, UID, sizing, risk, exchange and D1 ledger gates.',
-    });
-  } catch (error) {
-    return json({ ok: false, error: error?.message === 'market_data_unavailable' || error?.message === 'invalid_market_data'
-      ? error.message : 'gold_scan_failed' }, 502);
   }
+  const ok = results.some((r) => !r.error);
+  return json({
+    ok, scannedAt: scanAt, results,
+    note: 'XAUUSD (XAUUSDT) and XAUTUSDT are scanned. Any live order requires all explicit server-side live, UID, sizing, risk, exchange and D1 ledger gates.',
+  }, ok ? 200 : 502);
 }

@@ -56,12 +56,32 @@ class ShadowBookTest {
         assertEquals(0, book.openCount())
     }
 
-    @Test fun stopWinsWhenABarTouchesBoth() {
+    @Test fun noEntryStopLossSoADipThroughThePlannedStopDoesNotClose() {
         val book = ShadowBook()
         openLong(book)
+        // Low 98.5 is past the 1% planned stop; with no entry SL the trade survives and the same bar reaches TP.
         val out = book.resolve("BTCUSDT", bars(1, bar(100.0, 103.0, 98.5, 100.0)))
-        assertEquals("SL", out.single().exitReason)
-        assertTrue(out.single().pct < -1.0)
+        assertEquals("TP", out.single().exitReason)
+        assertTrue(out.single().pct > 0.0)
+    }
+
+    @Test fun profitLockTrailingStopArmsPersistsAndExits() {
+        val book = ShadowBook()
+        openLong(book)
+        // Close at +0.58R arms the break-even profit lock, carried through a save/restore.
+        assertTrue(book.resolve("BTCUSDT", bars(1, bar(100.0, 100.7, 99.9, 100.6))).isEmpty())
+        val restored = ShadowBook.decode(book.encode())
+        assertTrue(restored.openPositions().single().trailStop > restored.openPositions().single().entry)
+        val out = restored.resolve("BTCUSDT", bars(1, bar(100.0, 100.7, 99.9, 100.6), bar(100.5, 100.6, 99.0, 99.2)))
+        assertEquals("TRAIL", out.single().exitReason)
+        assertTrue("exits near break-even, not at the planned -1% stop", out.single().pct > -0.1)
+    }
+
+    @Test fun legacySavedPositionsWithoutTrailingStateStartUnarmed() {
+        val legacy = "P\tday_trend\tBTCUSDT\t1\t100.0\t99.0\t102.0\t5\t1\t300000\tTRENDING\t0\t299999\n"
+        val p = ShadowBook.decode(legacy).openPositions().single()
+        assertTrue(p.trailStop.isNaN())
+        assertEquals(100.0, p.bestClose, 0.0)
     }
 
     @Test fun shortTradesMirrorLongs() {

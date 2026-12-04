@@ -1,0 +1,33 @@
+name: Backend unit verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Keep main-branch push runs independent; cancel only superseded runs for the same PR.
+  group: backend-unit-verification-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm install --no-audit --no-fund
+      - name: Backend unit tests
+        working-directory: backend
+        run: npm test
+      - name: Compile Cloudflare Pages Functions
+        working-directory: backend
+        run: npx wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions

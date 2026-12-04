@@ -1,13 +1,25 @@
-# Copy to .dev.vars for local `wrangler pages dev`. NEVER commit real values.
+# Copy to .dev.vars for local wrangler pages dev. NEVER commit real values.
 # PRIVATE (server-only secrets):
 BYBIT_API_KEY=
 BYBIT_API_SECRET=
 BITGET_API_KEY=
 BITGET_SECRET_KEY=
 BITGET_API_PASSPHRASE=
+TRADING_ECONOMICS_API_KEY=
+TWELVE_DATA_API_KEY=
+FRED_API_KEY=
+CBOE_VIX_BEARER_TOKEN=
+
+# Optional public configuration
+CORRELATED_SYMBOLS=XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD
+CBOE_VIX_URL=
+EVENT_BLOCK_MINUTES=30
 
 # Required for Live Bybit execution; choose ONE explicitly. Testnet example:
 BYBIT_BASE_URL=https://api-testnet.bybit.com
-
-# Empty or * = any signed-in user may place Live orders. Set comma-separated Firebase UIDs to restrict Live trading.
 LIVE_TRADING_UIDS=
+
+# Server department runner (32+ random characters) and optional alerts
+DEPT_RUNNER_TOKEN=
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_CHAT_ID=

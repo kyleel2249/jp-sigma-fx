@@ -47,6 +47,7 @@ jobs:
             process.stdin.on("data", d => s += d).on("end", () => {
               const r = JSON.parse(s);
               if (r.ok !== true) process.exit(1);
-              console.log(JSON.stringify({symbol:r.symbol,decision:r.decision,reason:r.reason,signalRecorded:r.signalRecorded,execution:r.execution}));
+              for (const x of r.results) console.log(JSON.stringify(x));
+              if (r.results.some(x => x.error)) console.log("::warning::At least one Gold contract could not be scanned.");
             });
           '

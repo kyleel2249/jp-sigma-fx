@@ -5,6 +5,7 @@ import com.scalper.bot.data.HttpResult
 import com.scalper.bot.data.Instrument
 import com.scalper.bot.data.VenueCredentials
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -51,7 +52,11 @@ data class ExchangePosition(
     val symbol: String, val side: String, val size: Double, val entryPrice: Double,
     val stopLoss: Double?, val takeProfit: Double?, val notionalUsd: Double
 ) {
-    val isProtected: Boolean get() = stopLoss != null && takeProfit != null
+    /**
+     * Has an exchange-side exit attached. Entries carry a take-profit only (no entry stop-loss, see [EntryStopPolicy]);
+     * a stop-loss appears later only as a profit-locking trailing stop.
+     */
+    val isProtected: Boolean get() = takeProfit != null || stopLoss != null
 }
 
 /** Pure normalisers for open-position payloads (mirrors backend/functions/_lib/positions.js). */
@@ -115,15 +120,19 @@ object ExchangePositions {
 /**
  * Signed, direct-to-exchange execution for Bybit v5 and Bitget v2 USDT perpetuals, used only when the backend cannot
  * carry an order. It mirrors backend/functions/api/orders.js: explicit leverage first, then a market order with
- * exchange-side take-profit and stop-loss, using the client order id as the exchange-side idempotency key.
+ * exchange-side take-profit (no entry stop-loss, see [EntryStopPolicy]), using the client order id as the exchange-side
+ * idempotency key.
  */
 class DirectExchange(
     private val http: DirectHttp = DefaultDirectHttp,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /** How long a post-only entry may rest before falling back to a market order. Null or zero sends a market order at once. */
+    private val makerWaitMs: (() -> Long)? = null
 ) {
     companion object {
         const val BYBIT = "https://api.bybit.com"
         const val BITGET = "https://api.bitget.com"
+        const val MARKET_SUFFIX = "m"
         private val SYMBOL = Regex("^[A-Z0-9]{3,20}$")
         private val CLIENT_ID = Regex("^[A-Za-z0-9_-]{8,50}$")
         private val NOT_FOUND = Regex("not\\s*exist|not\\s*found", RegexOption.IGNORE_CASE)
@@ -172,7 +181,7 @@ class DirectExchange(
 
         val long = o.side == "LONG"
         val body = JSONObject().put("category", "linear").put("symbol", o.symbol).put("side", if (long) "Buy" else "Sell")
-            .put("orderType", "Market").put("qty", s.qty).put("takeProfit", s.takeProfit).put("stopLoss", s.stopLoss)
+            .put("orderType", "Market").put("qty", s.qty).put("takeProfit", s.takeProfit)
             .put("orderLinkId", o.clientOrderId).toString()
         return when (val reply = call("POST", "$BYBIT/v5/order/create", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
             is Reply.Failed ->
@@ -211,9 +220,18 @@ class DirectExchange(
 
         val path = "/api/v2/mix/order/place-order"
         val long = o.side == "LONG"
+        var marketId = o.clientOrderId
+        val wait = makerWaitMs?.invoke() ?: 0L
+        if (wait > 0L && o.clientOrderId.length < 50) {
+            when (val maker = makerEntry(c, o, inst, s, wait)) {
+                is Maker.Done -> return maker.outcome
+                Maker.FallBack -> marketId = o.clientOrderId + MARKET_SUFFIX
+                Maker.Skipped -> Unit
+            }
+        }
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
             .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "market").put("force", "GTC")
-            .put("clientOid", o.clientOrderId).put("presetStopSurplusPrice", s.takeProfit).put("presetStopLossPrice", s.stopLoss).toString()
+            .put("clientOid", marketId).put("presetStopSurplusPrice", s.takeProfit).toString()
         return when (val reply = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
             is Reply.Failed ->
                 if (definitelyNotSent(reply.e)) DirectOutcome(DirectStatus.NOT_SENT, null, "Bitget unreachable: ${describe(reply.e)}")
@@ -235,8 +253,106 @@ class DirectExchange(
         }
     }
 
+    private sealed interface Maker {
+        class Done(val outcome: DirectOutcome) : Maker
+        /** The post-only order is provably gone with nothing filled; a market order is safe. */
+        object FallBack : Maker
+        /** No post-only order was sent. */
+        object Skipped : Maker
+    }
+
+    private data class Detail(val state: String, val filled: Double, val orderId: String)
+
+    private suspend fun signedGet(c: VenueCredentials, path: String): Reply =
+        call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
+
+    private suspend fun signedPost(c: VenueCredentials, path: String, body: String): Reply =
+        call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)
+
+    private suspend fun detail(c: VenueCredentials, symbol: String, clientOid: String): Detail? {
+        val reply = signedGet(c, "/api/v2/mix/order/detail?symbol=$symbol&productType=USDT-FUTURES&clientOid=$clientOid") as? Reply.Got ?: return null
+        val d = json(reply.r.body)?.takeIf { it.optString("code") == "00000" }?.optJSONObject("data") ?: return null
+        return Detail(d.optString("state").lowercase(), d.optString("baseVolume").toDoubleOrNull() ?: 0.0, d.optString("orderId"))
+    }
+
+    /** Rests a post-only order at the touch, waits, then cancels. Any unknown state is reported as AMBIGUOUS, never re-sent. */
+    private suspend fun makerEntry(c: VenueCredentials, o: DirectOrder, inst: Instrument, s: SizedOrder, waitMs: Long): Maker {
+        val quote = call("GET", "$BITGET/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${o.symbol}", emptyMap(), null) as? Reply.Got
+            ?: return Maker.Skipped
+        val root = json(quote.r.body) ?: return Maker.Skipped
+        val row = root.optJSONArray("data")?.optJSONObject(0) ?: root.optJSONObject("data") ?: return Maker.Skipped
+        val long = o.side == "LONG"
+        val touch = row.optString(if (long) "bidPr" else "askPr").toDoubleOrNull()?.takeIf { it > 0.0 } ?: return Maker.Skipped
+        val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
+            .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "limit").put("force", "post_only")
+            .put("price", OrderMath.format(OrderMath.roundToTick(touch, inst.tickSize), inst.tickSize))
+            .put("clientOid", o.clientOrderId).put("presetStopSurplusPrice", s.takeProfit).toString()
+        fun unknown(why: String) = Maker.Done(DirectOutcome(DirectStatus.AMBIGUOUS, null, "Bitget post-only order outcome unknown ($why); it will be reconciled by client order id."))
+        when (val reply = signedPost(c, "/api/v2/mix/order/place-order", body)) {
+            is Reply.Failed ->
+                return if (definitelyNotSent(reply.e)) Maker.Done(DirectOutcome(DirectStatus.NOT_SENT, null, "Bitget unreachable: ${describe(reply.e)}"))
+                else unknown(describe(reply.e))
+            is Reply.Got -> {
+                val j = json(reply.r.body) ?: return unknown("HTTP ${reply.r.code}")
+                if (j.optString("code") != "00000") return if (reply.r.code >= 500) unknown("HTTP ${reply.r.code}") else Maker.FallBack
+            }
+        }
+        fun filled(d: Detail, text: String) = Maker.Done(DirectOutcome(DirectStatus.ACCEPTED, d.orderId.ifEmpty { null }, text))
+        repeat((waitMs / 1_000L).toInt().coerceAtLeast(1)) {
+            delay(1_000L)
+            val d = detail(c, o.symbol, o.clientOrderId)
+            if (d != null && d.state == "filled") return filled(d, "Bitget post-only entry filled.")
+        }
+        signedPost(c, "/api/v2/mix/order/cancel-order",
+            JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginCoin", "USDT").put("clientOid", o.clientOrderId).toString())
+        val last = detail(c, o.symbol, o.clientOrderId) ?: return unknown("state unreadable after cancel")
+        return when {
+            last.state == "filled" -> filled(last, "Bitget post-only entry filled.")
+            last.state.startsWith("cancel") && last.filled > 0.0 -> filled(last, "Bitget post-only entry partly filled; the rest was cancelled.")
+            last.state.startsWith("cancel") -> Maker.FallBack
+            else -> unknown("still ${last.state} after cancel")
+        }
+    }
+
+    /** Closes [qty] of an open Bitget position at market. Tries hedge mode first, then one-way reduce-only. */
+    suspend fun closePartial(c: VenueCredentials, symbol: String, side: String, qty: String, clientOid: String): DirectOutcome {
+        if (!SYMBOL.matches(symbol) || !CLIENT_ID.matches(clientOid) || c.extra.isBlank()) return DirectOutcome(DirectStatus.REJECTED, null, "Invalid partial close request.")
+        val long = side == "LONG"
+        fun base() = JSONObject().put("productType", "USDT-FUTURES").put("symbol", symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
+            .put("size", qty).put("orderType", "market").put("clientOid", clientOid)
+        val hedge = base().put("side", if (long) "buy" else "sell").put("tradeSide", "close").toString()
+        val oneWay = base().put("side", if (long) "sell" else "buy").put("reduceOnly", "YES").toString()
+        var last = DirectOutcome(DirectStatus.REJECTED, null, "Partial close refused.")
+        for (body in listOf(hedge, oneWay)) {
+            when (val reply = signedPost(c, "/api/v2/mix/order/place-order", body)) {
+                is Reply.Failed -> return if (definitelyNotSent(reply.e)) DirectOutcome(DirectStatus.NOT_SENT, null, describe(reply.e))
+                    else DirectOutcome(DirectStatus.AMBIGUOUS, null, describe(reply.e))
+                is Reply.Got -> {
+                    val j = json(reply.r.body) ?: return DirectOutcome(DirectStatus.AMBIGUOUS, null, "HTTP ${reply.r.code}")
+                    if (j.optString("code") == "00000") return DirectOutcome(DirectStatus.ACCEPTED, j.optJSONObject("data")?.optString("orderId"), "Partial close accepted.")
+                    last = DirectOutcome(DirectStatus.REJECTED, null, "${j.optString("code")} ${j.optString("msg")}".trim())
+                    val modeMismatch = j.optString("code") == "40774" || j.optString("msg").contains("unilateral", ignoreCase = true)
+                    if (!modeMismatch) return last
+                }
+            }
+        }
+        return last
+    }
+
     /** Did the order with this client id reach the exchange? Used to resolve AMBIGUOUS outcomes without ever resubmitting. */
     suspend fun lookupOrder(exchange: String, c: VenueCredentials, symbol: String, clientOrderId: String): OrderLookup {
+        val first = lookupOne(exchange, c, symbol, clientOrderId)
+        if (makerWaitMs == null || !exchange.equals("bitget", true) || clientOrderId.length >= 50) return first
+        if (first == OrderLookup.Unknown || (first is OrderLookup.Found && !first.status.lowercase().contains("cancel"))) return first
+        // A post-only entry that fell back to market lives under the suffixed id.
+        return when (val second = lookupOne(exchange, c, symbol, clientOrderId + MARKET_SUFFIX)) {
+            is OrderLookup.Found -> second
+            OrderLookup.NotFound -> first
+            OrderLookup.Unknown -> OrderLookup.Unknown
+        }
+    }
+
+    private suspend fun lookupOne(exchange: String, c: VenueCredentials, symbol: String, clientOrderId: String): OrderLookup {
         if (!SYMBOL.matches(symbol) || !CLIENT_ID.matches(clientOrderId)) return OrderLookup.Unknown
         if (exchange.equals("bybit", true)) {
             for (path in listOf("/v5/order/realtime", "/v5/order/history")) {
@@ -258,7 +374,9 @@ class DirectExchange(
         val j = json(reply.r.body) ?: return OrderLookup.Unknown
         val d = j.optJSONObject("data")
         if (j.optString("code") == "00000" && d != null && d.optString("orderId").isNotEmpty()) {
-            return OrderLookup.Found(d.optString("state"), d.optString("orderId"), d.optString("priceAvg").toDoubleOrNull()?.takeIf { it > 0.0 })
+            val state = d.optString("state")
+            val partly = state.lowercase().startsWith("cancel") && (d.optString("baseVolume").toDoubleOrNull() ?: 0.0) > 0.0
+            return OrderLookup.Found(if (partly) "partially_filled" else state, d.optString("orderId"), d.optString("priceAvg").toDoubleOrNull()?.takeIf { it > 0.0 })
         }
         return if (NOT_FOUND.containsMatchIn(j.optString("msg"))) OrderLookup.NotFound else OrderLookup.Unknown
     }
@@ -275,7 +393,10 @@ class DirectExchange(
         return if (reply is Reply.Got && reply.r.code == 200) ExchangePositions.fromBitget(reply.r.body) else null
     }
 
-    /** Tightens an existing exchange-side stop without touching take-profit. Caller must verify monotonicity. */
+    /**
+     * Places the first profit-locking stop, or tightens an existing one, without touching take-profit.
+     * Caller must verify the stop locks profit and only tightens.
+     */
     suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
         if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
         val long = position.side == "LONG"

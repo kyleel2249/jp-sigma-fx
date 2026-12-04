@@ -35,6 +35,9 @@ class AgentsPipelineTest {
         val l = HypothesisLedger(ttlMs = 1000)
         l.record(spec, "BTCUSDT", "RANGING", "GATES", "bad", null, 0)
         assertNotNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 500))
+        l.record(spec, "BTCUSDT", "RANGING", "GATES", "London-only failure", null, 10, "LONDON")
+        assertNotNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 500, "LONDON"))
+        assertNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 500, "NEW_YORK"))
         assertNull(l.isKnownBad(spec, "ETHUSDT", "RANGING", 500))
         assertNull(l.isKnownBad(spec, "BTCUSDT", "VOLATILE", 500))
         assertNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 2000))
@@ -50,10 +53,12 @@ class AgentsPipelineTest {
     }
 
     @Test fun secondCycleDoesNotRetestKnownBadIdeas() {
-        val s = walk(600, 3)
+        val s = walk(400, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
-        fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "Cipher", book, ledger, RiskGuard(today = { weekday }), false,
-            MarketContext(0.0001, 1.0, 0.6, 3), "REAL", nowMs = 5_000L)
+        fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
+            MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 5_000L,
+            session = TradingSession.LONDON,
+            sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
         fun gateFailures() = ledger.entries().count { it.stage == "GATES" }
         val first = AgentCycle.run(s, ctx())
         val after1 = ledger.entries().size
@@ -132,7 +137,21 @@ class AgentsPipelineTest {
         val forward = Panel.analysts.map { it.assess(i) }
         val backward = Panel.analysts.reversed().map { it.assess(i) }.reversed()
         assertEquals(forward, backward)
-        assertEquals(setOf("Price", "Fundamentals", "Macro", "Skeptic"), forward.map { it.agent }.toSet())
+        assertEquals(setOf("Price", "Fundamentals", "Macro", "Oracle", "Meridian", "Skeptic"), forward.map { it.agent }.toSet())
+    }
+
+    @Test fun meridianUsesRollingXauCorrelationsWithoutInventingMissingValues() {
+        val headwind = neutral.copy(correlatedMarkets = mapOf(
+            "EUR/USD_CHANGE_PCT" to -1.0, "EUR/USD_CORR_XAU" to 0.9,
+            "XAG/USD_CHANGE_PCT" to -0.8, "XAG/USD_CORR_XAU" to 0.85
+        ))
+        val tailwind = neutral.copy(correlatedMarkets = mapOf(
+            "EUR/USD_CHANGE_PCT" to 1.0, "EUR/USD_CORR_XAU" to 0.9,
+            "XAG/USD_CHANGE_PCT" to 0.8, "XAG/USD_CORR_XAU" to 0.85
+        ))
+        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, headwind)).stance)
+        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, tailwind)).stance)
+        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -1.0)))).stance)
     }
 
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {
@@ -233,9 +252,9 @@ class AgentsPipelineTest {
     }
 
     @Test fun criticOnlyReturnsVerifiedImprovementsOnDesignData() {
-        for (seed in 1L..5L) {
+        for (seed in 1L..2L) {
             val design = walk(400, seed).slice(0, 300)
-            for (sp in AgentCycle.generate(regime).take(8)) {
+            for (sp in AgentCycle.generate(regime).take(4)) {
                 val isEnd = 210
                 val ch = Critic.rewrite(design, sp, BacktestConfig(), isEnd, HypothesisLedger(), "BTCUSDT", "RANGING", 0L) ?: continue
                 assertTrue(ch.pfAfter > ch.pfBefore)

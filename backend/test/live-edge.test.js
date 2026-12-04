@@ -1,0 +1,75 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { onRequestPost as trailing } from '../functions/api/positions/trailing-stop.js';
+import { closeBitgetPart, validatePartialClose } from '../functions/api/positions/partial-close.js';
+import { tryMakerEntry, makerWaitMs } from '../functions/_lib/maker.js';
+import { placeBitgetLiveOrder } from '../functions/api/orders.js';
+import { guardStop, validateSignal, onRequestPost as deptRun } from '../functions/api/strategy/dept-run.js';
+
+const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+const env = { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
+const positions = reply.bind(null, { code: '00000', data: [{ symbol: 'BTCUSDT', holdSide: 'long', total: '2', openPriceAvg: '100', markPrice: '101' }] });
+const queue = (...items) => {
+  const calls = [];
+  const impl = async (url, init) => { calls.push({ url, body: init?.body }); return items.shift()(); };
+  return { impl, calls };
+};
+
+test('the trailing-stop path the app calls exists', () => assert.equal(typeof trailing, 'function'));
+
+test('partial close falls back to one-way reduce-only on a mode mismatch', async () => {
+  const q = queue(positions, () => reply({ code: '40774' }, 400), () => reply({ code: '00000', data: { orderId: '7' } }));
+  const order = validatePartialClose({ exchange: 'bitget', symbol: 'BTCUSDT', side: 'LONG', size: '1', clientOrderId: 'p-abcdefgh' });
+  const r = await closeBitgetPart(order, env, q.impl);
+  assert.equal(r.ok, true);
+  assert.equal(JSON.parse(q.calls[2].body).reduceOnly, 'YES');
+});
+
+test('partial close never closes the whole position', async () => {
+  const q = queue(positions);
+  const r = await closeBitgetPart({ symbol: 'BTCUSDT', side: 'LONG', size: '2', clientOrderId: 'p-abcdefgh' }, env, q.impl);
+  assert.equal(r.ok, false);
+  assert.equal(q.calls.length, 1);
+});
+
+test('maker entry falls back only when the post-only order is provably gone', async () => {
+  const base = { base: 'https://api.bitget.com', credentials: { apiKey: 'k', apiSecret: 's', passphrase: 'p' },
+    orderBody: { clientOid: 'order-123456' }, symbol: 'BTCUSDT', long: true, pricePlace: 1, waitMs: 1000, wait: async () => {} };
+  const ticker = () => reply({ code: '00000', data: [{ bidPr: '99', askPr: '101' }] });
+  const ok = () => reply({ code: '00000', data: { orderId: '1' } });
+  const state = (s) => () => reply({ code: '00000', data: { orderId: '1', state: s, baseVolume: '0' } });
+  const gone = await tryMakerEntry({ ...base, fetchImpl: queue(ticker, ok, state('live'), ok, state('canceled')).impl });
+  assert.equal(gone.outcome, 'fallback');
+  const unsure = await tryMakerEntry({ ...base, fetchImpl: queue(ticker, ok, state('live'), ok, () => reply({}, 500)).impl });
+  assert.equal(unsure.outcome, 'unknown');
+  assert.equal(makerWaitMs({}), 0);
+});
+
+test('guard only arms after a profitable move', () => {
+  const p = { side: 'LONG', entryPrice: 100, markPrice: 100.2, stopLoss: null };
+  assert.equal(guardStop(p, 0.4), null);
+  assert.ok(guardStop({ ...p, markPrice: 101 }, 0.4) > 100);
+});
+
+test('runner endpoint rejects strangers and stale signals', async () => {
+  const r = await deptRun({ request: new Request('https://x/api/strategy/dept-run', { method: 'POST', body: '{}' }), env: {} });
+  assert.equal(r.status, 401);
+  assert.equal(validateSignal({ symbol: 'BTCUSDT', side: 'LONG', botId: 'day_atlas', barT: 1, score: 70, tpPercent: 1, slPercent: 0.5 }), null);
+});
+
+test('a maker-first live entry still carries the structural stop', async () => {
+  const q = queue(
+    () => reply({ code: '00000', data: [{ symbol: 'BTCUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', pricePlace: '1', minTradeNum: '0.001', minTradeUSDT: '5' }] }),
+    () => reply({ code: '00000' }),
+    () => reply({ code: '00000', data: [{ bidPr: '99.9', askPr: '100.1' }] }),
+    () => reply({ code: '00000', data: { orderId: 'm1' } }),
+    () => reply({ code: '00000', data: { orderId: 'm1', state: 'filled' } }),
+  );
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const r = await placeBitgetLiveOrder(order, { ...env, MAKER_FIRST_MS: '1000' }, q.impl, 100);
+  assert.equal(r.maker, true);
+  assert.equal(r.protectionAccepted, true);
+  const sent = JSON.parse(q.calls[3].body);
+  assert.equal(sent.force, 'post_only');
+  assert.equal(sent.presetStopLossPrice, '99.8');
+});

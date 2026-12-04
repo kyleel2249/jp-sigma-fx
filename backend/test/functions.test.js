@@ -31,7 +31,7 @@ const bybitRouter = (calls, { instrument = bybitInstrument(), leverage = { retCo
   return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 });
 };
 
-const bybitOrder = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
+const bybitOrder = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, positionNotionalUsd: 100, tpPercent: 0.4, slPercent: 0.2 };
 const bybitEnv = { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com' };
 
 test('health reports paper mode by default and never leaks secrets', async () => {
@@ -115,9 +115,12 @@ test('live order fails closed without credentials and signs when present', async
   assert.equal(leverageBody.sellLeverage, '10');
   const sent = JSON.parse(calls[2].init.body);
   assert.equal(sent.orderLinkId, bybitOrder.clientOrderId);
-  assert.equal(sent.qty, '1.000'); // 10 USD * 10x / price 100, on a 0.001 quantity step
+  assert.equal(sent.qty, '1.000'); // risk engine's approved 100 USD notional / price 100
   assert.equal(sent.takeProfit, '100.4');
-  assert.equal(sent.stopLoss, '99.8');
+  assert.equal(sent.stopLoss, '99.8', 'structural stop is attached with exchange-side protection');
+  assert.equal(sent.tpslMode, 'Full');
+  assert.equal(ok.protectionAccepted, true);
+  assert.equal(ok.stopLossPrice, 99.8);
   assert.ok(calls[2].init.headers['X-BAPI-SIGN']);
 });
 
@@ -167,13 +170,13 @@ test('Bybit endpoint resolver rejects missing, invalid and untrusted endpoints',
 });
 
 test('Bitget live order requires API key, secret and passphrase', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const missing = await placeBitgetLiveOrder(order, { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's' }, fetch, 100);
   assert.equal(missing.error, 'bitget_credentials_not_configured');
 });
 
-test('Bitget live order sets leverage then submits market order with exchange TP/SL', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+test('Bitget live order sets leverage then submits market order with exchange TP and structural entry SL', async () => {
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const calls = [];
   const fake = async (url, init) => {
     calls.push({ url, init });
@@ -199,7 +202,9 @@ test('Bitget live order sets leverage then submits market order with exchange TP
   assert.equal(body.clientOid, order.clientOrderId);
   assert.equal(body.size, '0.500');
   assert.ok(Number(body.presetStopSurplusPrice) < 100);
-  assert.ok(Number(body.presetStopLossPrice) > 100);
+  assert.equal(body.presetStopLossPrice, '100.2', 'short structural stop is above entry');
+  assert.equal(result.protectionAccepted, true);
+  assert.equal(result.stopLossPrice, 100.2);
   assert.ok(calls[2].init.headers['ACCESS-SIGN']);
 });
 
@@ -211,4 +216,24 @@ test('Bitget refuses an untrusted API host', async () => {
     BITGET_BASE_URL: 'https://evil.example',
   }, fetch, 100);
   assert.equal(result.error, 'untrusted_bitget_base_url');
+});
+
+
+test('trailing stop: first stop must lock profit; later stops only tighten; never in front of the mark', async () => {
+  const { trailingStopAllowed } = await import('../functions/api/positions.js');
+  const longOpen = { entryPrice: 100, markPrice: 103, stopLoss: null };
+  assert.equal(trailingStopAllowed('LONG', 99, longOpen), false, 'no loss-zone stop');
+  assert.equal(trailingStopAllowed('LONG', 100, longOpen), false, 'break-even exactly is not profit');
+  assert.equal(trailingStopAllowed('LONG', 101, longOpen), true);
+  assert.equal(trailingStopAllowed('LONG', 103.5, longOpen), false, 'must stay behind the mark');
+  const longTrailed = { ...longOpen, stopLoss: 101.5 };
+  assert.equal(trailingStopAllowed('LONG', 101, longTrailed), false, 'never loosens');
+  assert.equal(trailingStopAllowed('LONG', 102, longTrailed), true);
+  const shortOpen = { entryPrice: 100, markPrice: 97, stopLoss: null };
+  assert.equal(trailingStopAllowed('SHORT', 101, shortOpen), false);
+  assert.equal(trailingStopAllowed('SHORT', 99, shortOpen), true);
+  assert.equal(trailingStopAllowed('SHORT', 96.5, shortOpen), false);
+  assert.equal(trailingStopAllowed('SHORT', 98.5, { ...shortOpen, stopLoss: 98 }), false);
+  assert.equal(trailingStopAllowed('SHORT', 97.5, { ...shortOpen, stopLoss: 98 }), true);
+  assert.equal(trailingStopAllowed('LONG', 101, { markPrice: 103, stopLoss: null }), false, 'unknown entry fails closed');
 });

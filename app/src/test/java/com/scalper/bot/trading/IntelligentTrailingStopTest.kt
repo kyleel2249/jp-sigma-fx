@@ -43,6 +43,27 @@ class IntelligentTrailingStopTest {
         assertTrue(retrace.stopPrice <= second.stopPrice)
     }
 
+    @Test fun entryStopPolicyOnlyArmsProfitLockingStops() {
+        assertFalse(EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY)
+        assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, 99.0))
+        assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, 100.0))
+        assertTrue(EntryStopPolicy.isProfitLock("LONG", 100.0, 100.1))
+        assertFalse(EntryStopPolicy.isProfitLock("SHORT", 100.0, 101.0))
+        assertTrue(EntryStopPolicy.isProfitLock("SHORT", 100.0, 99.9))
+        assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, null))
+        assertEquals(99.0, EntryStopPolicy.referenceStop("LONG", 100.0, 1.0)!!, 1e-9)
+        assertEquals(101.0, EntryStopPolicy.referenceStop("SHORT", 100.0, 1.0)!!, 1e-9)
+        assertNull(EntryStopPolicy.referenceStop("LONG", 100.0, 0.0))
+    }
+
+    @Test fun losingTradeNeverArmsAStopButAProfitableOneDoes() {
+        val ref = EntryStopPolicy.referenceStop("LONG", 100.0, 1.0)!!
+        val losing = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 99.5, ref, 0.3, candles()))!!
+        assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, losing.stopPrice))
+        val winning = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 100.8, ref, 0.3, candles()), losing)!!
+        assertTrue(EntryStopPolicy.isProfitLock("LONG", 100.0, winning.stopPrice))
+    }
+
     @Test fun invalidRiskAndSideFailClosed() {
         assertNull(IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 101.0, 100.0, 0.2, candles())))
         assertNull(IntelligentTrailingStop.update(TrailingStopInput("FLAT", 100.0, 101.0, 99.0, 0.2, candles())))

@@ -53,8 +53,9 @@ object OrderMath {
         val long = side == "LONG"
         val tp = roundToTick(price * (1.0 + (if (long) 1 else -1) * tpPercent / 100.0), inst.tickSize)
         val sl = roundToTick(price * (1.0 + (if (long) -1 else 1) * slPercent / 100.0), inst.tickSize)
-        val sane = if (long) tp > price && sl > 0.0 && sl < price else tp > 0.0 && tp < price && sl > price
-        if (!sane) return SizingResult(null, "Take-profit/stop-loss collapse onto the price at this tick size; widen them.")
+        // The stop-loss is a planning reference only and is never sent with the order (EntryStopPolicy).
+        val sane = if (long) tp > price else tp > 0.0 && tp < price
+        if (!sane) return SizingResult(null, "Take-profit collapses onto the price at this tick size; widen it.")
         return SizingResult(SizedOrder(format(qty, inst.qtyStep), qty, format(tp, inst.tickSize), format(sl, inst.tickSize), tp, sl, notional), null)
     }
 }

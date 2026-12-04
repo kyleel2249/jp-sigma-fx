@@ -20,7 +20,11 @@ data class TradeReport(
     val expectedPf: Double?,       // sealed/design profit factor the strategy was approved with
     val notes: List<String>,
     val executionMode: String = "DEMO", // DEMO and LIVE are separate account ledgers
-    val openedAtMs: Long = 0L       // 0 when the entry time was not recorded
+    val openedAtMs: Long = 0L,
+    val entrySession: String = "UNKNOWN",
+    val exitSession: String = "UNKNOWN",
+    val strategyVersion: String? = null,
+    val holdoutFingerprint: String? = null
 )
 
 object TradeReporter {
@@ -44,7 +48,7 @@ object TradeReporter {
     ): TradeReport {
         val notes = mutableListOf<String>()
         val won = pnlUsd > 0.0
-        notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason); loss was capped by the strategy's stop-loss."
+        notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason); no stop-loss is placed at entry, so this loss was not capped by one."
         val expected = cycle?.chosen?.let { minOf(it.inSample.profitFactor, it.outOfSample.profitFactor) }
         if (strategyId == null) {
             notes += "No agent strategy was attached to this trade, so there is no backtest to compare against."
@@ -70,6 +74,8 @@ object TradeReporter {
             strategyId == null -> "NO_STRATEGY"
             else -> "REAL"
         }
-        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase())
+        val entrySession = cycle?.session?.name ?: "UNKNOWN"
+        val exitSession = SessionRuntime.current()?.name ?: "OUTSIDE_SESSION"
+        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase(), entrySession=entrySession, exitSession=exitSession, strategyVersion=cycle?.strategyVersion, holdoutFingerprint=cycle?.holdoutFingerprint)
     }
 }

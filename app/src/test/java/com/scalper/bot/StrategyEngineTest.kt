@@ -56,11 +56,32 @@ class StrategyEngineTest {
         assertTrue(r.tradePcts[0] > 0)
     }
 
-    @Test fun stopWinsWhenBarTouchesBoth() {
+    @Test fun noEntryStopLossSoADipBelowThePlannedStopDoesNotCloseTheTrade() {
         val s = flat(80)
-        s.h[62] = 101.5; s.l[62] = 99.0
+        s.l[62] = 99.0                // 1% below entry, past the 0.5% planned stop
+        s.h[64] = 101.5               // later reaches TP
         val r = Backtester.run(s, alwaysLong)
-        assertTrue(r.tradePcts[0] < 0)
+        assertEquals("TP", r.records[0].exitReason)
+        assertTrue(r.tradePcts[0] > 0)
+    }
+
+    @Test fun profitLockTrailingStopArmsInProfitAndExitsAboveEntry() {
+        val s = flat(80)
+        for (j in 62..63) { s.o[j] = 100.4; s.h[j] = 100.45; s.l[j] = 100.35; s.c[j] = 100.4 } // +0.8R closes
+        s.o[64] = 100.0; s.h[64] = 100.0; s.l[64] = 99.0; s.c[64] = 99.2                     // reversal
+        val r = Backtester.run(s, alwaysLong)
+        assertEquals("TRAIL", r.records[0].exitReason)
+        val exit = 100.0 // gap opens at 100.0, below the ~100.10 stop: filled at the open
+        val entry = 100.0 * 1.0002
+        assertTrue("stop never fills worse than the bar open", r.tradePcts[0] >= (exit * 0.9998 / entry - 1) * 100 - 0.12 - 1e-9)
+    }
+
+    @Test fun liquidationIsTheOnlyHardFloorWithoutAnEntryStop() {
+        val s = flat(80)
+        s.l[62] = 94.0 // 6% adverse move at 20x
+        val r = Backtester.run(s, alwaysLong)
+        assertEquals("LIQ", r.records[0].exitReason)
+        assertTrue(r.tradePcts[0] < -4.9)
     }
 
     @Test fun costsMakeFlatMarketLoseMoney() {

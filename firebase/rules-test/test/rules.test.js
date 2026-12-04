@@ -101,3 +101,25 @@ describe('default deny', () => {
     await assertFails(setDoc(doc(db, 'orders/o1'), { symbol: 'BTCUSDT' }));
   });
 });
+
+describe('desk state backup', () => {
+  const valid = () => ({ text: 'A\tday_trend\tTREND_FOLLOWING\t-\tUNPROVEN\t0\t0\tn', updatedMs: 1700000000000 });
+  it('lets an owner write and read the single desk document', async () => {
+    const db = env.authenticatedContext('alice').firestore();
+    await assertSucceeds(setDoc(doc(db, 'users/alice/deskState/current'), valid()));
+    await assertSucceeds(getDoc(doc(db, 'users/alice/deskState/current')));
+  });
+  it('blocks other users and anonymous clients', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'users/alice/deskState/current'), valid()); });
+    await assertFails(getDoc(doc(env.authenticatedContext('bob').firestore(), 'users/alice/deskState/current')));
+    await assertFails(setDoc(doc(env.authenticatedContext('bob').firestore(), 'users/alice/deskState/current'), valid()));
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'users/alice/deskState/current')));
+  });
+  it('rejects extra fields, wrong types, oversized text and other document ids', async () => {
+    const db = env.authenticatedContext('alice').firestore();
+    await assertFails(setDoc(doc(db, 'users/alice/deskState/current'), { ...valid(), role: 'admin' }));
+    await assertFails(setDoc(doc(db, 'users/alice/deskState/current'), { text: 5, updatedMs: 1 }));
+    await assertFails(setDoc(doc(db, 'users/alice/deskState/current'), { text: 'x'.repeat(900001), updatedMs: 1 }));
+    await assertFails(setDoc(doc(db, 'users/alice/deskState/other'), valid()));
+  });
+});

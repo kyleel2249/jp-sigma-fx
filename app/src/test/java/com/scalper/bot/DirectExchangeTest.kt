@@ -47,7 +47,7 @@ class DirectExchangeTest {
         val body = JSONObject(http.calls[1].third!!)
         assertEquals("0.002", body.getString("qty"))
         assertEquals("50225.0", body.getString("takeProfit"))
-        assertEquals("49900.0", body.getString("stopLoss"))
+        assertFalse("no stop-loss at entry", body.has("stopLoss"))
         assertEquals("Buy", body.getString("side"))
         assertEquals("test-order-0001", body.getString("orderLinkId"))
     }
@@ -93,7 +93,7 @@ class DirectExchangeTest {
         val body = JSONObject(http.calls[1].third!!)
         assertEquals("buy", body.getString("side"))
         assertEquals("50225.0", body.getString("presetStopSurplusPrice"))
-        assertEquals("49900.0", body.getString("presetStopLossPrice"))
+        assertFalse("no stop-loss at entry", body.has("presetStopLossPrice"))
         assertEquals("test-order-0001", body.getString("clientOid"))
     }
 

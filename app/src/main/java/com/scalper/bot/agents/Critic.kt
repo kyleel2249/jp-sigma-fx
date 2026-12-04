@@ -35,10 +35,23 @@ data class CriticChange(
 )
 
 /**
+ * Critic: strategy research, failure diagnosis and independent validation.
+ * Backtests use the live exit model (no entry stop-loss; profit-lock trailing stop, TP, TIME or liquidation only).
  * Finds the exact losing trades on DESIGN data (in-sample slice only, so out-of-sample and sealed data stay clean),
  * then rewrites exactly ONE entry rule if that measurably avoids losers without giving up profit or safety.
  */
+data class CriticHypothesis(val id: String, val title: String, val falsificationTest: String)
+
 object Critic {
+    /** Hard cap on candidate rewrites generated during one independent audit. */
+    const val MAX_HYPOTHESIS_EXPERIMENTS = 3
+    fun competingHypotheses(): List<CriticHypothesis> = listOf(
+        CriticHypothesis("H1","False breakout / failed liquidity reclaim","Compare sweep depth, reclaim close and follow-through against matched winners."),
+        CriticHypothesis("H2","Wrong market regime","Re-segment trend, range and volatility regimes without tuning indicators."),
+        CriticHypothesis("H3","Countertrend or poor 15m timing","Compare aligned and counter-bias entries with identical costs."),
+        CriticHypothesis("H4","Weak CVD/tape confirmation","Ablate CVD and tape aggression independently and jointly."),
+        CriticHypothesis("H5","Execution friction / exit management","Replay spread and slippage; with no entry stop-loss, check how often the trade never reached the 0.5R trailing-arm point and ended on TIME or liquidation.")
+    )
     data class Slot(val long: Boolean, val index: Int)
 
     fun slots(spec: StrategySpec): List<Slot> =
@@ -75,7 +88,7 @@ object Critic {
             scale(c.left, f)?.let { out += c.copy(left = it) }
             scale(c.right, f)?.let { out += c.copy(right = it) }
         }
-        return out
+        return out.distinctBy { it.toString() }.take(3)
     }
 
     fun rewrite(
@@ -102,9 +115,12 @@ object Critic {
         val realSignalled = realBars.filter { original.signalAt(it) != 0 }
         var best: CriticChange? = null
         var bestScore = 0.0
-        for (slot in slots(spec)) {
+        var experiments = 0
+        slotLoop@ for (slot in slots(spec)) {
             val old = ruleOf(spec, slot)
             for (alt in rewrites(old)) {
+                if (experiments >= MAX_HYPOTHESIS_EXPERIMENTS) break@slotLoop
+                experiments++
                 val id = "${spec.id}~${if (slot.long) "L" else "S"}${slot.index}:${alt.hashCode().toUInt().toString(16)}"
                 val cand = replace(spec, slot, alt, id)
                 if (StrategyValidator.validate(cand).isNotEmpty()) continue

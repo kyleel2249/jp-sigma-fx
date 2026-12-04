@@ -8,6 +8,21 @@ import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.TradingSession
 import java.util.WeakHashMap
 
+/**
+ * Values computed on first request and remembered, indexed like an array. Used for the two costly per-bar series that most agents
+ * never read. A producer must capture arrays, never the [Series] itself: the cache is weakly keyed by that Series.
+ */
+class LazyValues<T>(val size: Int, private val compute: (Int) -> T) {
+    private val done = BooleanArray(size)
+    private val values = arrayOfNulls<Any?>(size)
+
+    @Suppress("UNCHECKED_CAST")
+    operator fun get(i: Int): T = synchronized(this) {
+        if (!done[i]) { values[i] = compute(i); done[i] = true }
+        values[i] as T
+    }
+}
+
 /** Aggregates candles into a higher timeframe and exposes only bars that are complete at each lower-timeframe bar. */
 object Resampler {
     class Result(val htf: Series, val completed: IntArray)
@@ -113,7 +128,7 @@ class Intel(
     val liquidity: Liquidity,
     val flow: OrderFlow,
     val auction: Auction,
-    val regime: Array<MarketRegime>,
+    val regime: LazyValues<MarketRegime>,
     val volState: IntArray,
     /** Bit mask of open sessions: 1 Asia, 2 London, 4 New York. */
     val session: IntArray,
@@ -130,7 +145,8 @@ object InstitutionalIntel {
         val micro = StructureEngine.compute(s, atr, 2)
         val major = StructureEngine.compute(s, atr, 5)
         val liquidity = LiquidityEngine.compute(s, atr, micro.trend, 2)
-        val regime = Array(s.size) { i -> RegimeDetector.detect(s, i + 1).regime }
+        val view = Series(s.t, s.o, s.h, s.l, s.c, s.v) // shares the arrays; keeps the cache key out of the lazy producer
+        val regime = LazyValues(s.size) { i -> RegimeDetector.detect(view, i + 1).regime }
         val session = IntArray(s.size) { i ->
             var m = 0
             if (SessionSchedule.isOpen(TradingSession.ASIA, s.t[i])) m = m or 1

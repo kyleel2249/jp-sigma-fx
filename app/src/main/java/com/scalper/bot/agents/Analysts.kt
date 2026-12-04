@@ -22,7 +22,10 @@ data class MarketContext(
     val fundingRate: Double?,
     val change24hPct: Double?,
     val breadthUpShare: Double?,   // share of the venue's perps up over 24h, 0..1
-    val utcDayOfWeek: Int          // 1=Mon .. 7=Sun
+    val utcDayOfWeek: Int,          // 1=Mon .. 7=Sun
+    val economicEventBlocked: Boolean = false,
+    val economicEventStatus: String = "unknown",
+    val correlatedMarkets: Map<String, Double> = emptyMap()
 )
 
 /** Everything an analyst may look at. Deliberately contains NO other analyst's output. */
@@ -100,6 +103,7 @@ object MacroAnalyst : Analyst {
     override val name = "Macro"
 
     override fun assess(i: AnalystInput): AnalystNote {
+        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact event window: new entries blocked."))
         val b = i.market.breadthUpShare
         if (i.side == 0 || b == null) return AnalystNote(name, Stance.ABSTAIN, false, listOf("No market-breadth data; no economic calendar or rates feed is connected."))
         val against = mutableListOf<String>()
@@ -113,6 +117,47 @@ object MacroAnalyst : Analyst {
         }
         if (i.market.utcDayOfWeek >= 6) against += "Weekend: thinner liquidity."
         return AnalystNote(name, if (against.isEmpty()) Stance.SUPPORT else Stance.OPPOSE, veto, against.ifEmpty { listOf("Breadth does not argue against this side.") })
+    }
+}
+
+/** Oracle consumes the shared economic calendar. Unknown/stale feeds are explicitly reported, never treated as neutral. */
+object OracleAnalyst : Analyst {
+    override val name = "Oracle"
+    override fun assess(i: AnalystInput): AnalystNote = when {
+        i.market.economicEventBlocked -> AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact economic release window: block new entries."))
+        i.market.economicEventStatus != "ok" -> AnalystNote(name, Stance.ABSTAIN, false, listOf("Economic calendar unavailable or stale; event risk is unknown."))
+        else -> AnalystNote(name, Stance.SUPPORT, false, listOf("Economic calendar feed is available; no active high-impact blackout reported."))
+    }
+}
+
+/** Meridian consumes timestamp-aligned cross-asset returns and their rolling XAU correlations; missing values stay missing. */
+object MeridianAnalyst : Analyst {
+    override val name = "Meridian"
+    override fun assess(i: AnalystInput): AnalystNote {
+        val m=i.market.correlatedMarkets
+        if(m.isEmpty()) return AnalystNote(name, Stance.ABSTAIN, false, listOf("Correlated-market feed unavailable; no correlation conclusion drawn."))
+        val reasons=mutableListOf<String>()
+        val realYield=m["US_10Y_REAL"]
+        val nominalYield=m["US_10Y"]
+        if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
+        val pairs=listOf("EUR/USD","USD/JPY","GBP/USD","AUD/USD","XAG/USD")
+        val contributions=pairs.mapNotNull { symbol ->
+            val change=m["${symbol}_CHANGE_PCT"]
+            val correlation=m["${symbol}_CORR_XAU"]
+            if(change==null||correlation==null||abs(correlation)<0.15) null else correlation to change
+        }
+        val crossAssetBias=if(contributions.size>=2) {
+            val weight=contributions.sumOf { abs(it.first) }
+            if(weight>0.0) contributions.sumOf { it.first*it.second }/weight else null
+        } else null
+        if(crossAssetBias!=null && i.side>0 && crossAssetBias < -0.15)
+            reasons += "Timestamp-aligned cross-asset returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
+        if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
+            reasons += "Timestamp-aligned cross-asset returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
+        if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
+        if(nominalYield!=null || realYield!=null || crossAssetBias!=null)
+            return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates and rolling cross-asset context do not currently oppose this direction."))
+        return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments or sufficient aligned returns in this snapshot."))
     }
 }
 
@@ -153,7 +198,7 @@ object SkepticAnalyst : Analyst {
 data class PanelResult(val notes: List<AnalystNote>, val approved: Boolean, val summary: String)
 
 object Panel {
-    val analysts: List<Analyst> = listOf(PriceAnalyst, FundamentalsAnalyst, MacroAnalyst, SkepticAnalyst)
+    val analysts: List<Analyst> = listOf(PriceAnalyst, FundamentalsAnalyst, MacroAnalyst, OracleAnalyst, MeridianAnalyst, SkepticAnalyst)
 
     /** Each analyst is called separately with the same raw input; nothing is passed between them. */
     fun consult(i: AnalystInput): PanelResult = decide(analysts.map { it.assess(i) })

@@ -76,3 +76,27 @@ Promotions, activations, re-qualifications and suspensions are also posted to th
   Letting desk consensus influence real entries is a separate decision that should follow weeks of verified forward results.
 - Not verified on a device: the Compose panel and the runtime loop compile-checked only through CI; no run on a handset yet.
 - Forward results are paper results on public candles. They exclude real exchange effects such as partial fills and queue position.
+
+## Verification upgrades and live integration
+
+**Realistic paper fills** (`Fills.kt`). Each paper trade is costed from the live Bitget order book: half the spread plus the price impact of walking the book for a simulated 1,000 USDT, and funding for every candle held (the exchange's live rate when the ticker has one, otherwise an assumed 0.01% per 8h, labelled as assumed). A quote can only make a fill worse than the backtester default, never better.
+
+**Multiple-testing guard** (`LabConfig.requiredSealedPf`). The sealed-test profit factor an agent must reach rises by 0.03 per natural-log unit of the total variants it has tried across all research rounds (`DeskAgent.trials`). Promotion also needs the rules not to lose money on the sealed slice of other symbols (cross-symbol confirmation).
+
+**Walk-forward re-validation** (`WalkForward`, `TradingDesk.revalidate`). Every research round re-tests ACTIVE agents' frozen rules on three consecutive fresh folds; a majority of losing folds sends the agent back to PROBATION (no live weight) until it re-earns ACTIVE on verified trades.
+
+**Regime-conditional parameters** (`AgentLab.researchRegime`). For each regime an agent suits, parameters are searched on that regime's bars only and kept only if they pass the same sealed test. The scan uses them in that regime, otherwise the agent's general parameters.
+
+**Correlation-aware consensus** (`Correlation`). Voters whose recent signal histories move together are down-weighted (weight / (1 + summed positive correlation)).
+
+**Ensembles** (`AgentLab.researchEnsemble`). Agents that failed alone can be paired with a confirming partner style from their department (partner must agree within the last 3 candles). A pair joins only if it passes the same tests, as a PROBATION agent, up to four at a time.
+
+**Capital allocation** (`Allocation`). ACTIVE agents carry a 0 to 1 weight from verified t-statistic and drawdown. Other statuses carry 0.
+
+**Live trading integration** (`DeskAdvisor`, `DeskRuntime.advise`, `AutoTradeController`). Before sizing a live or Demo order (agent-loop and department entries), the bot asks the desk for a vote on that symbol and side. The desk can only resize: x1.15 at most when verified agents agree, x0.60 at least when they disagree, never above the configured capital, and x1.00 when there is no consensus, no verified weight, bad data or any error. It never vetoes or delays an order. The risk gate, SafetyGate, order ledger and exchange-side TP/SL still evaluate the final size. Pure-strategy test mode is untouched. Desk agents' own paper results remain the only verified outcomes; real bot trades are not attributed to agents.
+
+**Data-quality gating** (`DataQuality`). Candles that are stale, gapped, out of order, malformed or without volume make the desk skip that symbol for the pass (and abstain from advice), and the reason is shown on the Desk tab.
+
+**Replay** (`DeskReplay`). Re-runs the desk over the last 1000 candles on a copy, faster than real time. It is in-sample (parameters were tuned on part of that history) and is labelled so.
+
+**Desk tab, notifications, cloud backup.** The Desk tab shows regimes over time, every agent's verified equity curve, rules, capital weight, the paper-trade journal and replay. Promotions, activations, suspensions and demotions raise notifications, plus a daily report. When signed in, state (not open trades) is backed up to `users/{uid}/deskState/current` (rules in `firebase/firestore.rules`); the cloud copy replaces the local one only if it holds strictly more verified evidence (`DeskSync`).

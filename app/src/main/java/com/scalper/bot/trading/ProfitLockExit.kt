@@ -1,0 +1,69 @@
+package com.scalper.bot.trading
+
+/**
+ * Bar-by-bar exit model shared by every simulator (strategy Backtester, desk lab, shadow book, department backtester), so
+ * that research, validation and paper trading match live/Demo execution ([EntryStopPolicy]):
+ *
+ *  - NO stop-loss at entry. The planned stop distance ([riskDistance]) is only the R reference.
+ *  - A profit-lock trailing stop arms at break-even + fee buffer once a close reaches 0.5R, trails by
+ *    max(1.5 ATR, 0.15%) from 1R, stays behind the close and only tightens. It is never placed at or behind the entry.
+ *  - Otherwise a trade ends on take-profit, its time limit, or a simulated exchange liquidation at 100/leverage %.
+ *
+ * Within a bar the armed stop and liquidation are checked before the target (conservative). The stop is updated from the
+ * bar's close and only applies from the next bar, so it never uses the same bar's future. A bar that gaps through the stop
+ * fills at its open.
+ */
+object ProfitLockExit {
+    data class Hit(val price: Double, val reason: String)
+
+    /** Mutable per-trade state; [stop] is NaN until the profit lock arms. */
+    class Trade(
+        val dir: Int,
+        val entry: Double,
+        val riskDistance: Double,
+        val takeProfit: Double,
+        leverage: Int,
+        var stop: Double = Double.NaN,
+        var best: Double = entry
+    ) {
+        val liquidation: Double = entry * (1 - dir * (1.0 / leverage.coerceIn(1, 125)))
+        val armed: Boolean get() = !stop.isNaN()
+
+        /** Checks one bar for an exit, before the bar's close is used to move the stop. */
+        fun check(open: Double, high: Double, low: Double): Hit? {
+            if (armed && (if (dir > 0) low <= stop else high >= stop)) {
+                return Hit(if (dir > 0) minOf(stop, open) else maxOf(stop, open), REASON_TRAIL)
+            }
+            if (if (dir > 0) low <= liquidation else high >= liquidation) return Hit(liquidation, REASON_LIQ)
+            if (if (dir > 0) high >= takeProfit else low <= takeProfit) return Hit(takeProfit, REASON_TP)
+            return null
+        }
+
+        /** Updates the best close and the profit-lock stop from a closed bar. */
+        fun advance(close: Double, atr: Double) {
+            if (!close.isFinite() || close <= 0.0 || !(riskDistance > 0.0)) return
+            best = if (dir > 0) maxOf(best, close) else minOf(best, close)
+            val r = dir * (best - entry) / riskDistance
+            var candidate = Double.NaN
+            if (r >= EntryStopPolicy.BREAK_EVEN_AT_R) candidate = entry * (1 + dir * EntryStopPolicy.FEE_BUFFER_PCT / 100.0)
+            if (r >= EntryStopPolicy.TRAIL_AT_R) {
+                val a = atr.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+                val dist = maxOf(a * EntryStopPolicy.ATR_MULTIPLE, close * EntryStopPolicy.MIN_TRAIL_DISTANCE_PCT / 100.0)
+                val trail = close - dir * dist
+                candidate = if (candidate.isNaN()) trail else if (dir > 0) maxOf(candidate, trail) else minOf(candidate, trail)
+            }
+            if (candidate.isNaN()) return
+            candidate = if (dir > 0) minOf(candidate, close * 0.9995) else maxOf(candidate, close * 1.0005)
+            if (!EntryStopPolicy.isProfitLock(if (dir > 0) "LONG" else "SHORT", entry, candidate)) return
+            stop = if (!armed) candidate else if (dir > 0) maxOf(stop, candidate) else minOf(stop, candidate)
+        }
+    }
+
+    const val REASON_TP = "TP"
+    const val REASON_TRAIL = "TRAIL"
+    const val REASON_LIQ = "LIQ"
+    const val REASON_TIME = "TIME"
+
+    /** Default simulated account leverage for liquidation (matches the app's default trading setting). */
+    const val DEFAULT_LEVERAGE = 20
+}

@@ -48,7 +48,23 @@ export async function onRequestGet({ request, env }) {
 
 
 /**
- * POST /api/positions/trailing-stop : tighten an existing exchange-side stop only.
+ * Decides whether a requested trailing stop may be placed. Positions open without a stop-loss, so:
+ *  - with no existing stop, the first stop must lock profit (beyond the entry price) and sit behind the mark;
+ *  - with an existing stop, the new stop must tighten it and sit behind the mark.
+ * A stop can therefore never be placed in the loss zone, and never loosened.
+ */
+export function trailingStopAllowed(side, stopLoss, position) {
+  if (!position || !(position.markPrice > 0) || !(stopLoss > 0)) return false;
+  const long = side === 'LONG';
+  const behindMark = long ? stopLoss < position.markPrice : stopLoss > position.markPrice;
+  if (!behindMark) return false;
+  if (position.stopLoss > 0) return long ? stopLoss > position.stopLoss : stopLoss < position.stopLoss;
+  if (!(position.entryPrice > 0)) return false;
+  return long ? stopLoss > position.entryPrice : stopLoss < position.entryPrice;
+}
+
+/**
+ * POST /api/positions/trailing-stop : places the first profit-locking stop, or tightens an existing one.
  * Requires an authenticated user and a position that already exists on the configured server account.
  */
 export async function onRequestPost({ request, env }) {
@@ -76,10 +92,8 @@ export async function onRequestPost({ request, env }) {
       const currentRes = await fetch(`${endpoint.base}/v5/position/list?${query}`, { headers: readHeaders });
       const current = normalizeBybitPositions(await currentRes.json().catch(() => null));
       const p = current?.find(x => x.symbol === symbol && x.side === side);
-      if (!currentRes.ok || !p || !(p.markPrice > 0) || !(p.stopLoss > 0) || !(p.takeProfit > 0)) return error(409, 'position_not_found_or_protection_unverified');
-      const improves = side === 'LONG' ? stopLoss > (p.stopLoss || 0) && stopLoss < (p.markPrice || Infinity)
-        : stopLoss < (p.stopLoss || Infinity) && stopLoss > (p.markPrice || 0);
-      if (!improves) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
+      if (!currentRes.ok || !p || !(p.markPrice > 0)) return error(409, 'position_not_found_or_unverified');
+      if (!trailingStopAllowed(side, stopLoss, p)) return error(409, 'trailing_stop_must_lock_profit_tighten_and_remain_behind_mark');
       const payload = JSON.stringify({ category: 'linear', symbol, tpslMode: 'Full', positionIdx: 0,
         stopLoss: String(stopLoss), slTriggerBy: 'MarkPrice',
         takeProfit: p.takeProfit ? String(p.takeProfit) : '' });
@@ -99,9 +113,7 @@ export async function onRequestPost({ request, env }) {
     const current = normalizeBitgetPositions(await currentRes.json().catch(() => null));
     const p = current?.find(x => x.symbol === symbol && x.side === side);
     if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
-    const improves = side === 'LONG' ? stopLoss > (p.stopLoss || 0) && stopLoss < (p.markPrice || Infinity)
-      : stopLoss < (p.stopLoss || Infinity) && stopLoss > (p.markPrice || 0);
-    if (!improves) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
+    if (!trailingStopAllowed(side, stopLoss, p)) return error(409, 'trailing_stop_must_lock_profit_tighten_and_remain_behind_mark');
     const path = '/api/v2/mix/order/place-tpsl-order';
     const payload = JSON.stringify({ productType: 'USDT-FUTURES', symbol, marginCoin: 'USDT',
       planType: 'pos_loss', holdSide: side.toLowerCase(), triggerPrice: String(stopLoss),

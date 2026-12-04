@@ -1,0 +1,64 @@
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    application
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    kotlinOptions.jvmTarget = "17"
+}
+
+// The runner compiles the app's own pure strategy sources, so server signals cannot drift from the app's.
+sourceSets {
+    main {
+        kotlin.srcDir("../app/src/main/java")
+        kotlin.include(
+            "com/scalper/bot/runner/**",
+            "com/scalper/bot/engine/AgentSquadModels.kt",
+            "com/scalper/bot/engine/AlphaAgentEngine.kt",
+            "com/scalper/bot/desk/intel/Auction.kt",
+            "com/scalper/bot/trading/AuctionMarketStrategyEngine.kt",
+            "com/scalper/bot/desk/intel/Context.kt",
+            "com/scalper/bot/trading/DepartmentSignals.kt",
+            "com/scalper/bot/trading/Departments.kt",
+            "com/scalper/bot/trading/DeptBacktester.kt",
+            "com/scalper/bot/desk/intel/Depth.kt",
+            "com/scalper/bot/strategy/Indicators.kt",
+            "com/scalper/bot/desk/Institutional.kt",
+            "com/scalper/bot/trading/InstitutionalCandleIntelligence.kt",
+            "com/scalper/bot/trading/IntelligentTrailingStop.kt",
+            "com/scalper/bot/desk/intel/Liquidity.kt",
+            "com/scalper/bot/engine/LiveCandleAnalyzer.kt",
+            "com/scalper/bot/desk/intel/OrderFlow.kt",
+            "com/scalper/bot/trading/PersonaStrategies.kt",
+            "com/scalper/bot/trading/ProfitLockExit.kt",
+            "com/scalper/bot/desk/Regime.kt",
+            "com/scalper/bot/trading/RiskTools.kt",
+            "com/scalper/bot/trading/Scorecard.kt",
+            "com/scalper/bot/strategy/Series.kt",
+            "com/scalper/bot/trading/SessionOrderFlowIntelligence.kt",
+            "com/scalper/bot/trading/SessionSchedule.kt",
+            "com/scalper/bot/desk/Signals.kt",
+            "com/scalper/bot/engine/SpecializedBotEngine.kt",
+            "com/scalper/bot/engine/SpecializedBots.kt",
+            "com/scalper/bot/trading/StrategyIndicatorLibrary.kt",
+            "com/scalper/bot/engine/StrategyModels.kt",
+            "com/scalper/bot/desk/intel/Structure.kt",
+            "com/scalper/bot/trading/TradeTape.kt",
+            "com/scalper/bot/data/MarketParsers.kt",
+            "com/scalper/bot/data/DirectMarketData.kt",
+        )
+    }
+}
+
+dependencies {
+    implementation("org.json:json:20240303")
+}
+
+application {
+    mainClass.set("com.scalper.bot.runner.DeptRunnerKt")
+}

@@ -2,41 +2,60 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../functions/_lib/gold-breakout-retest.js';
 
-const candles = (n, interval, fn) => Array.from({ length: n }, (_, i) => {
-  const c = fn(i);
-  return { t: (i + 1) * interval, o: c.o, h: c.h, l: c.l, c: c.c, v: 100 };
-});
-const hourlyUp = candles(230, 3600000, i => {
-  const p = 1800 + i * 0.5;
-  return { o: p - 0.2, h: p + 0.5, l: p - 0.5, c: p + 0.3 };
-});
-const config = { zoneLookback: 5, impulseLookback: 3, atrPeriod: 5, emaFast: 5, emaSlow: 10,
-  minImpulseAtr: 0.5, maxZoneAtr: 8, breakoutBufferAtr: 0.01, minBreakoutBodyRatio: 0.4,
-  maxRetestPenetration: 0.35, retestToleranceAtr: 0.5, rejectionWickBodyRatio: 1, minRewardRisk: 1.5 };
+const M15 = 900000, H1 = 3600000, START = 300 * H1;
+const series = (rows, from, step) => rows.map(([o, h, l, c], i) => ({ t: from + i * step, o, h, l, c, v: 100 }));
+const flip = ([o, h, l, c]) => [200 - o, 200 - l, 200 - h, 200 - c];
+const hourly = (dir) => series(Array.from({ length: 300 }, (_, i) => {
+  const p = 40 + i * 0.2;
+  const row = [p, p + 0.3, p - 0.3, p + 0.1];
+  return dir > 0 ? row : flip(row);
+}), 0, H1);
+// 20 quiet bars, a 12-bar impulse, a 12-bar zone [105.6, 106.4], then the tail. Same scenarios as the Kotlin tests.
+const bars = (dir, ...tail) => {
+  const rows = [];
+  for (let i = 0; i < 20; i++) rows.push([100, 100.3, 99.7, 100]);
+  for (let i = 0; i < 12; i++) { const o = 100 + i * 0.5; rows.push([o, o + 0.6, o - 0.1, o + 0.5]); }
+  for (let i = 0; i < 12; i++) rows.push([106, 106.4, 105.6, 106]);
+  rows.push(...tail);
+  return series(dir > 0 ? rows : rows.map(flip), START, M15);
+};
+const breakout = [106.1, 107.3, 106.0, 107.2];
+const drift = [107.2, 107.3, 106.8, 106.9];
+const rejection = [106.7, 107.1, 106.3, 107.0];
+const run = (m15, h1) => evaluateGoldBreakoutRetest({ symbol: 'XAUTUSDT', candles15m: m15, candles1h: h1 });
 
 test('five specialised Gold agents are registered', () => {
   assert.deepEqual(GOLD_AGENTS.map(x => x.symbol), ['XAUUSD', 'XAUTUSDT', 'XAUAUD', 'XAUEUR', 'XAUJPY']);
 });
 
+test('long enters only after breakout, retest and rejection', () => {
+  assert.equal(run(bars(1, breakout), hourly(1)).decision, 'WAIT_RETEST');
+  const r = run(bars(1, breakout, drift, rejection), hourly(1));
+  assert.equal(r.decision, 'BUY');
+  assert.ok(r.stopLoss < r.zone.high && r.takeProfit > r.entry);
+});
+
+test('short mirrors long', () => {
+  const r = run(bars(-1, breakout, drift, rejection), hourly(-1));
+  assert.equal(r.decision, 'SELL');
+  assert.ok(r.stopLoss > r.zone.low && r.takeProfit < r.entry);
+});
+
 test('wick beyond a zone without a close beyond it is not a breakout', () => {
-  const base = candles(30, 900000, i => {
-    const p = 100 + Math.max(0, i - 10) * 0.4;
-    return { o: p, h: p + 0.2, l: p - 0.2, c: p + 0.1 };
-  });
-  base[base.length - 1] = { ...base.at(-1), h: 999, c: base.at(-1).o + 0.01 };
-  const r = evaluateGoldBreakoutRetest({ symbol: 'XAUTUSDT', candles15m: base, candles1h: hourlyUp, config });
-  assert.equal(r.decision, 'NO_TRADE');
-  assert.equal(r.reason, 'no_confirmed_breakout');
+  assert.equal(run(bars(1, [106.1, 108.0, 106.0, 106.2]), hourly(1)).reason, 'no_confirmed_breakout');
 });
 
-test('malformed candles fail closed', () => {
-  const r = evaluateGoldBreakoutRetest({ symbol: 'XAUUSD', candles15m: [{ t: 1, o: 1, h: 0, l: 2, c: 1, v: 0 }], candles1h: hourlyUp });
-  assert.equal(r.decision, 'NO_TRADE');
-  assert.equal(r.reason, 'invalid_or_unsorted_candles');
+test('deep return into the range invalidates the setup', () => {
+  const r = run(bars(1, breakout, [107.2, 107.2, 105.8, 106.9]), hourly(1));
+  assert.equal(r.reason, 'retest_penetrated_too_deep_into_original_range');
 });
 
-test('insufficient 1h data fails closed', () => {
-  const m15 = candles(40, 900000, i => ({ o: 100+i, h: 102+i, l: 99+i, c: 101+i }));
-  const r = evaluateGoldBreakoutRetest({ symbol: 'XAUUSD', candles15m: m15, candles1h: hourlyUp.slice(0, 30), config: { ...config, emaSlow: 200 } });
-  assert.equal(r.reason, 'insufficient_history');
+test('the 1h trend must agree and an old trigger is not re-entered', () => {
+  assert.equal(run(bars(1, breakout, drift, rejection), hourly(-1)).decision, 'NO_TRADE');
+  assert.equal(run(bars(1, breakout, drift, rejection, drift), hourly(1)).decision, 'NO_TRADE');
+});
+
+test('malformed candles and short history fail closed', () => {
+  assert.equal(run([{ t: 1, o: 1, h: 0, l: 2, c: 1, v: 0 }], hourly(1)).reason, 'invalid_or_unsorted_candles');
+  assert.equal(run(bars(1), hourly(1).slice(0, 30)).reason, 'insufficient_history');
 });

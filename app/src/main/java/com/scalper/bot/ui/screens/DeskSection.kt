@@ -51,10 +51,10 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-private val Amber = Color(0xFFF0B90B)
-private val Blue = Color(0xFF3861FB)
+internal val Amber = Color(0xFFF0B90B)
+internal val Blue = Color(0xFF3861FB)
 
-private fun regimeColor(r: MarketRegime): Color = when (r) {
+internal fun regimeColor(r: MarketRegime): Color = when (r) {
     MarketRegime.TRENDING -> BullCyan
     MarketRegime.RANGING -> Blue
     MarketRegime.VOLATILE -> Amber
@@ -62,27 +62,27 @@ private fun regimeColor(r: MarketRegime): Color = when (r) {
     MarketRegime.UNKNOWN -> TextSecondary
 }
 
-private fun statusColor(s: AgentStatus): Color = when (s) {
+internal fun statusColor(s: AgentStatus): Color = when (s) {
     AgentStatus.ACTIVE -> BullCyan
     AgentStatus.PROBATION -> Amber
     AgentStatus.SUSPENDED -> BearRed
     AgentStatus.UNPROVEN -> TextSecondary
 }
 
-private fun consensusText(c: Consensus): String = when {
+internal fun consensusText(c: Consensus): String = when {
     c.voters == 0 -> "no active voters"
     c.direction > 0 -> String.format(Locale.US, "LONG %.0f%% (%d)", c.agreement * 100.0, c.voters)
     c.direction < 0 -> String.format(Locale.US, "SHORT %.0f%% (%d)", c.agreement * 100.0, c.voters)
     else -> String.format(Locale.US, "no consensus (%d)", c.voters)
 }
 
-private fun perfText(p: AgentPerformance): String {
+internal fun perfText(p: AgentPerformance): String {
     if (p.trades == 0) return "no verified trades yet"
     val pf = p.profitFactor?.let { String.format(Locale.US, "%.2f", it) } ?: "-"
     return String.format(Locale.US, "%d tr | WR %.0f%% | PF %s | net %+.2f%%", p.trades, p.winRatePct, pf, p.netPct)
 }
 
-private fun clock(ms: Long): String {
+internal fun clock(ms: Long): String {
     if (ms <= 0L) return "--:--"
     val f = SimpleDateFormat("HH:mm", Locale.US)
     f.timeZone = TimeZone.getTimeZone("UTC")
@@ -90,7 +90,7 @@ private fun clock(ms: Long): String {
 }
 
 @Composable
-private fun DeskChip(text: String, color: Color, onClick: (() -> Unit)? = null) {
+internal fun DeskChip(text: String, color: Color, onClick: (() -> Unit)? = null) {
     Surface(
         color = SurfacePill,
         shape = RoundedCornerShape(5.dp),

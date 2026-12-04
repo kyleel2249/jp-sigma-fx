@@ -2,7 +2,6 @@ name = "jp-bots"
 compatibility_date = "2024-09-23"
 pages_build_output_dir = "./public"
 
-# Order ledger (Cloudflare D1). Apply schema with: npm run d1:migrate
 [[d1_databases]]
 binding = "LEDGER_DB"
 database_name = "jp-sigma-fx-ledger"
@@ -10,13 +9,12 @@ database_id = "d7dd1a0e-5344-4ed9-afde-6652e9336305"
 migrations_dir = "migrations"
 
 [vars]
-# Non-secret configuration. Secrets are set with `wrangler pages secret put NAME`.
-FIREBASE_PROJECT_ID = "jp-sigma-fx" # Must match the Android google-services.json project id
-TRADING_MODE = "paper"          # "paper" (default, never touches an exchange) or "live"
-LIVE_TRADING_ENABLED = "false"  # must be "true" AND TRADING_MODE="live" to send real orders
-LIVE_TRADING_UIDS = ""          # empty = nobody authorized; "*" explicitly opens Live to all signed-in users; otherwise comma-separated Firebase UIDs
-BYBIT_BASE_URL = "https://api-testnet.bybit.com"  # testnet by default; set to https://api.bybit.com for mainnet
-BYBIT_PUBLIC_BASE_URL = ""       # optional public market-data endpoint override
+FIREBASE_PROJECT_ID = "jp-sigma-fx"
+TRADING_MODE = "paper"
+LIVE_TRADING_ENABLED = "false"
+LIVE_TRADING_UIDS = ""
+BYBIT_BASE_URL = "https://api-testnet.bybit.com"
+BYBIT_PUBLIC_BASE_URL = ""
 MAX_CAPITAL_USD = "1000"
 MAX_LEVERAGE = "50"
 MAX_SL_PERCENT = "2.5"
@@ -24,7 +22,7 @@ MAX_ORDER_NOTIONAL_USD = "500"
 MAX_OPEN_POSITIONS = "8"
 MAX_TOTAL_EXPOSURE_USD = "2500"
 MAX_SYMBOL_EXPOSURE_USD = "1000"
-ALLOWED_ORIGINS = ""            # comma-separated browser origins for CORS; native app calls need none
+ALLOWED_ORIGINS = ""
 ALPACA_BASE_URL = ""
 ALPACA_PAPER = "true"
 DATA_MAX_AGE_SECONDS = "60"
@@ -38,11 +36,17 @@ INVESTOR_MONITOR_INTERVAL_SECONDS = "300"
 MTM_INTERVAL_SECONDS = "5"
 RECONCILE_INTERVAL_SECONDS = "30"
 REQUIRE_FRESH_DATA_FOR_TRADING = "true"
-
-# Gold automation is opt-in. Enable only after setting a single authorized UID and risk limits.
+# Post-only entry wait before a market fallback, in milliseconds. "0" disables.
+MAKER_FIRST_MS = "4000"
+# Server position guardian: only adds or tightens a profit-locking stop.
+DEPT_GUARD_ENABLED = "false"
+DEPT_GUARD_ARM_PCT = "0.4"
 GOLD_AUTO_EXECUTE = "false"
 GOLD_AUTOTRADE_UID = ""
 GOLD_AUTO_CAPITAL_USD = "10"
 GOLD_AUTO_LEVERAGE = "1"
 GOLD_AUTO_MAX_RISK_USD = "1"
 GOLD_MAX_ENTRY_DRIFT_ATR = "0.25"
+CORRELATED_SYMBOLS = "XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD"
+EVENT_BLOCK_MINUTES = "30"
+CBOE_VIX_URL = ""

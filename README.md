@@ -33,9 +33,13 @@ The MT5-related feature branches are divergent and are not integrated into the c
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Entries follow the session rule (Asia, London, New York) when it is on. Signals use closed candles only.
-- **Live:** the department strategies are new and have no backtest or forward record, so they place real orders only if "Department strategies on Live" is switched on. While it is off, Live trades the department pairs through the existing agent and veto pipeline. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders rely on exchange-side TP/SL; the maximum hold time applies to Demo only.
+- **Live:** the department strategies are new and have no backtest or forward record, so they place real orders only if "Department strategies on Live" is switched on. While it is off, Live trades the department pairs through the existing agent and veto pipeline. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side TP only (see the entry stop-loss policy below); the maximum hold time applies to Demo only.
 - Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
+
+## Gold agents
+
+Five break-and-retest agents (XAUUSD, XAUTUSDT, XAUAUD, XAUEUR, XAUJPY) trade in Demo and Live from the Auto loop. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
 
 ## Trading intelligence
 
@@ -48,11 +52,23 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 - **Wyckoff / AMD:** spring, upthrust, sweep/reclaim and distribution proxies.
 - **Institutional target planning:** auto entries target the nearest opposing POC/value-area/HVN/LVN or prior-day liquidity level that provides at least 1.5R; stops sit beyond the 20-bar swing with an ATR buffer. Entries are blocked if no valid target exists or structural stop distance exceeds 2%.
 - **Order blocks and structure:** confirmation proxies integrated into multi-timeframe confluence.
-- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters. Oracle and Meridian abstain because no calendar or correlated-market feed is configured.
+- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters (Solstice holds the independent emergency veto). Oracle and Meridian abstain because no calendar or correlated-market feed is configured. Every role is listed in [agent responsibilities](docs/AGENT_RESPONSIBILITIES.md).
 
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
 
 ## Live execution and risk controls
+
+### Entry stop-loss policy
+
+- **Every Live entry carries an exchange-attached structural stop-loss and take-profit at submission.** Bitget uses `presetStopLossPrice` and `presetStopSurplusPrice`; the retained Bybit adapter uses `stopLoss`, `takeProfit` and full-position TP/SL mode.
+- The strategy supplies the structural invalidation distance as `slPercent`. The server risk engine independently calculates a risk budget (default 1% of allocated `capitalUsd`, configurable with `RISK_PER_TRADE_PERCENT`, capped at 2%) and sizes notional to the smaller of the leverage/margin ceiling and risk-budget/stop-distance. The existing maximum notional and portfolio exposure limits still apply.
+- The stop price is calculated from the live exchange ticker and rounded to the venue's price precision. Invalid, zero, wrong-side or unrepresentable stops reject the entry before submission. The order response reports the accepted structural stop price and protection status.
+- **Fail closed:** no valid structural stop means no live entry. If the exchange rejects the entry request (including its attached protection parameters), the backend reports failure and does not retry an unprotected order.
+- The existing trailing engine remains a separate post-entry management layer. It may tighten protection after the trade moves in profit; it does not replace or delay the initial structural stop.
+- Paper/Demo validation shares the same server-side risk sizing and structural stop validation, but does not submit exchange orders.
+
+**Risk note:** an exchange-accepted stop is not a guaranteed execution price. Gaps, slippage, trigger-price selection, venue outages and liquidation mechanics can still produce losses beyond the planned stop distance. The risk budget is a sizing target, not a guarantee.
+
 
 Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 
@@ -73,7 +89,7 @@ The app includes a foreground service, notification, wake lock, optional Wi-Fi l
 
 ### Android
 
-Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds.
+Open the repository in Android Studio, sync Gradle and build the APK. CI runs Android unit tests, debug APK and minified release APK builds. Backend CI covers risk-budget sizing and exchange-attached structural SL/TP request payloads.
 
 A release APK built with the temporary fallback key is **test-only**. It cannot update an installation signed with a different production keystore. Production distribution requires a valid persistent keystore and matching signing secrets.
 
@@ -116,3 +132,5 @@ See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules]
 - Exchange market-data and order routes have fixture/mock coverage, not end-to-end real-account certification.
 - No guarantee is made about profitability, continuous background operation, or execution availability during exchange/network outages.
 - The production Android signing key currently needs repair/validation before production updates can be signed.
+
+See [docs/DEPARTMENT_EDGE.md](docs/DEPARTMENT_EDGE.md) for the backtester, live feed, flow filters, partial exits, alerts and server runner.

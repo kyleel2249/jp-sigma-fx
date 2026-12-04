@@ -47,7 +47,7 @@ enum class AlphaAgentPersona(
 ) {
     ATLAS(
         agentName = "Atlas",
-        specialization = "Multi-timeframe structure alignment across 1m, 5m & 15m swings",
+        specialization = "Independent higher-timeframe context",
         preferredTimeframe = "5m",
         defaultTpPipsOrPct = "24",
         defaultSlPipsOrPct = "11",
@@ -55,7 +55,7 @@ enum class AlphaAgentPersona(
     ),
     LYRA(
         agentName = "Lyra",
-        specialization = "Session opening range (ORB) breakout & reclaim scalps",
+        specialization = "Session and opening-range context",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "20",
         defaultSlPipsOrPct = "10",
@@ -63,7 +63,7 @@ enum class AlphaAgentPersona(
     ),
     KESTREL(
         agentName = "Kestrel",
-        specialization = "Directional EMA trend continuation anchored to intraday VWAP",
+        specialization = "EMA and VWAP trend confirmation",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "0.35%",
         defaultSlPipsOrPct = "0.15%",
@@ -71,7 +71,7 @@ enum class AlphaAgentPersona(
     ),
     MORPHEUS(
         agentName = "Morpheus",
-        specialization = "Counter-trend reversal triggers at RSI/StochRSI extremes & exhaustion",
+        specialization = "Momentum exhaustion",
         preferredTimeframe = "3m",
         defaultTpPipsOrPct = "18",
         defaultSlPipsOrPct = "9",
@@ -79,7 +79,7 @@ enum class AlphaAgentPersona(
     ),
     ORACLE(
         agentName = "Oracle",
-        specialization = "Economic event calendar risk filter & news-volatility guard",
+        specialization = "Economic calendar and event risk",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "15",
         defaultSlPipsOrPct = "8",
@@ -87,7 +87,7 @@ enum class AlphaAgentPersona(
     ),
     TITAN(
         agentName = "Titan",
-        specialization = "Position risk sizing, max open slots & daily drawdown circuit-breaker",
+        specialization = "Risk and market-regime classification",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "0.30%",
         defaultSlPipsOrPct = "0.12%",
@@ -95,7 +95,7 @@ enum class AlphaAgentPersona(
     ),
     SOLSTICE(
         agentName = "Solstice",
-        specialization = "Market regime suitability (trend vs range vs high-vol chop detection)",
+        specialization = "Independent risk monitoring and emergency veto",
         preferredTimeframe = "5m",
         defaultTpPipsOrPct = "0.28%",
         defaultSlPipsOrPct = "0.14%",
@@ -103,7 +103,7 @@ enum class AlphaAgentPersona(
     ),
     MERIDIAN(
         agentName = "Meridian",
-        specialization = "Cross-market confirmation across correlated pairs, indices & metals",
+        specialization = "Correlation and exposure analysis",
         preferredTimeframe = "1m",
         defaultTpPipsOrPct = "22",
         defaultSlPipsOrPct = "10",

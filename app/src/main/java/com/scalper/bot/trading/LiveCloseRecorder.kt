@@ -232,7 +232,7 @@ object LiveCloseRecorder {
         val now = System.currentTimeMillis()
         val pct = ClosedPositions.movePct(e.side, m.openAvg, m.closeAvg)
         val net = m.realized
-        val reason = "EXCHANGE CLOSE (take-profit, stop-loss or manual)"
+        val reason = "EXCHANGE CLOSE (take-profit, trailing profit stop, manual or liquidation)"
         DeptTradeCodec.parseStrategyId(e.strategyId)?.let { (dept, tags) ->
             if (e.notionalUsd > 0.0) DeptRecords.add(DeptTrade(m.closedAt.takeIf { it > 0L } ?: now, dept, e.symbol, true,
                 net / e.notionalUsd * 100.0, tags, DeptBacktester.sessionLabel(e.createdAt)))

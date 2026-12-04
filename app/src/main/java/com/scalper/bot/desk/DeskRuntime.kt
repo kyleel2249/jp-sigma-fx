@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.TradingDept
@@ -17,8 +18,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.NonCancellable
 
-/** What the Home panel shows. Rebuilt after every desk pass. */
+data class RegimeStamp(val atMs: Long, val regime: MarketRegime)
+
+data class ReplayState(val running: Boolean = false, val summary: ReplaySummary? = null, val error: String? = null)
+
+/** What the Home panel and the Desk tab show. Rebuilt after every desk pass. */
 data class DeskView(
     val status: String = "Starting",
     val updatedMs: Long = 0L,
@@ -28,7 +34,20 @@ data class DeskView(
     val events: List<DeskEvent> = emptyList(),
     val investigations: Map<String, FailureInvestigation> = emptyMap(),
     val openTrades: Int = 0,
-    val nextResearchMs: Long = 0L
+    val nextResearchMs: Long = 0L,
+    /** Capital weight per agent used to size live trades (0 for anything that is not ACTIVE). */
+    val allocations: Map<String, Double> = emptyMap(),
+    /** Cumulative verified net percent per agent, oldest first. */
+    val curves: Map<String, List<Double>> = emptyMap(),
+    /** Most recent closed paper trades, newest first. */
+    val journal: List<Outcome> = emptyList(),
+    val regimeTimeline: Map<String, List<RegimeStamp>> = emptyMap(),
+    /** Symbols the desk refused to use this pass, with the reason. */
+    val quality: Map<String, String> = emptyMap(),
+    val fills: Map<String, FillQuote> = emptyMap(),
+    val replay: ReplayState = ReplayState(),
+    val cloud: String = "Cloud backup: not signed in",
+    val lastAdvice: String = "No live trade has asked the desk yet"
 )
 
 /**
@@ -47,10 +66,16 @@ object DeskRuntime {
     }
     private const val BROKER = "Bitget"
     private const val INTERVAL = "5m"
+    private const val INTERVAL_MS = 300_000L
     private const val CANDLES = 1000
     private const val PASS_MS = 60_000L
     /** Research looks at a fresh window at most this often, so repeated attempts cannot be used to fish for a lucky sealed result. */
     private const val RESEARCH_MS = 6 * 60 * 60_000L
+    /** Paper trades are costed as if this many USDT of notional went through the live book. */
+    private const val SIM_NOTIONAL_USD = 1_000.0
+    private const val CLOUD_PUSH_MS = 15 * 60_000L
+    private const val ADVICE_CACHE_MS = 30_000L
+    private const val TIMELINE = 48
     private const val TAG = "DeskRuntime"
 
     var view by mutableStateOf(DeskView())
@@ -59,16 +84,28 @@ object DeskRuntime {
     @Volatile private var started = false
     @Volatile private var researchRequested = false
     @Volatile private var lastResearchMs = 0L
+    @Volatile private var lastAdvice = "No live trade has asked the desk yet"
+    private var appContext: Context? = null
     private var file: File? = null
-    private var desk = TradingDesk()
+    @Volatile private var desk = TradingDesk()
     private var book = ShadowBook()
     private var lastScans = LinkedHashMap<String, DeskScan>()
+    private val timeline = LinkedHashMap<String, ArrayList<RegimeStamp>>()
+    private var quality = emptyMap<String, String>()
+    private var fills = emptyMap<String, FillQuote>()
+    private var replayState = ReplayState()
+    private var cloudStatus = "Cloud backup: not signed in"
+    private var cloudPulled = false
+    private var lastCloudPushMs = 0L
+    private var lastCloudScore = -1
+    private val adviceCache = HashMap<String, Pair<Long, DeskScan>>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Synchronized
     fun start(context: Context) {
         if (started) return
         started = true
+        appContext = context.applicationContext
         val dir = File(context.applicationContext.filesDir, "desk")
         file = File(dir, "desk.tsv")
         try {
@@ -104,56 +141,222 @@ object DeskRuntime {
         researchRequested = true
     }
 
+    /**
+     * What the desk thinks of a live trade idea. It can only resize the trade (see [DeskAdvisor]); on any failure, stale or
+     * malformed data it returns a neutral vote, so live trading is never blocked or delayed by the desk.
+     */
+    suspend fun advise(symbol: String, long: Boolean): DeskVote {
+        return try {
+            val now = System.currentTimeMillis()
+            val cached = synchronized(adviceCache) { adviceCache[symbol]?.takeIf { now - it.first < ADVICE_CACHE_MS } }
+            val scan = cached?.second ?: run {
+                val klines = MarketRepository.klines(symbol, BROKER, INTERVAL, 400)
+                if (klines.size < 120) return noAdvice(symbol, "too little candle history")
+                val s = Series.from(klines)
+                val q = DataQuality.check(s, INTERVAL_MS, now)
+                if (!q.ok) return noAdvice(symbol, "data quality: ${q.issues.first()}")
+                desk.scan(symbol, s.slice(0, s.size - 1), now, post = false).also { sc -> synchronized(adviceCache) { adviceCache[symbol] = now to sc } }
+            }
+            val vote = DeskAdvisor.vote(if (long) 1 else -1, scan, desk.allocations())
+            lastAdvice = "$symbol ${if (long) "LONG" else "SHORT"}: ${vote.note}; size x${String.format(java.util.Locale.US, "%.2f", vote.sizeFactor)}"
+            vote
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "advice unavailable for $symbol", e)
+            DeskAdvisor.NEUTRAL
+        }
+    }
+
+    private fun noAdvice(symbol: String, why: String): DeskVote {
+        lastAdvice = "$symbol: desk abstained ($why)"
+        return DeskAdvisor.NEUTRAL
+    }
+
+    /** Re-runs the desk over saved candles on a copy, so the live desk is untouched. Shown on the Desk tab. */
+    fun replay(symbol: String) {
+        if (replayState.running) return
+        replayState = ReplayState(running = true)
+        publish(view.status, view.updatedMs)
+        scope.launch {
+            replayState = try {
+                val klines = MarketRepository.klines(symbol, BROKER, INTERVAL, CANDLES)
+                if (klines.size < 400) ReplayState(error = "Only ${klines.size} candles available")
+                else {
+                    val copy = DeskCodec.decode(DeskCodec.encode(desk))
+                    ReplayState(summary = DeskReplay.run(copy, symbol, Series.from(klines), from = 250, quote = fills[symbol]))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ReplayState(error = e.message ?: e.javaClass.simpleName)
+            }
+            publish(view.status, view.updatedMs)
+        }
+    }
+
+    private suspend fun fillQuote(symbol: String, funding: Map<String, Double?>): FillQuote? = try {
+        val b = MarketRepository.orderBook(symbol, BROKER, 20)
+        if (b == null) null else FillModel.fromBook(
+            b.bids.map { BookLevel(it.price, it.qty) }, b.asks.map { BookLevel(it.price, it.qty) }, SIM_NOTIONAL_USD, funding[symbol]
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     private suspend fun pass() {
         val now = System.currentTimeMillis()
         val fetched = LinkedHashMap<String, Series>()
+        val issues = LinkedHashMap<String, String>()
         for (symbol in SYMBOLS) {
             val klines = MarketRepository.klines(symbol, BROKER, INTERVAL, CANDLES)
-            if (klines.size >= 60) fetched[symbol] = Series.from(klines)
+            if (klines.size < 60) continue
+            val s = Series.from(klines)
+            // Bad data would create false outcomes, so a symbol with stale, gapped or malformed candles sits this pass out.
+            val q = DataQuality.check(s, INTERVAL_MS, now)
+            if (q.ok) fetched[symbol] = s else issues[symbol] = q.issues.joinToString("; ")
         }
+        quality = issues
         if (fetched.isEmpty()) {
-            publish("Market data unavailable; retrying", now)
+            publish(if (issues.isEmpty()) "Market data unavailable; retrying" else "Paused: candle data failed quality checks", now)
             return
         }
 
-        val needsResearch = desk.agents().any { it.status == AgentStatus.UNPROVEN || it.status == AgentStatus.SUSPENDED }
-        if (researchRequested && !needsResearch) researchRequested = false
+        val fundingBySymbol: Map<String, Double?> = try {
+            MarketRepository.tickers(BROKER).associate { it.symbol to it.fundingRate }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        val quotes = LinkedHashMap<String, FillQuote>()
+        for (symbol in fetched.keys) fillQuote(symbol, fundingBySymbol)?.let { quotes[symbol] = it }
+        fills = quotes
+
+        val agentsNow = desk.agents()
+        val needsResearch = agentsNow.any { it.status == AgentStatus.UNPROVEN || it.status == AgentStatus.SUSPENDED }
+        val hasTrading = agentsNow.any { it.status == AgentStatus.PROBATION || it.status == AgentStatus.ACTIVE }
         val due = researchRequested || now - lastResearchMs >= RESEARCH_MS
         var researchNote = ""
-        val primary = fetched[SYMBOLS.first()] ?: fetched.values.first()
-        if (needsResearch && due) {
+        if (due && (needsResearch || hasTrading)) {
             researchRequested = false
             lastResearchMs = now
-            val results = desk.research(primary.slice(0, primary.size - 1), now)
-            val promoted = results.count { it.promoted }
-            researchNote = "Research: ${results.size} agent(s) tried, $promoted promoted"
+            val primarySymbol = fetched.keys.firstOrNull { it == "BTCUSDT" } ?: fetched.keys.first()
+            val primary = fetched.getValue(primarySymbol).let { it.slice(0, it.size - 1) }
+            // Other symbols confirm a promotion: an edge that loses money elsewhere on the same market is treated as overfit.
+            val confirm = fetched.filterKeys { it != primarySymbol }.values.take(3).map { it.slice(0, it.size - 1) }
+            val base = desk.research(primary, now, now, confirm)
+            val regimes = desk.researchRegimes(primary, now, now, confirm)
+            val ensembles = desk.researchEnsembles(primary, now, now, confirm)
+            val demoted = desk.revalidate(primary, now)
+            researchNote = "Research on $primarySymbol: ${base.size} agent(s) tried, ${base.count { it.promoted }} promoted; " +
+                "${regimes.count { it.promoted }} regime tuning(s) kept of ${regimes.size}; ${ensembles.count { it.promoted }} ensemble(s) of ${ensembles.size}; " +
+                "${demoted.size} demoted by walk-forward check"
             desk.logResearch(now, researchNote)
+        } else if (due) {
+            researchRequested = false
         }
 
         lastScans = LinkedHashMap()
         for ((symbol, series) in fetched) {
-            val r = DeskCycle.step(desk, book, symbol, series, now, departmentsFor(symbol)) ?: continue
+            val r = DeskCycle.step(desk, book, symbol, series, now, departmentsFor(symbol), quotes[symbol]) ?: continue
             lastScans[symbol] = r.scan
+            val line = timeline.getOrPut(symbol) { ArrayList() }
+            line += RegimeStamp(now, r.scan.regime.regime)
+            while (line.size > TIMELINE) line.removeAt(0)
         }
+        synchronized(adviceCache) { adviceCache.clear() }
         // Every status change made during this pass (research and trade results alike) carries this pass's timestamp.
-        desk.events().filter { it.atMs == now && it.kind in ANNOUNCED }
-            .forEach { AgentActivityBus.operation("DESK", "DESK ${it.kind}", "${it.agentId}: ${it.detail}") }
+        val changes = desk.events().filter { it.atMs == now && it.kind in ANNOUNCED }
+        changes.forEach {
+            AgentActivityBus.operation("DESK", "DESK ${it.kind}", "${it.agentId}: ${it.detail}")
+            if (it.kind != "REGIME_PARAMS") appContext?.let { c -> DeskNotifier.send(c, (it.agentId + it.kind).hashCode(), "Desk: ${it.agentId} ${it.kind.lowercase()}", it.detail) }
+        }
         save()
-        publish(researchNote.ifEmpty { "Watching ${fetched.keys.joinToString(", ")} on live ${INTERVAL} candles" }, now)
+        dailyReport(now)
+        syncCloud(now)
+        publish(researchNote.ifEmpty { "Watching ${fetched.keys.size} symbols on live $INTERVAL candles" }, now)
+    }
+
+    private fun dailyReport(now: Long) {
+        val c = appContext ?: return
+        try {
+            val prefs = c.getSharedPreferences("desk_state", Context.MODE_PRIVATE)
+            val day = now / DeskReport.DAY_MS
+            val last = prefs.getLong("last_report_day", -1L)
+            if (last == -1L) {
+                prefs.edit().putLong("last_report_day", day).apply() // first run: start counting, no report for a day that was not watched
+                return
+            }
+            if (day > last) {
+                prefs.edit().putLong("last_report_day", day).apply()
+                val text = DeskReport.daily(now, desk.leaderboard(), desk.departments(), desk.events(), desk.outcomes())
+                DeskNotifier.send(c, 7001, "Trading desk daily report", text)
+                AgentActivityBus.operation("DESK", "DESK DAILY REPORT", text.replace('\n', ' '))
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "daily report failed", e)
+        }
+    }
+
+    private suspend fun syncCloud(now: Long) {
+        if (!DeskCloud.available) {
+            cloudStatus = "Cloud backup: not signed in"
+            return
+        }
+        try {
+            if (!cloudPulled) {
+                cloudPulled = true
+                val remote = DeskCloud.pull()
+                val local = DeskCodec.encode(desk)
+                if (DeskSync.adoptCloud(local, remote)) {
+                    val parts = remote.orEmpty().split(DIVIDER, limit = 2)
+                    desk = DeskCodec.decode(parts[0])
+                    lastResearchMs = desk.events().lastOrNull { it.kind == "RESEARCH" }?.atMs ?: lastResearchMs
+                    cloudStatus = "Cloud backup: restored from the cloud copy"
+                    desk.logResearch(now, "Restored desk state from the cloud backup")
+                    save()
+                    return
+                }
+            }
+            val text = DeskCodec.encode(desk)
+            val score = DeskSync.score(text)
+            if (now - lastCloudPushMs >= CLOUD_PUSH_MS && score != lastCloudScore) {
+                val ok = kotlinx.coroutines.withContext(NonCancellable) { DeskCloud.push(text, now) }
+                if (ok) { lastCloudPushMs = now; lastCloudScore = score }
+                cloudStatus = if (ok) "Cloud backup: saved" else "Cloud backup: last save failed, will retry"
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            cloudStatus = "Cloud backup error: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     private fun publish(status: String, now: Long) {
         val agents = desk.agents()
+        val outcomes = desk.outcomes()
         view = DeskView(
             status = status,
             updatedMs = now,
             scans = lastScans.values.toList(),
             board = desk.leaderboard(),
             departments = desk.departments(),
-            events = desk.events().takeLast(15).reversed(),
+            events = desk.events().takeLast(25).reversed(),
             investigations = agents.mapNotNull { a -> desk.investigation(a.id)?.let { a.id to it } }.toMap(),
             openTrades = book.openCount(),
-            nextResearchMs = lastResearchMs + RESEARCH_MS
+            nextResearchMs = lastResearchMs + RESEARCH_MS,
+            allocations = desk.allocations(),
+            curves = DeskReport.curves(outcomes, agents),
+            journal = outcomes.filter { it.source.verified }.sortedByDescending { it.atMs }.take(60),
+            regimeTimeline = timeline.mapValues { it.value.toList() },
+            quality = quality,
+            fills = fills,
+            replay = replayState,
+            cloud = cloudStatus,
+            lastAdvice = lastAdvice
         )
     }
 
@@ -173,5 +376,5 @@ object DeskRuntime {
     }
 
     private const val DIVIDER = "\n#SHADOW"
-    private val ANNOUNCED = setOf("PROMOTED", "REQUALIFIED", "ACTIVATED", "SUSPENDED")
+    private val ANNOUNCED = setOf("PROMOTED", "REQUALIFIED", "ACTIVATED", "SUSPENDED", "DEMOTED", "REGIME_PARAMS")
 }
