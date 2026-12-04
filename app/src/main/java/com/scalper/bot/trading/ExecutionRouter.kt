@@ -207,7 +207,8 @@ object ExecutionRouter {
             val current = SessionRuntime.current()
             val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
                 report.intent?.symbol == intent.symbol && report.side == intent.side &&
-                report.sessionGate?.allowed == true && report.session == current
+                report.sessionGate?.allowed == true && report.session == current &&
+                System.currentTimeMillis() - report.atMs in 0..30_000L
             if (!alreadyApproved) {
                 report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId)
             }
