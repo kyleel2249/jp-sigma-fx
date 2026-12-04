@@ -123,11 +123,11 @@ class AgentsPipelineTest {
     }
 
     // ---- analysts ------------------------------------------------------------------------------------
-    private fun input(side: Int, market: MarketContext, isR: BacktestResult = good(25), oos: BacktestResult = good(10), siblings: Int = 0, regime: Regime = Regime.TRENDING_UP): AnalystInput {
+    private fun input(side: Int, market: MarketContext, isR: BacktestResult = good(25), oos: BacktestResult = good(10), siblings: Int = 0, regime: Regime = Regime.TRENDING_UP, symbol: String = "XAUTUSDT"): AnalystInput {
         val n = 300
         val c = DoubleArray(n) { 100.0 + it * 0.1 }
         val s = Series(LongArray(n) { it.toLong() }, c, DoubleArray(n) { c[it] * 1.001 }, DoubleArray(n) { c[it] * 0.999 }, c, DoubleArray(n) { 1.0 })
-        return AnalystInput(s, spec.copy(family = "trend", slPct = 0.5, tpPct = 1.0), side, regime, market, isR, oos, siblings, null)
+        return AnalystInput(s, spec.copy(family = "trend", slPct = 0.5, tpPct = 1.0), side, regime, market, isR, oos, siblings, null, symbol)
     }
     private fun good(n: Int) = BacktestResult.of(List(n) { if (it % 4 == 0) -0.3 else 0.6 })
     private val neutral = MarketContext(0.0001, 1.0, 0.55, 3)
