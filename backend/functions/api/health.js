@@ -1,5 +1,6 @@
 import { json } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
+import { bitgetHeaders } from '../_lib/sign.js';
 
 async function goldStateStatus(env) {
   if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return 'not_bound';
@@ -12,14 +13,56 @@ async function goldStateStatus(env) {
   }
 }
 
+export async function liveReadiness(env, fetchImpl = fetch) {
+  const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
+  const allowlist = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
+  const allowlistConfigured = allowlist.length > 0 && !allowlist.includes('*');
+  const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
+  const bitgetProductionEndpoint = !env.BITGET_BASE_URL || env.BITGET_BASE_URL === 'https://api.bitget.com';
+  // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
+  const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
+  let bitgetApiAuthenticated = false;
+  if (liveMode && exchangeCredentialsConfigured) {
+    try {
+      const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+      const headers = await bitgetHeaders({
+        apiKey: env.BITGET_API_KEY,
+        apiSecret: env.BITGET_SECRET_KEY,
+        passphrase: env.BITGET_API_PASSPHRASE,
+        method: 'GET',
+        requestPath,
+      });
+      const response = await fetchImpl(`https://api.bitget.com${requestPath}`, { headers });
+      const payload = await response.json().catch(() => null);
+      bitgetApiAuthenticated = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
+    } catch {
+      bitgetApiAuthenticated = false;
+    }
+  }
+  return {
+    liveExecutionReady: liveMode && allowlistConfigured && exchangeCredentialsConfigured && bitgetApiAuthenticated,
+    liveMode,
+    liveExchange: 'bitget',
+    allowlistConfigured,
+    bitgetCredentialsConfigured,
+    bitgetProductionEndpoint,
+    bitgetApiAuthenticated,
+    exchangeCredentialsConfigured,
+  };
+}
+
 export async function onRequestGet({ env }) {
+  const readiness = await liveReadiness(env);
   return json({
     ok: true,
     service: 'jp-sigma-fx-api',
-    tradingMode: env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper',
+    tradingMode: readiness.liveMode ? 'live' : 'paper',
+    ...readiness,
     authConfigured: Boolean(env.FIREBASE_PROJECT_ID),
     ledger: await ledgerStatus(env),
     goldStrategyState: await goldStateStatus(env),
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
+    automatedSessions: ['LONDON', 'NEW_YORK'],
+    trailingProtection: 'trailing_profit_stop_loss_only',
   });
 }
