@@ -335,7 +335,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const automated = body.agentExecution === true || Boolean(body.strategyId);
-  const agentId = String(body.agentId || "").trim().toLowerCase().replace(/[ -]+/g, "_");
+  const agentId = String(body.agentId || body.botId || body.botName || "").trim().toLowerCase().replace(/[ -]+/g, "_");
   if (agentId.startsWith("day_") && !isDayTraderSymbol(v.order.symbol)) {
     return json({ ok:false, mode, error:"day_trader_symbol_not_allowed", allowedSymbols:["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"], message:"Day Traders may trade BTC, SOL, SOPH, XRP and XAUT only." }, 422, cors);
   }
