@@ -1,3 +1,4 @@
+import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
   bitgetKlinesUrl, bybitKlinesUrl, isValidSymbol, normalizeBitgetKlines, normalizeBybitKlines, supportedIntervals,
@@ -18,7 +19,7 @@ export async function onRequestGet({ request, env }) {
   try {
     const args = { symbol, interval, limit };
     const upstreamUrl = exchange === 'bybit' ? bybitKlinesUrl(args, env.BYBIT_PUBLIC_BASE_URL || undefined) : bitgetKlinesUrl(args);
-    const res = await fetch(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
+    const res = await bitgetFetch(env)(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
     if (!res.ok) return error(502, 'upstream_error');
     const body = await res.json();
     const candles = exchange === 'bybit' ? normalizeBybitKlines(body) : normalizeBitgetKlines(body);

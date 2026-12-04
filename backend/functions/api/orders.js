@@ -6,6 +6,7 @@ import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession, isDayTraderSymbol } from '../_lib/session-intelligence.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
+import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
 export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
@@ -66,8 +67,9 @@ export async function fetchLivePositions(exchange, env, fetchImpl = fetch) {
         apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
         passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
       });
-      const response = await fetchImpl(`${endpoint.base}${requestPath}`, { headers });
+      const response = await bitgetFetch(env, fetchImpl)(`${endpoint.base}${requestPath}`, { headers });
       const payload = await response.json().catch(() => null);
+      if (isEgressBlock(response.status, payload)) return { ok: false, error: 'bitget_egress_blocked' };
       const positions = normalizeBitgetPositions(payload);
       return response.ok && positions ? { ok: true, positions } : { ok: false, error: 'bitget_positions_unavailable' };
     }
@@ -205,6 +207,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
   if (!endpoint.ok) return { ok: false, status: 503, error: endpoint.error };
   if (!(price > 0) || !Number.isFinite(price)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
+  fetchImpl = bitgetFetch(env, fetchImpl);
 
   const path = '/api/v2/mix/order/place-order';
   const leveragePath = '/api/v2/mix/account/set-leverage';
@@ -226,7 +229,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   if (!(rawSize > 0) || !(multiplier > 0) || !Number.isInteger(volumePlace) || volumePlace < 0 || volumePlace > 12) {
     return { ok: false, status: 422, error: 'bitget_contract_size_rules_invalid' };
   }
-  const roundedSize = Math.floor((rawSize + Number.EPSILON) / multiplier) * multiplier;
+  const roundedSize = floorSize(rawSize, multiplier, volumePlace);
   const size = roundedSize.toFixed(volumePlace);
   const minSize = Number(contract.minTradeNum);
   const maxMarketSize = Number(contract.maxMarketOrderQty);
@@ -241,8 +244,8 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   if (!Number.isInteger(pricePlace) || pricePlace < 0 || pricePlace > 12) {
     return { ok: false, status: 422, error: 'bitget_contract_price_rules_invalid' };
   }
-  const takeProfit = (price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100)).toFixed(pricePlace);
-  const stopLoss = (price * (1 - (isLong ? 1 : -1) * order.slPercent / 100)).toFixed(pricePlace);
+  const takeProfit = priceToTick(price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100), pricePlace, contract.priceEndStep);
+  const stopLoss = priceToTick(price * (1 - (isLong ? 1 : -1) * order.slPercent / 100), pricePlace, contract.priceEndStep);
   const stopLossNumber = Number(stopLoss);
   if (!(stopLossNumber > 0) || (isLong ? stopLossNumber >= price : stopLossNumber <= price)) {
     return { ok: false, status: 422, error: 'bitget_structural_sl_invalid_at_price_precision' };
@@ -383,7 +386,7 @@ export async function onRequestPost({ request, env }) {
     if (v.order.exchange !== 'bitget') return json({ ok:false, mode, error:'unsupported_exchange', message:'Demo currently mirrors the Bitget USDT-futures market.' },400,cors);
     try {
       const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
-      const tickerResponse = await fetch(tickerUrl);
+      const tickerResponse = await bitgetFetch(env)(tickerUrl);
       const tickerData = await tickerResponse.json().catch(() => null);
       const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
       if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
@@ -416,7 +419,10 @@ export async function onRequestPost({ request, env }) {
   // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.
   const account = await fetchLivePositions(v.order.exchange, env);
   if (!account.ok) {
-    return json({ ok: false, mode, error: account.error, message: 'Unable to verify current exchange positions; live order was not sent.' }, 503, cors);
+    const message = account.error === 'bitget_egress_blocked'
+      ? 'Bitget is refusing requests from the backend network; no live order was sent. Configure the Bitget relay (docs/BITGET_RELAY.md).'
+      : 'Unable to verify current exchange positions; live order was not sent.';
+    return json({ ok: false, mode, error: account.error, message }, 503, cors);
   }
   const portfolioVerdict = validatePortfolioExposure(v.order, account.positions, limits);
   if (!portfolioVerdict.ok) {
@@ -443,7 +449,7 @@ export async function onRequestPost({ request, env }) {
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return json({ ok: false, mode, error: endpoint.error, message: endpoint.error }, 503, cors);
     const tickerUrl = `${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
-    const tickerResponse = await fetch(tickerUrl);
+    const tickerResponse = await bitgetFetch(env)(tickerUrl);
     const tickerData = await tickerResponse.json().catch(() => null);
     price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {

@@ -3,6 +3,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { bitgetHeaders } from '../../_lib/sign.js';
 import { normalizeBitgetPositions } from '../../_lib/positions.js';
 import { resolveBitgetBaseUrl, resolveExecution } from '../orders.js';
+import { bitgetFetch } from '../../_lib/bitget.js';
 
 const POSITIONS = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
 const PLACE = '/api/v2/mix/order/place-order';
@@ -22,6 +23,7 @@ export function validatePartialClose(body) {
 export async function closeBitgetPart(order, env, fetchImpl = fetch) {
   const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
   if (!endpoint.ok) return { ok: false, status: 503, error: endpoint.error };
+  fetchImpl = bitgetFetch(env, fetchImpl);
   const credentials = { apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE };
   const readHeaders = await bitgetHeaders({ ...credentials, method: 'GET', requestPath: POSITIONS });
   const read = await fetchImpl(`${endpoint.base}${POSITIONS}`, { headers: readHeaders });

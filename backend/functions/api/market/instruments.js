@@ -1,3 +1,4 @@
+import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { normalizeBitgetInstruments, normalizeBybitInstruments } from '../../_lib/instruments.js';
 
@@ -30,7 +31,7 @@ export async function onRequestGet({ request, env }) {
         if (!cursor) break;
       }
     } else {
-      const res = await fetch('https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES', { cf: { cacheTtl: 300, cacheEverything: true } });
+      const res = await bitgetFetch(env)('https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES', { cf: { cacheTtl: 300, cacheEverything: true } });
       if (!res.ok) return error(502, 'upstream_error');
       const parsed = normalizeBitgetInstruments(await res.json().catch(() => null));
       if (!parsed) return error(502, 'upstream_unexpected_response');

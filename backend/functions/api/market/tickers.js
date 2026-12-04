@@ -1,3 +1,4 @@
+import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
   bitgetTickersUrl, bybitTickersUrl, isValidSymbol, normalizeBitgetTickers, normalizeBybitTickers,
@@ -14,7 +15,7 @@ export async function onRequestGet({ request, env }) {
 
   try {
     const upstreamUrl = exchange === 'bybit' ? bybitTickersUrl(env.BYBIT_PUBLIC_BASE_URL || undefined) : bitgetTickersUrl();
-    const res = await fetch(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
+    const res = await bitgetFetch(env)(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
     if (!res.ok) return error(502, 'upstream_error');
     const body = await res.json();
     const list = exchange === 'bybit' ? normalizeBybitTickers(body) : normalizeBitgetTickers(body);

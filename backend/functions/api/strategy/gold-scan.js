@@ -5,6 +5,8 @@ import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolve
 import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder, markDemoPositions, markAllDemoPositions } from '../../_lib/demo-execution.js';
 
+import { bitgetFetch } from '../../_lib/bitget.js';
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
@@ -29,9 +31,9 @@ async function saveState(db, agentId, symbol, state, scanAt, candleAt) {
       last_scan_at=excluded.last_scan_at, last_candle_at=excluded.last_candle_at, updated_at=excluded.updated_at`)
     .bind(agentId, symbol, JSON.stringify(state || {}), scanAt, candleAt || null).run();
 }
-async function fetchBars(base, symbol, granularity, limit) {
+async function fetchBars(env, base, symbol, granularity, limit) {
   const url = `${base}/api/v2/mix/market/candles?symbol=${encodeURIComponent(symbol)}&productType=USDT-FUTURES&granularity=${granularity}&limit=${limit}`;
-  const response = await fetch(url);
+  const response = await bitgetFetch(env)(url);
   if (!response.ok) throw new Error('market_data_unavailable');
   const payload = await response.json();
   const bars = normalizeBitgetKlines(payload);
@@ -57,7 +59,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     if (env.GOLD_AUTO_EXECUTE === 'false') return { status:'signal_only', reason:'auto_execution_explicitly_disabled' };
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL || 'https://api.bitget.com');
     if (!endpoint.ok) { await updateExecution(db,signalKey,'rejected',{error:endpoint.error}); return {status:'rejected',reason:endpoint.error}; }
-    const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
+    const tickerResponse = await bitgetFetch(env)(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
     const tickerData = await tickerResponse.json().catch(()=>null);
     const price = Number((Array.isArray(tickerData?.data)?tickerData.data[0]:tickerData?.data)?.lastPr);
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price>0)) {
@@ -140,7 +142,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     await updateExecution(db, signalKey, 'rejected', { error: endpoint.error });
     return { status: 'rejected', reason: endpoint.error };
   }
-  const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
+  const tickerResponse = await bitgetFetch(env)(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
   const tickerData = await tickerResponse.json().catch(() => null);
   const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
   if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
@@ -227,22 +229,22 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
 }
 
 async function scanAgent(env, base, agent, scanAt) {
-  const contractResponse = await fetch(`${base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${agent.contract}`);
+  const contractResponse = await bitgetFetch(env)(`${base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${agent.contract}`);
   const contractPayload = await contractResponse.json().catch(() => null);
   const contract = contractPayload?.code === '00000' && Array.isArray(contractPayload.data)
     ? contractPayload.data.find((item) => item.symbol === agent.contract && item.symbolStatus === 'normal') : null;
   if (!contractResponse.ok || !contract) return { agentId: agent.id, symbol: agent.symbol, error: 'contract_not_verified' };
 
   const [candles15m, candles1h] = await Promise.all([
-    fetchBars(base, agent.contract, '15m', 220),
-    fetchBars(base, agent.contract, '1H', 400),
+    fetchBars(env, base, agent.contract, '15m', 220),
+    fetchBars(env, base, agent.contract, '1H', 400),
   ]);
   if (candles15m.length < 40 || candles1h.length < 201) {
     return { agentId: agent.id, symbol: agent.symbol, error: 'insufficient_completed_market_history' };
   }
 
   if (String(env.TRADING_MODE || '').toLowerCase() === 'demo') {
-    const tickerResponse = await fetch(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
+    const tickerResponse = await bitgetFetch(env)(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
     const tickerData = await tickerResponse.json().catch(() => null);
     const mark = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
     if (tickerResponse.ok && tickerData?.code === '00000' && mark > 0) {
@@ -288,7 +290,7 @@ export async function onRequestPost({ request, env }) {
   const base = 'https://api.bitget.com';
   const scanAt = Date.now();
   const results = [];
-  const demoReconciliation = executionEnv.TRADING_MODE === 'demo' ? await markAllDemoPositions(executionEnv, base, scanAt) : null;
+  const demoReconciliation = executionEnv.TRADING_MODE === 'demo' ? await markAllDemoPositions(executionEnv, base, scanAt, bitgetFetch(env)) : null;
   // One at a time, so the second contract's exposure check sees the first contract's order.
   for (const agent of GOLD_AGENTS.filter((a) => a.contract)) {
     try {

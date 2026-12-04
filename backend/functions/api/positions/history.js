@@ -1,9 +1,8 @@
-const BITGET_HOST = 'https://api.bitget.com';
-
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../../_lib/http.js';
 import { requireUser } from '../../_lib/auth.js';
 import { bitgetHeaders } from '../../_lib/sign.js';
-import { resolveExecution } from '../orders.js';
+import { resolveBitgetBaseUrl, resolveExecution } from '../orders.js';
+import { bitgetFetch } from '../../_lib/bitget.js';
 
 /** Normalises Bitget v2 history-position into the shape the app reads. Returns null for an unusable payload. */
 export function normalizeBitgetClosedPositions(payload) {
@@ -42,6 +41,9 @@ export async function onRequestGet({ request, env }) {
     return json({ ok: false, error: 'bitget_credentials_not_configured' }, 503, cors);
   }
 
+  const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+  if (!endpoint.ok) return json({ ok: false, error: endpoint.error }, 503, cors);
+
   const requestPath = `/api/v2/mix/position/history-position?productType=USDT-FUTURES&limit=${symbol ? 20 : 100}` +
     (symbol ? `&symbol=${symbol}` : '') +
     (Number.isFinite(startTime) && startTime > 0 ? `&startTime=${startTime}` : '');
@@ -50,7 +52,7 @@ export async function onRequestGet({ request, env }) {
       apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
       passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
     });
-    const response = await fetch(`${BITGET_HOST}${requestPath}`, { headers });
+    const response = await bitgetFetch(env)(`${endpoint.base}${requestPath}`, { headers });
     const payload = await response.json().catch(() => null);
     const closed = normalizeBitgetClosedPositions(payload);
     if (!response.ok || !closed) return json({ ok: false, error: 'bitget_closed_positions_unavailable' }, 502, cors);

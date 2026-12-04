@@ -35,14 +35,16 @@ data class BackendHealth(
     val reconnects: Int = 0,
     val lastReconnectAt: Long? = null,
     val backendMode: String? = null,
-    val detail: String = "Not checked yet"
+    val detail: String = "Not checked yet",
+    /** Why the backend cannot place Live orders, as reported by it; null when ready or not in Live mode. */
+    val liveBlocker: String? = null
 ) {
     /** True when orders may be sent to the backend. UNKNOWN counts as usable so a cold start is not blocked. */
     val usable: Boolean get() = state != BackendState.OFFLINE
 }
 
 /** What a single /api/health answer means. */
-internal data class ProbeOutcome(val ok: Boolean, val mode: String?, val detail: String)
+internal data class ProbeOutcome(val ok: Boolean, val mode: String?, val detail: String, val liveBlocker: String? = null)
 
 /**
  * Classifies a raw /api/health answer. Our backend always answers JSON; an HTML 200 (a captive portal, or a static-site
@@ -53,7 +55,11 @@ internal fun classifyProbe(code: Int, body: String): ProbeOutcome {
     if (code != 200) return ProbeOutcome(false, null, "HTTP $code")
     val j = try { JSONObject(body) } catch (_: Exception) { return ProbeOutcome(false, null, "Health endpoint did not return JSON") }
     if (j.has("ok") && !j.optBoolean("ok", true)) return ProbeOutcome(false, null, "Backend reports it is not ok")
-    return ProbeOutcome(true, j.optString("tradingMode").takeIf { it.isNotEmpty() }, "")
+    val mode = j.optString("tradingMode").takeIf { it.isNotEmpty() }
+    val blocker = if (mode == "live" && j.has("liveExecutionReady") && !j.optBoolean("liveExecutionReady")) {
+        j.optJSONArray("blockers")?.optString(0)?.takeIf { it.isNotEmpty() } ?: "The server reports its Live route is not ready."
+    } else null
+    return ProbeOutcome(true, mode, "", blocker?.take(200))
 }
 
 /** Un-jittered reconnect delay after [failures] consecutive failures: 2 s, 4 s ... capped at 64 s. */
@@ -170,7 +176,7 @@ object BackendHealthMonitor {
             }
             val latency = (System.nanoTime() - t0) / 1_000_000L
             val outcome = classifyProbe(r.code, r.body)
-            if (outcome.ok) applySuccess(latency, outcome.mode) else applyFailure(outcome.detail)
+            if (outcome.ok) applySuccess(latency, outcome.mode, outcome.liveBlocker) else applyFailure(outcome.detail)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -178,7 +184,7 @@ object BackendHealthMonitor {
         }
     }
 
-    internal fun applySuccess(latency: Long, mode: String?) {
+    internal fun applySuccess(latency: Long, mode: String?, liveBlocker: String? = null) {
         val now = System.currentTimeMillis()
         var reconnected = false
         _health.update { prev ->
@@ -190,6 +196,7 @@ object BackendHealthMonitor {
                 reconnects = prev.reconnects + if (reconnected) 1 else 0,
                 lastReconnectAt = if (reconnected) now else prev.lastReconnectAt,
                 backendMode = mode ?: prev.backendMode,
+                liveBlocker = liveBlocker,
                 detail = if (slow) "Slow response (${latency} ms)" else "Healthy (${latency} ms)"
             )
         }

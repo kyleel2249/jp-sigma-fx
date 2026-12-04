@@ -70,6 +70,10 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 }
             }
         }
+        val blocker = health.liveBlocker
+        if (blocker != null && health.state != BackendState.OFFLINE) {
+            Text("Live orders via backend are blocked: $blocker", color = amber, fontSize = 11.sp, maxLines = 3)
+        }
         if (suspension.active) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Trading suspended: ${suspension.reason}", color = amber, fontSize = 11.sp, maxLines = 3, modifier = Modifier.weight(1f))

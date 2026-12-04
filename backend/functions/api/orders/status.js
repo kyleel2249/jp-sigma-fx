@@ -4,6 +4,7 @@ import { bitgetHeaders, bybitHeaders } from '../../_lib/sign.js';
 import { makerWaitMs, MARKET_SUFFIX } from '../../_lib/maker.js';
 import { isValidSymbol } from '../../_lib/exchanges.js';
 import { resolveBitgetBaseUrl, resolveBybitBaseUrl } from '../orders.js';
+import { bitgetFetch } from '../../_lib/bitget.js';
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,50}$/;
 
@@ -51,7 +52,7 @@ export async function onRequestGet({ request, env }) {
       const headers = await bitgetHeaders({
         apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
       });
-      const res = await fetch(`${endpoint.base}${requestPath}`, { headers });
+      const res = await bitgetFetch(env)(`${endpoint.base}${requestPath}`, { headers });
       const data = await res.json().catch(() => null);
       if (data && data.code === '00000' && data.data && data.data.orderId) {
         const state = String(data.data.state || '');
