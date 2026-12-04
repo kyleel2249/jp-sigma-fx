@@ -12,7 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-ci-${{ github.ref }}
+  # Keep push/workflow-dispatch runs distinct so rapid main-branch commits do not cancel queued CI.
+  # Only superseded runs for the same pull request are cancelled.
+  group: android-ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
