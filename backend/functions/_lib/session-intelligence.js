@@ -56,6 +56,7 @@ export function evaluateSessionSetup(session, x={}) {
   if (!familyResult.allowed) reasons.push(...familyResult.reasons);
   if (s === "NEW_YORK") {
     if (!x.structure15m || !["long","short"].includes(x.bias)) reasons.push("15m_structure_or_bias_missing");
+    if (x.bosConfirmed !== true) reasons.push("15m_break_of_structure_missing");
     if (!x.liquiditySweep || !x.reclaim) reasons.push("sweep_reclaim_not_confirmed");
     if (!x.displacement || !x.fvgConfirmed) reasons.push("displacement_fvg_not_confirmed");
     if (!x.cvdConfirmed || !x.tapeAggressionConfirmed) reasons.push("orderflow_confirmation_missing");
