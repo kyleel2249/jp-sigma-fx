@@ -47,6 +47,7 @@ sourceSets {
             "com/scalper/bot/engine/SpecializedBotEngine.kt",
             "com/scalper/bot/engine/SpecializedBots.kt",
             "com/scalper/bot/trading/StrategyIndicatorLibrary.kt",
+            "com/scalper/bot/trading/TakeProfitLadder.kt",
             "com/scalper/bot/engine/StrategyModels.kt",
             "com/scalper/bot/desk/intel/Structure.kt",
             "com/scalper/bot/trading/TradeTape.kt",

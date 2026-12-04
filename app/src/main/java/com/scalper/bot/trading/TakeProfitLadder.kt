@@ -1,5 +1,8 @@
 package com.scalper.bot.trading
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 /**
  * Exit plan shared by Demo, Live and the backtesters. Pure Kotlin.
  *
@@ -29,10 +32,18 @@ object TakeProfitLadder {
         return next.takeIf { movePct >= maxOf(triggerPct(tpPercent, levels, next), BREAKEVEN_PCT * 1.5) }
     }
 
+    /** Rounds down to the quantity step. Kept here so the server runner can compile this file without the Android-bound order code. */
+    private fun floorToStep(value: Double, step: Double): Double {
+        if (!(value > 0.0) || !(step > 0.0) || !value.isFinite() || !step.isFinite()) return 0.0
+        val units = Math.floor(value / step + 1e-9)
+        val decimals = maxOf(0, BigDecimal(step.toString()).stripTrailingZeros().scale())
+        return BigDecimal(units * step).setScale(decimals, RoundingMode.HALF_UP).toDouble()
+    }
+
     /** Quantity to close at one level: an equal share of the original size, leaving a tradable remainder. */
     fun quantity(originalSize: Double, currentSize: Double, levels: Int, qtyStep: Double, minQty: Double): Double? {
         if (levels < 2 || !(originalSize > 0.0) || !(currentSize > 0.0) || !(qtyStep > 0.0)) return null
-        val part = OrderMath.floorToStep(originalSize / levels, qtyStep)
+        val part = floorToStep(originalSize / levels, qtyStep)
         return part.takeIf { it > 0.0 && it >= minQty && currentSize - it >= minQty - 1e-12 && currentSize - it > 1e-12 }
     }
 
