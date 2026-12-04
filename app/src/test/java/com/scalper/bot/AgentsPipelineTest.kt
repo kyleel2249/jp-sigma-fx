@@ -154,6 +154,22 @@ class AgentsPipelineTest {
         assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -1.0)))).stance)
     }
 
+    @Test fun meridianSurfacesCryptoAndFinancialJuiceContextWithoutInventingDirectionalBias() {
+        val market = neutral.copy(
+            instrumentSymbol = "BTCUSDT",
+            economicEvents = listOf("USD | CPI | 2026-12-04T13:30:00Z | impact: 3"),
+            cryptoCatalysts = listOf("BTC | Bitcoin network upgrade | 05 Dec 2026 | impact: null"),
+            financialHeadlines = listOf("Bitcoin market liquidity update"),
+            cryptoEventStatus = "ok",
+            financialNewsStatus = "ok"
+        )
+        val note = MeridianAnalyst.assess(input(1, market))
+        assertEquals(Stance.ABSTAIN, note.stance)
+        assertTrue(note.reasons.any { it.contains("CoinMarketCal") })
+        assertTrue(note.reasons.any { it.contains("FinancialJuice") })
+        assertTrue(note.reasons.any { it.contains("macro release") })
+    }
+
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {
         assertTrue(FundamentalsAnalyst.assess(input(1, neutral.copy(fundingRate = 0.002))).veto)
         assertTrue(FundamentalsAnalyst.assess(input(-1, neutral.copy(fundingRate = -0.002))).veto)
