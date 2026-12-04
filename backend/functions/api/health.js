@@ -44,7 +44,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
       bitgetApiHttpStatus = response.status;
       bitgetApiContentType = response.headers.get('content-type') || '';
       bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(payload?.code || (response.ok ? 'unexpected_response' : `http_${response.status}`));
-      bitgetApiErrorMessage = String(payload?.msg || payload?.message || responseText.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 180);
+      bitgetApiErrorMessage = String(payload?.msg || payload?.message || responseText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 180);
     } catch (error) {
       bitgetApiAuthenticated = false;
       bitgetApiErrorCode = error?.name === 'AbortError' ? 'request_timeout' : 'network_or_signing_error';
