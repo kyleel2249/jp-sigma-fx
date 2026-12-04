@@ -39,6 +39,8 @@ test("Critic uses hard gates and never grants live approval",()=>{
  const s=scoreValidation(good); assert.equal(s.decision,"approve_paper"); assert.equal(s.eligibleForLive,false); assert.ok(s.score>=80);
  assert.equal(scoreValidation({...good,holdoutSealed:false}).decision,"quarantine");
  assert.equal(scoreValidation({...good,expectancyAt2xCostsR:-0.1}).decision,"quarantine");
+ assert.ok(scoreValidation({...good,holdoutFingerprint:"bad"}).hardFailures.includes("sealed_holdout_fingerprint_missing_or_invalid"));
+ assert.throws(()=>makeTradeLifecycle({tradeId:"bad-date",entrySession:"ASIA",entryTime:"not-a-date"}));
 });
 test("Critic diagnosis generates distinct hypotheses and experiment cap",()=>{
  const d=diagnoseTrade({entryAgainstBias:true,marketRegimeFit:false,cvdConfirmed:false,spreadBps:20,maxSpreadBps:10});
