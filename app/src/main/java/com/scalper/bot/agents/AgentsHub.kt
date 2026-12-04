@@ -16,6 +16,8 @@ import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.InstitutionalCandleIntelligence
 import com.scalper.bot.trading.MarketCandle
+import com.scalper.bot.trading.OrderBookStrategy
+import com.scalper.bot.trading.TradeTape
 import com.scalper.bot.trading.StrategyIndicatorLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,7 @@ class AgentsHub(
 
     @Volatile private var store: AgentStore? = null
     @Volatile private var journal: JournalArchive? = null
+    private val tapes = HashMap<String, TradeTape>()
     private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Full journal history. Imports whatever the recent list already holds, so earlier reports are kept too. */
@@ -74,7 +77,7 @@ class AgentsHub(
         revision++
     }
 
-    private suspend fun marketContext(symbol: String, broker: String): MarketContext {
+    suspend fun marketContext(symbol: String, broker: String): MarketContext {
         val all = MarketRepository.tickers(broker)
         val t = all.firstOrNull { it.symbol == symbol }
         val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
@@ -134,7 +137,26 @@ class AgentsHub(
             val strategyCandles = klines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
             val session = SessionRuntime.current()
             val m15 = MarketRepository.klines(symbol, broker, "15m", 120)
-            val sessionEvidence = SessionRuntime.analyze(m15.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }, m15.size >= 25)
+            val m15Candles = m15.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+            val px = MarketRepository.lastPrice(symbol, broker)
+            val bookSnapshot = MarketRepository.orderBook(symbol, broker, 20)
+            val bookFlow = OrderBookStrategy.evaluate(bookSnapshot, px)
+            val now = System.currentTimeMillis()
+            val tape = synchronized(tapes) { tapes.getOrPut(symbol) { TradeTape() } }
+            tape.add(MarketRepository.recentTrades(symbol, broker), now)
+            val tapeReading = tape.reading(now)
+            val structural = SessionRuntime.analyze(m15Candles, m15.size >= 25 && px != null && bookSnapshot != null)
+            val biasLong = structural.bias == "long"
+            val biasShort = structural.bias == "short"
+            val cvdConfirmed = tapeReading?.let { if (biasLong) it.cvdSlope > 0.05 else if (biasShort) it.cvdSlope < -0.05 else false } ?: false
+            val tapeConfirmed = tapeReading?.let { if (biasLong) it.buyShare >= 0.55 else if (biasShort) it.buyShare <= 0.45 else false } ?: false
+            val notional = capitalUsd * leverage
+            val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
+            val sessionEvidence = structural.copy(
+                cvdConfirmed = cvdConfirmed, tapeAggressionConfirmed = tapeConfirmed,
+                spreadBps = bookFlow.spreadBps, expectedSlippageBps = slippageEstimate,
+                economicEventFeedAvailable = market.economicEventStatus == "ok"
+            )
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
             val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime)
             val ctx = CycleContext(

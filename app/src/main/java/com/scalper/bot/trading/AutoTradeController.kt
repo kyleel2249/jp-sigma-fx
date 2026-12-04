@@ -26,6 +26,7 @@ import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.agents.CriticDesk
+import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.CriticLab
 import com.scalper.bot.agents.TradeContext
 import com.scalper.bot.agents.TradeContexts
@@ -552,6 +553,12 @@ object AutoTradeController {
         val amd = SessionAmdIntelligence.evaluate(candles5m)
         val liveBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
         val orderFlow = OrderBookStrategy.evaluate(liveBook, picked.price)
+        if (cycle.session == null || cycle.session != SessionRuntime.current() || cycle.sessionGate?.allowed != true) {
+            val reasons = cycle.sessionGate?.reasons?.joinToString("; ") ?: "session context missing"
+            AgentActivityBus.operation(picked.symbol, "SESSION POLICY VETO", "Session changed or policy evidence failed at final pre-order check: $reasons", decision = CycleDecision.BLOCKED)
+            log("[SESSION POLICY BLOCK] ${picked.symbol}: $reasons; no order was sent.")
+            return
+        }
         AgentActivityBus.operation(picked.symbol, "SESSION AMD", "${amd.session} • ${amd.phase} • ${amd.direction} • confidence=${amd.confidence}; ${amd.explanation}")
         AgentActivityBus.operation(picked.symbol, "ORDER FLOW", "imbalance=${String.format(Locale.US, "%+.1f", orderFlow.imbalancePct)}%, spread=${orderFlow.spreadBps?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a"} bps, depth=${String.format(Locale.US, "%.0f", orderFlow.depthUsd)} USDT, quality=${orderFlow.quality}/100.")
         if (amd.phase == AmdPhase.MANIPULATION) {

@@ -265,6 +265,18 @@ object ExecutionRouter {
                     e.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
                     e.put("marketDataFresh", x.marketDataFresh)
                 }
+            })
+            .put("evidenceFamilies", JSONObject().also { f ->
+                val x = AppGraph.hub.lastReport?.sessionGate?.evidence
+                val dir = x?.bias ?: "neutral"
+                fun family(name: String, confirmed: Boolean, group: String) = JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", dir)))
+                f.put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
+                f.put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
+                f.put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
+                f.put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
+                f.put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
+                f.put("risk_market_regime", family("session risk and regime", AppGraph.hub.lastReport?.sessionGate?.allowed == true, "risk"))
+            }).toString()                }
             }).toString()
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
         return try {
