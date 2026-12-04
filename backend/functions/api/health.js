@@ -21,7 +21,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
   const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
   let bitgetApiAuthenticated = false;
-  if (exchangeCredentialsConfigured) {
+  if (liveMode && exchangeCredentialsConfigured) {
     try {
       const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
       const headers = await bitgetHeaders({
