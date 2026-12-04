@@ -25,7 +25,12 @@ data class MarketContext(
     val utcDayOfWeek: Int,          // 1=Mon .. 7=Sun
     val economicEventBlocked: Boolean = false,
     val economicEventStatus: String = "unknown",
-    val correlatedMarkets: Map<String, Double> = emptyMap()
+    val correlatedMarkets: Map<String, Double> = emptyMap(),
+    val instrumentSymbol: String = "",
+    val cryptoCatalysts: List<String> = emptyList(),
+    val financialHeadlines: List<String> = emptyList(),
+    val cryptoEventStatus: String = "unknown",
+    val financialNewsStatus: String = "unknown"
 )
 
 /** Everything an analyst may look at. Deliberately contains NO other analyst's output. */
@@ -135,8 +140,23 @@ object MeridianAnalyst : Analyst {
     override val name = "Meridian"
     override fun assess(i: AnalystInput): AnalystNote {
         val m=i.market.correlatedMarkets
-        if(m.isEmpty()) return AnalystNote(name, Stance.ABSTAIN, false, listOf("Correlated-market feed unavailable; no correlation conclusion drawn."))
+        val symbol=i.market.instrumentSymbol.uppercase(Locale.US)
+        val matchingCatalysts=i.market.cryptoCatalysts.filter { it.substringBefore("|").uppercase(Locale.US).let { coin -> coin.isNotBlank() && (symbol.contains(coin) || coin=="BTC" && symbol.startsWith("BTC") || coin=="SOL" && symbol.startsWith("SOL") || coin=="XRP" && symbol.startsWith("XRP") || coin=="SOPH" && symbol.startsWith("SOPH") || coin=="XAUT" && symbol.startsWith("XAUT")) } }
+        val headlineMatches=i.market.financialHeadlines.filter { line ->
+            val t=line.uppercase(Locale.US)
+            (symbol.startsWith("BTC") && listOf("BITCOIN","BTC","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("SOL") && listOf("SOLANA","SOL","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("XRP") && listOf("XRP","RIPPLE","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("SOPH") && listOf("SOPHON","SOPH","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("XAUT") && listOf("GOLD","XAU","TREASURY","FED","DOLLAR","YIELD").any(t::contains))
+        }
+        if(m.isEmpty() && matchingCatalysts.isEmpty() && headlineMatches.isEmpty())
+            return AnalystNote(name, Stance.ABSTAIN, false, listOf("Meridian has no fresh correlated-market, relevant crypto-event or relevant FinancialJuice headline evidence for $symbol."))
         val reasons=mutableListOf<String>()
+        if(matchingCatalysts.isNotEmpty()) reasons += "Relevant CoinMarketCal catalyst(s): " + matchingCatalysts.take(3).joinToString("; ")
+        if(headlineMatches.isNotEmpty()) reasons += "Relevant FinancialJuice headline(s): " + headlineMatches.take(3).joinToString("; ")
+        if(i.market.cryptoEventStatus!="ok") reasons += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
+        if(i.market.financialNewsStatus!="ok") reasons += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
         val realYield=m["US_10Y_REAL"]
         val nominalYield=m["US_10Y"]
         if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
