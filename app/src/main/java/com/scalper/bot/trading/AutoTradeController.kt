@@ -1127,7 +1127,8 @@ object AutoTradeController {
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
             persist()
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId)
+            val sharedGoldOrderId = "gold-${symbol}-${signal.barT}-${if (dir > 0) "BUY" else "SELL"}"
+            val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedGoldOrderId, requestedMode = mode, strategyId = strategyId)
             if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
             if (!exec.accepted) {
                 AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
