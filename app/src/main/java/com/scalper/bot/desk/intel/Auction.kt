@@ -32,7 +32,8 @@ class Auction(
     val acceptStart: IntArray,
     val rejection: IntArray,
     val migration: DoubleArray,
-    val localPoc: DoubleArray,
+    /** POC of the last [AuctionEngine.LOCAL_WINDOW] candles, computed per bar on first request. */
+    val localPoc: LazyValues<Double>,
     val dayBars: IntArray
 )
 
@@ -88,6 +89,21 @@ object AuctionEngine {
         return Stats(p.price(keys[pi]), (keys[hi] + 1) * p.bucket, keys[lo] * p.bucket, hvn, lvn)
     }
 
+    private fun localPoc(s: Series, atr: DoubleArray): LazyValues<Double> {
+        val h = s.h; val l = s.l; val v = s.v; val c = s.c
+        return LazyValues(s.size) { i ->
+            if (i < LOCAL_WINDOW) Double.NaN else {
+                val bucket = max(0.25 * max(atr[i - 1], 1e-12), 1e-6 * c[i])
+                val local = Profile(bucket)
+                for (j in i - LOCAL_WINDOW + 1..i) local.add(l[j], h[j], v[j])
+                var best = Int.MIN_VALUE
+                var bestV = -1.0
+                for ((key, vol) in local.vol) if (vol > bestV) { bestV = vol; best = key }
+                if (best != Int.MIN_VALUE) local.price(best) else Double.NaN
+            }
+        }
+    }
+
     fun compute(s: Series, atr: DoubleArray): Auction {
         val n = s.size
         fun nan() = DoubleArray(n) { Double.NaN }
@@ -97,7 +113,6 @@ object AuctionEngine {
         val pdPoc = nan(); val pdVah = nan(); val pdVal = nan(); val pdHigh = nan(); val pdLow = nan()
         val rel = IntArray(n); val accept = IntArray(n); val acceptStart = IntArray(n); val rej = IntArray(n)
         val migration = DoubleArray(n)
-        val localPoc = nan()
         val dayBars = IntArray(n)
 
         var profile: Profile? = null
@@ -154,17 +169,7 @@ object AuctionEngine {
                 else if (s.h[i] > cVah && s.c[i] <= cVah && s.c[i] >= cVal) rej[i] = -1
                 if (!poc[i].isNaN() && !cPoc.isNaN()) migration[i] = (poc[i] - cPoc) / prevAtr
             }
-
-            if (i >= LOCAL_WINDOW) {
-                val bucket = max(0.25 * prevAtr, 1e-6 * s.c[i])
-                val local = Profile(bucket)
-                for (j in i - LOCAL_WINDOW + 1..i) local.add(s.l[j], s.h[j], s.v[j])
-                var best = Int.MIN_VALUE
-                var bestV = -1.0
-                for ((key, v) in local.vol) if (v > bestV) { bestV = v; best = key }
-                if (best != Int.MIN_VALUE) localPoc[i] = local.price(best)
-            }
         }
-        return Auction(vwap, vwapZ, poc, vah, val_, hvn, lvn, pdPoc, pdVah, pdVal, pdHigh, pdLow, rel, accept, acceptStart, rej, migration, localPoc, dayBars)
+        return Auction(vwap, vwapZ, poc, vah, val_, hvn, lvn, pdPoc, pdVah, pdVal, pdHigh, pdLow, rel, accept, acceptStart, rej, migration, localPoc(s, atr), dayBars)
     }
 }
