@@ -73,8 +73,8 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Live and Demo run the same continuous loop, but new entries are restricted to the Asian, London and New York
- * sessions; existing positions continue to be managed between sessions. Day Trading uses closed 15m institutional/SMC
+ * Live and Demo run the same continuous loop, but new entries are restricted to London and New York.
+ * Sydney and Asia remain research/observation periods; existing positions continue to be managed between sessions. Day Trading uses closed 15m institutional/SMC
  * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
  * fabricated when the feed is down.
  */
@@ -179,7 +179,7 @@ object AutoTradeController {
             log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
         }
         liveOrderNotice = ""
-        log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; entries only during Asia, London and New York sessions with one-hour pre-session study. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
+        log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; automated entries only during London and New York with one-hour pre-session study. Sydney and Asia are observation-only. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
         log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
@@ -393,7 +393,7 @@ object AutoTradeController {
         return candidates.filter { it.symbol in pairs }
     }
 
-    private fun entriesAllowed(): Boolean = !SessionStore.sessionsOnly || SessionSchedule.status(System.currentTimeMillis()).canTrade
+    private fun entriesAllowed(): Boolean = SessionSchedule.status(System.currentTimeMillis()).canTrade
 
     private fun announce(status: SessionStatus) {
         if (status.label == lastSessionLabel) return
@@ -1345,6 +1345,11 @@ object AutoTradeController {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
             AgentActivityBus.operation(symbol, "RISK VETO", "${dept.label} ${signal.botName}: ${reasons.joinToString(" ")}", side, CycleDecision.BLOCKED)
             log("[RISK BLOCKED] $symbol ${dept.label}: ${reasons.joinToString(" ")}")
+            return
+        }
+        // Re-check immediately before the non-cancellable order transaction; a scan that crosses the session close cannot enter.
+        if (!entriesAllowed()) {
+            log("[SESSION] $symbol: London/New York execution window closed before submission; no order was sent.")
             return
         }
         withContext(NonCancellable) {
