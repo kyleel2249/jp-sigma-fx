@@ -1,42 +1,60 @@
 # External market intelligence provider setup
 
-The backend has server-side adapters for:
+The authenticated `GET /api/intelligence` endpoint now aggregates the following sources server-side:
 
-- **Trading Economics**: primary economic calendar. Finnhub remains the fallback calendar.
+- **Forex Factory**: weekly economic calendar JSON export, including scheduled time, currency/country, impact, actual, forecast and previous values.
+- **Finnhub**: secondary economic calendar source and daily FX context when Twelve Data is unavailable.
+- **FinancialJuice**: public RSS headlines for market-moving news. This is a headlines feed, not the paid FinancialJuice economic-calendar API.
+- **CoinMarketCal**: curated upcoming crypto catalysts. Event impact can be null depending on the subscription tier; the integration preserves unknown impact rather than inventing a score.
 - **Twelve Data**: daily XAU/USD, FX and silver series used for timestamp-aligned returns and rolling correlations to gold.
 - **FRED**: US Treasury yields, real yields and breakeven inflation series.
-- **Finnhub**: calendar fallback and daily FX context when Twelve Data is not configured.
 
-## Configure secrets in Cloudflare Pages
+## Configure encrypted Cloudflare Pages secrets
 
-Set these as **encrypted Pages secrets** for the `jp-bots` project, for both Production and Preview environments if Preview should use the same feeds:
+For the `jp-bots` project, configure these secrets in Production and Preview as required:
 
-- `TRADING_ECONOMICS_API_KEY`
+- `FINNHUB_API_KEY`
+- `COINMARKETCAL_API_KEY`
 - `TWELVE_DATA_API_KEY`
+- `FRED_API_KEY`
 
-Use the Cloudflare dashboard: **Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**. Never put either key in `wrangler.toml`, source code, Android configuration, GitHub commits, or chat messages.
+FinancialJuice RSS and the Forex Factory weekly JSON export do not require API credentials in this integration. Never put provider keys in `wrangler.toml`, source code, Android configuration, GitHub commits, or chat messages.
 
-Alternatively, from a trusted terminal with Wrangler authenticated:
+Use **Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**. Alternatively, from a trusted terminal with Wrangler authenticated:
 
 ```sh
 cd backend
-npx wrangler pages secret put TRADING_ECONOMICS_API_KEY --project-name jp-bots
+npx wrangler pages secret put FINNHUB_API_KEY --project-name jp-bots
+npx wrangler pages secret put COINMARKETCAL_API_KEY --project-name jp-bots
 npx wrangler pages secret put TWELVE_DATA_API_KEY --project-name jp-bots
+npx wrangler pages secret put FRED_API_KEY --project-name jp-bots
 ```
 
-Paste each provider's key only into the secure prompt. Restart/redeploy the Pages project after changing secrets so the next isolate receives the new bindings.
+Paste each key only into Wrangler's secure prompt. Deploy/restart Pages after changing bindings so new isolates receive them.
+
+## Oracle and Meridian data flow
+
+- **Oracle** receives the normalized macro calendar status and high-impact event-window flag. The event blackout is recalculated against the current clock on each cache hit.
+- **Meridian** receives normalized macro event summaries, relevant CoinMarketCal catalysts, FinancialJuice headlines, and the existing timestamp-aligned cross-asset/rates context.
+- **Meridian** matches crypto catalysts and headlines against the currently analyzed instrument. Unknown impact, stale data, and missing provider responses remain explicit; they are not treated as neutral evidence.
+- Provider status is returned in `providerHealth`; data quality is returned in `dataQuality`.
 
 ## Verification
 
-Call the authenticated `GET /api/intelligence` endpoint from the app. Inspect:
+Call authenticated `GET /api/intelligence` and inspect:
 
-- `economicEvents.provider`, `economicEvents.status`, and `economicEvents.freshness`
-- `correlatedMarkets.configuredProviders.tradingEconomics`
-- `correlatedMarkets.configuredProviders.twelveData`
-- Each instrument's `source`, `status`, `timestamp`, and `correlationToGold`
+- `economicEvents.status`, `economicEvents.sources`, and `economicEvents.freshness`
+- `cryptoEvents.status` and `cryptoEvents.events`
+- `financialNews.status` and `financialNews.items`
+- `providerHealth.forexFactory`, `providerHealth.finnhub`, `providerHealth.coinMarketCal`, and `providerHealth.financialJuice`
+- `correlatedMarkets.configuredProviders` and each instrument's `source`, `status`, `timestamp`, and `correlationToGold`
 
-A provider is **configured** only when its secret is present. It is **working** only when the corresponding feed reports `status: ok` with fresh timestamps. Twelve Data's daily bars are macro/cross-asset context, not tick-level CVD or order-flow data. Exchange trades and order-book feeds remain the source for those execution signals.
+A provider is **configured** only when its required secret exists. It is **working** only when the corresponding feed reports `status: ok`. The FinancialJuice RSS feed is cached to limit request frequency. CoinMarketCal is cached to respect plan quotas. Twelve Data daily bars are macro/cross-asset context, not tick-level CVD or order-flow data; exchange trades and order books remain the source for those execution signals.
 
-## Request limits and caching
+## Source terms and data rights
 
-The backend caches combined intelligence for five minutes per provider configuration. High-impact-event blocking is recalculated against the current time on every cache hit, so the event-window gate does not age with the cached payload. Missing or stale data is not converted into a neutral/positive signal.
+Forex Factory's notices restrict copying, republication and redistribution of its calendar compilation without permission. The current adapter consumes the same weekly JSON export already referenced by the Android app, for this private authenticated workflow; obtain written permission before redistributing the feed or exposing it as a public calendar. FinancialJuice's RSS feed is used for headlines only; its paid API is required for the dedicated real-time calendar channel.
+
+## Caching and failure handling
+
+Combined intelligence is cached for five minutes per provider configuration. High-impact-event blocking is recalculated against the current time on every cache hit. Individual source failures are reported in `providerHealth` and do not erase successful responses from other sources. Missing or stale data is not converted into a neutral/positive signal.
