@@ -15,7 +15,7 @@ const families={
 test("session agents are assigned exactly by desk",()=>{
  assert.deepEqual(SESSION_POLICIES.NEW_YORK.agents,["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"]);
  assert.deepEqual(SESSION_POLICIES.LONDON.agents,["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"]);
- assert.deepEqual(SESSION_POLICIES.ASIA.agents,["bot_shade","bot_wraith","bot_nyx","day_sage"]);
+ assert.equal(SESSION_POLICIES.ASIA,undefined);
 });
 test("New York requires structure sweep reclaim displacement FVG CVD and tape",()=>{
  const ok=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bosConfirmed:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,strategyApproval:"live_approved"});
@@ -30,13 +30,12 @@ test("London rejects unconfirmed sweeps and weak CVD/tape; classifies setup",()=
  assert.equal(evaluateSessionSetup("LONDON",x).allowed,true);
  assert.ok(evaluateSessionSetup("LONDON",{...x,cvdConfirmed:false,tapeAggressionConfirmed:false}).reasons.includes("weak_cvd_tape_combination"));
 });
-test("Asia only paper; weak momentum quarantined and range/rejection required",()=>{
- const x={...base,evidenceFamilies:families,rangeRegime:true,vwapMeanReversion:true,clearMarketFit:true,strategyApproval:"paper_approved"};
- const result=evaluateSessionSetup("ASIA",x); assert.equal(result.allowed,true); assert.equal(result.executionMode,"paper");
- assert.ok(evaluateSessionSetup("ASIA",{...x,momentumOnly:true}).reasons.includes("weak_momentum_combination_quarantined"));
- assert.equal(evaluateSessionSetup("ASIA",{...x,strategyApproval:"live_approved"}).executionMode,"paper");
- const longFamilies=Object.fromEntries(Object.entries(families).map(([k,v])=>[k,{...v,signals:v.signals.map(s=>({...s,direction:"long"}))}]));
- assert.equal(evaluateSessionSetup("ASIA",{...x,bias:"short",direction:"long",evidenceFamilies:longFamilies}).allowed,true);
+test("Sydney and Asia are observation-only and cannot pass the automated execution policy",()=>{
+ const x={...base,evidenceFamilies:families,rangeRegime:true,vwapMeanReversion:true,clearMarketFit:true,strategyApproval:"live_approved"};
+ const result=evaluateSessionSetup("ASIA",x);
+ assert.equal(result.allowed,false);
+ assert.ok(result.reasons.includes("unknown_session"));
+ assert.equal(evaluateSessionSetup("SYDNEY",x).allowed,false);
 });
 test("Critic uses hard gates and never grants live approval",()=>{
  const good={holdoutSealed:true,holdoutFingerprint:"a".repeat(64),outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,expectancyAt2xCostsR:0.08,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
@@ -115,7 +114,7 @@ test("stale Finnhub FX candles are not promoted as current correlated data",asyn
 });
 
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
- assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),"ASIA");
+ assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);
  assert.equal(currentTradingSession(new Date("2026-12-04T09:00:00Z")),"LONDON");
  assert.equal(currentTradingSession(new Date("2026-12-04T14:00:00Z")),"NEW_YORK");
  assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null);
