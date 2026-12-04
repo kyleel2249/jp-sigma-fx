@@ -1,9 +1,17 @@
 import { GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../../_lib/gold-breakout-retest.js';
 import { normalizeBitgetKlines } from '../../_lib/exchanges.js';
-import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../../_lib/risk.js';
+import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../../_lib/risk.js';
 import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolveExecution, liveTradingUids } from '../orders.js';
 import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder, markDemoPositions, markAllDemoPositions } from '../../_lib/demo-execution.js';
+import { bitgetFetch } from '../../_lib/bitget-net.js';
+import { log } from '../../_lib/http.js';
+
+// Bounded Bitget requests (timeout, GET-only retries). POSTs are never retried: an ambiguous order is reconciled, not resent.
+const fetch = (url, init) => bitgetFetch(url, init);
+
+/** GOLD_AUTO_EXECUTE is ON unless explicitly set to the literal "false". */
+const goldAutoExecute = (env) => String(env?.GOLD_AUTO_EXECUTE ?? 'true').trim().toLowerCase() !== 'false';
 
 import { bitgetFetch } from '../../_lib/bitget.js';
 
@@ -56,7 +64,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   // Demo runs the same Gold signal and live Bitget public-market-data requests, but fills only
   // in the isolated simulated exchange. No live credentials, UID allowlist or approvals are required.
   if (String(env.TRADING_MODE || '').toLowerCase() === 'demo') {
-    if (env.GOLD_AUTO_EXECUTE === 'false') return { status:'signal_only', reason:'auto_execution_explicitly_disabled' };
+    if (!goldAutoExecute(env)) return { status:'signal_only', reason:'auto_execution_explicitly_disabled' };
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL || 'https://api.bitget.com');
     if (!endpoint.ok) { await updateExecution(db,signalKey,'rejected',{error:endpoint.error}); return {status:'rejected',reason:endpoint.error}; }
     const tickerResponse = await bitgetFetch(env)(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
@@ -110,7 +118,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   }
   const uid = String(env.GOLD_AUTOTRADE_UID || '').trim();
   const liveAllowed = liveTradingUids(env);
-  if (env.GOLD_AUTO_EXECUTE === 'false') return { status: 'signal_only', reason: 'auto_execution_explicitly_disabled' };
+  if (!goldAutoExecute(env)) return { status: 'signal_only', reason: 'auto_execution_explicitly_disabled' };
   if (env.TRADING_MODE !== 'live' || env.LIVE_TRADING_ENABLED !== 'true') {
     await updateExecution(db, signalKey, 'rejected', { error: 'live_mode_not_enabled' });
     return { status: 'rejected', reason: 'live_mode_not_enabled' };
@@ -180,6 +188,8 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     await updateExecution(db, signalKey, 'rejected', { error: validation.errors.join('; ') });
     return { status: 'rejected', reason: validation.errors.join('; ') };
   }
+  // The position list is always required here: it is the duplicate-position guard shared with the app,
+  // independent of PORTFOLIO_RISK_MODE.
   const account = await fetchLivePositions('bitget', env);
   if (!account.ok) {
     await updateExecution(db, signalKey, 'rejected', { error: account.error });
@@ -189,11 +199,13 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     await updateExecution(db, signalKey, 'rejected', { error: 'contract_already_has_open_position' });
     return { status: 'rejected', reason: 'contract_already_has_open_position' };
   }
-  const exposure = validatePortfolioExposure(validation.order, account.positions, limits);
+  const policy = riskPolicyFromEnv(env);
+  const exposure = validatePortfolioExposure(validation.order, account.positions, limits, policy.portfolio);
   if (!exposure.ok) {
     await updateExecution(db, signalKey, 'rejected', { error: exposure.errors.join('; ') });
     return { status: 'rejected', reason: exposure.errors.join('; ') };
   }
+  if (exposure.warnings?.length) log('gold_portfolio_risk_advisory', { symbol: agent.contract, warnings: exposure.warnings });
 
   // Atomically claim this signal before sending any signed exchange request.
   const claim = await db.prepare(`UPDATE strategy_signals SET execution_status='submitting', client_order_id=?1
@@ -260,14 +272,18 @@ async function scanAgent(env, base, agent, scanAt) {
   let execution = { status: 'not_applicable' };
   if (result.decision === 'BUY' || result.decision === 'SELL') {
     const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
-    const auto = env.GOLD_AUTO_EXECUTE !== 'false';
+    // App Auto loop vs server scheduler: when the app owns live Gold execution the scheduler only records signals.
+    // Isolated Demo scheduler runs never conflict with the app's live orders and are unaffected.
+    const demoRun = String(env.TRADING_MODE || '').toLowerCase() === 'demo';
+    const ownedByApp = !demoRun && riskPolicyFromEnv(env).goldOwner === 'app';
+    const auto = goldAutoExecute(env) && !ownedByApp;
     const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
       (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
       .bind(signalKey, agent.id, agent.symbol, result.decision, JSON.stringify(result), scanAt, auto ? 'pending' : 'signal_only').run();
     signalRecorded = Number(insert?.meta?.changes || 0) > 0;
     if (signalRecorded && auto) execution = await executeGoldSignal(env, env.LEDGER_DB, result, agent, lastCandleAt, signalKey);
-    else if (!auto) execution = { status: 'signal_only', reason: 'auto_execution_not_enabled' };
+    else if (!auto) execution = { status: 'signal_only', reason: ownedByApp ? 'gold_execution_owned_by_app' : 'auto_execution_not_enabled' };
     else execution = { status: 'already_recorded', reason: 'duplicate_signal_not_reexecuted' };
   }
   return {

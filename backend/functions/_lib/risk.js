@@ -15,6 +15,25 @@ export function limitsFromEnv(env) {
   };
 }
 
+/**
+ * Owner-controlled execution policy. Code defaults preserve the strict behaviour; deployments opt in via env.
+ *  STRATEGY_GOVERNANCE_MODE: enforce (default) | self_approve  - self_approve skips the per-strategy D1 validation/approval lookups
+ *  PORTFOLIO_RISK_MODE:      enforce (default) | advisory      - advisory logs exposure breaches instead of blocking
+ *  GOLD_EXECUTION_OWNER:     both (default) | server | app    - which side may place live Gold orders
+ * Per-trade risk sizing and exchange-attached SL/TP are NOT affected by any of these.
+ */
+export function riskPolicyFromEnv(env = {}) {
+  const pick = (value, allowed, fallback) => {
+    const s = String(value ?? '').trim().toLowerCase();
+    return allowed.includes(s) ? s : fallback;
+  };
+  return {
+    governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'enforce'),
+    portfolio: pick(env.PORTFOLIO_RISK_MODE, ['enforce', 'advisory'], 'enforce'),
+    goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'both'),
+  };
+}
+
 export function isWeekendUtc(date = new Date()) {
   const d = date.getUTCDay();
   return d === 0 || d === 6;
@@ -62,14 +81,19 @@ export function validateOrder(body, limits, now = new Date()) {
 
 
 /**
- * Server-side portfolio exposure gate. Positions must come from the authenticated exchange account;
- * unknown position notionals fail closed so the risk calculation cannot silently understate exposure.
+ * Server-side portfolio exposure gate. Positions must come from the authenticated exchange account.
+ * mode 'enforce' (default): breaches and unknown/unavailable positions block the order (fail closed).
+ * mode 'advisory': the same findings are returned as `warnings` and the order is allowed.
  */
-export function validatePortfolioExposure(order, positions, limits) {
-  if (!Array.isArray(positions)) return { ok: false, errors: ['open positions are unavailable'] };
+export function validatePortfolioExposure(order, positions, limits, mode = 'enforce') {
+  const advisory = mode === 'advisory';
+  const finish = (errors, extra = {}) => (advisory
+    ? { ok: true, advisory: true, errors: [], warnings: errors, ...extra }
+    : { ok: errors.length === 0, errors, ...extra });
+  if (!Array.isArray(positions)) return finish(['open positions are unavailable']);
   const open = positions.filter((p) => Number(p?.size) > 0);
   if (open.some((p) => !Number.isFinite(Number(p.notionalUsd)) || Number(p.notionalUsd) <= 0)) {
-    return { ok: false, errors: ['an open position has unknown notional; exposure cannot be verified'] };
+    return finish(['an open position has unknown notional; exposure cannot be verified']);
   }
   const currentTotal = open.reduce((sum, p) => sum + Number(p.notionalUsd), 0);
   const currentSymbol = open.filter((p) => p.symbol === order.symbol)
@@ -83,5 +107,5 @@ export function validatePortfolioExposure(order, positions, limits) {
   if (currentSymbol + nextNotional > limits.maxSymbolExposureUsd) {
     errors.push(`symbol exposure ${(currentSymbol + nextNotional).toFixed(2)} exceeds ${limits.maxSymbolExposureUsd} USD for ${order.symbol}`);
   }
-  return { ok: errors.length === 0, errors, currentTotal, currentSymbol, nextNotional };
+  return finish(errors, { currentTotal, currentSymbol, nextNotional });
 }

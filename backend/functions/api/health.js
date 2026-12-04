@@ -1,7 +1,8 @@
-import { json } from '../_lib/http.js';
+import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
 import { bitgetHeaders } from '../_lib/sign.js';
-import { bitgetFetch, isEgressBlock, relayConfig } from '../_lib/bitget.js';
+import { probeBitget } from '../_lib/bitget-net.js';
+import { riskPolicyFromEnv } from '../_lib/risk.js';
 
 async function goldStateStatus(env) {
   if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return 'not_bound';
@@ -86,9 +87,9 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   };
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ env, request }) {
   const readiness = await liveReadiness(env);
-  return json({
+  const body = {
     ok: true,
     service: 'jp-sigma-fx-api',
     tradingMode: readiness.liveMode ? 'live' : 'paper',
@@ -97,10 +98,21 @@ export async function onRequestGet({ env }) {
     ledger: await ledgerStatus(env),
     goldStrategyState: await goldStateStatus(env),
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
+    goldAutoExecute: String(env.GOLD_AUTO_EXECUTE ?? 'true').trim().toLowerCase() !== 'false',
+    executionPolicy: riskPolicyFromEnv(env),
     automatedSessions: ['LONDON', 'NEW_YORK'],
     trailingProtection: 'trailing_profit_stop_loss_only',
     tpslGuardianEnabled: env.DEPT_GUARD_ENABLED === 'true' && readiness.liveMode,
     tpslArmPct: Number(env.DEPT_GUARD_ARM_PCT || 0.4),
     tpslTrailPct: Number(env.DEPT_GUARD_TRAIL_PCT || 0.25),
-  });
+  };
+  // Opt-in connectivity diagnostic (GET /api/health?probe=bitget): never runs unless requested, and is rate limited.
+  let wantsProbe = false;
+  try { wantsProbe = Boolean(request?.url) && new URL(request.url).searchParams.get('probe') === 'bitget'; } catch { /* ignore */ }
+  if (wantsProbe) {
+    body.bitgetConnectivity = rateLimit(`hp:${clientKey(request)}`, 6, 60_000)
+      ? await probeBitget(env)
+      : { error: 'rate_limited' };
+  }
+  return json(body);
 }

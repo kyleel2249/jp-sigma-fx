@@ -31,7 +31,13 @@ It follows the session rule and news blackout. Live orders use the normal route:
 safety gate, order ledger, exchange-side TP/SL. One position per contract. An entry is skipped if price has drifted more than 0.25 ATR.
 
 ## Server scheduler
-See GOLD_BREAKOUT_RETEST_SCHEDULER.md. Do not enable `GOLD_AUTO_EXECUTE` while the app is also trading gold Live on the
-same account: the app does not see server-placed orders in its local ledger.
+See GOLD_BREAKOUT_RETEST_SCHEDULER.md.
+
+## Who places live Gold orders
+The app Auto loop and the server scheduler are separated by `GOLD_EXECUTION_OWNER` (see [EXECUTION_POLICY.md](EXECUTION_POLICY.md)).
+With `server` (the deployed default) the scheduler is the only live executor for XAUUSDT/XAUTUSDT; the backend rejects app-originated
+live Gold orders for those contracts with `409 gold_execution_owned_by_server`, and the app keeps managing exits and Demo. With `app`
+the scheduler only records signals. Independently of the owner, the backend refuses a live Gold order when the exchange already
+reports an open position on that contract.
 
 No backtest or forward record exists for this strategy.
