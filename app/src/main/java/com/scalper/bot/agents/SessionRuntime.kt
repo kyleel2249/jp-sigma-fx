@@ -75,7 +75,7 @@ object SessionRuntime {
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
         if(e?.economicEventFeedAvailable!=true) reasons+="economic_event_feed_unavailable"
-        if(session in setOf(TradingSession.NEW_YORK, TradingSession.LONDON) && direction != null && e?.bias != direction.lowercase()) reasons+="15m_bias_conflicts_with_entry"
+        if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) && direction != null && e?.bias != direction.lowercase()) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         when(session) {
             TradingSession.NEW_YORK -> {
