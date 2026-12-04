@@ -34,7 +34,7 @@ object SessionRuntime {
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
     private val dayTraderSymbols = setOf("BTCUSDT", "SOLUSDT", "SOPHUSDT", "XRPUSDT", "XAUTUSDT")
     fun allowedSymbol(agentId: String, symbol: String): Boolean =
-        !agentId.trim().lowercase().startsWith("day_") || symbol.trim().uppercase() in dayTraderSymbols
+        !agentId.trim().lowercase().replace("-", "_").replace(" ", "_").startsWith("day_") || symbol.trim().uppercase() in dayTraderSymbols
     fun current(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("UTC"))): TradingSession? {
         fun active(zone:String,start:LocalTime,end:LocalTime):Boolean {
             val t=now.withZoneSameInstant(ZoneId.of(zone)).toLocalTime()
