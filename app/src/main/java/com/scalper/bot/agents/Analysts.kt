@@ -155,10 +155,12 @@ object MeridianAnalyst : Analyst {
         val realYield=m["US_10Y_REAL"]
         val nominalYield=m["US_10Y"]
         if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
-        val pairs=listOf("EUR/USD","USD/JPY","GBP/USD","AUD/USD","XAG/USD")
+        val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
+        val pairs=if(isGold) listOf("EUR/USD","USD/JPY","GBP/USD","XAG/USD","XAUT/USD") else listOf("BTC/USD","ETH/USD","SOL/USD","XRP/USD","SOPH/USD")
+        val suffix=if(isGold) "_CORR_XAU" else "_CORR_BTC"
         val contributions=pairs.mapNotNull { symbol ->
             val change=m["${symbol}_CHANGE_PCT"]
-            val correlation=m["${symbol}_CORR_XAU"]
+            val correlation=m["${symbol}${suffix}"]
             if(change==null||correlation==null||abs(correlation)<0.15) null else correlation to change
         }
         val crossAssetBias=if(contributions.size>=2) {
@@ -166,9 +168,11 @@ object MeridianAnalyst : Analyst {
             if(weight>0.0) contributions.sumOf { it.first*it.second }/weight else null
         } else null
         if(crossAssetBias!=null && i.side>0 && crossAssetBias < -0.15)
-            reasons += "Timestamp-aligned cross-asset returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
+            reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-off headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
         if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
-            reasons += "Timestamp-aligned cross-asset returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
+            reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-on tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
+        if(contributions.isEmpty()) reasons += "Twelve Data did not return enough timestamp-aligned observations for the selected asset class."
+        if(nominalYield!=null || realYield!=null || crossAssetBias!=null)
         if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
         if(nominalYield!=null || realYield!=null || crossAssetBias!=null)
             return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates and rolling cross-asset context do not currently oppose this direction."))
