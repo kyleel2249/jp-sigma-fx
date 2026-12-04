@@ -13,8 +13,11 @@ object CriticDesk {
         val related = all.filter { it.symbol == symbol || (strategyId != null && it.strategyId?.contains(strategyId) == true) }.sortedByDescending { it.atMs }
         val lines = ArrayList<String>()
         lines += "trade history available to the Critic: ${all.size} trades (${all.count { it.executionMode == "LIVE" }} Live); related: ${related.size}"
-        related.groupBy { it.executionMode }.toSortedMap().forEach { (mode, list) ->
-            lines += "$mode related: ${list.size} trades, ${list.count { it.pnlUsd > 0.0 }} wins, net ${f(list.sumOf { it.pnlUsd }, 4)} USDT"
+        related.groupBy { it.entrySession }.toSortedMap().forEach { (session, sessionTrades) ->
+            lines += "$session entries: ${sessionTrades.size} trades, ${sessionTrades.count { it.pnlUsd > 0.0 }} wins, net ${f(sessionTrades.sumOf { it.pnlUsd }, 4)} USDT"
+            sessionTrades.groupBy { it.executionMode }.toSortedMap().forEach { (mode, list) ->
+                lines += "  $mode: ${list.size} trades, net ${f(list.sumOf { it.pnlUsd }, 4)} USDT"
+            }
         }
         related.take(shown).forEach {
             lines += "${it.executionMode} ${it.symbol} ${it.side} entry ${it.entryPrice} exit ${it.exitPrice} net ${f(it.pnlUsd, 4)} USDT ${it.exitReason}; strategy ${it.strategyId ?: "none"}"

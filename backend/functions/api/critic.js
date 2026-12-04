@@ -13,7 +13,15 @@ export async function onRequestPost({request,env}) {
   if(body.action==="score") {
     const result=scoreValidation(body.metrics||{});
     if(env.LEDGER_DB?.prepare) {
-      try { await env.LEDGER_DB.prepare("INSERT INTO critic_audits (uid,session,strategy_id,score,decision,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)").bind(auth.uid,session,String(body.strategyId||"unassigned"),result.score,result.decision,JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run(); } catch {}
+      const strategyId=String(body.strategyId||"unassigned"), version=String(body.strategyVersion||strategyId);
+      const fingerprint=String(body.metrics?.holdoutFingerprint||"");
+      try {
+        await env.LEDGER_DB.prepare("INSERT INTO critic_audits (uid,session,strategy_id,score,decision,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)").bind(auth.uid,session,strategyId,result.score,result.decision,JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run();
+        await env.LEDGER_DB.prepare("INSERT INTO strategy_experiments (uid,session,strategy_id,strategy_version,holdout_fingerprint,status,score,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)").bind(auth.uid,session,strategyId,version,fingerprint||null,result.decision,result.score,JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run();
+        if(result.decision==="reject"||result.decision==="quarantine") {
+          await env.LEDGER_DB.prepare("INSERT OR IGNORE INTO strategy_rejections (uid,session,strategy_id,strategy_version,holdout_fingerprint,reason,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)").bind(auth.uid,session,strategyId,version,fingerprint||null,result.hardFailures.join("; ")||"score_below_approval_threshold",JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run();
+        }
+      } catch(e) { return error(503,"critic_persistence_unavailable"); }
     }
     return json({ok:true,session,strategyId:body.strategyId||"unassigned",...result},200,cors);
   }

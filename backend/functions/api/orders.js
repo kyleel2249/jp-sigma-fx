@@ -3,6 +3,7 @@ import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
 import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
+import { evaluateSessionSetup, marketIntelligence } from '../_lib/session-intelligence.js';
 
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
 export function tradingMode(env, requestedMode) {
@@ -298,6 +299,28 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  const automated = body.agentExecution === true || Boolean(body.strategyId);
+  if (automated && mode === 'live') {
+    const session = String(body.session || '').toUpperCase();
+    if (session === 'ASIA') return json({ ok: false, mode, error: 'asia_live_execution_prohibited', message: 'Asia strategies are paper-only.' }, 403, cors);
+    if (!body.strategyId || !body.strategyVersion || !body.holdoutFingerprint || body.strategyApproval !== 'live_approved') {
+      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated live orders require an approved session strategy version and sealed holdout fingerprint.' }, 403, cors);
+    }
+    const intelligence = await marketIntelligence(env);
+    const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
+    const gate = evaluateSessionSetup(session, {
+      ...x,
+      setupType: x.setupType,
+      evidenceFamilies: body.evidenceFamilies || {},
+      riskApproved: true,
+      marketDataFresh: x.marketDataFresh === true,
+      highImpactEventBlocked: intelligence.highImpactEventBlocked
+    });
+    if (!gate.allowed) {
+      log('order_rejected_session_policy', { uid: auth.uid, session, strategyId: body.strategyId, reasons: gate.reasons });
+      return json({ ok: false, mode, error: 'session_strategy_gate_failed', reasons: gate.reasons, message: 'Automated live order failed server-side session validation.' }, 422, cors);
+    }
+  }
   if (mode === 'demo' || mode === 'paper') {
     log('order_paper', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side });
     return json({

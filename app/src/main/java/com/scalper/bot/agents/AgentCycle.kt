@@ -35,6 +35,8 @@ enum class AgentRole(val label: String) {
     PRICE("Price Analyst"),
     FUNDAMENTALS("Fundamentals Analyst"),
     MACRO("Macro Analyst"),
+    ORACLE("Economic Event Auditor"),
+    MERIDIAN("Correlated Market Analyst"),
     SKEPTIC("Skeptic Analyst"),
     TRADER("Execution Agent"),
     REVIEWER("Review Agent"),
@@ -335,7 +337,7 @@ object AgentCycle {
         )
         val panel = Panel.consult(input)
         panel.notes.forEach { n ->
-            val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; else -> AgentRole.SKEPTIC }
+            val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; "Oracle" -> AgentRole.ORACLE; "Meridian" -> AgentRole.MERIDIAN; else -> AgentRole.SKEPTIC }
             say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
         }
         val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict)

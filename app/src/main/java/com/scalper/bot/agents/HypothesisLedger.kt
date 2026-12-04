@@ -20,8 +20,8 @@ data class LedgerEntry(
  * because an idea that fails in one regime may be fine in another and old verdicts should not last forever.
  */
 class HypothesisLedger(
-    private val ttlMs: Long = 30L * 24 * 3600 * 1000,
-    private val cap: Int = 500
+    private val ttlMs: Long = Long.MAX_VALUE,
+    private val cap: Int = 100000
 ) {
     private val items = ArrayList<LedgerEntry>()
 
@@ -31,7 +31,7 @@ class HypothesisLedger(
     @Synchronized
     fun record(spec: StrategySpec, symbol: String, regime: String, stage: String, reason: String, parentId: String?, nowMs: Long) {
         val fp = StrategyCodec.fingerprint(spec)
-        if (items.any { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && nowMs - it.atMs < ttlMs }) return
+        if (items.any { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && nowMs >= it.atMs }) return
         val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId)
         items += entry
         listener?.invoke(entry, spec)

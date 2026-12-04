@@ -116,6 +116,34 @@ object MacroAnalyst : Analyst {
     }
 }
 
+/** Oracle consumes the shared economic calendar. Unknown/stale feeds are explicitly reported, never treated as neutral. */
+object OracleAnalyst : Analyst {
+    override val name = "Oracle"
+    override fun assess(i: AnalystInput): AnalystNote = when {
+        i.market.economicEventBlocked -> AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact economic release window: block new entries."))
+        i.market.economicEventStatus != "ok" -> AnalystNote(name, Stance.ABSTAIN, false, listOf("Economic calendar unavailable or stale; event risk is unknown."))
+        else -> AnalystNote(name, Stance.SUPPORT, false, listOf("Economic calendar feed is available; no active high-impact blackout reported."))
+    }
+}
+
+/** Meridian consumes the normalized correlated-market snapshot; it never substitutes missing values with zero. */
+object MeridianAnalyst : Analyst {
+    override val name = "Meridian"
+    override fun assess(i: AnalystInput): AnalystNote {
+        val m=i.market.correlatedMarkets
+        if(m.isEmpty()) return AnalystNote(name, Stance.ABSTAIN, false, listOf("Correlated-market feed unavailable; no correlation conclusion drawn."))
+        val reasons=mutableListOf<String>()
+        val realYield=m["US_10Y_REAL"]
+        val nominalYield=m["US_10Y"]
+        if(i.side>0 && realYield!=null && realYield>2.0) reasons += "Real-yield level is a headwind for gold longs."
+        val eur=m["EUR/USD"]; val jpy=m["USD/JPY"]
+        if(eur!=null && jpy!=null && i.side>0 && eur<0.0 && jpy>0.0) reasons += "USD-strength proxies are aligned against gold longs."
+        if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
+        if(nominalYield!=null || realYield!=null || eur!=null || jpy!=null) return AnalystNote(name,Stance.SUPPORT,false,listOf("Available rates/FX context does not currently oppose this direction; rolling correlations remain regime-dependent."))
+        return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments in this snapshot."))
+    }
+}
+
 /** Argues against every number that fails or is marginal. Serious findings are flagged. Never reads other analysts. */
 object SkepticAnalyst : Analyst {
     override val name = "Skeptic"
@@ -153,7 +181,7 @@ object SkepticAnalyst : Analyst {
 data class PanelResult(val notes: List<AnalystNote>, val approved: Boolean, val summary: String)
 
 object Panel {
-    val analysts: List<Analyst> = listOf(PriceAnalyst, FundamentalsAnalyst, MacroAnalyst, SkepticAnalyst)
+    val analysts: List<Analyst> = listOf(PriceAnalyst, FundamentalsAnalyst, MacroAnalyst, OracleAnalyst, MeridianAnalyst, SkepticAnalyst)
 
     /** Each analyst is called separately with the same raw input; nothing is passed between them. */
     fun consult(i: AnalystInput): PanelResult = decide(analysts.map { it.assess(i) })

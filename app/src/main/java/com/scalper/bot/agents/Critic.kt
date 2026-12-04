@@ -39,7 +39,16 @@ data class CriticChange(
  * Finds the exact losing trades on DESIGN data (in-sample slice only, so out-of-sample and sealed data stay clean),
  * then rewrites exactly ONE entry rule if that measurably avoids losers without giving up profit or safety.
  */
+data class CriticHypothesis(val id: String, val title: String, val falsificationTest: String)
+
 object Critic {
+    fun competingHypotheses(): List<CriticHypothesis> = listOf(
+        CriticHypothesis("H1","False breakout / failed liquidity reclaim","Compare sweep depth, reclaim close and follow-through against matched winners."),
+        CriticHypothesis("H2","Wrong market regime","Re-segment trend, range and volatility regimes without tuning indicators."),
+        CriticHypothesis("H3","Countertrend or poor 15m timing","Compare aligned and counter-bias entries with identical costs."),
+        CriticHypothesis("H4","Weak CVD/tape confirmation","Ablate CVD and tape aggression independently and jointly."),
+        CriticHypothesis("H5","Execution friction / stop placement","Replay spread, slippage and stop distance versus ATR and structure.")
+    )
     data class Slot(val long: Boolean, val index: Int)
 
     fun slots(spec: StrategySpec): List<Slot> =
@@ -76,7 +85,7 @@ object Critic {
             scale(c.left, f)?.let { out += c.copy(left = it) }
             scale(c.right, f)?.let { out += c.copy(right = it) }
         }
-        return out
+        return out.distinctBy { it.toString() }.take(3)
     }
 
     fun rewrite(

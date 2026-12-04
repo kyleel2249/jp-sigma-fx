@@ -15,7 +15,7 @@ data class LabResult(val attempts: List<Attempt>, val adopted: StrategySpec?, va
  * version goes to the ledger, so the next session explores different rewrites.
  */
 object CriticLab {
-    const val MAX_ROUNDS = 4
+    const val MAX_ROUNDS = 3
 
     fun improve(
         series: Series,

@@ -26,7 +26,7 @@ class AgentStore(private val file: File) {
             ledger.entries().forEach { l ->
                 a.put(
                     JSONObject().put("fp", l.fingerprint).put("id", l.specId).put("sym", l.symbol).put("reg", l.regime)
-                        .put("stage", l.stage).put("why", l.reason).put("at", l.atMs).put("parent", l.parentId ?: JSONObject.NULL)
+                        .put("stage", l.stage).put("why", l.reason).put("at", l.atMs).put("parent", l.parentId ?: JSONObject.NULL).put("permanent", true)
                 )
             }
         })
