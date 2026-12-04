@@ -436,23 +436,79 @@ jobs:
         working-directory: backend
         run: npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
 
-      - name: Deploy backend to Cloudflare Pages
-        if: steps.cloudflare-pages-access.outcome == 'success'
-        working-directory: backend
-        run: npx wrangler pages deploy ./public --project-name=jp-bots --branch=main
-
-      - name: Verify deployed backend health
+      - name: Mask live allowlist in subsequent workflow output
         if: steps.cloudflare-pages-access.outcome == 'success'
         shell: bash
         run: |
-          url="${BACKEND_BASE_URL%/}/api/health"
-          for attempt in 1 2 3 4 5 6; do
-            body="$(curl -fsS --max-time 15 "$url" 2>/dev/null || true)"
-            if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);if(j.ok!==true||j.authConfigured!==true||j.ledger!=="ready"||j.goldStrategyState!=="ready")process.exit(1);console.log("Healthy: service="+j.service+" tradingMode="+j.tradingMode+" authConfigured="+j.authConfigured+" ledger="+j.ledger+" goldStrategyState="+j.goldStrategyState+" goldSchedulerConfigured="+j.goldSchedulerConfigured)}catch{process.exit(1)}})'; then
-              exit 0
+          if [ -n "${LIVE_TRADING_UIDS:-}" ]; then
+            echo "::add-mask::$LIVE_TRADING_UIDS"
+          fi
+
+      - name: Deploy backend to Cloudflare Pages
+        if: steps.cloudflare-pages-access.outcome == 'success'
+        id: deploy-pages
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          deploy_log="$(npx wrangler pages deploy ./public --project-name=jp-bots --branch=main 2>&1)" || {
+            printf '%s\\n' "$deploy_log"
+            exit 1
+          }
+          printf '%s\\n' "$deploy_log"
+          deployment_url="$(printf '%s\\n' "$deploy_log" | grep -Eo 'https://[a-z0-9-]+\\.jp-bots\\.pages\\.dev' | tail -n 1)"
+          if [ -z "$deployment_url" ]; then
+            echo "::error::Wrangler did not return a deployment URL; refusing to claim the production deployment was verified."
+            exit 1
+          fi
+          echo "deployment_url=$deployment_url" >> "$GITHUB_OUTPUT"
+          echo "Deployed immutable Pages deployment: $deployment_url"
+
+      - name: Verify immutable deployment and production runtime
+        if: steps.cloudflare-pages-access.outcome == 'success'
+        shell: bash
+        env:
+          IMMUTABLE_DEPLOYMENT_URL: ${{ steps.deploy-pages.outputs.deployment_url }}
+        run: |
+          set -euo pipefail
+          if [ "$TRADING_MODE" != "live" ] || [ "$LIVE_TRADING_ENABLED" != "true" ]; then
+            echo "::error::Live trading was requested but the deployment job is not configured for live mode."
+            exit 1
+          fi
+          verify_health() {
+            local url="$1"
+            local body=""
+            for attempt in 1 2 3 4 5 6; do
+              body="$(curl -fsS --max-time 15 "$url/api/health" 2>/dev/null || true)"
+              if printf '%s' "$body" | node -e '
+                let s="";
+                process.stdin.on("data",d=>s+=d).on("end",()=>{
+                  try {
+                    const j=JSON.parse(s);
+                    const valid=j.ok===true && j.tradingMode==="live" && j.liveExecutionReady===true &&
+                      j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
+                      Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
+                      j.automatedSessions.includes("NEW_YORK") &&
+                      j.trailingProtection==="trailing_profit_stop_loss_only";
+                    if(!valid) process.exit(1);
+                    console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
+                      " liveExecutionReady="+j.liveExecutionReady+" exchangeCredentialsConfigured="+
+                      j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+
+                      " sessions="+j.automatedSessions.join(",")+" protection="+j.trailingProtection+
+                      " ledger="+j.ledger+" strategyState="+j.goldStrategyState);
+                  } catch { process.exit(1); }
+                });'; then
+                return 0
+              fi
+              echo "Health verification attempt $attempt failed for $url; retrying in 10s"
+              sleep 10
+            done
+            echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and TPSL."
+            if [ -n "$body" ]; then
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection}))}catch{console.log("No valid health payload")}})'
             fi
-            echo "Health check attempt $attempt failed; retrying in 10s"
-            sleep 10
-          done
-          echo "::error::Deployed backend failed /api/health verification at $url"
-          exit 1
+            return 1
+          }
+          verify_health "$IMMUTABLE_DEPLOYMENT_URL"
+          verify_health "${BACKEND_BASE_URL%/}"
+
