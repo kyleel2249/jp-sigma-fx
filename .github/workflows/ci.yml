@@ -452,11 +452,11 @@ jobs:
         run: |
           set -euo pipefail
           deploy_log="$(npx wrangler pages deploy ./public --project-name=jp-bots --branch=main 2>&1)" || {
-            printf '%s\\n' "$deploy_log"
+            printf '%s\n' "$deploy_log"
             exit 1
           }
-          printf '%s\\n' "$deploy_log"
-          deployment_url="$(printf '%s\\n' "$deploy_log" | grep -Eo 'https://[a-z0-9-]+\\.jp-bots\\.pages\\.dev' | tail -n 1)"
+          printf '%s\n' "$deploy_log"
+          deployment_url="$(printf '%s\n' "$deploy_log" | grep -Eo 'https://[a-z0-9-]+\.jp-bots\.pages\.dev' | tail -n 1)"
           if [ -z "$deployment_url" ]; then
             echo "::error::Wrangler did not return a deployment URL; refusing to claim the production deployment was verified."
             exit 1
