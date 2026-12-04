@@ -209,7 +209,10 @@ test('Bitget live order sets leverage then submits market order with exchange TP
   assert.ok(calls[2].init.headers['ACCESS-SIGN']);
 });
 
-test('Bitget refuses an untrusted API host', async () => {
+test('Bitget accepts only the documented primary and legacy HTTPS REST hosts', async () => {
+  assert.equal(resolveBitgetBaseUrl('https://api.bitget.com').base, 'https://api.bitget.com');
+  assert.equal(resolveBitgetBaseUrl('https://capi.bitget.com').base, 'https://capi.bitget.com');
+  assert.equal(resolveBitgetBaseUrl('http://capi.bitget.com').error, 'untrusted_bitget_base_url');
   assert.equal(resolveBitgetBaseUrl('https://evil.example').error, 'untrusted_bitget_base_url');
   const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
   const result = await placeBitgetLiveOrder(order, {
