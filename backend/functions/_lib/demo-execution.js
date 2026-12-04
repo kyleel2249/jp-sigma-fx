@@ -52,8 +52,8 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
         order.symbol,order.exchange,side,quantity,notional,order.leverage,referencePrice,entryPrice,stopLoss,takeProfit,
         entryFee,slippageUsd,jsonSafe(metadata),now).run();
     if (Number(inserted?.meta?.changes || 0) !== 1) {
-      const prior = await db.prepare('SELECT id,status,entry_price,stop_loss,take_profit FROM demo_orders WHERE client_order_id=?1 AND uid=?2')
-        .bind(order.clientOrderId,uid).first();
+      const prior = await db.prepare('SELECT id,status,entry_price,stop_loss,take_profit FROM demo_orders WHERE client_order_id=?1')
+        .bind(order.clientOrderId).first();
       if (!prior) return { ok:false,status:409,error:'demo_order_idempotency_conflict' };
       return { ok:true,mode:'demo',duplicate:true,orderId:prior.id,status:prior.status,entryPrice:prior.entry_price,stopLossPrice:prior.stop_loss,takeProfitPrice:prior.take_profit };
     }
