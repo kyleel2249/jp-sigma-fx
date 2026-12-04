@@ -300,31 +300,39 @@ export async function onRequestPost({ request, env }) {
   }
   const mode = decision.mode;
   const automated = body.agentExecution === true || Boolean(body.strategyId);
-  if (automated && mode === 'live') {
+  if (automated) {
     const session = String(body.session || '').toUpperCase();
-    if (session === 'ASIA') return json({ ok: false, mode, error: 'asia_live_execution_prohibited', message: 'Asia strategies are paper-only.' }, 403, cors);
-    if (!body.strategyId || !body.strategyVersion || !body.holdoutFingerprint || body.strategyApproval !== 'live_approved') {
-      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated live orders require an approved session strategy version and sealed holdout fingerprint.' }, 403, cors);
-    }
-    if (!env.LEDGER_DB?.prepare) return json({ ok: false, mode, error: "strategy_approval_store_unavailable" }, 503, cors);
-    const intelligence = await marketIntelligence(env);
-    if (intelligence.economicEvents?.status !== "ok") return json({ ok: false, mode, error: "economic_event_feed_unavailable" }, 503, cors);
-    const validation = await env.LEDGER_DB.prepare("SELECT score FROM strategy_experiments WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND status='approve_paper' AND score>=80 ORDER BY created_at DESC LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();
-    if (!validation) return json({ ok: false, mode, error: "session_strategy_not_validated" }, 403, cors);
-    const approval = await env.LEDGER_DB.prepare("SELECT approved FROM live_strategy_approvals WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND approved=1 AND (expires_at IS NULL OR expires_at>?6) LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint,Date.now()).first();
-    if (!approval) return json({ ok: false, mode, error: "live_strategy_governance_approval_missing" }, 403, cors);
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
+    const approvalLabel = mode === 'live' ? 'live_approved' : 'paper_approved';
+    if (!['NEW_YORK','LONDON','ASIA'].includes(session) || !body.strategyId || !body.strategyVersion ||
+        !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || body.strategyApproval !== approvalLabel) {
+      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require a session, version, sealed holdout fingerprint and mode-appropriate approval label.' }, 403, cors);
+    }
+    if (mode === 'live' && session === 'ASIA') return json({ ok: false, mode, error: 'asia_live_execution_prohibited', message: 'Asia strategies are paper-only.' }, 403, cors);
+    const observedAt = Number(x.observedAtMs);
+    if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
+      return json({ ok: false, mode, error: 'session_evidence_stale', message: 'Automated orders require session evidence observed within the last 60 seconds.' }, 422, cors);
+    }
+    const intelligence = await marketIntelligence(env);
+    if (intelligence.economicEvents?.status !== 'ok') return json({ ok: false, mode, error: 'economic_event_feed_unavailable' }, 503, cors);
+    if (mode === 'live') {
+      if (!env.LEDGER_DB?.prepare) return json({ ok: false, mode, error: 'strategy_approval_store_unavailable' }, 503, cors);
+      const validation = await env.LEDGER_DB.prepare("SELECT score FROM strategy_experiments WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND status='approve_paper' AND score>=80 ORDER BY created_at DESC LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();
+      if (!validation) return json({ ok: false, mode, error: 'session_strategy_not_validated' }, 403, cors);
+      const approval = await env.LEDGER_DB.prepare("SELECT approved FROM live_strategy_approvals WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND approved=1 AND (expires_at IS NULL OR expires_at>?6) LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint,Date.now()).first();
+      if (!approval) return json({ ok: false, mode, error: 'live_strategy_governance_approval_missing' }, 403, cors);
+    }
     const gate = evaluateSessionSetup(session, {
       ...x,
       setupType: x.setupType || body.setupType,
       evidenceFamilies: body.evidenceFamilies || {},
-      riskApproved: true,
+      riskApproved: v.ok,
       marketDataFresh: x.marketDataFresh === true,
       highImpactEventBlocked: intelligence.highImpactEventBlocked
     });
     if (!gate.allowed) {
       log('order_rejected_session_policy', { uid: auth.uid, session, strategyId: body.strategyId, reasons: gate.reasons });
-      return json({ ok: false, mode, error: 'session_strategy_gate_failed', reasons: gate.reasons, message: 'Automated live order failed server-side session validation.' }, 422, cors);
+      return json({ ok: false, mode, error: 'session_strategy_gate_failed', reasons: gate.reasons, message: 'Automated order failed server-side session and risk validation.' }, 422, cors);
     }
   }
   if (mode === 'demo' || mode === 'paper') {

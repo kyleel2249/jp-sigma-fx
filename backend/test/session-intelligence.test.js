@@ -18,7 +18,7 @@ test("session agents are assigned exactly by desk",()=>{
  assert.deepEqual(SESSION_POLICIES.ASIA.agents,["bot_shade","bot_wraith","bot_nyx","day_sage"]);
 });
 test("New York requires structure sweep reclaim displacement FVG CVD and tape",()=>{
- const ok=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,strategyApproval:"live_approved"});
+ const ok=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bosConfirmed:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,strategyApproval:"live_approved"});
  assert.equal(ok.allowed,true); assert.equal(ok.executionMode,"live");
  const bad=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:false,tapeAggressionConfirmed:true});
  assert.ok(bad.reasons.includes("orderflow_confirmation_missing"));
