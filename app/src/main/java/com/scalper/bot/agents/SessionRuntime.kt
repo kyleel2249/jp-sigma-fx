@@ -37,7 +37,7 @@ object SessionRuntime {
         val id = agentId.trim().lowercase().replace("-", "_").replace(" ", "_")
         if (id.startsWith("day_") || id == "sage") return true
         // Bare Atlas/Vega resolve to the Day squad in London; explicitly named bot_/agent_ IDs do not.
-        return session == TradingSession.LONDON && id in setOf("atlas", "vega")
+        return session == TradingSession.LONDON && !id.startsWith("bot_") && !id.startsWith("agent_") && ("atlas" in id || "vega" in id)
     }
     fun allowedSymbol(agentId: String, symbol: String, session: TradingSession? = current()): Boolean =
         !isDayTrader(agentId, session) || symbol.trim().uppercase() in dayTraderSymbols
