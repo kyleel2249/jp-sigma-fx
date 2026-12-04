@@ -775,7 +775,7 @@ object AutoTradeController {
         )
         // Demo deliberately observes balance/exposure breaches instead of using them as entry blockers.
         if (mode == TradingModeStore.DEMO) {
-            val projected = openPositions.sumOf { it.position.notionalUsd } + tradeCapitalUsd * cfg.leverage
+            val projected = openPositions.sumOf { it.notionalUsd } + tradeCapitalUsd * cfg.leverage
             if (projected > TradingModeStore.demoBalanceUsd()) {
                 log("[DEMO AUDIT] Projected exposure exceeds Demo equity; recorded for observation, not used to veto the simulation.")
             }
@@ -906,7 +906,7 @@ object AutoTradeController {
             log("[PURE SKIP] ${candidate.symbol}: $refusal.")
             return null
         }
-        val opened = openDemo(cfg, candidate.copy(price = exec.entryPrice ?: candidate.price), side, capital, tp, sl)
+        val opened = openDemo(cfg, candidate, side, capital, tp, sl)
         add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
         log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
         return opened
