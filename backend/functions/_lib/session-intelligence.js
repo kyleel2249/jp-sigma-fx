@@ -123,6 +123,19 @@ export async function correlatedMarkets(env) {
     }
   }
   const fredKey=env.FRED_API_KEY;
+  if(!env.TWELVE_DATA_API_KEY && env.FINNHUB_API_KEY) {
+    const nowSeconds=Math.floor(Date.now()/1000), from=nowSeconds-5*86400;
+    for(const [providerSymbol,label] of [["OANDA:EUR_USD","EUR/USD"],["OANDA:USD_JPY","USD/JPY"],["OANDA:GBP_USD","GBP/USD"],["OANDA:AUD_USD","AUD/USD"]]) {
+      try {
+        const q=await fetchJson("https://finnhub.io/api/v1/forex/candle?"+new URLSearchParams({symbol:providerSymbol,resolution:"D",from:String(from),to:String(nowSeconds),token:env.FINNHUB_API_KEY}));
+        const closes=Array.isArray(q.c)?q.c:[];
+        const times=Array.isArray(q.t)?q.t:[];
+        if(q.s==="ok" && closes.length>=2 && Number.isFinite(Number(closes.at(-1))) && Number(closes.at(-2))>0) {
+          out.push({symbol:label,price:Number(closes.at(-1)),changePercent:(Number(closes.at(-1))/Number(closes.at(-2))-1)*100,timestamp:times.at(-1)?new Date(Number(times.at(-1))*1000).toISOString():new Date().toISOString(),source:"finnhub",status:"ok"});
+        } else out.push({symbol:label,source:"finnhub",status:"unavailable"});
+      } catch(e) { out.push({symbol:label,source:"finnhub",status:"error",error:String(e.message||e)}); }
+    }
+  }
   if(fredKey) for(const [id,label] of [["DGS2","US_2Y"],["DGS10","US_10Y"],["DFII10","US_10Y_REAL"],["T10YIE","US_10Y_BREAKEVEN"]]) {
     try {
       const j=await fetchJson("https://api.stlouisfed.org/fred/series/observations?"+new URLSearchParams({series_id:id,api_key:fredKey,file_type:"json",sort_order:"desc",limit:"1"}));
@@ -133,7 +146,7 @@ export async function correlatedMarkets(env) {
     try { const v=await fetchJson(env.CBOE_VIX_URL,env.CBOE_VIX_BEARER_TOKEN?{headers:{authorization:"Bearer "+env.CBOE_VIX_BEARER_TOKEN}}:{}); out.push({symbol:"VIX",value:num(v.value??v.last??v.price,NaN),timestamp:v.timestamp||new Date().toISOString(),source:"cboe",status:"ok"}); }
     catch(e) { out.push({symbol:"VIX",source:"cboe",status:"error",error:String(e.message||e)}); }
   }
-  return { instruments:out, configuredProviders:{twelveData:Boolean(env.TWELVE_DATA_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)}, fetchedAt:new Date().toISOString(), note:"Spot quotes and macro series are context feeds, not synchronized tick-level order flow. Compute rolling correlations from timestamp-aligned returns; never infer neutral from missing data." };
+  return { instruments:out, configuredProviders:{twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)}, fetchedAt:new Date().toISOString(), note:"Spot quotes and macro series are context feeds, not synchronized tick-level order flow. Compute rolling correlations from timestamp-aligned returns; never infer neutral from missing data." };
 }
 export async function marketIntelligence(env, now=new Date()) {
   const [events,markets]=await Promise.all([economicEvents(env,now),correlatedMarkets(env)]);

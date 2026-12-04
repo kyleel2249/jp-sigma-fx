@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents} from "../functions/_lib/session-intelligence.js";
+import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
@@ -82,5 +82,21 @@ test("Finnhub economic calendar is a configured fallback when Trading Economics 
    assert.equal(result.provider,"finnhub");
    assert.equal(result.events[0].importance,3);
    assert.equal(result.events[0].currency,"USD");
+ } finally { globalThis.fetch=original; }
+});
+
+test("Finnhub daily FX candles provide timestamped correlated return context",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async url=>{
+   const u=new URL(String(url));
+   assert.match(u.pathname,/\/forex\/candle$/);
+   return new Response(JSON.stringify({s:"ok",c:[1.08,1.09],t:[1796342400,1796428800]}),{status:200,headers:{"content-type":"application/json"}});
+ };
+ try {
+   const result=await correlatedMarkets({FINNHUB_API_KEY:"test-key"});
+   const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
+   assert.equal(eur.status,"ok");
+   assert.ok(eur.changePercent>0);
+   assert.equal(eur.source,"finnhub");
  } finally { globalThis.fetch=original; }
 });
