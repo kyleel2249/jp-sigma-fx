@@ -183,7 +183,7 @@ object AgentCycle {
         return families.flatten().filter { StrategyValidator.validate(it, MAX_SL_PCT).isEmpty() }.distinctBy { it.id }
     }
 
-    private fun fingerprintHoldout(s: Series, start: Int): String? {
+    fun fingerprintHoldout(s: Series, start: Int): String? {
         if (start !in 0 until s.size) return null
         val raw = (start until s.size).joinToString("|") { i -> "${s.t[i]}:${s.o[i]}:${s.h[i]}:${s.l[i]}:${s.c[i]}:${s.v[i]}" }
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))

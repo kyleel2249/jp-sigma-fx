@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentCycleRunner
+import com.scalper.bot.agents.AgentCycle
+import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
@@ -36,6 +39,8 @@ import com.scalper.bot.agents.RuleText
 import com.scalper.bot.strategy.CompiledStrategy
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.StrategySpec
+import com.scalper.bot.strategy.StrategyCodec
+import org.json.JSONObject
 import com.scalper.bot.risk.OrderIntent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -436,6 +441,37 @@ object AutoTradeController {
                     if (discarded.isNotEmpty()) TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, loss.symbol,
                         "Critic discarded ${discarded.size} rule variants of ${spec.id}", discarded))
                     result.attempts.forEach { AppGraph.hub.observer?.rewritten(loss.symbol, it.change, it.adopted, it.verdict) }
+                    val sessionName = loss.entrySession.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") }
+                    val holdoutStart = series.size - AgentCycle.sealedBars(series.size, Gates())
+                    val holdoutFingerprint = AgentCycle.fingerprintHoldout(series, holdoutStart)
+                    val token = AuthRepository.idToken()
+                    if (sessionName != null && holdoutFingerprint != null && token != null) {
+                        fun version(candidate: StrategySpec): String = java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(StrategyCodec.fingerprint(candidate).toByteArray(Charsets.UTF_8))
+                            .joinToString("") { "%02x".format(it) }
+                        for (attempt in result.attempts) {
+                            val candidateVersion = version(attempt.change.newSpec)
+                            val payload = JSONObject()
+                                .put("before", attempt.change.before)
+                                .put("after", attempt.change.after)
+                                .put("adopted", attempt.adopted)
+                                .put("verdict", attempt.verdict)
+                                .put("strategyRules", RuleText.describe(attempt.change.newSpec))
+                                .put("reviewedAtMs", System.currentTimeMillis())
+                            val audit = JSONObject()
+                                .put("action", "experiment")
+                                .put("session", sessionName)
+                                .put("strategyId", spec.id)
+                                .put("strategyVersion", candidateVersion)
+                                .put("parentVersion", version(spec))
+                                .put("holdoutFingerprint", holdoutFingerprint)
+                                .put("stage", if (attempt.adopted) "validation" else "reject")
+                                .put("reason", if (attempt.adopted) JSONObject.NULL else attempt.verdict)
+                                .put("payload", payload)
+                            try { ApiClient.postJson("/api/critic", audit.toString(), token) }
+                            catch (_: Exception) { /* local rejection ledger remains authoritative until backend reconnects */ }
+                        }
+                    }
                     TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.REWRITE, loss.symbol, "Critic review after a loss: ${result.note}",
                         listOf("losing trade used: ${loss.strategyId ?: "manual or unrecorded"}", "worked on: ${RuleText.describe(spec)}",
                             "rewrites tried: ${result.attempts.size}", "review number ${loss.tries + 1}") +

@@ -19,6 +19,26 @@ export async function onRequestPost({request,env}) {
       return json({ok:true,session,...diagnosis,persisted:true},200,cors);
     } catch(e) { return error(503,"diagnostic_persistence_unavailable"); }
   }
+  if(body.action==="experiment") {
+    const strategyId=String(body.strategyId||""), version=String(body.strategyVersion||"");
+    const parentVersion=String(body.parentVersion||"");
+    const fingerprint=String(body.holdoutFingerprint||"");
+    const stage=String(body.stage||"");
+    if(!strategyId||!version||!parentVersion||!/^[a-f0-9]{64}$/i.test(fingerprint)||
+      !/^[a-f0-9]{64}$/i.test(version)||!["proposed","training","validation","reject","quarantine"].includes(stage)) return error(400,"invalid_experiment_metadata");
+    if(!env.LEDGER_DB?.prepare) return error(503,"experiment_persistence_unavailable");
+    const payload=body.payload&&typeof body.payload==="object"?body.payload:{};
+    const reason=String(body.reason||"");
+    try {
+      await env.LEDGER_DB.prepare("INSERT OR IGNORE INTO strategy_experiment_versions (uid,session,strategy_id,strategy_version,parent_version,holdout_fingerprint,stage,reason,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")
+        .bind(auth.uid,session,strategyId,version,parentVersion,fingerprint,stage,reason||null,JSON.stringify(payload),Date.now()).run();
+      if(stage==="reject"||stage==="quarantine") {
+        await env.LEDGER_DB.prepare("INSERT OR IGNORE INTO strategy_rejections (uid,session,strategy_id,strategy_version,holdout_fingerprint,reason,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)")
+          .bind(auth.uid,session,strategyId,version,fingerprint,reason||stage,JSON.stringify(payload),Date.now()).run();
+      }
+      return json({ok:true,persisted:true,session,strategyId,strategyVersion:version,stage},200,cors);
+    } catch(e) { return error(503,"experiment_persistence_unavailable"); }
+  }
   if(body.action==="score") {
     const result=scoreValidation(body.metrics||{});
     if(!env.LEDGER_DB?.prepare) return error(503,"critic_persistence_unavailable");
