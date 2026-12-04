@@ -27,7 +27,6 @@ import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.SessionRuntime
-import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.CriticLab
 import com.scalper.bot.agents.TradeContext
 import com.scalper.bot.agents.TradeContexts
@@ -611,12 +610,30 @@ object AutoTradeController {
             log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
             return
         }
+        val sessionFamilyConfirmed = when (cycle.session) {
+            com.scalper.bot.agents.TradingSession.NEW_YORK ->
+                strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT }
+            com.scalper.bot.agents.TradingSession.LONDON ->
+                strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.MEAN_REVERSION }
+            com.scalper.bot.agents.TradingSession.ASIA ->
+                strategies5m.signals.any { it.family == StrategyFamily.MEAN_REVERSION && it.direction == strategies5m.direction }
+            null -> false
+        }
+        val structuralConfirmation = when (cycle.session) {
+            com.scalper.bot.agents.TradingSession.ASIA ->
+                strategies5m.signals.any { it.strategyId == "bollinger_rsi_reversion" && it.direction == strategies5m.direction } ||
+                    (cycle.sessionGate?.evidence?.liquidityRejection == true && strategies5m.signals.any {
+                        it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution") && it.direction == strategies5m.direction
+                    })
+            else -> strategies5m.signals.any {
+                it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction
+            }
+        }
         val strategyAligned = strategies5m.direction != SetupDirection.NEUTRAL &&
             strategies5m.direction == strategies15m.direction &&
             strategies5m.direction == intelligenceDecision.direction &&
             strategies5m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE && strategies15m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
-            strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT } &&
-            strategies5m.signals.any { it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction } &&
+            sessionFamilyConfirmed && structuralConfirmation &&
             (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction)
 
         if (!strategyAligned) {
