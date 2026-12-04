@@ -210,7 +210,7 @@ object ExecutionRouter {
                 report.sessionGate?.allowed == true && report.session == current && report.strategyVersion == strategyId &&
                 System.currentTimeMillis() - report.atMs in 0..30_000L
             if (!alreadyApproved) {
-                report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId)
+                report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId, interval = "15m")
             }
             if (report?.strategyVersion != strategyId) {
                 return fail("Automated order rejected: the approved 15m agent strategy version does not match the strategy attached to this order.")
