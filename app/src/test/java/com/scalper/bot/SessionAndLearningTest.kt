@@ -7,6 +7,7 @@ import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.Regime
 import com.scalper.bot.agents.Research
+import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.SimulatedMarket
 import com.scalper.bot.agents.StrategyBook
 import com.scalper.bot.history.EventArchive
@@ -26,6 +27,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.ZoneId
 
 class SessionAndLearningTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -44,6 +46,13 @@ class SessionAndLearningTest {
         assertFalse(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T07:30:00Z")))
         assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), SessionSchedule.status(ms("2026-12-03T14:00:00Z")).open)
         assertFalse(SessionSchedule.status(ms("2026-12-03T22:00:00Z")).canTrade)
+    }
+
+    @Test fun agentSessionResolverNeverOpensSydneyOrAsia() {
+        fun utc(iso: String) = Instant.parse(iso).atZone(ZoneId.of("UTC"))
+        assertNull(SessionRuntime.current(utc("2026-12-03T01:00:00Z"))) // Tokyo morning; observation only.
+        assertEquals("LONDON", SessionRuntime.current(utc("2026-12-03T09:00:00Z"))?.name)
+        assertEquals("NEW_YORK", SessionRuntime.current(utc("2026-12-03T14:00:00Z"))?.name)
     }
 
     @Test fun daylightSavingShiftsLondon() {
