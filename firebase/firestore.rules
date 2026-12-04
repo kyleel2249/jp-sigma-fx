@@ -29,6 +29,17 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+
+      // Backup of the trading desk's own paper-trading state. Owner only; one document, bounded size, no other fields.
+      match /deskState/{docId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && docId == 'current'
+          && request.resource.data.keys().hasOnly(['text', 'updatedMs'])
+          && request.resource.data.text is string && request.resource.data.text.size() <= 900000
+          && request.resource.data.updatedMs is number;
+        allow delete: if isOwner(uid);
+      }
     }
 
     // Everything else is denied by default.

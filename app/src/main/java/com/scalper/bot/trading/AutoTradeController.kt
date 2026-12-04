@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.desk.DeskRuntime
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -705,7 +706,13 @@ object AutoTradeController {
         }
         val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
         val combinedConfidence = (minOf(strategies5m.confidence, strategies15m.confidence) * 0.8 + orderFlow.quality * 0.2).toInt().coerceIn(0, 100)
-        val tradeCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, combinedConfidence)
+        val baseCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, combinedConfidence)
+        // The trading desk (verified agents only) can resize this trade within hard bounds, never above the configured capital.
+        // It cannot veto or delay an order; the risk guard below still evaluates the final size.
+        val deskVote = DeskRuntime.advise(picked.symbol, side == "LONG")
+        val tradeCapitalUsd = minOf(cfg.capitalUsd, baseCapitalUsd * deskVote.sizeFactor)
+        AgentActivityBus.operation(picked.symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
+        log("[DESK VOTE] ${picked.symbol} $side: ${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.")
         log("[PROFIT-FIRST SIZING] ${String.format(Locale.US, "%.2f", tradeCapitalUsd)} USDT allocated from configured ${String.format(Locale.US, "%.2f", cfg.capitalUsd)} USDT; strategy/book confidence=${combinedConfidence}%.")
         if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
             log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
@@ -829,7 +836,7 @@ object AutoTradeController {
                     val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate, side)
                     add(ManagedPosition(opened, tp, sl, cycle.chosen?.spec?.id, cfg.leverage, openedAtMs = System.currentTimeMillis()), cycle)
                     AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
-                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}"), opened.id)
+                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"), opened.id)
                     log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
                 }
                 else -> {
@@ -839,7 +846,7 @@ object AutoTradeController {
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                     AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Exchange-side TP submitted (no entry SL; trailing profit SL arms once in profit); awaiting exchange reconciliation.", side, CycleDecision.TRADE)
-                    journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}"))
+                    journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"))
                     log("[LIVE ORDER ACCEPTED] $summary. Exchange TP is active; no entry SL, trailing profit SL arms once in profit; auto-trading continues scanning.")
                 }
             }
@@ -1298,7 +1305,11 @@ object AutoTradeController {
         }
 
         // Live never exceeds the configured capital; Demo may use up to twice it for very tight stops.
-        val capital = VolatilitySizing.capital(ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score), signal.slPercent, if (live) 1.0 else 2.0)
+        val sizedCapital = VolatilitySizing.capital(ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score), signal.slPercent, if (live) 1.0 else 2.0)
+        // The desk may resize within x0.60..x1.15, never above the cap that already applied to this order (Live: configured capital).
+        val deskVote = DeskRuntime.advise(symbol, signal.direction > 0)
+        val capital = minOf(cfg.capitalUsd * (if (live) 1.0 else 2.0), sizedCapital * deskVote.sizeFactor)
+        AgentActivityBus.operation(symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
         val dailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
         if (dailyBlock != null) {
             AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $dailyBlock", side, CycleDecision.BLOCKED)

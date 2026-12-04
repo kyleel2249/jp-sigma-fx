@@ -25,7 +25,11 @@ data class ShadowPosition(
     /** Profit-lock trailing stop; NaN until it arms (see [ProfitLockExit]). */
     val trailStop: Double = Double.NaN,
     /** Best close since entry, used to trail the stop. */
-    val bestClose: Double = entry
+    val bestClose: Double = entry,
+    /** Slippage in percent charged on entry and exit, from the live book at open time; negative means the backtester default. */
+    val slipPct: Double = -1.0,
+    /** Funding in percent charged per candle held (positive: longs pay). Zero when the trade was opened without a quote. */
+    val fundingPctPerBar: Double = 0.0
 )
 
 /**
@@ -46,9 +50,9 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
     /** Applies newly closed candles to every open trade on [symbol] and returns the trades that ended. */
     fun resolve(symbol: String, closed: Series): List<Outcome> {
         val done = ArrayList<Outcome>()
-        val slip = cfg.slippagePct / 100.0
         val atr = Indicators.atr(closed.h, closed.l, closed.c, 14)
         for (pos in positions.values.filter { it.symbol == symbol }) {
+            val slip = (if (pos.slipPct >= 0.0) pos.slipPct else cfg.slippagePct) / 100.0
             val trade = ProfitLockExit.Trade(pos.side, pos.entry, kotlin.math.abs(pos.entry - pos.sl), pos.tp, cfg.leverage,
                 stop = pos.trailStop, best = pos.bestClose)
             var held = pos.barsHeld
@@ -71,7 +75,8 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                 positions[k] = pos.copy(barsHeld = held, lastBarT = lastT, trailStop = trade.stop, bestClose = trade.best)
             } else {
                 val exitAdj = exit * (1 - pos.side * slip)
-                val pct = pos.side * (exitAdj / pos.entry - 1.0) * 100.0 - 2 * cfg.feePctPerSide
+                val funding = pos.side * pos.fundingPctPerBar * held
+                val pct = pos.side * (exitAdj / pos.entry - 1.0) * 100.0 - 2 * cfg.feePctPerSide - funding
                 positions.remove(k)
                 done += Outcome(pos.agentId, exitT, pct, reason, pos.regime, OutcomeSource.DEMO)
             }
@@ -90,14 +95,19 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
         signalBarT: Long,
         nextOpen: Double,
         nextBarT: Long,
-        nowMs: Long
+        nowMs: Long,
+        fill: FillQuote? = null
     ): List<ShadowPosition> {
         if (!nextOpen.isFinite() || nextOpen <= 0.0) return emptyList()
-        val slip = cfg.slippagePct / 100.0
+        // A live quote can only make the fill worse than the backtester's default, never better.
+        val slipPct = maxOf(cfg.slippagePct, fill?.slipPct ?: 0.0)
+        val slip = slipPct / 100.0
+        val barMs = (nextBarT - signalBarT).coerceAtLeast(1L)
+        val fundingPerBar = if (fill == null) 0.0 else fill.fundingPctPer8h * barMs / (8 * 3_600_000.0)
         val opened = ArrayList<ShadowPosition>()
         for (s in signals) {
             if (s.direction == 0) continue
-            val params = agents[s.agentId]?.params ?: continue
+            val params = s.params ?: agents[s.agentId]?.params ?: continue
             val k = key(s.agentId, symbol)
             if (positions.containsKey(k) || lastSignalBar[k] == signalBarT) continue
             lastSignalBar[k] = signalBarT
@@ -106,7 +116,8 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                 s.agentId, symbol, s.direction, entry,
                 sl = entry * (1 - s.direction * params.slPct / 100.0),
                 tp = entry * (1 + s.direction * params.tpPct / 100.0),
-                maxBars = params.maxBars, openedAtMs = nowMs, entryBarT = nextBarT, regime = s.regime
+                maxBars = params.maxBars, openedAtMs = nowMs, entryBarT = nextBarT, regime = s.regime,
+                slipPct = slipPct, fundingPctPerBar = fundingPerBar
             )
             positions[k] = pos
             opened += pos
@@ -124,7 +135,7 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
 
     fun encode(): String = buildString {
         positions.values.forEach {
-            append(listOf("P", it.agentId, it.symbol, it.side, it.entry, it.sl, it.tp, it.maxBars, it.openedAtMs, it.entryBarT, it.regime.name, it.barsHeld, it.lastBarT, it.trailStop, it.bestClose).joinToString("\t")).append('\n')
+            append(listOf("P", it.agentId, it.symbol, it.side, it.entry, it.sl, it.tp, it.maxBars, it.openedAtMs, it.entryBarT, it.regime.name, it.barsHeld, it.lastBarT, it.trailStop, it.bestClose, it.slipPct, it.fundingPctPerBar).joinToString("\t")).append('\n')
         }
         lastSignalBar.forEach { (k, t) -> append(listOf("L", k, t).joinToString("\t")).append('\n') }
     }
@@ -143,7 +154,9 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                                 f[8].toLong(), f[9].toLong(), MarketRegime.valueOf(f[10]), f[11].toInt(), f[12].toLong(),
                                 // Older saves have no trailing state: start unarmed at the entry.
                                 trailStop = f.getOrNull(13)?.toDoubleOrNull() ?: Double.NaN,
-                                bestClose = f.getOrNull(14)?.toDoubleOrNull() ?: f[4].toDouble()
+                                bestClose = f.getOrNull(14)?.toDoubleOrNull() ?: f[4].toDouble(),
+                                slipPct = f.getOrNull(15)?.toDoubleOrNull() ?: -1.0,
+                                fundingPctPerBar = f.getOrNull(16)?.toDoubleOrNull() ?: 0.0
                             )
                             book.positions[book.key(p.agentId, p.symbol)] = p
                         }
@@ -173,7 +186,7 @@ object DeskCycle {
      */
     fun step(
         desk: TradingDesk, book: ShadowBook, symbol: String, candles: Series, nowMs: Long,
-        departments: Set<Department> = Department.values().toSet()
+        departments: Set<Department> = Department.values().toSet(), fill: FillQuote? = null
     ): CycleResult? {
         if (candles.size < 3) return null
         val closed = candles.slice(0, candles.size - 1)
@@ -184,7 +197,7 @@ object DeskCycle {
         book.dropInactive(agents)
         val scan = desk.scan(symbol, closed, nowMs)
         val last = candles.size - 1
-        val opened = book.open(symbol, scan.signals.filter { it.department in departments }, agents, closed.t[closed.size - 1], candles.o[last], candles.t[last], nowMs)
+        val opened = book.open(symbol, scan.signals.filter { it.department in departments }, agents, closed.t[closed.size - 1], candles.o[last], candles.t[last], nowMs, fill)
         return CycleResult(scan, outcomes, opened, events)
     }
 }
