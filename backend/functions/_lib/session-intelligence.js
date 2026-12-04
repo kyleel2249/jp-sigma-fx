@@ -18,11 +18,11 @@ export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","mome
 const DIRECTIONAL_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow"];
 const FAMILY_MINIMUMS = { NEW_YORK: 4, LONDON: 3, ASIA: 2 };
 export function evaluateEvidenceFamilies(input={}, direction="short", session="NEW_YORK") {
-  const normalized = {}, accepted = [], rejected = [];
+  const normalized = {}, accepted = [], rejected = [], globalGroups = new Set();
   for (const family of EVIDENCE_FAMILIES) {
     const entry=input[family];
     if (!entry || entry.confirmed!==true) { normalized[family]={confirmed:false,signals:[]}; continue; }
-    const groups=new Set(), independent=[];
+    const independent=[];
     for (const signal of (Array.isArray(entry.signals)?entry.signals:[])) {
       if (!signal || signal.confirmed===false) continue;
       const group=String(signal.correlationGroup||signal.sourceId||signal.name||family);
