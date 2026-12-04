@@ -24,7 +24,7 @@ data class MarketContext(
     val breadthUpShare: Double?,   // share of the venue's perps up over 24h, 0..1
     val utcDayOfWeek: Int,          // 1=Mon .. 7=Sun
     val economicEventBlocked: Boolean = false,
-    val economicEventStatus: String = "unknown",
+    val oracleMarketStatus: String = "unavailable",
     val correlatedMarkets: Map<String, Double> = emptyMap()
 )
 
@@ -38,7 +38,8 @@ data class AnalystInput(
     val inSample: BacktestResult,
     val outOfSample: BacktestResult,
     val siblingFailures: Int,            // ledger: same-family ideas that failed recently here
-    val realised: BacktestResult?        // live/paper results of this strategy so far, if any
+    val realised: BacktestResult?,       // live/paper results of this strategy so far, if any
+    val symbol: String = ""
 )
 
 interface Analyst {
@@ -105,7 +106,7 @@ object MacroAnalyst : Analyst {
     override fun assess(i: AnalystInput): AnalystNote {
         if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact event window: new entries blocked."))
         val b = i.market.breadthUpShare
-        if (i.side == 0 || b == null) return AnalystNote(name, Stance.ABSTAIN, false, listOf("No market-breadth data; no economic calendar or rates feed is connected."))
+        if (i.side == 0 || b == null) return AnalystNote(name, Stance.ABSTAIN, false, listOf("No market-breadth data is available from the shared market snapshot."))
         val against = mutableListOf<String>()
         var veto = false
         if (i.side > 0) {
@@ -120,16 +121,30 @@ object MacroAnalyst : Analyst {
     }
 }
 
-/** Oracle consumes the shared economic calendar. Unknown/stale feeds are explicitly reported, never treated as neutral. */
+/** Oracle interprets the shared Twelve Data market snapshot; it never claims a calendar event feed exists. */
 object OracleAnalyst : Analyst {
     override val name = "Oracle"
-    override fun assess(i: AnalystInput): AnalystNote = when {
-        i.market.economicEventBlocked -> AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact economic release window: block new entries."))
-        i.market.economicEventStatus != "ok" -> AnalystNote(name, Stance.ABSTAIN, false, listOf("Economic calendar unavailable or stale; event risk is unknown."))
-        else -> AnalystNote(name, Stance.SUPPORT, false, listOf("Economic calendar feed is available; no active high-impact blackout reported."))
+    override fun assess(i: AnalystInput): AnalystNote {
+        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact event block supplied by an independently configured calendar."))
+        if (i.market.oracleMarketStatus != "ok") return AnalystNote(name, Stance.ABSTAIN, false,
+            listOf("Twelve Data market context is unavailable or stale; macro direction is unknown. Scheduled economic events are not supplied by Twelve Data."))
+        val m=i.market.correlatedMarkets
+        val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
+        val proxy=if(isGold) m["XAU/USD_CHANGE_PCT"] else m["RISK_ASSET_AVERAGE_CHANGE_PCT"]
+        val breadth=if(isGold) null else m["RISK_ASSET_BREADTH_UP"]
+        if(proxy==null && breadth==null) return AnalystNote(name,Stance.ABSTAIN,false,
+            listOf("Twelve Data is reachable, but no usable macro proxy was returned; scheduled event risk remains unverified."))
+        val bullish=(proxy!=null && proxy>=0.20) || (breadth!=null && breadth>=0.75)
+        val bearish=(proxy!=null && proxy<=-0.20) || (breadth!=null && breadth<=0.25)
+        val aligned=if(i.side>0) bullish else bearish
+        val opposed=if(i.side>0) bearish else bullish
+        return when {
+            aligned -> AnalystNote(name,Stance.SUPPORT,false,listOf("Twelve Data market proxies align with this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). Scheduled event risk remains unverified."))
+            opposed -> AnalystNote(name,Stance.OPPOSE,false,listOf("Twelve Data market proxies oppose this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). Scheduled event risk remains unverified."))
+            else -> AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data market proxies are mixed; no directional macro conclusion. Scheduled event risk remains unverified."))
+        }
     }
 }
-
 /** Meridian consumes timestamp-aligned cross-asset returns and their rolling XAU correlations; missing values stay missing. */
 object MeridianAnalyst : Analyst {
     override val name = "Meridian"
