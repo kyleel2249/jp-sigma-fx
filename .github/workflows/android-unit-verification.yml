@@ -1,0 +1,29 @@
+name: Android unit verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-unit-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Run Android unit tests
+        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="${BACKEND_BASE_URL}" :app:testDebugUnitTest
