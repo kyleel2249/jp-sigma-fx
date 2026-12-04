@@ -3,6 +3,7 @@ import { normalizeBitgetKlines } from '../../_lib/exchanges.js';
 import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../../_lib/risk.js';
 import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolveExecution, liveTradingUids } from '../orders.js';
 import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
+import { executeDemoOrder, markDemoPositions } from '../../_lib/demo-execution.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -50,6 +51,61 @@ async function updateExecution(db, signalKey, status, details = {}) {
  * adapter and risk checks; missing configuration or any uncertain state fails closed.
  */
 async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
+  // Demo runs the same Gold signal and live Bitget public-market-data requests, but fills only
+  // in the isolated simulated exchange. No live credentials, UID allowlist or approvals are required.
+  if (String(env.TRADING_MODE || '').toLowerCase() === 'demo') {
+    if (env.GOLD_AUTO_EXECUTE === 'false') return { status:'signal_only', reason:'auto_execution_explicitly_disabled' };
+    const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL || 'https://api.bitget.com');
+    if (!endpoint.ok) { await updateExecution(db,signalKey,'rejected',{error:endpoint.error}); return {status:'rejected',reason:endpoint.error}; }
+    const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
+    const tickerData = await tickerResponse.json().catch(()=>null);
+    const price = Number((Array.isArray(tickerData?.data)?tickerData.data[0]:tickerData?.data)?.lastPr);
+    if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price>0)) {
+      await updateExecution(db,signalKey,'rejected',{error:'bitget_ticker_unavailable'});
+      return {status:'rejected',reason:'bitget_ticker_unavailable'};
+    }
+    const marked = await markDemoPositions(env,agent.contract,price);
+    const capitalConfigured = Number(env.GOLD_AUTO_CAPITAL_USD || 10);
+    const leverage = Number(env.GOLD_AUTO_LEVERAGE || 1);
+    const maxRiskUsd = Number(env.GOLD_AUTO_MAX_RISK_USD || 1);
+    if (!(capitalConfigured>=1) || !Number.isInteger(leverage) || leverage<1 || !(maxRiskUsd>0)) {
+      await updateExecution(db,signalKey,'rejected',{error:'gold_auto_risk_configuration_invalid'});
+      return {status:'rejected',reason:'gold_auto_risk_configuration_invalid'};
+    }
+    const isLong = result.decision === 'BUY';
+    if (!(isLong ? result.stopLoss<price && result.takeProfit>price : result.stopLoss>price && result.takeProfit<price)) {
+      await updateExecution(db,signalKey,'rejected',{error:'signal_exits_no_longer_valid_at_market_price'});
+      return {status:'rejected',reason:'signal_exits_no_longer_valid_at_market_price'};
+    }
+    const slPercent = Math.abs(price-result.stopLoss)/price*100;
+    const tpPercent = Math.abs(result.takeProfit-price)/price*100;
+    const riskFraction = leverage*slPercent/100;
+    const capitalUsd = Math.min(capitalConfigured,maxRiskUsd/riskFraction);
+    const clientOrderId = `gold-${agent.contract}-${candleAt}-${result.decision}`;
+    const candidate = {clientOrderId,symbol:agent.contract,exchange:'bitget',side:isLong?'LONG':'SHORT',
+      capitalUsd,leverage,tpPercent,slPercent,strategyId:'gold-breakout-retest'};
+    const demoLimits = {...limitsFromEnv(env),maxCapitalUsd:1e9,maxLeverage:125,maxSlPercent:100,
+      maxOrderNotionalUsd:1e9,minRewardToRisk:0};
+    const validation = validateOrder(candidate,demoLimits);
+    if (!validation.ok) {
+      await updateExecution(db,signalKey,'rejected',{error:validation.errors.join('; ')});
+      return {status:'rejected',reason:validation.errors.join('; ')};
+    }
+    const claim = await db.prepare(`UPDATE strategy_signals SET execution_status='submitting',client_order_id=?1
+      WHERE signal_key=?2 AND execution_status='pending'`).bind(clientOrderId,signalKey).run();
+    if (Number(claim?.meta?.changes||0)!==1) return {status:'not_claimed',reason:'signal_already_claimed_or_processed'};
+    const placed = await executeDemoOrder(env,validation.order,price,{uid:'demo-gold-scheduler',source:'gold-scheduler',
+      agentId:agent.id,strategyId:'gold-breakout-retest',session:'ALL_SESSIONS',
+      strategyApproval:'observed_not_required',strategyValidation:'observational_only',
+      portfolioRiskObservations:{status:'observed_not_blocking'},now:Date.now()});
+    if (!placed.ok) {
+      await updateExecution(db,signalKey,'rejected',{error:placed.error,clientOrderId});
+      return {status:'rejected',reason:placed.error};
+    }
+    await updateExecution(db,signalKey,'simulated',{exchangeOrderId:placed.orderId? `demo-${placed.orderId}`:'demo-duplicate',clientOrderId});
+    return {status:'simulated',simulatedOrderId:placed.orderId,entryPrice:placed.entryPrice,
+      stopLossPrice:placed.stopLossPrice,takeProfitPrice:placed.takeProfitPrice,markedPositions:marked?.marked||0};
+  }
   const uid = String(env.GOLD_AUTOTRADE_UID || '').trim();
   const liveAllowed = liveTradingUids(env);
   if (env.GOLD_AUTO_EXECUTE === 'false') return { status: 'signal_only', reason: 'auto_execution_explicitly_disabled' };
