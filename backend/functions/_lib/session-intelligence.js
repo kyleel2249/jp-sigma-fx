@@ -25,9 +25,10 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
     const independent=[];
     for (const signal of (Array.isArray(entry.signals)?entry.signals:[])) {
       if (!signal || signal.confirmed===false) continue;
-      const group=String(signal.correlationGroup||signal.sourceId||signal.name||family);
-      if (groups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
-      groups.add(group);
+      const group=String(signal.correlationGroup||"");
+      if (!group) { rejected.push({family,signal:signal.name||"unknown",reason:"missing_correlation_group"}); continue; }
+      if (globalGroups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
+      globalGroups.add(group);
       if (signal.direction && signal.direction!==direction) { rejected.push({family,signal:signal.name||group,reason:"direction_conflict"}); continue; }
       independent.push({name:String(signal.name||group),correlationGroup:group,direction:signal.direction||direction});
     }
