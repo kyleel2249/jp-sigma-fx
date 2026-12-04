@@ -45,6 +45,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
     allowlistConfigured,
     bitgetCredentialsConfigured,
     bitgetProductionEndpoint,
+    bitgetApiAuthenticated,
     exchangeCredentialsConfigured,
   };
 }
