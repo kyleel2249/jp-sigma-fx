@@ -1,2 +1,2 @@
-// POST /api/positions/trailing-stop. The app calls this path; the handler lives with the other position routes.
-export { onRequestPost, onRequestOptions } from '../positions.js';
+// Backward-compatible app route. Legacy trailing-stop calls are now strict profit-only TPSL.
+export { onRequestPost, onRequestOptions } from './tpsl.js';
