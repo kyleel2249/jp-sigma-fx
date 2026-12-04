@@ -23,7 +23,9 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
   let bitgetApiAuthenticated = false;
   let bitgetApiErrorCode = 'not_checked';
+  let bitgetApiErrorMessage = '';
   let bitgetApiHttpStatus = null;
+  let bitgetApiContentType = '';
   if (liveMode && exchangeCredentialsConfigured) {
     try {
       const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
@@ -35,13 +37,18 @@ export async function liveReadiness(env, fetchImpl = fetch) {
         requestPath,
       });
       const response = await fetchImpl(`https://api.bitget.com${requestPath}`, { headers });
-      const payload = await response.json().catch(() => null);
+      const responseText = await response.text();
+      let payload = null;
+      try { payload = JSON.parse(responseText); } catch { /* non-JSON gateway response */ }
       bitgetApiAuthenticated = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
       bitgetApiHttpStatus = response.status;
-      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(payload?.code || (response.ok ? 'unexpected_response' : 'http_error'));
+      bitgetApiContentType = response.headers.get('content-type') || '';
+      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(payload?.code || (response.ok ? 'unexpected_response' : `http_${response.status}`));
+      bitgetApiErrorMessage = String(payload?.msg || payload?.message || responseText.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 180);
     } catch (error) {
       bitgetApiAuthenticated = false;
       bitgetApiErrorCode = error?.name === 'AbortError' ? 'request_timeout' : 'network_or_signing_error';
+      bitgetApiErrorMessage = String(error?.name || 'request_failed').slice(0, 80);
     }
   }
   return {
@@ -53,7 +60,9 @@ export async function liveReadiness(env, fetchImpl = fetch) {
     bitgetProductionEndpoint,
     bitgetApiAuthenticated,
     bitgetApiErrorCode,
+    bitgetApiErrorMessage,
     bitgetApiHttpStatus,
+    bitgetApiContentType,
     exchangeCredentialsConfigured,
   };
 }
