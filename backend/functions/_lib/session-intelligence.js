@@ -208,7 +208,7 @@ export async function correlatedMarkets(env) {
     try { const v=await fetchJson(env.CBOE_VIX_URL,env.CBOE_VIX_BEARER_TOKEN?{headers:{authorization:"Bearer "+env.CBOE_VIX_BEARER_TOKEN}}:{}); out.push({symbol:"VIX",value:num(v.value??v.last??v.price,NaN),timestamp:v.timestamp||new Date().toISOString(),source:"cboe",status:"ok"}); }
     catch(e) { out.push({symbol:"VIX",source:"cboe",status:"error",error:String(e.message||e)}); }
   }
-  return {instruments:out,configuredProviders:{tradingEconomics:Boolean(env.TRADING_ECONOMICS_API_KEY),twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)},fetchedAt:new Date().toISOString(),note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD when at least eight matched observations exist. These are macro/cross-asset context, not tick-level order flow; missing data is never treated as neutral."};
+  return {instruments:out,configuredProviders:{twelveData:Boolean(env.TWELVE_DATA_API_KEY),finnhub:Boolean(env.FINNHUB_API_KEY),coinMarketCal:Boolean(env.COINMARKETCAL_API_KEY),fred:Boolean(fredKey),cboe:Boolean(env.CBOE_VIX_URL)},fetchedAt:new Date().toISOString(),note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD when at least eight matched observations exist. These are macro/cross-asset context, not tick-level order flow; missing data is never treated as neutral."};
 }
 // Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
 // economic-calendar and multi-symbol quote request. Secrets are used only as an
