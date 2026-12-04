@@ -30,13 +30,21 @@ export async function onRequestPost({request,env}) {
     const payload=body.payload&&typeof body.payload==="object"?body.payload:{};
     const reason=String(body.reason||"");
     try {
+      const existing=await env.LEDGER_DB.prepare("SELECT stage FROM strategy_experiment_versions WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 LIMIT 1")
+        .bind(auth.uid,session,strategyId,version,fingerprint).first();
+      if(existing && ["reject","quarantine"].includes(existing.stage) && !["reject","quarantine"].includes(stage))
+        return error(409,"strategy_permanently_rejected");
+      const active=await env.LEDGER_DB.prepare("SELECT COUNT(*) AS count FROM strategy_experiment_versions v WHERE v.uid=?1 AND v.session=?2 AND v.stage IN ('proposed','training','validation') AND v.created_at>?3 AND NOT EXISTS (SELECT 1 FROM strategy_experiments e WHERE e.uid=v.uid AND e.session=v.session AND e.strategy_id=v.strategy_id AND e.strategy_version=v.strategy_version AND e.holdout_fingerprint=v.holdout_fingerprint AND e.status='approve_paper') AND NOT EXISTS (SELECT 1 FROM strategy_rejections r WHERE r.uid=v.uid AND r.session=v.session AND r.strategy_id=v.strategy_id AND r.strategy_version=v.strategy_version AND r.holdout_fingerprint=v.holdout_fingerprint)")
+        .bind(auth.uid,session,Date.now()-7*86400000).first();
+      if(!existing && ["proposed","training","validation"].includes(stage) && Number(active?.count||0)>=3)
+        return error(429,"experiment_budget_exhausted");
       await env.LEDGER_DB.prepare("INSERT OR IGNORE INTO strategy_experiment_versions (uid,session,strategy_id,strategy_version,parent_version,holdout_fingerprint,stage,reason,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)")
         .bind(auth.uid,session,strategyId,version,parentVersion,fingerprint,stage,reason||null,JSON.stringify(payload),Date.now()).run();
       if(stage==="reject"||stage==="quarantine") {
         await env.LEDGER_DB.prepare("INSERT OR IGNORE INTO strategy_rejections (uid,session,strategy_id,strategy_version,holdout_fingerprint,reason,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)")
           .bind(auth.uid,session,strategyId,version,fingerprint,reason||stage,JSON.stringify(payload),Date.now()).run();
       }
-      return json({ok:true,persisted:true,session,strategyId,strategyVersion:version,stage},200,cors);
+      return json({ok:true,persisted:true,session,strategyId,strategyVersion:version,stage,budgetRemaining:Math.max(0,3-Number(active?.count||0))},200,cors);
     } catch(e) { return error(503,"experiment_persistence_unavailable"); }
   }
   if(body.action==="score") {
@@ -67,7 +75,15 @@ export async function onRequestPost({request,env}) {
       return json({ok:true,lifecycle,persisted:true},200,cors);
     } catch(e) { return error(503,"lifecycle_persistence_unavailable"); }
   }
-  if(body.action==="budget") return json({ok:true,...validateExperimentBudget(body.experiments||[],3)},200,cors);
+  if(body.action==="budget") {
+    if(!env.LEDGER_DB?.prepare) return error(503,"experiment_persistence_unavailable");
+    try {
+      const active=await env.LEDGER_DB.prepare("SELECT COUNT(*) AS count FROM strategy_experiment_versions v WHERE v.uid=?1 AND v.session=?2 AND v.stage IN ('proposed','training','validation') AND v.created_at>?3 AND NOT EXISTS (SELECT 1 FROM strategy_experiments e WHERE e.uid=v.uid AND e.session=v.session AND e.strategy_id=v.strategy_id AND e.strategy_version=v.strategy_version AND e.holdout_fingerprint=v.holdout_fingerprint AND e.status='approve_paper') AND NOT EXISTS (SELECT 1 FROM strategy_rejections r WHERE r.uid=v.uid AND r.session=v.session AND r.strategy_id=v.strategy_id AND r.strategy_version=v.strategy_version AND r.holdout_fingerprint=v.holdout_fingerprint)")
+        .bind(auth.uid,session,Date.now()-7*86400000).first();
+      const n=Number(active?.count||0);
+      return json({ok:true,allowed:n<3,active:n,max:3,reason:n<3?null:"experiment_budget_exhausted"},200,cors);
+    } catch(e) { return error(503,"experiment_persistence_unavailable"); }
+  }
   return error(400,"unsupported_critic_action");
 }
 export function onRequestOptions({request,env}) { return new Response(null,{status:204,headers:corsHeaders(request,env)}); }
