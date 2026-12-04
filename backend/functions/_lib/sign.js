@@ -30,5 +30,7 @@ export async function bitgetHeaders({ apiKey, apiSecret, passphrase, method = 'P
     'ACCESS-PASSPHRASE': passphrase,
     'ACCESS-TIMESTAMP': String(timestamp),
     'locale': 'en-US',
+    'accept': 'application/json',
+    'user-agent': 'JP-SIGMA-FX/1.1 (+https://github.com/kyleel2249/jp-sigma-fx)',
   };
 }
