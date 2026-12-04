@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
+import {validateSignal} from "../functions/api/strategy/dept-run.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
  market_structure:{confirmed:true,signals:[{name:"15m bearish BOS",correlationGroup:"structure",direction:"short"}]},
@@ -210,4 +211,12 @@ test("Day Trader universe is exactly BTC, SOL, SOPH, XRP and XAUT",()=>{
  assert.deepEqual(DAY_TRADER_SYMBOLS,["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"]);
  for(const symbol of DAY_TRADER_SYMBOLS) assert.equal(isDayTraderSymbol(symbol),true);
  for(const symbol of ["ETHUSDT","DOGEUSDT","ADAUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
+});
+
+test("scheduled Day Trader signals reject symbols outside the approved universe",()=>{
+ const now=Date.now();
+ const base={symbol:"BTCUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
+ assert.ok(validateSignal(base,now));
+ assert.equal(validateSignal({...base,symbol:"ETHUSDT"},now),null);
+ assert.ok(validateSignal({...base,symbol:"ETHUSDT",botId:"bot_vega"},now));
 });
