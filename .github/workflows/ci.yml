@@ -407,6 +407,26 @@ jobs:
             echo "::error::Cloudflare Pages project jp-bots was not visible after creation."
             exit 1
           fi
+      - name: Set Cloudflare production branch to main
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body --silent --show-error \
+            -X PATCH "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/jp-bots" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data '{"production_branch":"main"}')"
+          printf '%s' "$response" | node -e '
+            let s="";
+            process.stdin.on("data",d=>s+=d).on("end",()=>{
+              try {
+                const j=JSON.parse(s);
+                if(j.success!==true || j.result?.production_branch!=="main") process.exit(1);
+                console.log("Cloudflare Pages production branch verified: main");
+              } catch { process.exit(1); }
+            });'
+
       - name: Configure backend secrets in Cloudflare Pages
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
