@@ -112,7 +112,8 @@ data class CycleReport(
     val session: TradingSession? = null,
     val sessionGate: SessionGate? = null,
     val strategyVersion: String? = null,
-    val holdoutFingerprint: String? = null
+    val holdoutFingerprint: String? = null,
+    val marketContext: MarketContext? = null
 )
 
 object AgentCycle {
@@ -316,7 +317,7 @@ object AgentCycle {
 
         val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
         val holdoutFingerprint = fingerprintHoldout(s, dn)
-        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs, c.session, null, null, holdoutFingerprint)
+        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs, c.session, null, null, holdoutFingerprint, c.market)
         if (tradable.isEmpty()) {
             say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base

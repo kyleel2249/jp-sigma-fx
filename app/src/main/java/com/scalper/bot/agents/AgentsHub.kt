@@ -146,6 +146,8 @@ class AgentsHub(
             tape.add(MarketRepository.recentTrades(symbol, broker), now)
             val tapeReading = tape.reading(now)
             val structural = SessionRuntime.analyze(m15Candles, m15.size >= 25 && px != null && bookSnapshot != null)
+            val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
+            val fvgGap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
             val biasLong = structural.bias == "long"
             val biasShort = structural.bias == "short"
             val cvdConfirmed = tapeReading?.let { if (biasLong) it.cvdSlope > 0.05 else if (biasShort) it.cvdSlope < -0.05 else false } ?: false
@@ -155,7 +157,9 @@ class AgentsHub(
             val sessionEvidence = structural.copy(
                 cvdConfirmed = cvdConfirmed, tapeAggressionConfirmed = tapeConfirmed,
                 spreadBps = bookFlow.spreadBps, expectedSlippageBps = slippageEstimate,
-                economicEventFeedAvailable = market.economicEventStatus == "ok"
+                economicEventFeedAvailable = market.economicEventStatus == "ok",
+                bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
+                fvgLower = fvgGap?.lower, fvgUpper = fvgGap?.upper
             )
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
             val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime)
@@ -220,6 +224,26 @@ class AgentsHub(
             lifecycleScope.launch {
                 try {
                     val token = AuthRepository.idToken() ?: return@launch
+                    val e = cycle?.sessionGate?.evidence
+                    val context = JSONObject().apply {
+                        put("symbol", symbol).put("broker", broker).put("side", side)
+                        put("entryPrice", entryPrice).put("exitPrice", exitPrice).put("pnlPct", pnlPct).put("pnlUsd", pnlUsd).put("exitReason", exitReason)
+                        put("entrySession", entrySession).put("exitSession", withReview.exitSession)
+                        put("marketRegime", cycle?.research?.regime?.name ?: "UNKNOWN")
+                        put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", withReview.holdoutFingerprint ?: JSONObject.NULL)
+                        put("sessionEvidence", JSONObject().apply {
+                            if (e != null) {
+                                put("bias", e.bias ?: JSONObject.NULL).put("sweep", e.sweep).put("reclaim", e.reclaim)
+                                put("displacement", e.displacement).put("fvg", e.fvg).put("fvgLower", e.fvgLower ?: JSONObject.NULL).put("fvgUpper", e.fvgUpper ?: JSONObject.NULL)
+                                put("bosConfirmed", e.bosConfirmed).put("retest", e.retest).put("vwapPrice", e.vwapPrice ?: JSONObject.NULL).put("vwapDistancePct", e.vwapDistancePct ?: JSONObject.NULL)
+                                put("cvdConfirmed", e.cvdConfirmed).put("tapeAggressionConfirmed", e.tapeAggressionConfirmed)
+                                put("spreadBps", e.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", e.expectedSlippageBps ?: JSONObject.NULL)
+                            }
+                        })
+                        put("correlatedMarkets", JSONObject().apply { cycle?.marketContext?.correlatedMarkets?.forEach { (k,v) -> put(k,v) } })
+                        put("analystNotes", org.json.JSONArray().apply { cycle?.panel?.notes?.forEach { n -> put(JSONObject().put("agent",n.agent).put("stance",n.stance.name).put("reasons",org.json.JSONArray(n.reasons))) } })
+                        put("agentPhases", org.json.JSONArray().apply { cycle?.phases?.forEach { phase -> put(JSONObject().put("role",phase.role.label).put("text",phase.text)) } })
+                    }
                     val trade = JSONObject().put("tradeId", reportId)
                         .put("entrySession", entrySession)
                         .put("entryTime", java.time.Instant.ofEpochMilli(withReview.openedAtMs.takeIf { it > 0L } ?: closedAtMs).toString())
@@ -228,40 +252,20 @@ class AgentsHub(
                         .put("strategyId", strategyId ?: JSONObject.NULL)
                         .put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
                         .put("holdoutFingerprint", withReview.holdoutFingerprint ?: JSONObject.NULL)
+                        .put("context", context)
                     ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", entrySession).put("trade", trade).toString(), token)
                     if (pnlUsd < 0.0) {
-                        val e = cycle?.sessionGate?.evidence
                         val aligned = e?.bias?.equals(side, ignoreCase = true)
-                        val lossTrade = JSONObject().put("structure15mAligned", aligned ?: false)
-                            .put("entryAgainstBias", aligned == false)
-                            .put("marketRegimeFit", cycle?.research?.regime?.name != null)
+                        val lossTrade = JSONObject().put("tradeId", reportId).put("strategyId", strategyId ?: JSONObject.NULL)
+                            .put("structure15mAligned", aligned ?: false).put("entryAgainstBias", aligned == false)
+                            .put("marketRegimeFit", cycle?.sessionGate?.allowed == true)
                             .put("sweepConfirmed", e?.sweep == true && e.reclaim)
                             .put("displacementConfirmed", e?.displacement == true).put("fvgConfirmed", e?.fvg == true)
                             .put("cvdConfirmed", e?.cvdConfirmed == true).put("tapeAggressionConfirmed", e?.tapeAggressionConfirmed == true)
                             .put("spreadBps", e?.spreadBps ?: JSONObject.NULL).put("maxSpreadBps", if (entrySession == "ASIA") 10.0 else 12.0)
                             .put("realizedSlippageBps", e?.expectedSlippageBps ?: JSONObject.NULL).put("maxSlippageBps", if (entrySession == "ASIA") 6.0 else 8.0)
-                        val diagnostic = ApiClient.postJson("/api/critic", JSONObject().put("action", "diagnose").put("session", entrySession).put("trade", lossTrade).toString(), token)
-                        if (diagnostic.code == 200) {
-                            val causes = JSONObject(diagnostic.body).optJSONArray("causes")
-                            if (causes != null) AgentActivityBus.operation(symbol, "CRITIC LOSS AUDIT", "Independent root-cause assessment: " + (0 until causes.length()).joinToString(", ") { causes.optString(it) }, side)
-                        }
-                    }
-                    if (pnlUsd < 0.0) {
-                        val e = cycle?.sessionGate?.evidence
-                        val directionAligned = e?.bias?.equals(side, ignoreCase = true)
-                        val lossTrade = JSONObject().put("structure15mAligned", directionAligned ?: false)
-                            .put("entryAgainstBias", directionAligned == false)
-                            .put("marketRegimeFit", cycle?.research?.regime?.name != null)
-                            .put("sweepConfirmed", e?.sweep == true && e.reclaim)
-                            .put("displacementConfirmed", e?.displacement == true)
-                            .put("fvgConfirmed", e?.fvg == true)
-                            .put("cvdConfirmed", e?.cvdConfirmed == true)
-                            .put("tapeAggressionConfirmed", e?.tapeAggressionConfirmed == true)
-                            .put("spreadBps", e?.spreadBps ?: JSONObject.NULL)
-                            .put("maxSpreadBps", if (entrySession == "ASIA") 10.0 else 12.0)
-                            .put("realizedSlippageBps", e?.expectedSlippageBps ?: JSONObject.NULL)
-                            .put("maxSlippageBps", if (entrySession == "ASIA") 6.0 else 8.0)
                             .put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
+                            .put("context", context)
                         val diagnostic = ApiClient.postJson("/api/critic", JSONObject().put("action", "diagnose").put("session", entrySession).put("trade", lossTrade).toString(), token)
                         if (diagnostic.code == 200) {
                             val causes = JSONObject(diagnostic.body).optJSONArray("causes")

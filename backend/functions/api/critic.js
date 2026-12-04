@@ -9,7 +9,16 @@ export async function onRequestPost({request,env}) {
   const body=await bodyOf(request); if(!body||typeof body!=="object") return error(400,"invalid_json");
   const session=String(body.session||"").toUpperCase();
   if(!["NEW_YORK","LONDON","ASIA"].includes(session)) return error(400,"invalid_session");
-  if(body.action==="diagnose") return json({ok:true,session,...diagnoseTrade(body.trade||{})},200,cors);
+  if(body.action==="diagnose") {
+    const diagnosis=diagnoseTrade(body.trade||{});
+    if(!env.LEDGER_DB?.prepare) return error(503,"diagnostic_persistence_unavailable");
+    const tradeId=String(body.trade?.tradeId||"");
+    if(!tradeId) return error(400,"diagnostic_trade_id_required");
+    try {
+      await env.LEDGER_DB.prepare("INSERT INTO critic_diagnostics (uid,session,trade_id,strategy_id,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT(uid,trade_id) DO UPDATE SET payload=excluded.payload,created_at=excluded.created_at").bind(auth.uid,session,tradeId,body.trade?.strategyId||null,JSON.stringify({trade:body.trade||{},diagnosis}),Date.now()).run();
+      return json({ok:true,session,...diagnosis,persisted:true},200,cors);
+    } catch(e) { return error(503,"diagnostic_persistence_unavailable"); }
+  }
   if(body.action==="score") {
     const result=scoreValidation(body.metrics||{});
     if(!env.LEDGER_DB?.prepare) return error(503,"critic_persistence_unavailable");
@@ -31,8 +40,8 @@ export async function onRequestPost({request,env}) {
     try { lifecycle=makeTradeLifecycle(body.trade||{}); } catch(e) { return error(400,e.message); }
     if(!env.LEDGER_DB?.prepare) return error(503,"lifecycle_persistence_unavailable");
     try {
-      await env.LEDGER_DB.prepare("INSERT INTO trade_lifecycle (trade_id,uid,entry_session,entry_time,exit_session,exit_time,strategy_id,strategy_version,holdout_fingerprint,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(trade_id) DO UPDATE SET exit_session=excluded.exit_session,exit_time=excluded.exit_time,strategy_id=COALESCE(excluded.strategy_id,trade_lifecycle.strategy_id),strategy_version=COALESCE(excluded.strategy_version,trade_lifecycle.strategy_version),holdout_fingerprint=COALESCE(excluded.holdout_fingerprint,trade_lifecycle.holdout_fingerprint),updated_at=excluded.updated_at WHERE trade_lifecycle.uid=excluded.uid")
-        .bind(lifecycle.tradeId,auth.uid,lifecycle.entrySession,Date.parse(lifecycle.entryTime),lifecycle.exitSession,lifecycle.exitTime?Date.parse(lifecycle.exitTime):null,body.trade?.strategyId||null,body.trade?.strategyVersion||null,body.trade?.holdoutFingerprint||null,Date.now()).run();
+      await env.LEDGER_DB.prepare("INSERT INTO trade_lifecycle (trade_id,uid,entry_session,entry_time,exit_session,exit_time,strategy_id,strategy_version,holdout_fingerprint,context,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(trade_id) DO UPDATE SET exit_session=excluded.exit_session,exit_time=excluded.exit_time,strategy_id=COALESCE(excluded.strategy_id,trade_lifecycle.strategy_id),strategy_version=COALESCE(excluded.strategy_version,trade_lifecycle.strategy_version),holdout_fingerprint=COALESCE(excluded.holdout_fingerprint,trade_lifecycle.holdout_fingerprint),context=COALESCE(excluded.context,trade_lifecycle.context),updated_at=excluded.updated_at WHERE trade_lifecycle.uid=excluded.uid")
+        .bind(lifecycle.tradeId,auth.uid,lifecycle.entrySession,Date.parse(lifecycle.entryTime),lifecycle.exitSession,lifecycle.exitTime?Date.parse(lifecycle.exitTime):null,body.trade?.strategyId||null,body.trade?.strategyVersion||null,body.trade?.holdoutFingerprint||null,body.trade?.context?JSON.stringify(body.trade.context):null,Date.now()).run();
       return json({ok:true,lifecycle,persisted:true},200,cors);
     } catch(e) { return error(503,"lifecycle_persistence_unavailable"); }
   }

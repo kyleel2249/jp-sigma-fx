@@ -15,7 +15,12 @@ data class SessionEvidence(
     val liquidityRejection: Boolean = false, val cvdConfirmed: Boolean = false,
     val tapeAggressionConfirmed: Boolean = false, val spreadBps: Double? = null,
     val expectedSlippageBps: Double? = null, val marketDataFresh: Boolean = false,
-    val economicEventFeedAvailable: Boolean = false
+    val economicEventFeedAvailable: Boolean = false,
+    val bosConfirmed: Boolean = false,
+    val vwapPrice: Double? = null,
+    val vwapDistancePct: Double? = null,
+    val fvgLower: Double? = null,
+    val fvgUpper: Double? = null
 )
 data class SessionGate(val allowed: Boolean, val session: TradingSession?, val executionMode: String, val agents: List<String>, val reasons: List<String>, val evidence: SessionEvidence?)
 
@@ -62,7 +67,7 @@ object SessionRuntime {
         val vwap=recent.sumOf{((it.h+it.l+it.c)/3.0)*it.v}/v
         val meanRev=range && abs(last.c-vwap)>=avgRange*0.35 && abs(last.c-vwap)<=avgRange*1.5
         val bias=when { bars.takeLast(10).last().c>bars.takeLast(10).first().c->"long"; bars.takeLast(10).last().c<bars.takeLast(10).first().c->"short"; else->null }
-        return SessionEvidence(bias,sweepHi||sweepLo,sweepHi||sweepLo,displacement,fvg,retest,range,meanRev,sweepHi||sweepLo,marketDataFresh=fresh)
+        return SessionEvidence(bias,sweepHi||sweepLo,sweepHi||sweepLo,displacement,fvg,retest,range,meanRev,sweepHi||sweepLo,marketDataFresh=fresh,vwapPrice=vwap,vwapDistancePct=abs(last.c-vwap)/last.c*100.0)
     }
     fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean):SessionGate {
         val reasons=mutableListOf<String>()
