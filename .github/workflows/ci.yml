@@ -460,7 +460,7 @@ jobs:
         run: npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
 
       - name: Compare Bitget read-only connectivity from GitHub runner egress
-        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true' && env.BITGET_API_KEY != '' && env.BITGET_SECRET_KEY != '' && env.BITGET_API_PASSPHRASE != ''
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         shell: bash
         run: |
@@ -483,7 +483,7 @@ jobs:
             const message = String(payload?.msg || payload?.message || raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 140);
             console.log('Bitget GitHub-runner preflight: http=' + response.status +
               ' code=' + String(payload?.code || 'none') + ' authenticated=' + ok + ' message=' + message);
-            if (!ok) console.log('::warning::Bitget read-only preflight is blocked from GitHub runner egress too; compare this with the Cloudflare runtime health result.');
+            if (!ok) console.log('::warning::Bitget read-only preflight did not pass from GitHub runner egress; compare this with the Cloudflare runtime health result.');
           } catch (error) {
             console.log('::warning::Bitget GitHub-runner preflight failed: ' + String(error?.name || 'network_error'));
           }
