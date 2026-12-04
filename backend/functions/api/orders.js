@@ -5,6 +5,7 @@ import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/posit
 import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
+import { executeDemoOrder } from '../_lib/demo-execution.js';
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
 export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
@@ -313,13 +314,6 @@ export async function onRequestPost({ request, env }) {
     return error(400, 'invalid_json');
   }
 
-  const limits = limitsFromEnv(env);
-  const v = validateOrder(body, limits);
-  if (!v.ok) {
-    log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
-    return json({ ok: false, mode: tradingMode(env), error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
-  }
-
   const requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : undefined;
   const decision = resolveExecution(env, requestedMode, auth.uid);
   if (decision.denied) {
@@ -327,8 +321,21 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  const limits = limitsFromEnv(env);
+  // Demo removes strategy-quality and aggregate portfolio caps as hard blockers. Basic finite values,
+  // valid direction, positive size and protective stop/target geometry remain mandatory.
+  const validationLimits = mode === 'demo' ? {
+    ...limits, maxCapitalUsd: 1e9, maxLeverage: 125, maxSlPercent: 100,
+    maxOrderNotionalUsd: 1e9, minRewardToRisk: 0,
+  } : limits;
+  const v = validateOrder(body, validationLimits);
+  if (!v.ok) {
+    log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
+    return json({ ok: false, mode: tradingMode(env), error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
+  }
+
   const automated = body.agentExecution === true || Boolean(body.strategyId);
-  if (automated) {
+  if (automated && mode !== 'demo') {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
@@ -368,12 +375,33 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: false, mode, error: 'session_strategy_gate_failed', reasons: gate.reasons, message: 'Automated order failed server-side session and risk validation.' }, 422, cors);
     }
   }
-  if (mode === 'demo' || mode === 'paper') {
+  if (mode === 'demo') {
+    if (v.order.exchange !== 'bitget') return json({ ok:false, mode, error:'unsupported_exchange', message:'Demo currently mirrors the Bitget USDT-futures market.' },400,cors);
+    try {
+      const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
+      const tickerResponse = await fetch(tickerUrl);
+      const tickerData = await tickerResponse.json().catch(() => null);
+      const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
+      if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
+        return json({ok:false,mode,error:'bitget_ticker_unavailable',message:'Live market price unavailable; Demo order was not simulated.'},502,cors);
+      }
+      const simulation = await executeDemoOrder(env,v.order,price,{
+        uid:auth.uid,source:automated?'app-agent':'app',agentId:body.agentId,
+        session:body.session,strategyApproval:body.strategyApproval,
+        strategyValidation:body.strategyValidation || 'observational_only',
+      });
+      if (!simulation.ok) return json({ok:false,mode,error:simulation.error,message:simulation.error},simulation.status||503,cors);
+      log('order_demo_simulated',{uid:auth.uid,symbol:v.order.symbol,side:v.order.side,duplicate:simulation.duplicate===true});
+      return json({...simulation,mode,exchangeOrderId:null,simulatedOrderId:simulation.orderId,
+        message:simulation.message || 'Existing Demo order returned by idempotency key.'},200,cors);
+    } catch {
+      return json({ok:false,mode,error:'demo_simulation_failed',message:'Demo simulation failed; no exchange order was sent.'},502,cors);
+    }
+  }
+  if (mode === 'paper') {
     log('order_paper', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side });
-    return json({
-      ok: true, mode, exchangeOrderId: null,
-      message: mode === 'demo' ? 'Demo mode: order simulated; nothing was sent to an exchange.' : 'Paper mode: order validated and simulated; nothing was sent to an exchange.',
-    }, 200, cors);
+    return json({ ok: true, mode, exchangeOrderId: null,
+      message: 'Paper mode: order validated and simulated; nothing was sent to an exchange.' }, 200, cors);
   }
 
   // Trading is restricted to Bitget. The Bybit adapter is kept but no live order can reach it.
