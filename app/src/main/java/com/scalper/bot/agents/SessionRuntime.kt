@@ -36,17 +36,17 @@ object SessionRuntime {
             val t=now.withZoneSameInstant(ZoneId.of(zone)).toLocalTime()
             return !t.isBefore(start) && t.isBefore(end)
         }
+        // Only London and New York are execution sessions. Asia/Sydney remain observation-only.
         return when {
             active("America/New_York",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.NEW_YORK
             active("Europe/London",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.LONDON
-            active("Asia/Tokyo",LocalTime.of(9,0),LocalTime.of(17,0))->TradingSession.ASIA
             else->null
         }
     }
     fun allowedFamily(session:TradingSession?,family:String)=when(session) {
         TradingSession.NEW_YORK -> family in setOf("trend","momentum")
         TradingSession.LONDON -> family in setOf("trend","meanrev")
-        TradingSession.ASIA -> family=="meanrev"
+        TradingSession.ASIA -> false
         null -> false
     }
     /** Structural proxies only. No CVD, tape, spread or slippage is fabricated from OHLCV. */
@@ -72,6 +72,7 @@ object SessionRuntime {
     fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean,direction:String?=null):SessionGate {
         val reasons=mutableListOf<String>()
         if(session==null) reasons+="outside_configured_trading_sessions"
+        if(session==TradingSession.ASIA) reasons+="asia_session_observation_only"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
         if(e?.economicEventFeedAvailable!=true) reasons+="economic_event_feed_unavailable"
