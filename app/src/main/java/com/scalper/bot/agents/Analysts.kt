@@ -25,7 +25,13 @@ data class MarketContext(
     val utcDayOfWeek: Int,          // 1=Mon .. 7=Sun
     val economicEventBlocked: Boolean = false,
     val oracleMarketStatus: String = "unavailable",
-    val correlatedMarkets: Map<String, Double> = emptyMap()
+    val correlatedMarkets: Map<String, Double> = emptyMap(),
+    val instrumentSymbol: String = "",
+    val cryptoCatalysts: List<String> = emptyList(),
+    val economicEventSummaries: List<String> = emptyList(),
+    val financialHeadlines: List<String> = emptyList(),
+    val cryptoEventStatus: String = "unknown",
+    val financialNewsStatus: String = "unknown"
 )
 
 /** Everything an analyst may look at. Deliberately contains NO other analyst's output. */
