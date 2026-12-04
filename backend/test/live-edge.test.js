@@ -4,7 +4,7 @@ import { onRequestPost as trailing } from '../functions/api/positions/trailing-s
 import { closeBitgetPart, validatePartialClose } from '../functions/api/positions/partial-close.js';
 import { tryMakerEntry, makerWaitMs } from '../functions/_lib/maker.js';
 import { placeBitgetLiveOrder } from '../functions/api/orders.js';
-import { guardStop, validateSignal, onRequestPost as deptRun } from '../functions/api/strategy/dept-run.js';
+import { guardStop, runGuard, validateSignal, onRequestPost as deptRun } from '../functions/api/strategy/dept-run.js';
 
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const env = { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
@@ -59,6 +59,41 @@ test('TPSL guardian arms after profit, trails the favorable price and never loos
   assert.ok(shortFirst < 99.88 && shortFirst > 99);
   const shortHigherProfit = guardStop({ ...short, markPrice: 98, stopLoss: shortFirst }, 0.4, 0.25);
   assert.ok(shortHigherProfit < shortFirst && shortHigherProfit > 98);
+});
+
+test('server guardian submits only a profit-locking TPSL in live mode', async () => {
+  const calls = [];
+  const fake = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url.includes('/position/all-position')) return reply({
+      code: '00000',
+      data: [{ symbol: 'BTCUSDT', holdSide: 'long', total: '1', openPriceAvg: '100', markPrice: '101', stopLoss: '' }],
+    });
+    if (url.includes('/market/contracts')) return reply({ code: '00000', data: [{ pricePlace: '2' }] });
+    return reply({ code: '00000', data: { orderId: 'tpsl-1' } });
+  };
+  const liveEnv = {
+    ...env, DEPT_GUARD_ENABLED: 'true', DEPT_GUARD_ARM_PCT: '0.4',
+    DEPT_GUARD_TRAIL_PCT: '0.25', TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true',
+  };
+  const result = await runGuard(liveEnv, fake);
+  assert.equal(result.enabled, true);
+  assert.equal(result.moved.length, 1);
+  assert.equal(result.moved[0].stop, '100.75');
+  const body = JSON.parse(calls[2].init.body);
+  assert.equal(body.planType, 'pos_loss');
+  assert.equal(body.holdSide, 'long');
+  assert.equal(body.triggerPrice, '100.75');
+  assert.equal(body.triggerType, 'mark_price');
+});
+
+test('server TPSL guardian never touches positions outside live mode', async () => {
+  let calls = 0;
+  const result = await runGuard({
+    ...env, DEPT_GUARD_ENABLED: 'true', TRADING_MODE: 'paper', LIVE_TRADING_ENABLED: 'true',
+  }, async () => { calls++; throw new Error('must not call exchange'); });
+  assert.deepEqual(result, { enabled: false, moved: [] });
+  assert.equal(calls, 0);
 });
 
 test('runner endpoint rejects strangers and stale signals', async () => {
