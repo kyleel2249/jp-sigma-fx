@@ -180,8 +180,14 @@ test("combined intelligence is cached across rapid scans without freezing event-
  globalThis.fetch=async url=>{
    calls++;
    const u=new URL(String(url));
-   if(u.hostname==="api.tradingeconomics.com")
-     return new Response(JSON.stringify([{CalendarId:1,Event:"CPI",Country:"United States",Currency:"USD",Importance:3,Date:new Date(now.getTime()+10*60000).toISOString()}]),{status:200,headers:{"content-type":"application/json"}});
+   if(u.hostname==="nfs.faireconomy.media")
+     return new Response(JSON.stringify([{title:"CPI",country:"USD",impact:"High",date:new Date(now.getTime()+10*60000).toISOString()}]),{status:200,headers:{"content-type":"application/json"}});
+   if(u.hostname==="finnhub.io")
+     return new Response(JSON.stringify({economicCalendar:[]}),{status:200,headers:{"content-type":"application/json"}});
+   if(u.hostname==="api.coinmarketcal.com")
+     return new Response(JSON.stringify({data:[],meta:{cursor:null}}),{status:200,headers:{"content-type":"application/json"}});
+   if(u.hostname==="www.financialjuice.com")
+     return new Response("<rss><channel></channel></rss>",{status:200,headers:{"content-type":"application/rss+xml"}});
    if(u.hostname==="api.twelvedata.com") {
      const symbol=u.searchParams.get("symbol"),base=symbol==="XAU/USD"?2000:1;
      return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i)}))}),{status:200,headers:{"content-type":"application/json"}});
@@ -189,7 +195,7 @@ test("combined intelligence is cached across rapid scans without freezing event-
    throw new Error("unexpected_provider");
  };
  try {
-   const env={TRADING_ECONOMICS_API_KEY:"cache-test-te-unique",TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD",EVENT_BLOCK_MINUTES:"30"};
+   const env={FINNHUB_API_KEY:"cache-test-fh-unique",COINMARKETCAL_API_KEY:"cache-test-cmc-unique",TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD",EVENT_BLOCK_MINUTES:"30"};
    const first=await marketIntelligence(env,now);
    const initialCalls=calls;
    const second=await marketIntelligence(env,new Date(now.getTime()+60000));
