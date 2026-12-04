@@ -39,6 +39,11 @@ test('live readiness never passes without explicit allowlist or live flags', asy
   }, async () => new Response(JSON.stringify({ code: '00000', data: [] }), { status: 200 }));
   assert.equal(noAllowlist.liveExecutionReady, false);
 
+  const wildcard = await liveReadiness({
+    ...validEnv, LIVE_TRADING_UIDS: '*',
+  }, async () => new Response(JSON.stringify({ code: '00000', data: [] }), { status: 200 }));
+  assert.equal(wildcard.liveExecutionReady, false);
+
   const paper = await liveReadiness({
     ...validEnv, TRADING_MODE: 'paper',
   }, async () => { throw new Error('paper mode must not make exchange calls'); });
