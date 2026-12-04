@@ -27,7 +27,7 @@ jobs:
           node-version: 24
       - name: Install backend dependencies
         working-directory: backend
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Backend unit tests
         working-directory: backend
         run: npm test
@@ -461,14 +461,24 @@ jobs:
         working-directory: backend
         run: npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
 
-      - name: Compare Bitget read-only connectivity from GitHub runner egress
+      - name: Verify Bitget read-only authentication from GitHub runner egress
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         shell: bash
         run: |
+          set -euo pipefail
           node --input-type=module <<'NODE'
           import { bitgetHeaders } from './functions/_lib/sign.js';
+          const credentials = ['BITGET_API_KEY', 'BITGET_SECRET_KEY', 'BITGET_API_PASSPHRASE'];
+          const missing = credentials.filter((name) => !String(process.env[name] || '').trim());
+          if (missing.length) {
+            console.error('Bitget live deployment blocked: missing required GitHub Actions secrets: ' + missing.join(', '));
+            process.exit(2);
+          }
           const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+          let authenticatedHost = null;
+          let rejectedCredentials = false;
+          let edgeBlocked = false;
           for (const base of ['https://api.bitget.com', 'https://capi.bitget.com']) {
             try {
               const headers = await bitgetHeaders({
@@ -478,19 +488,34 @@ jobs:
                 method: 'GET',
                 requestPath,
               });
-              const response = await fetch(base + requestPath, { headers });
+              const response = await fetch(base + requestPath, {
+                headers,
+                signal: AbortSignal.timeout(12000),
+              });
               const raw = await response.text();
               let payload = null;
               try { payload = JSON.parse(raw); } catch {}
               const ok = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
+              const code = String(payload?.code || 'none');
               const message = String(payload?.msg || payload?.message || raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 140);
-              console.log('Bitget read-only preflight host=' + new URL(base).hostname +
-                ' http=' + response.status + ' code=' + String(payload?.code || 'none') +
-                ' authenticated=' + ok + ' message=' + message);
+              console.log('Bitget auth preflight host=' + new URL(base).hostname +
+                ' http=' + response.status + ' code=' + code + ' authenticated=' + ok +
+                ' message=' + message);
+              if (ok) authenticatedHost = new URL(base).hostname;
+              if (code === '40012' || code === '40006' || code === '40009') rejectedCredentials = true;
+              if (response.status === 403 && String(payload?.cloudflare || '').toLowerCase() === 'block') edgeBlocked = true;
             } catch (error) {
-              console.log('Bitget read-only preflight host=' + new URL(base).hostname +
+              console.log('Bitget auth preflight host=' + new URL(base).hostname +
                 ' failed=' + String(error?.name || 'network_error'));
             }
+          }
+          if (authenticatedHost) {
+            console.log('Bitget authenticated read-only connectivity verified through ' + authenticatedHost);
+          } else {
+            if (rejectedCredentials) console.error('Bitget rejected the configured API key/passphrase/signature. Recreate or correct the key and update the three GitHub Actions secrets; do not paste credentials into logs or chat.');
+            if (edgeBlocked) console.error('Bitget edge returned HTTP 403 Cloudflare block. The production egress route must be accepted by Bitget before live deployment.');
+            console.error('Live deployment stopped before publishing an unready runtime. No trading flags or user allowlists were changed.');
+            process.exit(1);
           }
           NODE
 
