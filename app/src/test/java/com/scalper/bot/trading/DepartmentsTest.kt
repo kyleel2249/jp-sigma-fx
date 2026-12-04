@@ -5,6 +5,7 @@ import com.scalper.bot.desk.intel.DepthReading
 import com.scalper.bot.engine.ActiveScalpPosition
 import com.scalper.bot.strategy.Series
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -40,9 +41,10 @@ class DepartmentsTest {
 
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
-        assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "DOGE"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
+        assertEquals(listOf("BTC", "SOL", "XRP"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
         assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "BNB", "LINK", "SUI", "XAUT", "SOPH"), TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
-        assertEquals(10, TradingDept.allPairs.size)
+        assertEquals(9, TradingDept.allPairs.size)
+        assertFalse("ETHUSDT" in TradingDept.SCALPING.pairs || "DOGEUSDT" in TradingDept.SCALPING.pairs)
     }
 
     @Test
@@ -50,7 +52,7 @@ class DepartmentsTest {
         val c = DepartmentConfig(PairUniverse.FULL_SCANNER, false, true, 2, 4, 7, true)
         assertEquals(c, DepartmentConfig.decode(c.encode()))
         assertEquals(DepartmentConfig(), DepartmentConfig.decode("nonsense"))
-        assertEquals(5, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
+        assertEquals(3, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
     }
 
     @Test

@@ -28,7 +28,7 @@ The MT5-related feature branches are divergent and are not integrated into the c
 
 | Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
-| Scalping | BTC, ETH, SOL, XRP, DOGE | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
+| Scalping | BTC, SOL, XRP | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
 | Day trading | BTC, ETH, SOL, XRP, BNB, LINK, SUI, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, Asia session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.

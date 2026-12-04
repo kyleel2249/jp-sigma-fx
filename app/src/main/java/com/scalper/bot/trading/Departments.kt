@@ -13,7 +13,7 @@ enum class TradingDept(
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT")
+        listOf("BTCUSDT", "SOLUSDT", "XRPUSDT")
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
@@ -33,7 +33,7 @@ data class DepartmentConfig(
     val universe: PairUniverse = PairUniverse.DEPARTMENTS,
     val scalpingEnabled: Boolean = true,
     val dayEnabled: Boolean = true,
-    val maxScalping: Int = 5,
+    val maxScalping: Int = 3,
     val maxDay: Int = 9,
     /** Open-position ceiling for the full-universe scanner and manual Demo orders. */
     val maxScanner: Int = 5,
