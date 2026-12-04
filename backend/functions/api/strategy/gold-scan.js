@@ -86,7 +86,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   }
   const tickerResponse = await fetch(`${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
   const tickerData = await tickerResponse.json().catch(() => null);
-  const price = Number(tickerData?.data?.lastPr);
+  const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
   if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
     await updateExecution(db, signalKey, 'rejected', { error: 'bitget_ticker_unavailable' });
     return { status: 'rejected', reason: 'bitget_ticker_unavailable' };

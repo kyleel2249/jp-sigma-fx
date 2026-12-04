@@ -17,6 +17,7 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
+import com.scalper.bot.data.BitgetStream
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.InstrumentRepository
@@ -244,6 +245,7 @@ object AutoTradeController {
         isRunning = false
         job?.cancel()
         job = null
+        BitgetStream.stop()
         persist()
         appContext?.let { AutoTradeService.stop(it) }
     }
@@ -328,6 +330,8 @@ object AutoTradeController {
     /** Stops from inside the loop. Does not cancel the running coroutine, so an in-flight step finishes cleanly. */
     private fun halt(message: String) {
         log(message)
+        TelegramBridge.alert(message)
+        BitgetStream.stop()
         generation++
         isRunning = false
         persist()
@@ -349,6 +353,7 @@ object AutoTradeController {
             study(status, cfg)
         }
         if (!entriesAllowed()) return
+        DeptRecords.refreshCalendar()
         val blackout = DeptRecords.blackout(now)
         if (blackout != lastBlackout) {
             lastBlackout = blackout
@@ -358,7 +363,12 @@ object AutoTradeController {
         scanGold(cfg, mode)
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
-        if (deptStrategies) scanDepartments(cfg, mode, departments)
+        if (deptStrategies) {
+            BitgetStream.ensure(departments.activePairs())
+            scanDepartments(cfg, mode, departments)
+        } else {
+            BitgetStream.stop()
+        }
         // Live keeps the full agent and veto pipeline running beside the departments, so Live trading never waits on promotion.
         if (mode == TradingModeStore.LIVE || (!deptStrategies && PositionRules.refusal(openPositions, "", null, departments) == null)) {
             scanAndEnter(cfg, mode)
@@ -1223,11 +1233,11 @@ object AutoTradeController {
             if (System.currentTimeMillis() - klines.last().t > 2 * barMs) {
                 Evaluated(symbol, DeptDecision(null, "candles are stale"))
             } else if (dept == TradingDept.SCALPING) {
-                val book = MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
+                val book = BitgetStream.book(symbol) ?: MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
                 val reading = book?.let { depth.getOrPut(symbol) { DepthTracker() }.update(it) }
                 val tape = tapes.getOrPut(symbol) { TradeTape() }
                 val now = System.currentTimeMillis()
-                tape.add(MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), now)
+                tape.add(BitgetStream.trades(symbol, now).ifEmpty { MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL) }, now)
                 val flow = tape.reading(now)
                 Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused) })
             } else {
@@ -1272,7 +1282,10 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         if (!isRunning || TradingModeStore.current() != mode || !usesDepartmentStrategies(departments, mode) || !departments.enabled(dept)) return
         val side = signal.side
-        val crowded = FundingFilter.refusal(side, ticker.fundingRate)
+        val seenAt = System.currentTimeMillis()
+        val crowded = FundingFilter.refusal(side, BitgetStream.ticker(symbol, seenAt)?.fundingRate ?: ticker.fundingRate)
+            ?: MarketPressure.refusal(side, if (dept == TradingDept.SCALPING) tapes[symbol]?.reading(seenAt) else null,
+                BitgetStream.liquidations.totals(symbol, seenAt), BitgetStream.openInterest.change(symbol, seenAt))
         if (crowded != null) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
             log("[DEPT BLOCK] $symbol ${dept.label}: $crowded.")
@@ -1457,6 +1470,7 @@ object AutoTradeController {
         // Pure Test results already include fees.
         val fees = if (m.strategyId.orEmpty().startsWith(PureStrategy.ID_PREFIX)) 0.0 else 2 * DeptBacktester.FEE_PCT_PER_SIDE
         val now = System.currentTimeMillis()
+        TelegramBridge.alert("DEMO CLOSE: ${m.position.symbol} ${m.position.side} ${String.format(Locale.US, "%+.4f", totalUsd)} USDT")
         DeptRecords.add(DeptTrade(now, dept, m.position.symbol, false, totalUsd / notional * 100.0 - fees, tags,
             DeptBacktester.sessionLabel(m.openedAtMs.takeIf { it > 0L } ?: now)))
     }

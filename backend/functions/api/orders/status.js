@@ -1,6 +1,7 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../../_lib/http.js';
 import { requireUser } from '../../_lib/auth.js';
 import { bitgetHeaders, bybitHeaders } from '../../_lib/sign.js';
+import { makerWaitMs, MARKET_SUFFIX } from '../../_lib/maker.js';
 import { isValidSymbol } from '../../_lib/exchanges.js';
 import { resolveBitgetBaseUrl, resolveBybitBaseUrl } from '../orders.js';
 
@@ -45,16 +46,28 @@ export async function onRequestGet({ request, env }) {
     if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return error(503, 'bitget_credentials_not_configured');
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return error(503, endpoint.error);
-    const requestPath = `/api/v2/mix/order/detail?symbol=${symbol}&productType=USDT-FUTURES&clientOid=${clientOrderId}`;
-    const headers = await bitgetHeaders({
-      apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
-    });
-    const res = await fetch(`${endpoint.base}${requestPath}`, { headers });
-    const data = await res.json().catch(() => null);
-    if (data && data.code === '00000' && data.data && data.data.orderId) {
-      return json({ ok: true, found: true, status: String(data.data.state || ''), exchangeOrderId: data.data.orderId, avgPrice: Number(data.data.priceAvg) || null }, 200, cors);
+    const lookup = async (id) => {
+      const requestPath = `/api/v2/mix/order/detail?symbol=${symbol}&productType=USDT-FUTURES&clientOid=${id}`;
+      const headers = await bitgetHeaders({
+        apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
+      });
+      const res = await fetch(`${endpoint.base}${requestPath}`, { headers });
+      const data = await res.json().catch(() => null);
+      if (data && data.code === '00000' && data.data && data.data.orderId) {
+        const state = String(data.data.state || '');
+        const partly = state.startsWith('cancel') && Number(data.data.baseVolume) > 0;
+        return { found: true, status: partly ? 'partially_filled' : state, exchangeOrderId: data.data.orderId, avgPrice: Number(data.data.priceAvg) || null };
+      }
+      if (data && /not\s*exist|not\s*found/i.test(String(data.msg || ''))) return { found: false };
+      return null;
+    };
+    let result = await lookup(clientOrderId);
+    // A post-only entry that fell back to market lives under the suffixed id.
+    if (result && makerWaitMs(env) > 0 && clientOrderId.length < 50 && (!result.found || result.status.startsWith('cancel'))) {
+      const fallback = await lookup(`${clientOrderId}${MARKET_SUFFIX}`);
+      result = !fallback ? null : fallback.found ? fallback : result;
     }
-    if (data && /not\s*exist|not\s*found/i.test(String(data.msg || ''))) return json({ ok: true, found: false }, 200, cors);
+    if (result) return json({ ok: true, ...result }, 200, cors);
     return error(502, 'bitget_order_lookup_failed');
   } catch (e) {
     log('order_status_failed', { uid: auth.uid, exchange, message: String(e.message || e) });

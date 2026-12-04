@@ -136,4 +136,12 @@ object DeptTradeCodec {
     }
 }
 
+data class HeatCell(val trades: Int, val averagePct: Double)
+
+/** Average net result for each pair in each session. */
+object Heatmap {
+    fun cells(trades: List<DeptTrade>): Map<Pair<String, String>, HeatCell> =
+        trades.groupBy { it.symbol to it.session }.mapValues { (_, list) -> HeatCell(list.size, list.sumOf { it.netPct } / list.size) }
+}
+
 internal object PureStrategyIds { const val PREFIX = "PURE:" }

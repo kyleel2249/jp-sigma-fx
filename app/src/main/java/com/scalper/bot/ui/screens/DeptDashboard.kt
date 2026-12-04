@@ -1,5 +1,13 @@
 package com.scalper.bot.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.scalper.bot.data.BitgetStream
+import com.scalper.bot.trading.DeptTrade
+import com.scalper.bot.trading.Heatmap
+import com.scalper.bot.trading.RemoteCommands
+import com.scalper.bot.trading.TelegramBridge
+import com.scalper.bot.trading.TradingSettings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +78,33 @@ private fun EquityCurve(values: List<Double>) {
     }
 }
 
+/** Pair rows by session columns; the sign and number carry the meaning, colour only reinforces it. */
+@Composable
+private fun HeatGrid(trades: List<DeptTrade>) {
+    val cells = Heatmap.cells(trades)
+    if (cells.isEmpty()) {
+        Text("No closed department trades yet.", color = TextSecondary, fontSize = 10.sp)
+        return
+    }
+    val sessions = cells.keys.map { it.second }.distinct().sorted()
+    Row(Modifier.fillMaxWidth()) {
+        Text("", modifier = Modifier.weight(1f))
+        sessions.forEach { Text(it, color = TextSecondary, fontSize = 9.sp, maxLines = 1, modifier = Modifier.weight(1f)) }
+    }
+    cells.keys.map { it.first }.distinct().sorted().forEach { symbol ->
+        Row(Modifier.fillMaxWidth()) {
+            Text(symbol.removeSuffix("USDT"), color = TextPrimary, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            sessions.forEach { session ->
+                val cell = cells[symbol to session]
+                val shade = if (cell == null) Color.Transparent
+                    else (if (cell.averagePct >= 0) BullCyan else BearRed).copy(alpha = (0.12f + kotlin.math.abs(cell.averagePct).toFloat() * 0.6f).coerceAtMost(0.5f))
+                Text(if (cell == null) "–" else String.format(Locale.US, "%+.2f (%d)", cell.averagePct, cell.trades),
+                    color = TextPrimary, fontSize = 9.sp, modifier = Modifier.weight(1f).background(shade).padding(2.dp))
+            }
+        }
+    }
+}
+
 /** Results, promotion status, signal inputs, sessions, open risk, backtests and news pauses. */
 @Composable
 fun DeptDashboard() {
@@ -77,7 +112,7 @@ fun DeptDashboard() {
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("DEPARTMENT DASHBOARD", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Action(if (open) "Hide" else "Show results, backtests and news pause") { open = !open }
+            Action(if (open) "Hide" else "Show results, live execution, alerts and backtests") { open = !open }
             if (!open) return@Column
             val trades = DeptRecords.trades
             val positions = AutoTradeController.openPositions
@@ -110,6 +145,29 @@ fun DeptDashboard() {
                 }
             }
 
+            Heading("PAIR BY SESSION (average net %)")
+            HeatGrid(trades)
+
+            Heading("LIVE EXECUTION")
+            Text(BitgetStream.status(), color = TextSecondary, fontSize = 10.sp)
+            var maker by remember { mutableStateOf(TradingSettings.makerFirst) }
+            var partials by remember { mutableStateOf(TradingSettings.livePartials) }
+            Action(if (maker) "Maker-first entries: ON (direct route)" else "Maker-first entries: OFF") { maker = !maker; TradingSettings.makerFirst = maker }
+            Action(if (partials) "Live partial exit at 1R: ON" else "Live partial exit at 1R: OFF") { partials = !partials; TradingSettings.livePartials = partials }
+
+            Heading("TELEGRAM ALERTS AND REMOTE STOP")
+            var botToken by remember { mutableStateOf("") }
+            var chat by remember { mutableStateOf("") }
+            Text(TelegramBridge.status, color = TextSecondary, fontSize = 10.sp)
+            OutlinedTextField(value = botToken, onValueChange = { botToken = it }, label = { Text("Bot token") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = chat, onValueChange = { chat = it }, label = { Text("Chat id") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Save and test") { TelegramBridge.configure(botToken, chat); botToken = "" }
+                Action("Remove") { TelegramBridge.clear() }
+            }
+            Text(RemoteCommands.HELP, color = TextSecondary, fontSize = 9.sp)
+
             Heading("BACKTEST")
             Action("Run backtest on department pairs") { DeptRecords.runBacktests() }
             if (DeptRecords.backtestStatus.isNotEmpty()) Text(DeptRecords.backtestStatus, color = TextSecondary, fontSize = 10.sp)
@@ -120,6 +178,14 @@ fun DeptDashboard() {
             Text("Up to 1000 candles per pair. Scalping replays have no order book or tape history. Backtests do not promote pairs.", color = TextSecondary, fontSize = 9.sp)
 
             Heading("NEWS PAUSE")
+            Action(if (DeptRecords.calendarEnabled) "Economic calendar: ON" else "Economic calendar: OFF") { DeptRecords.setCalendar(!DeptRecords.calendarEnabled) }
+            if (DeptRecords.calendarEnabled) {
+                Text(DeptRecords.calendarStatus, color = TextSecondary, fontSize = 10.sp)
+                Action("Reload calendar") { DeptRecords.refreshCalendar(force = true) }
+                DeptRecords.upcoming(System.currentTimeMillis()).take(4).forEach {
+                    Text("${java.time.Instant.ofEpochMilli(it.atMs)} ${it.label}", color = TextSecondary, fontSize = 10.sp)
+                }
+            }
             val blackout = DeptRecords.blackout(System.currentTimeMillis())
             Text(blackout ?: "No blackout active", color = if (blackout != null) BearRed else TextSecondary, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

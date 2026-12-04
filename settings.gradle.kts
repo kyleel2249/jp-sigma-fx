@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "jp-bots"
-include(":app")
+include(":app", ":runner")

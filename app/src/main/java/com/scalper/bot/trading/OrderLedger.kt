@@ -36,7 +36,9 @@ data class LedgerEntry(
     val trailingBreakEvenLocked: Boolean = false,
     val entrySession: String? = null,
     val strategyVersion: String? = null,
-    val holdoutFingerprint: String? = null
+    val holdoutFingerprint: String? = null,
+    /** Null, "pending" (outcome unknown, never re-sent), "stop" (half closed, stop still to move), "done" or "failed". */
+    val partialState: String? = null
 ) {
     /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
@@ -177,7 +179,7 @@ object OrderLedger {
         .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
         .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
-        .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", e.holdoutFingerprint ?: JSONObject.NULL)
+        .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", e.holdoutFingerprint ?: JSONObject.NULL).put("partial", e.partialState ?: JSONObject.NULL)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
@@ -193,7 +195,8 @@ object OrderLedger {
             o.optBoolean("trailActive"), o.optBoolean("trailBe"),
             if (o.isNull("entrySession")) null else o.optString("entrySession"),
             if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
-            if (o.isNull("holdoutFingerprint")) null else o.optString("holdoutFingerprint")
+            if (o.isNull("holdoutFingerprint")) null else o.optString("holdoutFingerprint"),
+            if (o.isNull("partial")) null else o.optString("partial").takeIf { it.isNotEmpty() }
         )
     } catch (_: Exception) { null }
 }
