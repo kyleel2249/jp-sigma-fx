@@ -48,7 +48,7 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
       (client_order_id,uid,source,agent_id,strategy_id,symbol,exchange,side,status,quantity,notional_usd,leverage,
        reference_price,entry_price,stop_loss,take_profit,mark_price,entry_fee_usd,slippage_usd,metadata_json,created_at,updated_at)
       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'open',?9,?10,?11,?12,?13,?14,?15,?13,?16,?17,?18,?19,?19)`)
-      .bind(order.clientOrderId,uid,options.source || 'app',options.agentId || null,order.strategyId || null,
+      .bind(order.clientOrderId,uid,options.source || 'app',options.agentId || null,options.strategyId || order.strategyId || null,
         order.symbol,order.exchange,side,quantity,notional,order.leverage,referencePrice,entryPrice,stopLoss,takeProfit,
         entryFee,slippageUsd,jsonSafe(metadata),now).run();
     if (Number(inserted?.meta?.changes || 0) !== 1) {
