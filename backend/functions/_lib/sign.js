@@ -18,6 +18,11 @@ export async function bybitHeaders({ apiKey, apiSecret, body, timestamp = Date.n
 
 /** Bitget classic REST v2 signature: Base64(HMAC_SHA256(timestamp+method+path+body)). */
 export async function bitgetHeaders({ apiKey, apiSecret, passphrase, method = 'POST', requestPath, body = '', timestamp = Date.now() }) {
+  // GitHub/Cloudflare secret stores may preserve accidental outer whitespace from copy/paste.
+  // Trim only the credential boundaries; never alter the signing payload or interior passphrase characters.
+  apiKey = String(apiKey || '').trim();
+  apiSecret = String(apiSecret || '').trim();
+  passphrase = String(passphrase || '').trim();
   const message = `${timestamp}${method.toUpperCase()}${requestPath}${body}`;
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(apiSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
