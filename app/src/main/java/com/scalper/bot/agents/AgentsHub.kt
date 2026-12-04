@@ -82,14 +82,14 @@ class AgentsHub(
         val t = all.firstOrNull { it.symbol == symbol }
         val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
         var blocked = false
-        var eventStatus = "unknown"
+        var eventStatus = "unavailable"
         val correlated = linkedMapOf<String,Double>()
         if (BackendConfig.isConfigured) try {
             val response = ApiClient.get("/api/intelligence", AuthRepository.idToken())
             if (response.code == 200) {
                 val root = JSONObject(response.body)
                 blocked = root.optBoolean("highImpactEventBlocked", false)
-                eventStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
+                eventStatus = root.optJSONObject("oracleMarketContext")?.optString("status", "unavailable") ?: "unavailable"
                 val rows = root.optJSONObject("correlatedMarkets")?.optJSONArray("instruments")
                 if (rows != null) for (i in 0 until rows.length()) {
                     val item = rows.optJSONObject(i) ?: continue
@@ -102,6 +102,15 @@ class AgentsHub(
                     if (key.isNotBlank() && fresh && change.isFinite()) correlated["${key}_CHANGE_PCT"] = change
                     val correlation = item.optDouble("correlationToGold", Double.NaN)
                     if (key.isNotBlank() && fresh && correlation.isFinite()) correlated["${key}_CORR_XAU"] = correlation
+                    val btcCorrelation = item.optDouble("correlationToBtc", Double.NaN)
+                    if (key.isNotBlank() && fresh && btcCorrelation.isFinite()) correlated["${key}_CORR_BTC"] = btcCorrelation
+                }
+                val oracle = root.optJSONObject("oracleMarketContext")
+                if (oracle != null) {
+                    val riskBreadth = oracle.optDouble("riskAssetBreadthUp", Double.NaN)
+                    if (riskBreadth.isFinite()) correlated["RISK_ASSET_BREADTH_UP"] = riskBreadth
+                    val riskChange = oracle.optDouble("riskAssetAverageChangePct", Double.NaN)
+                    if (riskChange.isFinite()) correlated["RISK_ASSET_AVERAGE_CHANGE_PCT"] = riskChange
                 }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
@@ -121,6 +130,11 @@ class AgentsHub(
         interval: String = "5m",
         allowSimulated: Boolean = false
     ): CycleReport? {
+        if (!SessionRuntime.allowedSymbol(leadAgent, symbol)) {
+            status = "Day Trader universe excludes $symbol; allowed: BTC, SOL, SOPH, XRP, XAUT."
+            AgentActivityBus.cycleSkipped(symbol, status)
+            return null
+        }
         running = true
         status = "Running cycle for $symbol..."
         try {
@@ -162,7 +176,7 @@ class AgentsHub(
             val sessionEvidence = structural.copy(
                 cvdConfirmed = cvdConfirmed, tapeAggressionConfirmed = tapeConfirmed,
                 spreadBps = bookFlow.spreadBps, expectedSlippageBps = slippageEstimate,
-                economicEventFeedAvailable = market.economicEventStatus == "ok",
+                marketIntelligenceAvailable = market.oracleMarketStatus == "ok",
                 bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
                 fvgLower = fvgGap?.lower, fvgUpper = fvgGap?.upper
             )
