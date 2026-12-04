@@ -332,7 +332,7 @@ jobs:
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
             LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
             BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
-            BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://capi.bitget.com',
+            BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
             BYBIT_PUBLIC_BASE_URL: process.env.BYBIT_PUBLIC_BASE_URL || '',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '50',
@@ -469,25 +469,28 @@ jobs:
           node --input-type=module <<'NODE'
           import { bitgetHeaders } from './functions/_lib/sign.js';
           const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
-          try {
-            const headers = await bitgetHeaders({
-              apiKey: process.env.BITGET_API_KEY,
-              apiSecret: process.env.BITGET_SECRET_KEY,
-              passphrase: process.env.BITGET_API_PASSPHRASE,
-              method: 'GET',
-              requestPath,
-            });
-            const response = await fetch('https://api.bitget.com' + requestPath, { headers });
-            const raw = await response.text();
-            let payload = null;
-            try { payload = JSON.parse(raw); } catch {}
-            const ok = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
-            const message = String(payload?.msg || payload?.message || raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 140);
-            console.log('Bitget GitHub-runner preflight: http=' + response.status +
-              ' code=' + String(payload?.code || 'none') + ' authenticated=' + ok + ' message=' + message);
-            if (!ok) console.log('::warning::Bitget read-only preflight did not pass from GitHub runner egress; compare this with the Cloudflare runtime health result.');
-          } catch (error) {
-            console.log('::warning::Bitget GitHub-runner preflight failed: ' + String(error?.name || 'network_error'));
+          for (const base of ['https://api.bitget.com', 'https://capi.bitget.com']) {
+            try {
+              const headers = await bitgetHeaders({
+                apiKey: process.env.BITGET_API_KEY,
+                apiSecret: process.env.BITGET_SECRET_KEY,
+                passphrase: process.env.BITGET_API_PASSPHRASE,
+                method: 'GET',
+                requestPath,
+              });
+              const response = await fetch(base + requestPath, { headers });
+              const raw = await response.text();
+              let payload = null;
+              try { payload = JSON.parse(raw); } catch {}
+              const ok = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
+              const message = String(payload?.msg || payload?.message || raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 140);
+              console.log('Bitget read-only preflight host=' + new URL(base).hostname +
+                ' http=' + response.status + ' code=' + String(payload?.code || 'none') +
+                ' authenticated=' + ok + ' message=' + message);
+            } catch (error) {
+              console.log('Bitget read-only preflight host=' + new URL(base).hostname +
+                ' failed=' + String(error?.name || 'network_error'));
+            }
           }
           NODE
 
