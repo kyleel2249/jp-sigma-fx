@@ -120,3 +120,54 @@ test("server session clock uses exchange-local windows and deterministic priorit
  assert.equal(currentTradingSession(new Date("2026-12-04T14:00:00Z")),"NEW_YORK");
  assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null);
 });
+
+
+test("Trading Economics calendar is preferred and normalized",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async url=>{
+   const u=new URL(String(url));
+   assert.equal(u.hostname,"api.tradingeconomics.com");
+   assert.equal(u.searchParams.get("importance"),"2,3");
+   return new Response(JSON.stringify([{CalendarId:7,Event:"US CPI",Country:"United States",Currency:"USD",Importance:3,Date:"2026-12-04T13:30:00Z",Forecast:"0.3"}]),{status:200,headers:{"content-type":"application/json"}});
+ };
+ try {
+   const result=await economicEvents({TRADING_ECONOMICS_API_KEY:"te-test"},new Date("2026-12-04T12:00:00Z"));
+   assert.equal(result.status,"ok"); assert.equal(result.provider,"trading_economics");
+   assert.equal(result.events[0].importance,3); assert.equal(result.events[0].source,"trading_economics");
+ } finally { globalThis.fetch=original; }
+});
+
+test("Finnhub calendar is used when configured Trading Economics request fails",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async url=>{
+   const host=new URL(String(url)).hostname;
+   if(host==="api.tradingeconomics.com") return new Response("unauthorized",{status:401});
+   return new Response(JSON.stringify({economicCalendar:[{event:"FOMC",country:"US",impact:"high",time:"2026-12-04T19:00:00Z"}]}),{status:200,headers:{"content-type":"application/json"}});
+ };
+ try {
+   const result=await economicEvents({TRADING_ECONOMICS_API_KEY:"bad-key",FINNHUB_API_KEY:"fallback-key"},new Date("2026-12-04T12:00:00Z"));
+   assert.equal(result.status,"ok"); assert.equal(result.provider,"finnhub");
+   assert.equal(result.fallbackFrom,"trading_economics"); assert.equal(result.events[0].importance,3);
+ } finally { globalThis.fetch=original; }
+});
+
+test("Twelve Data daily series provide fresh prices and aligned XAU correlations",async()=>{
+ const original=globalThis.fetch;
+ const dates=Array.from({length:12},(_,i)=>new Date(Date.UTC(2026,10,23+i)).toISOString().slice(0,10));
+ globalThis.fetch=async url=>{
+   const u=new URL(String(url));
+   assert.equal(u.hostname,"api.twelvedata.com"); assert.equal(u.pathname,"/time_series");
+   const symbol=u.searchParams.get("symbol");
+   const base=symbol==="XAU/USD"?2000:1.0;
+   const values=dates.slice().reverse().map((date,index)=>({datetime:date,close:String(base+index*(symbol==="XAU/USD"?2:0.01))}));
+   return new Response(JSON.stringify({meta:{symbol},values}),{status:200,headers:{"content-type":"application/json"}});
+ };
+ try {
+   const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD"});
+   const gold=result.instruments.find(x=>x.symbol==="XAU/USD");
+   const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
+   assert.equal(gold.status,"ok"); assert.equal(eur.status,"ok");
+   assert.equal(eur.correlationObservations,11); assert.ok(eur.correlationToGold>0.99);
+   assert.equal(result.configuredProviders.twelveData,true);
+ } finally { globalThis.fetch=original; }
+});
