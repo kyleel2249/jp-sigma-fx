@@ -22,6 +22,8 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
   const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
   let bitgetApiAuthenticated = false;
+  let bitgetApiErrorCode = 'not_checked';
+  let bitgetApiHttpStatus = null;
   if (liveMode && exchangeCredentialsConfigured) {
     try {
       const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
@@ -35,8 +37,11 @@ export async function liveReadiness(env, fetchImpl = fetch) {
       const response = await fetchImpl(`https://api.bitget.com${requestPath}`, { headers });
       const payload = await response.json().catch(() => null);
       bitgetApiAuthenticated = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
-    } catch {
+      bitgetApiHttpStatus = response.status;
+      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(payload?.code || (response.ok ? 'unexpected_response' : 'http_error'));
+    } catch (error) {
       bitgetApiAuthenticated = false;
+      bitgetApiErrorCode = error?.name === 'AbortError' ? 'request_timeout' : 'network_or_signing_error';
     }
   }
   return {
