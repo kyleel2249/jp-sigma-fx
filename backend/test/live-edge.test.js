@@ -45,10 +45,20 @@ test('maker entry falls back only when the post-only order is provably gone', as
   assert.equal(makerWaitMs({}), 0);
 });
 
-test('guard only arms after a profitable move', () => {
+test('TPSL guardian arms after profit, trails the favorable price and never loosens', () => {
   const p = { side: 'LONG', entryPrice: 100, markPrice: 100.2, stopLoss: null };
-  assert.equal(guardStop(p, 0.4), null);
-  assert.ok(guardStop({ ...p, markPrice: 101 }, 0.4) > 100);
+  assert.equal(guardStop(p, 0.4, 0.25), null);
+  const first = guardStop({ ...p, markPrice: 101 }, 0.4, 0.25);
+  assert.ok(first > 100.12 && first < 101);
+  const higher = guardStop({ ...p, markPrice: 102, stopLoss: first }, 0.4, 0.25);
+  assert.ok(higher > first && higher < 102);
+  assert.equal(guardStop({ ...p, markPrice: 101.5, stopLoss: higher }, 0.4, 0.25), null,
+    'a pullback never moves the existing stop down');
+  const short = { side: 'SHORT', entryPrice: 100, markPrice: 99, stopLoss: null };
+  const shortFirst = guardStop(short, 0.4, 0.25);
+  assert.ok(shortFirst < 99.88 && shortFirst > 99);
+  const shortHigherProfit = guardStop({ ...short, markPrice: 98, stopLoss: shortFirst }, 0.4, 0.25);
+  assert.ok(shortHigherProfit < shortFirst && shortHigherProfit > 98);
 });
 
 test('runner endpoint rejects strangers and stale signals', async () => {
