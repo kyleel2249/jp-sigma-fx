@@ -167,7 +167,7 @@ export async function correlatedMarkets(env) {
   const riskSymbols=["BTC/USD","ETH/USD","SOL/USD","XRP/USD"];
   const riskChanges=riskSymbols.map(symbol=>instruments.find(x=>x.symbol===symbol)?.changePercent).filter(Number.isFinite);
   const oracleMarketContext={
-    provider:"twelve_data",status:coreCount>=2?"ok":"degraded",
+    provider:"twelve_data",status:available.size>=2?"ok":"degraded",
     availableSymbols:[...available],coreProxyCount:coreCount,
     riskAssetBreadthUp:riskChanges.length?riskChanges.filter(x=>x>0).length/riskChanges.length:null,
     riskAssetAverageChangePct:riskChanges.length?riskChanges.reduce((a,b)=>a+b,0)/riskChanges.length:null,
@@ -179,8 +179,8 @@ export async function correlatedMarkets(env) {
     note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD and BTC/USD when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
 }
 // Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
-// economic-calendar and multi-symbol quote request. Secrets are used only as an
-// in-memory cache discriminator and are never returned or logged.
+// multi-symbol Twelve Data snapshot. Secrets are used only as an in-memory cache
+// discriminator and are never returned or logged.
 const intelligenceCache = new Map();
 const INTELLIGENCE_CACHE_TTL_MS = 15 * 60_000;
 export async function marketIntelligence(env, now=new Date()) {
