@@ -35,6 +35,9 @@ class AgentsPipelineTest {
         val l = HypothesisLedger(ttlMs = 1000)
         l.record(spec, "BTCUSDT", "RANGING", "GATES", "bad", null, 0)
         assertNotNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 500))
+        l.record(spec, "BTCUSDT", "RANGING", "GATES", "London-only failure", null, 10, "LONDON")
+        assertNotNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 500, "LONDON"))
+        assertNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 500, "NEW_YORK"))
         assertNull(l.isKnownBad(spec, "ETHUSDT", "RANGING", 500))
         assertNull(l.isKnownBad(spec, "BTCUSDT", "VOLATILE", 500))
         assertNull(l.isKnownBad(spec, "BTCUSDT", "RANGING", 2000))
@@ -53,7 +56,9 @@ class AgentsPipelineTest {
         val s = walk(600, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
         fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "Cipher", book, ledger, RiskGuard(today = { weekday }), false,
-            MarketContext(0.0001, 1.0, 0.6, 3), "REAL", nowMs = 5_000L)
+            MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 5_000L,
+            session = TradingSession.LONDON, leadAgent = "day_vega",
+            sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
         fun gateFailures() = ledger.entries().count { it.stage == "GATES" }
         val first = AgentCycle.run(s, ctx())
         val after1 = ledger.entries().size
@@ -132,7 +137,7 @@ class AgentsPipelineTest {
         val forward = Panel.analysts.map { it.assess(i) }
         val backward = Panel.analysts.reversed().map { it.assess(i) }.reversed()
         assertEquals(forward, backward)
-        assertEquals(setOf("Price", "Fundamentals", "Macro", "Skeptic"), forward.map { it.agent }.toSet())
+        assertEquals(setOf("Price", "Fundamentals", "Macro", "Oracle", "Meridian", "Skeptic"), forward.map { it.agent }.toSet())
     }
 
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {

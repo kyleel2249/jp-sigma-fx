@@ -274,7 +274,7 @@ object AgentCycle {
         val reused = c.book.reusable().map { it.spec }.filter { it.id.startsWith(sessionPrefix) }
         var skipped = 0
         val fresh = (generated + reused).distinctBy { it.id }.filter { sp ->
-            val bad = c.book.isDemoted(sp.id) || c.ledger.isKnownBad(sp, c.symbol, regime, c.nowMs) != null
+            val bad = c.book.isDemoted(sp.id) || c.ledger.isKnownBad(sp, c.symbol, regime, c.nowMs, c.session?.name) != null
             if (bad) skipped++
             !bad
         }
@@ -284,7 +284,7 @@ object AgentCycle {
 
         // Gates on design data
         val (passed0, failed0) = evaluate(design, fresh, g, c.cfg)
-        failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs) }
+        failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs, c.session?.name) }
         say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size} failures written to the ledger.")
 
         // Independent Critic records competing explanations before any parameter change.
@@ -303,7 +303,7 @@ object AgentCycle {
                 say(AgentRole.CRITIC, "${ch.parentId}: ${ch.targeted.size} exact losing trades examined; rewrote ${ch.ruleDescription} ${ch.before} -> ${ch.after}, avoiding ${ch.avoidedLosers} of them (PF ${f2(ch.pfBefore)} -> ${f2(ch.pfAfter)}). Passed gates.")
             } else {
                 c.observer?.rewritten(c.symbol, ch, false, "Failed gates: " + (vf.firstOrNull()?.second ?: "unknown"))
-                c.ledger.record(ch.newSpec, c.symbol, regime, "CRITIC", vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs)
+                c.ledger.record(ch.newSpec, c.symbol, regime, "CRITIC", vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs, c.session?.name)
                 say(AgentRole.CRITIC, "${ch.parentId}: rewrite of ${ch.ruleDescription} failed the gates and was written to the ledger.")
             }
         }
@@ -321,7 +321,7 @@ object AgentCycle {
                 c.book.register(p.spec, p.inSample)
                 c.observer?.approved(c.symbol, p.spec, "Survived 2x costs on sealed data.")
             } else {
-                c.ledger.record(p.spec, c.symbol, regime, "BREAKER", v.reasons.joinToString("; "), parents[p.spec.id], c.nowMs)
+                c.ledger.record(p.spec, c.symbol, regime, "BREAKER", v.reasons.joinToString("; "), parents[p.spec.id], c.nowMs, c.session?.name)
             }
         }
         say(AgentRole.BREAKER, "${approved.size}/${ranked.size} survived 2x costs on sealed data and its worst windows" +
@@ -332,7 +332,7 @@ object AgentCycle {
         if (bookChanges.isEmpty()) say(AgentRole.REVIEWER, "No strategy status changes.")
         bookChanges.forEach {
             say(AgentRole.REVIEWER, "${it.id}: ${it.from} -> ${it.to} (${it.reason}).")
-            if (it.to == StrategyStatus.DEMOTED) c.book.get(it.id)?.let { e -> c.ledger.record(e.spec, c.symbol, regime, "DEMOTED", it.reason, null, c.nowMs) }
+            if (it.to == StrategyStatus.DEMOTED) c.book.get(it.id)?.let { e -> c.ledger.record(e.spec, c.symbol, regime, "DEMOTED", it.reason, null, c.nowMs, c.session?.name) }
         }
 
         val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }

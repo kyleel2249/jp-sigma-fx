@@ -32,9 +32,9 @@ class HypothesisLedger(
     private fun sessionOf(spec: StrategySpec): String = spec.id.substringBefore(":").takeIf { it in setOf("NEW_YORK","LONDON","ASIA") } ?: "UNKNOWN"
 
     @Synchronized
-    fun record(spec: StrategySpec, symbol: String, regime: String, stage: String, reason: String, parentId: String?, nowMs: Long) {
+    fun record(spec: StrategySpec, symbol: String, regime: String, stage: String, reason: String, parentId: String?, nowMs: Long, sessionOverride: String? = null) {
         val fp = StrategyCodec.fingerprint(spec)
-        val session = sessionOf(spec)
+        val session = sessionOf(spec).takeIf { it != "UNKNOWN" } ?: sessionOverride?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") } ?: "UNKNOWN"
         if (items.any { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && it.session == session && nowMs >= it.atMs }) return
         val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId, session)
         items += entry
@@ -43,9 +43,9 @@ class HypothesisLedger(
     }
 
     @Synchronized
-    fun isKnownBad(spec: StrategySpec, symbol: String, regime: String, nowMs: Long): LedgerEntry? {
+    fun isKnownBad(spec: StrategySpec, symbol: String, regime: String, nowMs: Long, sessionOverride: String? = null): LedgerEntry? {
         val fp = StrategyCodec.fingerprint(spec)
-        val session = sessionOf(spec)
+        val session = sessionOf(spec).takeIf { it != "UNKNOWN" } ?: sessionOverride?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") } ?: "UNKNOWN"
         return items.lastOrNull { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && it.session == session && nowMs - it.atMs < ttlMs }
     }
 
