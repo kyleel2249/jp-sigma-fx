@@ -261,7 +261,7 @@ object AutoTradeController {
     /** Why a manual Demo order on [symbol] cannot be opened now, or null when it can. */
     fun manualRefusal(symbol: String, capitalUsd: Double, leverage: Int): String? =
         PositionRules.refusal(openPositions, symbol, null, DepartmentStore.config)
-            ?: PositionRules.exposureRefusal(openPositions, symbol, capitalUsd, leverage, TradingModeStore.demoBalanceUsd(),
+            ?: if (TradingModeStore.current() == TradingModeStore.DEMO) null else PositionRules.exposureRefusal(openPositions, symbol, capitalUsd, leverage, TradingModeStore.demoBalanceUsd(),
                 if (PureStrategyStore.enabled) null else TradingSettings.risk)
 
     fun registerManualDemoPosition(position: ActiveScalpPosition, tpPercent: Double, slPercent: Double, leverage: Int) {
@@ -393,7 +393,7 @@ object AutoTradeController {
         return candidates.filter { it.symbol in pairs }
     }
 
-    private fun entriesAllowed(): Boolean = SessionSchedule.status(System.currentTimeMillis()).canTrade
+    private fun entriesAllowed(): Boolean = TradingModeStore.current() == TradingModeStore.DEMO || SessionSchedule.status(System.currentTimeMillis()).canTrade
 
     private fun announce(status: SessionStatus) {
         if (status.label == lastSessionLabel) return
@@ -773,21 +773,15 @@ object AutoTradeController {
             tpPercent = tp,
             slPercent = sl
         )
+        // Demo deliberately observes balance/exposure breaches instead of using them as entry blockers.
         if (mode == TradingModeStore.DEMO) {
-            if (tradeCapitalUsd > TradingModeStore.demoBalanceUsd()) {
-                pickedPair = null
-                halt("[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
-                return
-            }
-            val refusal = PositionRules.exposureRefusal(openPositions, picked.symbol, tradeCapitalUsd, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
-            if (refusal != null) {
-                pickedPair = null
-                log("[RISK BLOCKED] ${picked.symbol}: $refusal.")
-                return
+            val projected = openPositions.sumOf { it.position.notionalUsd } + tradeCapitalUsd * cfg.leverage
+            if (projected > TradingModeStore.demoBalanceUsd()) {
+                log("[DEMO AUDIT] Projected exposure exceeds Demo equity; recorded for observation, not used to veto the simulation.")
             }
         }
         val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
-        if (!verdict.allowed) {
+        if (mode != TradingModeStore.DEMO && !verdict.allowed)
             pickedPair = null
             if (live) {
                 // Live keeps running after a policy veto; no daily-loss or loss-streak stop is configured.
@@ -800,7 +794,7 @@ object AutoTradeController {
             return
         }
 
-        val blocked = correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
+        val blocked = if (mode == TradingModeStore.DEMO) null else correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
             ?: FundingFilter.refusal(side, MarketRepository.ticker(picked.symbol, picked.broker)?.fundingRate)
         if (blocked != null) {
             pickedPair = null
@@ -1116,12 +1110,12 @@ object AutoTradeController {
         val edge = if (dir > 0) signal.zone.high else signal.zone.low
         val invalidation = read.contractClose * (1.0 - dir * abs(signal.entry - edge) / signal.entry)
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl, invalidation)
-        var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
+        var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
         if (reasons.isEmpty() && !live) {
             PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
                 ?.let { reasons = listOf(it) }
         }
-        if (reasons.isEmpty()) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
+        if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
         if (reasons.isNotEmpty()) return skip(reasons.joinToString(" "))
 
         val details = listOf("agent: ${agent.id}", "signal market: ${agent.symbol}, ordered contract: $symbol",
@@ -1336,20 +1330,20 @@ object AutoTradeController {
         val deskVote = DeskRuntime.advise(symbol, signal.direction > 0)
         val capital = minOf(cfg.capitalUsd * (if (live) 1.0 else 2.0), sizedCapital * deskVote.sizeFactor)
         AgentActivityBus.operation(symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
-        val dailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
+        val dailyBlock = if (live) dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) } else null
         if (dailyBlock != null) {
             AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $dailyBlock", side, CycleDecision.BLOCKED)
             log("[BOT DAILY LOSS BLOCK] ${dayBot?.displayName}: $dailyBlock")
             return
         }
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
-        var reasons = AppGraph.riskGuardFor(mode).evaluate(intent).reasons
+        var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
         if (reasons.isEmpty() && !live) {
             val refusal = PositionRules.refusal(openPositions, symbol, dept, departments)
                 ?: PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
             if (refusal != null) reasons = listOf(refusal)
         }
-        if (reasons.isEmpty()) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
+        if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
         if (reasons.isNotEmpty()) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
             AgentActivityBus.operation(symbol, "RISK VETO", "${dept.label} ${signal.botName}: ${reasons.joinToString(" ")}", side, CycleDecision.BLOCKED)
