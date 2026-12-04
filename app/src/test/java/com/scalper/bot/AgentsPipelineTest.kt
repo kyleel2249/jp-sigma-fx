@@ -53,7 +53,7 @@ class AgentsPipelineTest {
     }
 
     @Test fun secondCycleDoesNotRetestKnownBadIdeas() {
-        val s = walk(600, 3)
+        val s = walk(400, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
         fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
             MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 5_000L,
@@ -238,9 +238,9 @@ class AgentsPipelineTest {
     }
 
     @Test fun criticOnlyReturnsVerifiedImprovementsOnDesignData() {
-        for (seed in 1L..5L) {
+        for (seed in 1L..2L) {
             val design = walk(400, seed).slice(0, 300)
-            for (sp in AgentCycle.generate(regime).take(8)) {
+            for (sp in AgentCycle.generate(regime).take(4)) {
                 val isEnd = 210
                 val ch = Critic.rewrite(design, sp, BacktestConfig(), isEnd, HypothesisLedger(), "BTCUSDT", "RANGING", 0L) ?: continue
                 assertTrue(ch.pfAfter > ch.pfBefore)

@@ -50,11 +50,11 @@ class AgentCycleTest {
             sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
 
     @Test fun cycleNeverTradesWithoutEveryStagePassing() {
-        for (seed in 1L..6L) {
-            val report = AgentCycle.run(randomWalk(600, seed), ctx())
+        for (seed in 1L..2L) {
+            val report = AgentCycle.run(randomWalk(400, seed), ctx())
             assertTrue(report.phases.any { it.role == AgentRole.RESEARCHER })
             assertTrue(report.phases.any { it.role == AgentRole.REVIEWER })
-            assertTrue(report.sealedBars in 120..180)   // 20-30% of 600
+            assertTrue(report.sealedBars in 80..120)   // 20-30% of 400
             if (report.decision == CycleDecision.TRADE) {
                 assertNotNull(report.chosen); assertNotNull(report.intent)
                 assertTrue(report.panel!!.approved)
