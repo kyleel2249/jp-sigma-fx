@@ -51,6 +51,8 @@ export function evaluateSessionSetup(session, x={}) {
   const s = String(session||"").toUpperCase(), p = sessionPolicy(s);
   if (!p) return { allowed:false, session:s, reasons:["unknown_session"] };
   const reasons = [];
+  const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.bias || "short", s);
+  if (!familyResult.allowed) reasons.push(...familyResult.reasons);
   if (s === "NEW_YORK") {
     if (!x.structure15m || !["long","short"].includes(x.bias)) reasons.push("15m_structure_or_bias_missing");
     if (!x.liquiditySweep || !x.reclaim) reasons.push("sweep_reclaim_not_confirmed");
