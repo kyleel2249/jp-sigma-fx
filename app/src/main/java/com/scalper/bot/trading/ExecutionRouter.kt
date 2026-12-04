@@ -212,6 +212,9 @@ object ExecutionRouter {
             if (!alreadyApproved) {
                 report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId)
             }
+            if (report?.strategyVersion != strategyId) {
+                return fail("Automated order rejected: the approved 15m agent strategy version does not match the strategy attached to this order.")
+            }
             if (report?.decision != com.scalper.bot.agents.CycleDecision.TRADE || report.intent?.symbol != intent.symbol ||
                 report.side != intent.side || report.sessionGate?.allowed != true || report.session != current) {
                 return fail("Automated live order blocked: the central session strategy cycle did not approve this exact symbol, side and session.")
