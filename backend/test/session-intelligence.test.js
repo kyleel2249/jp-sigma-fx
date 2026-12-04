@@ -35,7 +35,7 @@ test("Asia only paper; weak momentum quarantined and range/rejection required",(
  assert.equal(evaluateSessionSetup("ASIA",{...x,strategyApproval:"live_approved"}).executionMode,"paper");
 });
 test("Critic uses hard gates and never grants live approval",()=>{
- const good={holdoutSealed:true,outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,expectancyAt2xCostsR:0.08,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
+ const good={holdoutSealed:true,holdoutFingerprint:"a".repeat(64),outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,expectancyAt2xCostsR:0.08,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
  const s=scoreValidation(good); assert.equal(s.decision,"approve_paper"); assert.equal(s.eligibleForLive,false); assert.ok(s.score>=80);
  assert.equal(scoreValidation({...good,holdoutSealed:false}).decision,"quarantine");
  assert.equal(scoreValidation({...good,expectancyAt2xCostsR:-0.1}).decision,"quarantine");

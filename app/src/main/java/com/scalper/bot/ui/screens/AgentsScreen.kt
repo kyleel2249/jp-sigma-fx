@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentRole
+import com.scalper.bot.agents.Critic
+import com.scalper.bot.agents.CriticDesk
+import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.engine.AlphaAgentPersona
 import com.scalper.bot.engine.ScalperBotPersona
@@ -134,6 +137,29 @@ fun AgentsScreen() {
 
         if (report != null) {
             item {
+                Card("Session strategy gate • ${report.session?.name ?: "OUTSIDE SESSION"}") {
+                    Text("Assigned bots: ${SessionRuntime.agents(report.session).joinToString()}", color = TextSecondary, fontSize = 11.sp)
+                    Text("Strategy version: ${report.strategyVersion ?: "none"} • Holdout fingerprint: ${report.holdoutFingerprint?.take(16) ?: "not available"}", color = TextSecondary, fontSize = 10.sp)
+                    Text("Gate: ${if (report.sessionGate?.allowed == true) "PASS" else "BLOCKED"} • ${report.sessionGate?.executionMode ?: "no execution"}", color = if (report.sessionGate?.allowed == true) BullCyan else BearRed, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    report.sessionGate?.reasons?.forEach { Text("• $it", color = BearRed, fontSize = 10.sp) }
+                    report.sessionGate?.evidence?.let { e ->
+                        Text("15m bias ${e.bias ?: "unknown"} • sweep ${e.sweep} • displacement ${e.displacement} • FVG ${e.fvg} • retest ${e.retest}", color = TextSecondary, fontSize = 10.sp)
+                        Text("CVD ${e.cvdConfirmed} • tape ${e.tapeAggressionConfirmed} • spread ${e.spreadBps ?: "unknown"} bps • slippage ${e.expectedSlippageBps ?: "unknown"} bps", color = TextSecondary, fontSize = 10.sp)
+                    }
+                }
+            }
+            item {
+                val brief = CriticDesk.brief(hub.fullJournal(), report.intent?.symbol ?: "", report.chosen?.spec?.id)
+                Card("Independent Strategy Auditor • session-isolated") {
+                    Text("Critic Lab experiment budget: ${com.scalper.bot.agents.CriticLab.MAX_ROUNDS} rounds per improvement. Rejections are retained in the permanent ledger; approvals do not transfer between sessions.", color = TextSecondary, fontSize = 10.sp)
+                    Critic.competingHypotheses().forEach { h ->
+                        Text("${h.id} • ${h.title}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(h.falsificationTest, color = TextSecondary, fontSize = 10.sp)
+                    }
+                    brief.lines.forEach { Text(it, color = TextSecondary, fontSize = 10.sp) }
+                }
+            }
+            item {
                 val color = when (report.decision) { CycleDecision.TRADE -> BullCyan; CycleDecision.BLOCKED -> BearRed; else -> TextPrimary }
                 Card("Latest cycle • ${report.decision} • ${report.dataLabel}") {
                     Text(
@@ -209,7 +235,7 @@ fun AgentsScreen() {
                 if (hub.tradeReports.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)
                 hub.tradeReports.take(30).forEach { r ->
                     val c = if (r.pnlUsd > 0) BullCyan else BearRed
-                    Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.executionMode} • ${r.dataMode}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("${fmtTime(r.atMs)} • ${r.symbol} ${r.side} • ${r.exitReason} • ${r.executionMode} • ${r.dataMode} • entry ${r.entrySession} → exit ${r.exitSession}", color = c, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Text("PnL ${String.format(Locale.US, "%+.4f", r.pnlUsd)} USDT (${String.format(Locale.US, "%+.3f", r.pnlPct)}%) • ${r.strategyId ?: "no strategy"}", color = TextPrimary, fontSize = 11.sp)
                     r.notes.forEach { Text("• $it", color = TextSecondary, fontSize = 11.sp) }
                     r.panel.forEach { Text("▫ $it", color = TextSecondary, fontSize = 10.sp) }
@@ -259,10 +285,10 @@ private fun FullAgentRoster() {
     val allReports = remember(reportRevision) { AppGraph.hub.fullJournal() }
     val sessionOpen = SessionSchedule.status(System.currentTimeMillis()).canTrade
 
-    Card("All agents & specialist bots • 33") {
-        Text("12 workflow agents • 8 Alpha personas • 8 Scalping bots • 5 Day Trading bots. Every persona reports a directional, low-confidence or neutral 15m state; only dedicated Day bots submit Day-department orders.", color = TextSecondary, fontSize = 10.sp)
+    Card("All agents & specialist bots • 35") {
+        Text("14 workflow agents • 8 Alpha personas • 8 Scalping bots • 5 Day Trading bots. Every persona reports a directional, low-confidence or neutral 15m state; only dedicated Day bots submit Day-department orders.", color = TextSecondary, fontSize = 10.sp)
 
-        Text("WORKFLOW AGENTS • 12", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("WORKFLOW AGENTS • 14", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         AgentRole.values().forEach { role ->
             val last = events.lastOrNull { it.role == role }
             val activity = last?.let { "${fmtTime(it.atMs)} • ${it.text}" } ?: "No in-memory activity this app run"

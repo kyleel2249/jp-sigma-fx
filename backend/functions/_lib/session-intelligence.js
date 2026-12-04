@@ -101,7 +101,7 @@ export async function correlatedMarkets(env) {
     for(const symbol of symbols) {
       try {
         const q=await fetchJson("https://api.twelvedata.com/quote?"+new URLSearchParams({symbol,apikey:env.TWELVE_DATA_API_KEY}));
-        if(!q.status && (q.close||q.price)) out.push({symbol,price:num(q.close||q.price),timestamp:q.datetime||new Date().toISOString(),source:"twelve_data",status:"ok"});
+        if(!q.status && (q.close||q.price)) out.push({symbol,price:num(q.close||q.price),changePercent:num(q.percent_change,NaN),timestamp:q.datetime||new Date().toISOString(),source:"twelve_data",status:"ok"});
         else out.push({symbol,source:"twelve_data",status:"unavailable"});
       } catch(e) { out.push({symbol,source:"twelve_data",status:"error",error:String(e.message||e)}); }
     }

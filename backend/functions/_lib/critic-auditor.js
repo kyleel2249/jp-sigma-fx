@@ -19,6 +19,7 @@ export function scoreValidation(m={}) {
   const score=Math.round(Object.values(parts).reduce((a,b)=>a+b,0)*100)/100;
   const hardFailures=[];
   if(m.holdoutSealed!==true) hardFailures.push("untouched_holdout_not_sealed");
+  if(!/^[a-f0-9]{64}$/i.test(String(m.holdoutFingerprint||""))) hardFailures.push("sealed_holdout_fingerprint_missing_or_invalid");
   if(sample<100) hardFailures.push("insufficient_out_of_sample_trades");
   if(!(exp>0)) hardFailures.push("non_positive_out_of_sample_expectancy");
   if(!(pf>=1.2)) hardFailures.push("out_of_sample_profit_factor_below_1_2");
@@ -51,7 +52,8 @@ export function diagnoseTrade(t={}) {
   return {causes,competingHypotheses:hypotheses.slice(0,5),evidenceRequired:["15m OHLC/structure","sweep/reclaim","BOS/displacement/FVG","CVD/tape aggression","VWAP","spread/slippage","orders and fills","entry session and exit session"]};
 }
 export function makeTradeLifecycle(input={}) {
-  if(!input.tradeId || !input.entrySession || !input.entryTime) throw new Error("tradeId_entrySession_entryTime_required");
+  if(!input.tradeId || !input.entrySession || !input.entryTime || !Number.isFinite(Date.parse(input.entryTime))) throw new Error("valid_tradeId_entrySession_entryTime_required");
+  if(input.exitTime && !Number.isFinite(Date.parse(input.exitTime))) throw new Error("invalid_exitTime");
   return {tradeId:String(input.tradeId),entrySession:String(input.entrySession).toUpperCase(),entryTime:input.entryTime,exitSession:input.exitSession?String(input.exitSession).toUpperCase():null,exitTime:input.exitTime||null,closed:Boolean(input.exitTime),countingKey:String(input.tradeId)};
 }
 export function validateExperimentBudget(experiments=[], max=3) {

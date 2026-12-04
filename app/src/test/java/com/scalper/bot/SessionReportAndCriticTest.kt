@@ -1,6 +1,9 @@
 package com.scalper.bot
 
 import com.scalper.bot.agents.CriticDesk
+import com.scalper.bot.agents.SessionEvidence
+import com.scalper.bot.agents.SessionRuntime
+import com.scalper.bot.agents.TradingSession as AgentTradingSession
 import com.scalper.bot.agents.TradeContext
 import com.scalper.bot.agents.TradeContexts
 import com.scalper.bot.agents.TradeReport
@@ -109,4 +112,20 @@ class SessionReportAndCriticTest {
         listOf("nyx", "vega", "cipher", "razor", "pulse", "wraith", "vector", "shade").forEach { assertTrue(it, "bot_$it" in ids) }
         listOf("atlas", "lyra", "kestrel", "oracle", "titan", "solstice", "morpheus", "meridian").forEach { assertTrue(it, "agent_$it" in ids) }
     }
+    @Test fun sessionStrategiesAreIsolatedAndAsiaCannotTradeLive() {
+        assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
+        assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.LONDON))
+        assertEquals(listOf("bot_shade","bot_wraith","bot_nyx","day_sage"), SessionRuntime.agents(AgentTradingSession.ASIA))
+        val evidence = SessionEvidence(
+            bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
+            rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
+            cvdConfirmed=true, tapeAggressionConfirmed=true, spreadBps=4.0,
+            expectedSlippageBps=5.0, marketDataFresh=true, economicEventFeedAvailable=true
+        )
+        assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
+        assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
+        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).allowed)
+        assertEquals("paper",SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",false,false).executionMode)
+    }
+
 }

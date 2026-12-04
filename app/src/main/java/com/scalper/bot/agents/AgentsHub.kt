@@ -229,6 +229,28 @@ class AgentsHub(
                         .put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
                         .put("holdoutFingerprint", withReview.holdoutFingerprint ?: JSONObject.NULL)
                     ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", entrySession).put("trade", trade).toString(), token)
+                    if (pnlUsd < 0.0) {
+                        val e = cycle?.sessionGate?.evidence
+                        val directionAligned = e?.bias?.equals(side, ignoreCase = true)
+                        val lossTrade = JSONObject().put("structure15mAligned", directionAligned ?: false)
+                            .put("entryAgainstBias", directionAligned == false)
+                            .put("marketRegimeFit", cycle?.research?.regime?.name != null)
+                            .put("sweepConfirmed", e?.sweep == true && e.reclaim)
+                            .put("displacementConfirmed", e?.displacement == true)
+                            .put("fvgConfirmed", e?.fvg == true)
+                            .put("cvdConfirmed", e?.cvdConfirmed == true)
+                            .put("tapeAggressionConfirmed", e?.tapeAggressionConfirmed == true)
+                            .put("spreadBps", e?.spreadBps ?: JSONObject.NULL)
+                            .put("maxSpreadBps", if (entrySession == "ASIA") 10.0 else 12.0)
+                            .put("realizedSlippageBps", e?.expectedSlippageBps ?: JSONObject.NULL)
+                            .put("maxSlippageBps", if (entrySession == "ASIA") 6.0 else 8.0)
+                            .put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
+                        val diagnostic = ApiClient.postJson("/api/critic", JSONObject().put("action", "diagnose").put("session", entrySession).put("trade", lossTrade).toString(), token)
+                        if (diagnostic.code == 200) {
+                            val causes = JSONObject(diagnostic.body).optJSONArray("causes")
+                            if (causes != null) AgentActivityBus.operation(symbol, "CRITIC LOSS AUDIT", "Independent root-cause assessment: " + (0 until causes.length()).joinToString(", ") { causes.optString(it) }, side)
+                        }
+                    }
                 } catch (_: Exception) { /* local journal remains authoritative until backend reconnects */ }
             }
         }
