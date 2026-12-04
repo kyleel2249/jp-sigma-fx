@@ -12,6 +12,7 @@ JP SIGMA FX uses **Twelve Data as its only configured external market-intelligen
 The `jp-bots` Cloudflare Pages backend reads the server-only secret:
 
 - `TWELVE_DATA_API_KEY`
+- `FRED_API_KEY`
 
 Set it as an encrypted Pages secret for Production and Preview environments as required:
 
@@ -23,7 +24,15 @@ The local development template is `backend/.dev.vars.example`. Copy it to `.dev.
 
 ## Verification
 
-Call the authenticated `GET /api/intelligence` endpoint from the app. Inspect:
+Call authenticated `GET /api/intelligence` and inspect:
+
+- `economicEvents.status`, `economicEvents.sources`, and `economicEvents.freshness`
+- `cryptoEvents.status` and `cryptoEvents.events`
+- `financialNews.status` and `financialNews.items`
+- `providerHealth.forexFactory`, `providerHealth.finnhub`, `providerHealth.coinMarketCal`, and `providerHealth.financialJuice`
+- `correlatedMarkets.configuredProviders` and each instrument's `source`, `status`, `timestamp`, and `correlationToGold`
+
+A provider is **configured** only when its required secret exists. It is **working** only when the corresponding feed reports `status: ok`. The FinancialJuice RSS feed is cached to limit request frequency. CoinMarketCal is cached to respect plan quotas. Twelve Data daily bars are macro/cross-asset context, not tick-level CVD or order-flow data; exchange trades and order books remain the source for those execution signals.
 
 - `oracleMarketContext.provider` and `oracleMarketContext.status`
 - `correlatedMarkets.configuredProviders.twelveData`

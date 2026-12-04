@@ -150,7 +150,24 @@ object MeridianAnalyst : Analyst {
     override val name = "Meridian"
     override fun assess(i: AnalystInput): AnalystNote {
         val m=i.market.correlatedMarkets
-        if(m.isEmpty()) return AnalystNote(name, Stance.ABSTAIN, false, listOf("Correlated-market feed unavailable; no correlation conclusion drawn."))
+        val symbol=i.market.instrumentSymbol.uppercase(Locale.US)
+        val matchingCatalysts=i.market.cryptoCatalysts.filter { it.substringBefore("|").uppercase(Locale.US).let { coin -> coin.isNotBlank() && (symbol.contains(coin) || coin=="BTC" && symbol.startsWith("BTC") || coin=="SOL" && symbol.startsWith("SOL") || coin=="XRP" && symbol.startsWith("XRP") || coin=="SOPH" && symbol.startsWith("SOPH") || coin=="XAUT" && symbol.startsWith("XAUT")) } }
+        val headlineMatches=i.market.financialHeadlines.filter { line ->
+            val t=line.uppercase(Locale.US)
+            (symbol.startsWith("BTC") && listOf("BITCOIN","BTC","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("SOL") && listOf("SOLANA","SOL","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("XRP") && listOf("XRP","RIPPLE","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("SOPH") && listOf("SOPHON","SOPH","CRYPTO").any(t::contains)) ||
+            (symbol.startsWith("XAUT") && listOf("GOLD","XAU","TREASURY","FED","DOLLAR","YIELD").any(t::contains))
+        }
+        if(m.isEmpty() && matchingCatalysts.isEmpty() && headlineMatches.isEmpty())
+            return AnalystNote(name, Stance.ABSTAIN, false, listOf("Meridian has no fresh correlated-market, relevant crypto-event or relevant FinancialJuice headline evidence for $symbol."))
+        val contextNotes=mutableListOf<String>()
+        if(i.market.economicEvents.isNotEmpty()) contextNotes += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
+        if(matchingCatalysts.isNotEmpty()) contextNotes += "Relevant CoinMarketCal catalyst(s): " + matchingCatalysts.take(3).joinToString("; ")
+        if(headlineMatches.isNotEmpty()) contextNotes += "Relevant FinancialJuice headline(s): " + headlineMatches.take(3).joinToString("; ")
+        if(i.market.cryptoEventStatus!="ok" && i.market.cryptoEventStatus!="unknown") contextNotes += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
+        if(i.market.financialNewsStatus!="ok" && i.market.financialNewsStatus!="unknown") contextNotes += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
         val reasons=mutableListOf<String>()
         val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
         val pairs=if(isGold) listOf("EUR/USD","USD/JPY","GBP/USD","XAG/USD","XAUT/USD") else listOf("BTC/USD","ETH/USD","SOL/USD","XRP/USD","SOPH/USD")

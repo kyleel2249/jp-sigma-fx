@@ -114,7 +114,7 @@ class AgentsHub(
                 }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
-        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated)
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, economicEventSummaries, financialHeadlines, cryptoEventStatus, financialNewsStatus)
     }
 
     /**
