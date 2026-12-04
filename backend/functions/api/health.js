@@ -12,14 +12,36 @@ async function goldStateStatus(env) {
   }
 }
 
+function liveReadiness(env) {
+  const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
+  const allowlistConfigured = String(env.LIVE_TRADING_UIDS || '').split(',').some((uid) => uid.trim().length > 0);
+  const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
+  const bybitCredentialsConfigured = Boolean(env.BYBIT_API_KEY && env.BYBIT_API_SECRET);
+  const bybitProductionEndpoint = env.BYBIT_BASE_URL === 'https://api.bybit.com';
+  const exchangeCredentialsConfigured = bitgetCredentialsConfigured || (bybitCredentialsConfigured && bybitProductionEndpoint);
+  return {
+    liveExecutionReady: liveMode && allowlistConfigured && exchangeCredentialsConfigured,
+    liveMode,
+    allowlistConfigured,
+    bitgetCredentialsConfigured,
+    bybitCredentialsConfigured,
+    bybitProductionEndpoint,
+    exchangeCredentialsConfigured,
+  };
+}
+
 export async function onRequestGet({ env }) {
+  const readiness = liveReadiness(env);
   return json({
     ok: true,
     service: 'jp-sigma-fx-api',
-    tradingMode: env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper',
+    tradingMode: readiness.liveMode ? 'live' : 'paper',
+    ...readiness,
     authConfigured: Boolean(env.FIREBASE_PROJECT_ID),
     ledger: await ledgerStatus(env),
     goldStrategyState: await goldStateStatus(env),
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
+    automatedSessions: ['LONDON', 'NEW_YORK'],
+    trailingProtection: 'trailing_profit_stop_loss_only',
   });
 }
