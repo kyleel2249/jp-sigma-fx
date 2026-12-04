@@ -333,11 +333,11 @@ export async function onRequestPost({ request, env }) {
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
-    if (!['NEW_YORK','LONDON','ASIA'].includes(session) || !body.strategyId || !body.strategyVersion ||
+    if (!['NEW_YORK','LONDON'].includes(session) || !body.strategyId || !body.strategyVersion ||
         !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || !approvalLabelValid) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require a session, version, sealed holdout fingerprint and mode-appropriate approval label.' }, 403, cors);
     }
-    if (mode === 'live' && session === 'ASIA') return json({ ok: false, mode, error: 'asia_live_execution_prohibited', message: 'Asia strategies are paper-only.' }, 403, cors);
+    // Automated orders are accepted only during the London and New York execution windows.
     const observedAt = Number(x.observedAtMs);
     if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
       return json({ ok: false, mode, error: 'session_evidence_stale', message: 'Automated orders require session evidence observed within the last 60 seconds.' }, 422, cors);
