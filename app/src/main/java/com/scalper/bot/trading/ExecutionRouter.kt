@@ -198,6 +198,14 @@ object ExecutionRouter {
             return fail("${intent.broker} live execution is not available: only Bybit and Bitget can be traded live.")
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
+        if (strategyId != null) {
+            val report = AppGraph.hub.lastReport
+            if (report?.decision != com.scalper.bot.agents.CycleDecision.TRADE || report.intent?.symbol != intent.symbol ||
+                report.side != intent.side || report.sessionGate?.allowed != true || report.session != SessionRuntime.current()) {
+                return fail("Automated live order blocked: no current same-session policy-approved cycle.")
+            }
+            if (report.session == com.scalper.bot.agents.TradingSession.ASIA) return fail("Asia session is paper-only.")
+        }
         val backendUsable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
         val verdict = SafetyGate.evaluate(context(intent, backendUsable, directReady(ex)))
         if (!verdict.allowed) return fail("Blocked by the safety gate: ${verdict.reasons.joinToString("; ")}")
@@ -229,6 +237,7 @@ object ExecutionRouter {
         } else {
             backendNote = if (!BackendConfig.isConfigured) "Backend is not configured." else "Backend is offline (${BackendHealthMonitor.health.value.detail})."
         }
+        if (strategyId != null) return fail("Automated live orders require the backend online for server-side session validation; direct fallback is blocked.")
         return runDirect(entry, intent, ex, price, backendNote)
     }
 
@@ -237,7 +246,26 @@ object ExecutionRouter {
         val body = JSONObject().put("clientOrderId", entry.clientOrderId).put("requestedMode", TradingModeStore.LIVE)
             .put("symbol", intent.symbol).put("exchange", ex).put("side", intent.side)
             .put("capitalUsd", intent.capitalUsd).put("leverage", intent.leverage).put("tpPercent", intent.tpPercent)
-            .put("slPercent", intent.slPercent).toString()
+            .put("slPercent", intent.slPercent)
+            .put("agentExecution", strategyId != null)
+            .put("strategyId", strategyId ?: JSONObject.NULL)
+            .put("session", AppGraph.hub.lastReport?.session?.name ?: JSONObject.NULL)
+            .put("strategyVersion", AppGraph.hub.lastReport?.strategyVersion ?: JSONObject.NULL)
+            .put("holdoutFingerprint", AppGraph.hub.lastReport?.holdoutFingerprint ?: JSONObject.NULL)
+            .put("strategyApproval", if (AppGraph.hub.lastReport?.decision == com.scalper.bot.agents.CycleDecision.TRADE) "live_approved" else "unapproved")
+            .put("sessionEvidence", JSONObject().also { e ->
+                val x = AppGraph.hub.lastReport?.sessionGate?.evidence
+                if (x != null) {
+                    e.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL)
+                    e.put("liquiditySweep", x.sweep).put("reclaim", x.reclaim).put("displacement", x.displacement)
+                    e.put("fvgConfirmed", x.fvg).put("retestConfirmed", x.retest)
+                    e.put("rangeRegime", x.rangeRegime).put("vwapMeanReversion", x.vwapMeanReversion)
+                    e.put("liquidityRejection", x.liquidityRejection).put("cvdConfirmed", x.cvdConfirmed)
+                    e.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
+                    e.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
+                    e.put("marketDataFresh", x.marketDataFresh)
+                }
+            }).toString()
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
         return try {
             val r = ApiClient.postJson("/api/orders", body, token)

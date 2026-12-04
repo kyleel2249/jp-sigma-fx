@@ -7,6 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.BackendConfig
+import org.json.JSONObject
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.strategy.Series
@@ -70,7 +74,26 @@ class AgentsHub(
         val all = MarketRepository.tickers(broker)
         val t = all.firstOrNull { it.symbol == symbol }
         val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
-        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
+        var blocked = false
+        var eventStatus = "unknown"
+        val correlated = linkedMapOf<String,Double>()
+        if (BackendConfig.isConfigured) try {
+            val response = ApiClient.get("/api/intelligence", AuthRepository.idToken())
+            if (response.code == 200) {
+                val root = JSONObject(response.body)
+                blocked = root.optBoolean("highImpactEventBlocked", false)
+                eventStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
+                val rows = root.optJSONObject("correlatedMarkets")?.optJSONArray("instruments")
+                if (rows != null) for (i in 0 until rows.length()) {
+                    val item = rows.optJSONObject(i) ?: continue
+                    if (item.optString("status") != "ok") continue
+                    val key = item.optString("symbol")
+                    val value = if (item.has("value")) item.optDouble("value", Double.NaN) else item.optDouble("price", Double.NaN)
+                    if (key.isNotBlank() && value.isFinite()) correlated[key] = value
+                }
+            }
+        } catch (_: Exception) { eventStatus = "unavailable" }
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated)
     }
 
     /**
@@ -105,12 +128,16 @@ class AgentsHub(
             val requireProven = TradingModeStore.current() == TradingModeStore.LIVE
             val gates = if (opportunityMode) Gates(minTradesInSample = 7, minTradesOutOfSample = 3, minPfInSample = 1.15, minPfOutOfSample = 1.05, maxDrawdownPct = 10.0, minOosToIsPfRatio = 0.50, sealedFraction = 0.25, minSealedTrades = 3, minPfSealed = 1.0, worstWindowMaxLossPct = 2.0) else Gates()
             val strategyCandles = klines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+            val session = SessionRuntime.current()
+            val m15 = MarketRepository.klines(symbol, broker, "15m", 120)
+            val sessionEvidence = SessionRuntime.analyze(m15.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }, m15.size >= 25)
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
             val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime)
             val ctx = CycleContext(
                 symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
                 if (requireProven) liveRisk else risk, requireProven, market, label,
-                gates = gates, strategyLibrary = sharedStrategies, observer = observer
+                gates = gates, strategyLibrary = sharedStrategies, observer = observer,
+                session = session, sessionEvidence = sessionEvidence, highImpactEventBlocked = market.economicEventBlocked
             )
             AgentActivityBus.cycleStarted(symbol, broker, label)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }

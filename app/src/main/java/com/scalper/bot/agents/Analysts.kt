@@ -22,7 +22,10 @@ data class MarketContext(
     val fundingRate: Double?,
     val change24hPct: Double?,
     val breadthUpShare: Double?,   // share of the venue's perps up over 24h, 0..1
-    val utcDayOfWeek: Int          // 1=Mon .. 7=Sun
+    val utcDayOfWeek: Int,          // 1=Mon .. 7=Sun
+    val economicEventBlocked: Boolean = false,
+    val economicEventStatus: String = "unknown",
+    val correlatedMarkets: Map<String, Double> = emptyMap()
 )
 
 /** Everything an analyst may look at. Deliberately contains NO other analyst's output. */
@@ -100,6 +103,7 @@ object MacroAnalyst : Analyst {
     override val name = "Macro"
 
     override fun assess(i: AnalystInput): AnalystNote {
+        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact event window: new entries blocked."))
         val b = i.market.breadthUpShare
         if (i.side == 0 || b == null) return AnalystNote(name, Stance.ABSTAIN, false, listOf("No market-breadth data; no economic calendar or rates feed is connected."))
         val against = mutableListOf<String>()

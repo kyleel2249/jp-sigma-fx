@@ -90,7 +90,10 @@ data class CycleContext(
     val cfg: BacktestConfig = BacktestConfig(),
     /** Shared OHLCV indicator/strategy consensus supplied by the market-data layer. */
     val strategyLibrary: StrategyLibraryResult? = null,
-    val observer: IdeaObserver? = null
+    val observer: IdeaObserver? = null,
+    val session: TradingSession? = SessionRuntime.current(),
+    val sessionEvidence: SessionEvidence? = null,
+    val highImpactEventBlocked: Boolean = false
 )
 
 data class CycleReport(
@@ -105,7 +108,11 @@ data class CycleReport(
     val criticChanges: List<CriticChange> = emptyList(),
     val dataLabel: String = "REAL",
     val sealedBars: Int = 0,
-    val atMs: Long = 0L
+    val atMs: Long = 0L,
+    val session: TradingSession? = null,
+    val sessionGate: SessionGate? = null,
+    val strategyVersion: String? = null,
+    val holdoutFingerprint: String? = null
 )
 
 object AgentCycle {
@@ -175,6 +182,12 @@ object AgentCycle {
         return families.flatten().filter { StrategyValidator.validate(it, MAX_SL_PCT).isEmpty() }.distinctBy { it.id }
     }
 
+    private fun fingerprintHoldout(s: Series, start: Int): String? {
+        if (start !in 0 until s.size) return null
+        val raw = (start until s.size).joinToString("|") { i -> "${s.t[i]}:${s.o[i]}:${s.h[i]}:${s.l[i]}:${s.c[i]}:${s.v[i]}" }
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
     private fun r2(d: Double) = Math.round(d * 100.0) / 100.0
     private fun f2(d: Double) = String.format(java.util.Locale.US, "%.2f", d)
 
@@ -222,6 +235,8 @@ object AgentCycle {
         fun empty(decision: CycleDecision, res: Research? = null) =
             CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs)
 
+        if (c.session == null) { say(AgentRole.TRADER, "Outside configured entry windows; managing open positions only."); return empty(CycleDecision.NO_TRADE) }
+        say(AgentRole.RESEARCHER, "Session ${c.session}; agents: ${SessionRuntime.agents(c.session).joinToString()}")
         val res = research(s)
         if (res == null || dn < 120) {
             say(AgentRole.RESEARCHER, "${c.leadAgent}: not enough clean candles for ${c.symbol}; skipping this cycle until there is data to find an edge.")
@@ -233,7 +248,7 @@ object AgentCycle {
         say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. Sealed $sealedN of ${s.size} candles (${(sealedN * 100 / s.size)}%) for the Breaker.")
 
         // Code: propose, after checking the ledger and the book so known-bad ideas are not tested twice.
-        val generated = generate(res)
+        val generated = generate(res).filter { SessionRuntime.allowedFamily(c.session, it.family) }
         val reused = c.book.reusable().map { it.spec }
         var skipped = 0
         val fresh = (generated + reused).distinctBy { it.id }.filter { sp ->
@@ -297,7 +312,8 @@ object AgentCycle {
         }
 
         val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
-        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs)
+        val holdoutFingerprint = fingerprintHoldout(s, dn)
+        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs, c.session, null, null, holdoutFingerprint)
         if (tradable.isEmpty()) {
             say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base
@@ -309,6 +325,12 @@ object AgentCycle {
         }
         val sig = CompiledStrategy(live.spec, s).signalAt(s.size - 2)
         val side = if (sig > 0) "LONG" else "SHORT"
+        val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked)
+        if (!sessionGate.allowed) {
+            say(AgentRole.TRADER, "Session policy blocked $side ${live.spec.id}: ${sessionGate.reasons.joinToString("; ")}")
+            return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+        }
+        say(AgentRole.TRADER, "Session policy passed: ${sessionGate.agents.joinToString()}")
         val sharedLibrary = c.strategyLibrary
         if (sharedLibrary != null) {
             val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
@@ -340,7 +362,7 @@ object AgentCycle {
             val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; "Oracle" -> AgentRole.ORACLE; "Meridian" -> AgentRole.MERIDIAN; else -> AgentRole.SKEPTIC }
             say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
         }
-        val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict)
+        val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
         if (!panel.approved) {
             say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
             return withPanel.copy(decision = CycleDecision.NO_TRADE)
@@ -352,6 +374,6 @@ object AgentCycle {
             return withPanel.copy(decision = CycleDecision.BLOCKED, intent = intent)
         }
         say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared every stage (design PF ${f2(live.score)}, sealed 2x-cost PF ${f2(verdict.sealed2x.profitFactor)}). ${panel.summary}")
-        return withPanel.copy(decision = CycleDecision.TRADE, intent = intent)
+        return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
     }
 }
