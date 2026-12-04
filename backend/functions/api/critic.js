@@ -1,6 +1,6 @@
 import { corsHeaders, error, json, rateLimit, clientKey } from "../_lib/http.js";
 import { requireUser } from "../_lib/auth.js";
-import { scoreValidation, diagnoseTrade, makeTradeLifecycle, validateExperimentBudget } from "../_lib/critic-auditor.js";
+import { scoreValidation, diagnoseTrade, makeTradeLifecycle } from "../_lib/critic-auditor.js";
 const bodyOf=async r=>{try{return await r.json()}catch{return null}};
 export async function onRequestPost({request,env}) {
   const cors=corsHeaders(request,env);
@@ -49,6 +49,8 @@ export async function onRequestPost({request,env}) {
         await env.LEDGER_DB.prepare("INSERT INTO critic_audits (uid,session,strategy_id,score,decision,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)").bind(auth.uid,session,strategyId,result.score,result.decision,JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run();
         await env.LEDGER_DB.prepare("INSERT INTO strategy_experiments (uid,session,strategy_id,strategy_version,holdout_fingerprint,status,score,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)").bind(auth.uid,session,strategyId,version,fingerprint||null,result.decision,result.score,JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run();
         if(result.decision==="reject"||result.decision==="quarantine") {
+          await env.LEDGER_DB.prepare("UPDATE strategy_experiment_versions SET stage=?1,reason=?2,payload=?3,created_at=?4 WHERE uid=?5 AND session=?6 AND strategy_id=?7 AND strategy_version=?8 AND holdout_fingerprint=?9 AND stage IN ('proposed','training','validation')")
+            .bind(result.decision,result.hardFailures.join("; ")||"score_below_approval_threshold",JSON.stringify({metrics:body.metrics||{},result}),Date.now(),auth.uid,session,strategyId,version,fingerprint).run();
           await env.LEDGER_DB.prepare("INSERT OR IGNORE INTO strategy_rejections (uid,session,strategy_id,strategy_version,holdout_fingerprint,reason,payload,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)").bind(auth.uid,session,strategyId,version,fingerprint||null,result.hardFailures.join("; ")||"score_below_approval_threshold",JSON.stringify({metrics:body.metrics||{},result}),Date.now()).run();
         }
       } catch(e) { return error(503,"critic_persistence_unavailable"); }
