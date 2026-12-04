@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession} from "../functions/_lib/session-intelligence.js";
+import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
@@ -169,5 +169,35 @@ test("Twelve Data daily series provide fresh prices and aligned XAU correlations
    assert.equal(gold.status,"ok"); assert.equal(eur.status,"ok");
    assert.equal(eur.correlationObservations,11); assert.ok(eur.correlationToGold>0.99);
    assert.equal(result.configuredProviders.twelveData,true);
+ } finally { globalThis.fetch=original; }
+});
+
+
+test("combined intelligence is cached across rapid scans without freezing event-window evaluation",async()=>{
+ const original=globalThis.fetch;
+ const now=new Date();
+ const dates=Array.from({length:12},(_,i)=>new Date(now.getTime()-(11-i)*86400000).toISOString().slice(0,10));
+ let calls=0;
+ globalThis.fetch=async url=>{
+   calls++;
+   const u=new URL(String(url));
+   if(u.hostname==="api.tradingeconomics.com")
+     return new Response(JSON.stringify([{CalendarId:1,Event:"CPI",Country:"United States",Currency:"USD",Importance:3,Date:new Date(now.getTime()+10*60000).toISOString()}]),{status:200,headers:{"content-type":"application/json"}});
+   if(u.hostname==="api.twelvedata.com") {
+     const symbol=u.searchParams.get("symbol"),base=symbol==="XAU/USD"?2000:1;
+     return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i)}))}),{status:200,headers:{"content-type":"application/json"}});
+   }
+   throw new Error("unexpected_provider");
+ };
+ try {
+   const env={TRADING_ECONOMICS_API_KEY:"cache-test-te-unique",TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD",EVENT_BLOCK_MINUTES:"30"};
+   const first=await marketIntelligence(env,now);
+   const initialCalls=calls;
+   const second=await marketIntelligence(env,new Date(now.getTime()+60000));
+   assert.equal(first.cached,false);
+   assert.equal(second.cached,true);
+   assert.equal(calls,initialCalls);
+   assert.equal(first.highImpactEventBlocked,true);
+   assert.equal(second.highImpactEventBlocked,true);
  } finally { globalThis.fetch=original; }
 });
