@@ -838,7 +838,7 @@ object AutoTradeController {
                         currentlySelectedPair = picked.symbol,
                         currentlySelectedBroker = picked.broker
                     )
-                    val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate, side)
+                    val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate.copy(price = exec.entryPrice ?: plannedCandidate.price), side)
                     add(ManagedPosition(opened, tp, sl, cycle.chosen?.spec?.id, cfg.leverage, openedAtMs = System.currentTimeMillis()), cycle)
                     AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
                     journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"), opened.id)
@@ -906,7 +906,7 @@ object AutoTradeController {
             log("[PURE SKIP] ${candidate.symbol}: $refusal.")
             return null
         }
-        val opened = openDemo(cfg, candidate, side, capital, tp, sl)
+        val opened = openDemo(cfg, candidate.copy(price = exec.entryPrice ?: candidate.price), side, capital, tp, sl)
         add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
         log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
         return opened
@@ -1365,7 +1365,7 @@ object AutoTradeController {
                 if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 persist()
             } else if (!live) {
-                val opened = openDemo(cfg, candidate, side, capital, signal.tpPercent, signal.slPercent)
+                val opened = openDemo(cfg, candidate.copy(price = exec.entryPrice ?: candidate.price), side, capital, signal.tpPercent, signal.slPercent)
                 add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
                 journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
                 AgentActivityBus.operation(symbol, "DEPT POSITION", "${dept.label} / ${signal.botName} [${signal.botId}] opened $side; score ${signal.score}; $why", side, CycleDecision.TRADE)
