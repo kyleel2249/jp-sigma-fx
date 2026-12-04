@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequestGet as health } from '../functions/api/health.js';
+import { onRequestGet as health, liveReadiness } from '../functions/api/health.js';
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
 import {
   onRequestPost as orders, tradingMode, placeBybitLiveOrder, placeBitgetLiveOrder, resolveBybitBaseUrl, resolveBitgetBaseUrl,
@@ -40,6 +40,28 @@ test('health reports paper mode by default and never leaks secrets', async () =>
   assert.equal(j.tradingMode, 'paper');
   assert.equal(j.tpslGuardianEnabled, false, 'the live-only guardian must not manage positions in paper mode');
   assert.equal(JSON.stringify(j).includes('topsecret'), false);
+});
+
+test('live readiness fails closed for rejected Bitget credentials and exchange-edge blocks', async () => {
+  const env = {
+    TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'authorised-user',
+    BITGET_API_KEY: 'key', BITGET_SECRET_KEY: 'secret', BITGET_API_PASSPHRASE: 'pass',
+    BITGET_BASE_URL: 'https://api.bitget.com',
+  };
+  const rejected = await liveReadiness(env, async () => new Response(
+    JSON.stringify({ code: '40012', msg: 'apikey/password is incorrect' }),
+    { status: 400, headers: { 'content-type': 'application/json' } },
+  ));
+  assert.equal(rejected.liveExecutionReady, false);
+  assert.equal(rejected.bitgetApiAuthenticated, false);
+  assert.equal(rejected.bitgetApiErrorCode, '40012');
+
+  const blocked = await liveReadiness(env, async () => new Response(
+    JSON.stringify({ cloudflare: 'block' }),
+    { status: 403, headers: { 'content-type': 'application/json' } },
+  ));
+  assert.equal(blocked.liveExecutionReady, false);
+  assert.equal(blocked.bitgetApiErrorCode, 'http_403');
 });
 
 test('Demo remains independent while Live requires BOTH server flags', () => {
