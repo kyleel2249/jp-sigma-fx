@@ -66,6 +66,9 @@ export function trailingProfitStopLossAllowed(side, stopLoss, position) {
   return true;
 }
 
+// Backward-compatible export for existing clients/tests; behavior remains TPSL profit-only.
+export const trailingStopAllowed = trailingProfitStopLossAllowed;
+
 /** The structural stop for a position the exchange shows without one: loss side, behind the mark, within 20% of entry. */
 export function protectiveStopAllowed(side, stopLoss, position) {
   if (!position || !(position.markPrice > 0) || !(position.entryPrice > 0) || !(stopLoss > 0)) return false;
