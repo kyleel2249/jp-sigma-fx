@@ -426,7 +426,7 @@ object AutoTradeController {
         val loss = LossQueue.take() ?: return
         var settled = false
         try {
-            val klines = MarketRepository.klines(loss.symbol, ExchangePolicy.LABEL, "5m", 600)
+            val klines = MarketRepository.klines(loss.symbol, ExchangePolicy.LABEL, "15m", 600)
             if (klines.size < 200) return
             val series = Series.from(klines)
             val brief = withContext(Dispatchers.IO) { CriticDesk.brief(AppGraph.hub.fullJournal(), loss.symbol, loss.strategyId, session = loss.entrySession.takeIf { it != "UNKNOWN" }) }
