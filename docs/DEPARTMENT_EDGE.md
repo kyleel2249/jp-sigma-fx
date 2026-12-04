@@ -23,5 +23,6 @@ Use a different Telegram bot for the server if the app also reads commands, so e
 
 ## Limits
 - Automated Live entries need the backend session approval gate (D1 strategy approvals, session evidence). Without a matching approval they are rejected by design.
-- Entries carry no stop-loss until a profit lock arms.
+- Backend live entries (market and post-only) carry the exchange-attached structural stop and risk-budget sizing.
+- The app's direct-to-exchange fallback does not yet attach that entry stop or use that sizing; it still sends take-profit only.
 - Exchange formats for websocket, liquidation, post-only and partial close follow public documentation and should be verified with a small position.

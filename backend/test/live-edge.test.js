@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { onRequestPost as trailing } from '../functions/api/positions/trailing-stop.js';
 import { closeBitgetPart, validatePartialClose } from '../functions/api/positions/partial-close.js';
 import { tryMakerEntry, makerWaitMs } from '../functions/_lib/maker.js';
+import { placeBitgetLiveOrder } from '../functions/api/orders.js';
 import { guardStop, validateSignal, onRequestPost as deptRun } from '../functions/api/strategy/dept-run.js';
 
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
@@ -54,4 +55,21 @@ test('runner endpoint rejects strangers and stale signals', async () => {
   const r = await deptRun({ request: new Request('https://x/api/strategy/dept-run', { method: 'POST', body: '{}' }), env: {} });
   assert.equal(r.status, 401);
   assert.equal(validateSignal({ symbol: 'BTCUSDT', side: 'LONG', botId: 'day_atlas', barT: 1, score: 70, tpPercent: 1, slPercent: 0.5 }), null);
+});
+
+test('a maker-first live entry still carries the structural stop', async () => {
+  const q = queue(
+    () => reply({ code: '00000', data: [{ symbol: 'BTCUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', pricePlace: '1', minTradeNum: '0.001', minTradeUSDT: '5' }] }),
+    () => reply({ code: '00000' }),
+    () => reply({ code: '00000', data: [{ bidPr: '99.9', askPr: '100.1' }] }),
+    () => reply({ code: '00000', data: { orderId: 'm1' } }),
+    () => reply({ code: '00000', data: { orderId: 'm1', state: 'filled' } }),
+  );
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const r = await placeBitgetLiveOrder(order, { ...env, MAKER_FIRST_MS: '1000' }, q.impl, 100);
+  assert.equal(r.maker, true);
+  assert.equal(r.protectionAccepted, true);
+  const sent = JSON.parse(q.calls[3].body);
+  assert.equal(sent.force, 'post_only');
+  assert.equal(sent.presetStopLossPrice, '99.8');
 });

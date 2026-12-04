@@ -273,14 +273,29 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     clientOid: order.clientOrderId,
     presetStopSurplusPrice: takeProfit,
     presetStopLossPrice: stopLoss,
-  });
+  };
+  const protection = { stopLossPrice: stopLossNumber, protectionAccepted: true };
+  const waitMs = makerWaitMs(env);
+  if (waitMs > 0) {
+    // The post-only order carries the same exchange-attached SL and TP as the market order.
+    const maker = await tryMakerEntry({
+      base: endpoint.base, credentials, orderBody: entry, symbol: order.symbol, long: isLong, pricePlace, waitMs, fetchImpl,
+    });
+    if (maker.outcome === 'filled') {
+      return { ok: true, exchangeOrderId: maker.orderId, clientOrderId: order.clientOrderId, maker: true, ...protection };
+    }
+    // An unknown post-only outcome is never followed by a market order.
+    if (maker.outcome === 'unknown') return { ok: false, status: 502, error: 'bitget_maker_outcome_unknown' };
+    if (maker.outcome === 'fallback') entry.clientOid = `${order.clientOrderId}${MARKET_SUFFIX}`;
+  }
+  const body = JSON.stringify(entry);
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
   const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
     return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}` };
   }
-  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId, stopLossPrice: stopLossNumber, protectionAccepted: true };
+  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId, ...protection };
 }
 
 export async function onRequestPost({ request, env }) {
