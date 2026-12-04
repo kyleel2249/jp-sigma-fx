@@ -10,6 +10,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.AgentCycle
+import com.scalper.bot.agents.Gates
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.agents.AgentActivityBus
