@@ -33,7 +33,7 @@ test('Bitget headers use Base64 HMAC-SHA256 of timestamp, method, path and body'
 test('Bitget headers trim outer credential whitespace before signing', async () => {
   const timestamp = 1700000000000;
   const headers = await bitgetHeaders({
-    apiKey: ' K\\n', apiSecret: ' S\\n', passphrase: ' P\\n',
+    apiKey: ' K\n', apiSecret: ' S\n', passphrase: ' P\n',
     requestPath: '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT',
     method: 'GET', timestamp,
   });
