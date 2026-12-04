@@ -50,7 +50,7 @@ export function outcomeFromResponse(httpStatus, payload) {
     'live_execution_not_enabled', 'live_not_authorized_for_user',
     'bybit_credentials_not_configured', 'bitget_credentials_not_configured',
     'bybit_base_url_not_configured', 'invalid_bybit_base_url', 'untrusted_bybit_base_url',
-    'bybit_positions_unavailable', 'bitget_positions_unavailable', 'portfolio_positions_unavailable',
+    'bybit_positions_unavailable', 'bitget_positions_unavailable', 'bitget_egress_blocked', 'portfolio_positions_unavailable',
     'bybit_ticker_unavailable', 'bitget_ticker_unavailable', 'rate_limited'
   ]);
   if (definitelyNotSent.has(p.error) || String(p.error || '').startsWith('bybit_leverage_rejected:') ||

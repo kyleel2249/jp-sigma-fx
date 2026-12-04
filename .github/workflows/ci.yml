@@ -260,6 +260,8 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
       BITGET_BASE_URL: ${{ vars.BITGET_BASE_URL }}
+      BITGET_RELAY_URL: ${{ vars.BITGET_RELAY_URL }}
+      BITGET_RELAY_TOKEN: ${{ secrets.BITGET_RELAY_TOKEN }}
       BITGET_API_KEY: ${{ secrets.BITGET_API_KEY }}
       BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
       BITGET_SECRET_KEY: ${{ secrets.BITGET_SECRET_KEY }}
@@ -333,6 +335,7 @@ jobs:
             LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
             BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
             BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
+            BITGET_RELAY_URL: process.env.BITGET_RELAY_URL || '',
             BYBIT_PUBLIC_BASE_URL: process.env.BYBIT_PUBLIC_BASE_URL || '',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '50',
@@ -438,7 +441,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY BYBIT_API_KEY BYBIT_API_SECRET FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY TRADING_ECONOMICS_API_KEY TWELVE_DATA_API_KEY CBOE_VIX_BEARER_TOKEN INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY MT5_API_TOKEN NEWS_API_KEY QUIVER_API_KEY; do
+          for name in BITGET_RELAY_TOKEN ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY BYBIT_API_KEY BYBIT_API_SECRET FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY TRADING_ECONOMICS_API_KEY TWELVE_DATA_API_KEY CBOE_VIX_BEARER_TOKEN INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY MT5_API_TOKEN NEWS_API_KEY QUIVER_API_KEY; do
             value="${!name:-}"
             if [ -n "$value" ]; then
               uploaded=false
@@ -590,7 +593,7 @@ jobs:
             done
             echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and TPSL."
             if [ -n "$body" ]; then
-              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
             fi
             return 1
           }

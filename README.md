@@ -86,6 +86,10 @@ Trading, Demo and Live, is restricted to Bitget. The app uses backend-first exec
 
 These controls reduce execution and risk errors; they do not guarantee profitable trades. CI uses mocked exchange responses and does not submit real orders.
 
+## Bitget relay
+
+If `/api/health` reports `bitgetEgressBlocked: true`, Bitget is refusing the Cloudflare backend and backend Live orders are refused. Deploy the relay in `relay/`: see [docs/BITGET_RELAY.md](docs/BITGET_RELAY.md).
+
 ## Background trading
 
 The app includes a foreground service, notification, wake lock, optional Wi-Fi lock and battery-optimisation guidance. Android and OEM battery policies can still stop or restrict background execution. Continuous trading while locked is not guaranteed on every device and must be validated on the target handset.

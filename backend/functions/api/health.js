@@ -29,6 +29,8 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   let bitgetApiErrorMessage = '';
   let bitgetApiHttpStatus = null;
   let bitgetApiContentType = '';
+  let bitgetEgressBlocked = false;
+  const relay = relayConfig(env);
   if (liveMode && exchangeCredentialsConfigured) {
     try {
       const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
@@ -39,22 +41,37 @@ export async function liveReadiness(env, fetchImpl = fetch) {
         method: 'GET',
         requestPath,
       });
-      const response = await fetchImpl(`${configuredBitgetBase}${requestPath}`, { headers });
+      const response = await bitgetFetch(env, fetchImpl)(`${configuredBitgetBase}${requestPath}`, { headers });
       const responseText = await response.text();
       let payload = null;
       try { payload = JSON.parse(responseText); } catch { /* non-JSON gateway response */ }
       bitgetApiAuthenticated = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
       bitgetApiHttpStatus = response.status;
+      bitgetEgressBlocked = isEgressBlock(response.status, payload);
       bitgetApiContentType = response.headers.get('content-type') || '';
       bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(payload?.code || (response.ok ? 'unexpected_response' : `http_${response.status}`));
       bitgetApiErrorMessage = String(payload?.msg || payload?.message || responseText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 180);
     } catch (error) {
       bitgetApiAuthenticated = false;
-      bitgetApiErrorCode = error?.name === 'AbortError' ? 'request_timeout' : 'network_or_signing_error';
+      bitgetApiErrorCode = relay?.error || (['AbortError', 'TimeoutError'].includes(error?.name) ? 'request_timeout' : 'network_or_signing_error');
       bitgetApiErrorMessage = String(error?.name || 'request_failed').slice(0, 80);
     }
   }
+  const blockers = [];
+  if (!liveMode) blockers.push('Server live mode is off (TRADING_MODE=live and LIVE_TRADING_ENABLED=true).');
+  if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS has no explicit Firebase UID.');
+  if (!bitgetCredentialsConfigured) blockers.push('Bitget API key, secret or passphrase is missing.');
+  if (!bitgetProductionEndpoint) blockers.push('BITGET_BASE_URL is not a Bitget production endpoint.');
+  if (relay?.error) blockers.push(`Bitget relay is misconfigured: ${relay.error}.`);
+  else if (bitgetEgressBlocked) blockers.push(relay
+    ? 'Bitget is refusing the relay network; host the relay on a different provider or region.'
+    : 'Bitget is refusing requests from Cloudflare; deploy the relay and set BITGET_RELAY_URL and BITGET_RELAY_TOKEN.');
+  else if (liveMode && exchangeCredentialsConfigured && !bitgetApiAuthenticated) blockers.push(`Bitget authentication failed (${bitgetApiErrorCode}).`);
+
   return {
+    blockers,
+    bitgetRoute: relay && !relay.error ? 'relay' : 'direct',
+    bitgetEgressBlocked,
     liveExecutionReady: liveMode && allowlistConfigured && exchangeCredentialsConfigured && bitgetApiAuthenticated,
     liveMode,
     liveExchange: 'bitget',

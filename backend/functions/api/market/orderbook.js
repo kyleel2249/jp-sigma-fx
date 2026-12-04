@@ -1,3 +1,4 @@
+import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
   bitgetOrderbookUrl, bybitOrderbookUrl, isValidSymbol, normalizeBitgetOrderbook, normalizeBybitOrderbook,
@@ -17,7 +18,7 @@ export async function onRequestGet({ request, env }) {
   try {
     const args = { symbol, limit };
     const upstreamUrl = exchange === 'bybit' ? bybitOrderbookUrl(args, env.BYBIT_PUBLIC_BASE_URL || undefined) : bitgetOrderbookUrl(args);
-    const res = await fetch(upstreamUrl, { cf: { cacheTtl: 1, cacheEverything: true } });
+    const res = await bitgetFetch(env)(upstreamUrl, { cf: { cacheTtl: 1, cacheEverything: true } });
     if (!res.ok) return error(502, 'upstream_error');
     const body = await res.json();
     const book = exchange === 'bybit' ? normalizeBybitOrderbook(body) : normalizeBitgetOrderbook(body);

@@ -3,6 +3,7 @@ import { requireUser } from '../_lib/auth.js';
 import { bitgetHeaders, bybitHeaders } from '../_lib/sign.js';
 import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
 import { resolveBitgetBaseUrl, resolveBybitBaseUrl } from './orders.js';
+import { bitgetFetch } from '../_lib/bitget.js';
 
 /**
  * GET /api/positions?exchange=bybit|bitget : the server account's open USDT perpetual positions, including whether an
@@ -36,7 +37,7 @@ export async function onRequestGet({ request, env }) {
     const headers = await bitgetHeaders({
       apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
     });
-    const res = await fetch(`${endpoint.base}${requestPath}`, { headers });
+    const res = await bitgetFetch(env)(`${endpoint.base}${requestPath}`, { headers });
     const positions = normalizeBitgetPositions(await res.json().catch(() => null));
     if (!res.ok || !positions) return error(502, 'bitget_positions_unavailable');
     return json({ ok: true, exchange, positions }, 200, cors);
@@ -127,7 +128,7 @@ export async function onRequestPost({ request, env }) {
     const getPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
     const getHeaders = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
       passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath: getPath });
-    const currentRes = await fetch(`${endpoint.base}${getPath}`, { headers: getHeaders });
+    const currentRes = await bitgetFetch(env)(`${endpoint.base}${getPath}`, { headers: getHeaders });
     const current = normalizeBitgetPositions(await currentRes.json().catch(() => null));
     const p = current?.find(x => x.symbol === symbol && x.side === side);
     if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
@@ -138,7 +139,7 @@ export async function onRequestPost({ request, env }) {
       triggerType: 'mark_price', executePrice: '0', clientOid: 'tpsl_' + crypto.randomUUID().replaceAll('-', '').slice(0, 24) });
     const headers = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
       passphrase: env.BITGET_API_PASSPHRASE, method: 'POST', requestPath: path, body: payload });
-    const res = await fetch(`${endpoint.base}${path}`, { method: 'POST', headers, body: payload });
+    const res = await bitgetFetch(env)(`${endpoint.base}${path}`, { method: 'POST', headers, body: payload });
     const result = await res.json().catch(() => null);
     if (!res.ok || result?.code !== '00000') return error(502, 'bitget_tpsl_update_failed');
     return json({ ok: true, exchange, symbol, side, stopLoss }, 200, cors);

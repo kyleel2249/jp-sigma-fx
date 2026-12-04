@@ -66,6 +66,12 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
             error.startsWith("bitget_leverage_rejected:")) {
             return BackendAttempt.NotSent("Backend confirmed the order was not submitted: $error")
         }
+        if (error == "bitget_egress_blocked") {
+            return BackendAttempt.Done(
+                OrderResult(false, "none", "Bitget is refusing the backend's network, so no live order was sent. The server needs the Bitget relay (docs/BITGET_RELAY.md).", null),
+                serverFailure = false
+            )
+        }
         if (error == "bybit_positions_unavailable" || error == "bitget_positions_unavailable" ||
             error == "portfolio_positions_unavailable") {
             return BackendAttempt.Done(

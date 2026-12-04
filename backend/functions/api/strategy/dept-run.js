@@ -2,6 +2,7 @@ import { bitgetHeaders } from '../../_lib/sign.js';
 import { normalizeBitgetPositions } from '../../_lib/positions.js';
 import { resolveBitgetBaseUrl } from '../orders.js';
 import { trailingStopAllowed } from '../positions.js';
+import { bitgetFetch } from '../../_lib/bitget.js';
 import { isDayTraderSymbol } from '../../_lib/session-intelligence.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -61,6 +62,7 @@ export async function runGuard(env, fetchImpl = fetch) {
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return { enabled: true, error: 'bitget_credentials_not_configured', moved: [] };
   const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
   if (!endpoint.ok) return { enabled: true, error: endpoint.error, moved: [] };
+  fetchImpl = bitgetFetch(env, fetchImpl);
   const credentials = { apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE };
   const listPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
   const listHeaders = await bitgetHeaders({ ...credentials, method: 'GET', requestPath: listPath });
