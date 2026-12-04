@@ -624,7 +624,7 @@ object AutoTradeController {
         val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
         val finalEvidence = structural.copy(
             cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
-            expectedSlippageBps = slip, economicEventFeedAvailable = marketContext.economicEventStatus == "ok",
+            expectedSlippageBps = slip, marketIntelligenceAvailable = marketContext.oracleMarketStatus == "ok",
             bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
             fvgLower = fvgGap15m?.lower, fvgUpper = fvgGap15m?.upper
         )
@@ -775,7 +775,7 @@ object AutoTradeController {
         )
         // Demo deliberately observes balance/exposure breaches instead of using them as entry blockers.
         if (mode == TradingModeStore.DEMO) {
-            val projected = openPositions.sumOf { it.position.notionalUsd } + tradeCapitalUsd * cfg.leverage
+            val projected = openPositions.sumOf { it.notionalUsd } + tradeCapitalUsd * cfg.leverage
             if (projected > TradingModeStore.demoBalanceUsd()) {
                 log("[DEMO AUDIT] Projected exposure exceeds Demo equity; recorded for observation, not used to veto the simulation.")
             }
@@ -906,7 +906,7 @@ object AutoTradeController {
             log("[PURE SKIP] ${candidate.symbol}: $refusal.")
             return null
         }
-        val opened = openDemo(cfg, candidate.copy(price = exec.entryPrice ?: candidate.price), side, capital, tp, sl)
+        val opened = openDemo(cfg, candidate.copy(price = candidate.price), side, capital, tp, sl)
         add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
         log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
         return opened
@@ -1088,7 +1088,7 @@ object AutoTradeController {
             tapeAggressionConfirmed = tapeConfirmed,
             spreadBps = bookFlow.spreadBps,
             expectedSlippageBps = slippageEstimate,
-            economicEventFeedAvailable = goldMarket.economicEventStatus == "ok",
+            marketIntelligenceAvailable = goldMarket.oracleMarketStatus == "ok",
             bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
             fvgLower = gap?.lower,
             fvgUpper = gap?.upper

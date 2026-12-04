@@ -2,6 +2,7 @@ import { bitgetHeaders } from '../../_lib/sign.js';
 import { normalizeBitgetPositions } from '../../_lib/positions.js';
 import { resolveBitgetBaseUrl } from '../orders.js';
 import { trailingStopAllowed } from '../positions.js';
+import { isDayTraderSymbol } from '../../_lib/session-intelligence.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -17,6 +18,7 @@ function safeEqual(a, b) {
 export function validateSignal(s, now = Date.now()) {
   if (!s || !/^[A-Z0-9]{3,20}$/.test(String(s.symbol || '')) || !['LONG', 'SHORT'].includes(s.side)) return null;
   if (!/^[a-z_]{3,30}$/.test(String(s.botId || ''))) return null;
+  if (String(s.botId).startsWith('day_') && !isDayTraderSymbol(s.symbol)) return null;
   const barT = Number(s.barT); const score = Number(s.score);
   const tpPercent = Number(s.tpPercent); const slPercent = Number(s.slPercent);
   if (!(barT > 0) || barT > now || now - barT > 40 * 60_000) return null;

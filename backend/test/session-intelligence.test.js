@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
+import {SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
+import {validateSignal} from "../functions/api/strategy/dept-run.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
  market_structure:{confirmed:true,signals:[{name:"15m bearish BOS",correlationGroup:"structure",direction:"short"}]},
@@ -71,48 +72,6 @@ test("conflicting-direction evidence is not counted",()=>{
  assert.equal(r.familyCount,0); assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
 });
 
-test("Finnhub economic calendar is a configured fallback when Trading Economics is absent",async()=>{
- const original=globalThis.fetch;
- globalThis.fetch=async url=>{
-   assert.match(String(url),/finnhub\.io\/api\/v1\/calendar\/economic/);
-   return new Response(JSON.stringify({economicCalendar:[
-     {id:"us-cpi",event:"CPI",country:"US",impact:"high",time:"2026-12-04T13:30:00Z",estimate:"0.3",prev:"0.2"}
-   ]}),{status:200,headers:{"content-type":"application/json"}});
- };
- try {
-   const result=await economicEvents({FINNHUB_API_KEY:"test-key"},new Date("2026-12-04T12:00:00Z"));
-   assert.equal(result.status,"ok");
-   assert.equal(result.provider,"finnhub");
-   assert.equal(result.events[0].importance,3);
-   assert.equal(result.events[0].currency,"USD");
- } finally { globalThis.fetch=original; }
-});
-
-test("Finnhub daily FX candles provide timestamped correlated return context",async()=>{
- const original=globalThis.fetch;
- globalThis.fetch=async url=>{
-   const u=new URL(String(url));
-   assert.match(u.pathname,/\/forex\/candle$/);
-   return new Response(JSON.stringify({s:"ok",c:[1.08,1.09],t:[1796342400,1796428800]}),{status:200,headers:{"content-type":"application/json"}});
- };
- try {
-   const result=await correlatedMarkets({FINNHUB_API_KEY:"test-key"});
-   const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
-   assert.equal(eur.status,"ok");
-   assert.ok(eur.changePercent>0);
-   assert.equal(eur.source,"finnhub");
- } finally { globalThis.fetch=original; }
-});
-
-test("stale Finnhub FX candles are not promoted as current correlated data",async()=>{
- const original=globalThis.fetch;
- globalThis.fetch=async()=>new Response(JSON.stringify({s:"ok",c:[1.08,1.09],t:[1700000000,1700086400]}),{status:200,headers:{"content-type":"application/json"}});
- try {
-   const result=await correlatedMarkets({FINNHUB_API_KEY:"test-key"});
-   assert.equal(result.instruments.find(x=>x.symbol==="EUR/USD").status,"stale");
- } finally { globalThis.fetch=original; }
-});
-
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
  assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);
  assert.equal(currentTradingSession(new Date("2026-12-04T09:00:00Z")),"LONDON");
@@ -120,35 +79,6 @@ test("server session clock uses exchange-local windows and deterministic priorit
  assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null);
 });
 
-
-test("Trading Economics calendar is preferred and normalized",async()=>{
- const original=globalThis.fetch;
- globalThis.fetch=async url=>{
-   const u=new URL(String(url));
-   assert.equal(u.hostname,"api.tradingeconomics.com");
-   assert.equal(u.searchParams.get("importance"),"2,3");
-   return new Response(JSON.stringify([{CalendarId:7,Event:"US CPI",Country:"United States",Currency:"USD",Importance:3,Date:"2026-12-04T13:30:00Z",Forecast:"0.3"}]),{status:200,headers:{"content-type":"application/json"}});
- };
- try {
-   const result=await economicEvents({TRADING_ECONOMICS_API_KEY:"te-test"},new Date("2026-12-04T12:00:00Z"));
-   assert.equal(result.status,"ok"); assert.equal(result.provider,"trading_economics");
-   assert.equal(result.events[0].importance,3); assert.equal(result.events[0].source,"trading_economics");
- } finally { globalThis.fetch=original; }
-});
-
-test("Finnhub calendar is used when configured Trading Economics request fails",async()=>{
- const original=globalThis.fetch;
- globalThis.fetch=async url=>{
-   const host=new URL(String(url)).hostname;
-   if(host==="api.tradingeconomics.com") return new Response("unauthorized",{status:401});
-   return new Response(JSON.stringify({economicCalendar:[{event:"FOMC",country:"US",impact:"high",time:"2026-12-04T19:00:00Z"}]}),{status:200,headers:{"content-type":"application/json"}});
- };
- try {
-   const result=await economicEvents({TRADING_ECONOMICS_API_KEY:"bad-key",FINNHUB_API_KEY:"fallback-key"},new Date("2026-12-04T12:00:00Z"));
-   assert.equal(result.status,"ok"); assert.equal(result.provider,"finnhub");
-   assert.equal(result.fallbackFrom,"trading_economics"); assert.equal(result.events[0].importance,3);
- } finally { globalThis.fetch=original; }
-});
 
 test("Twelve Data daily series provide fresh prices and aligned XAU correlations",async()=>{
  const original=globalThis.fetch;
@@ -162,41 +92,62 @@ test("Twelve Data daily series provide fresh prices and aligned XAU correlations
    return new Response(JSON.stringify({meta:{symbol},values}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
-   const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD"});
+   const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"});
    const gold=result.instruments.find(x=>x.symbol==="XAU/USD");
    const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
+   const btc=result.instruments.find(x=>x.symbol==="BTC/USD");
    assert.equal(gold.status,"ok"); assert.equal(eur.status,"ok");
-   assert.equal(eur.correlationObservations,11); assert.ok(eur.correlationToGold>0.99);
+   assert.equal(eur.correlationGoldObservations,11); assert.ok(eur.correlationToGold>0.99);
+   assert.equal(btc.status,"ok"); assert.equal(btc.correlationToBtc,1);
    assert.equal(result.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
 });
 
 
-test("combined intelligence is cached across rapid scans without freezing event-window evaluation",async()=>{
+test("Twelve Data is the sole shared Oracle and Meridian source and is cached",async()=>{
  const original=globalThis.fetch;
- const now=new Date();
+ const now=new Date("2026-12-04T12:00:00Z");
  const dates=Array.from({length:12},(_,i)=>new Date(now.getTime()-(11-i)*86400000).toISOString().slice(0,10));
  let calls=0;
  globalThis.fetch=async url=>{
    calls++;
    const u=new URL(String(url));
-   if(u.hostname==="api.tradingeconomics.com")
-     return new Response(JSON.stringify([{CalendarId:1,Event:"CPI",Country:"United States",Currency:"USD",Importance:3,Date:new Date(now.getTime()+10*60000).toISOString()}]),{status:200,headers:{"content-type":"application/json"}});
-   if(u.hostname==="api.twelvedata.com") {
-     const symbol=u.searchParams.get("symbol"),base=symbol==="XAU/USD"?2000:1;
-     return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i)}))}),{status:200,headers:{"content-type":"application/json"}});
-   }
-   throw new Error("unexpected_provider");
+   assert.equal(u.hostname,"api.twelvedata.com");
+   const symbol=u.searchParams.get("symbol");
+   const base=symbol==="XAU/USD"?2000:symbol==="BTC/USD"?90000:1;
+   return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i*(symbol==="XAU/USD"?2:1))}))}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
-   const env={TRADING_ECONOMICS_API_KEY:"cache-test-te-unique",TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD",EVENT_BLOCK_MINUTES:"30"};
+   const env={TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"};
    const first=await marketIntelligence(env,now);
    const initialCalls=calls;
    const second=await marketIntelligence(env,new Date(now.getTime()+60000));
    assert.equal(first.cached,false);
    assert.equal(second.cached,true);
    assert.equal(calls,initialCalls);
-   assert.equal(first.highImpactEventBlocked,true);
-   assert.equal(second.highImpactEventBlocked,true);
+   assert.equal(first.economicEvents.status,"not_supported");
+   assert.equal(first.highImpactEventBlocked,false);
+   assert.equal(first.oracleMarketContext.status,"ok");
+   assert.equal(first.correlatedMarkets.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
+});
+
+test("Twelve Data absence is explicit and never treated as a clear event calendar",async()=>{
+ const result=await economicEvents({});
+ assert.equal(result.status,"not_supported");
+ assert.match(result.note,/not a scheduled economic-event calendar/);
+});
+
+test("Day Trader universe is exactly BTC, SOL, SOPH, XRP and XAUT",()=>{
+ assert.deepEqual(DAY_TRADER_SYMBOLS,["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"]);
+ for(const symbol of DAY_TRADER_SYMBOLS) assert.equal(isDayTraderSymbol(symbol),true);
+ for(const symbol of ["ETHUSDT","DOGEUSDT","ADAUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
+});
+
+test("scheduled Day Trader signals reject symbols outside the approved universe",()=>{
+ const now=Date.now();
+ const base={symbol:"BTCUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
+ assert.ok(validateSignal(base,now));
+ assert.equal(validateSignal({...base,symbol:"ETHUSDT"},now),null);
+ assert.ok(validateSignal({...base,symbol:"ETHUSDT",botId:"bot_vega"},now));
 });

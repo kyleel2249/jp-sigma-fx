@@ -56,9 +56,9 @@ class AgentsPipelineTest {
         val s = walk(400, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
         fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
-            MarketContext(0.0001, 1.0, 0.6, 3, economicEventStatus = "ok"), "REAL", nowMs = 5_000L,
+            MarketContext(0.0001, 1.0, 0.6, 3, oracleMarketStatus = "ok"), "REAL", nowMs = 5_000L,
             session = TradingSession.LONDON,
-            sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, economicEventFeedAvailable = true))
+            sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, marketIntelligenceAvailable = true))
         fun gateFailures() = ledger.entries().count { it.stage == "GATES" }
         val first = AgentCycle.run(s, ctx())
         val after1 = ledger.entries().size
@@ -123,11 +123,11 @@ class AgentsPipelineTest {
     }
 
     // ---- analysts ------------------------------------------------------------------------------------
-    private fun input(side: Int, market: MarketContext, isR: BacktestResult = good(25), oos: BacktestResult = good(10), siblings: Int = 0, regime: Regime = Regime.TRENDING_UP): AnalystInput {
+    private fun input(side: Int, market: MarketContext, isR: BacktestResult = good(25), oos: BacktestResult = good(10), siblings: Int = 0, regime: Regime = Regime.TRENDING_UP, symbol: String = "XAUTUSDT"): AnalystInput {
         val n = 300
         val c = DoubleArray(n) { 100.0 + it * 0.1 }
         val s = Series(LongArray(n) { it.toLong() }, c, DoubleArray(n) { c[it] * 1.001 }, DoubleArray(n) { c[it] * 0.999 }, c, DoubleArray(n) { 1.0 })
-        return AnalystInput(s, spec.copy(family = "trend", slPct = 0.5, tpPct = 1.0), side, regime, market, isR, oos, siblings, null)
+        return AnalystInput(s, spec.copy(family = "trend", slPct = 0.5, tpPct = 1.0), side, regime, market, isR, oos, siblings, null, symbol)
     }
     private fun good(n: Int) = BacktestResult.of(List(n) { if (it % 4 == 0) -0.3 else 0.6 })
     private val neutral = MarketContext(0.0001, 1.0, 0.55, 3)
@@ -152,6 +152,30 @@ class AgentsPipelineTest {
         assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, headwind)).stance)
         assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, tailwind)).stance)
         assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -1.0)))).stance)
+    }
+
+    @Test fun meridianUsesBitcoinCorrelationsForCryptoPairs() {
+        val riskOff = neutral.copy(correlatedMarkets = mapOf(
+            "BTC/USD_CHANGE_PCT" to -1.0, "BTC/USD_CORR_BTC" to 1.0,
+            "SOL/USD_CHANGE_PCT" to -0.8, "SOL/USD_CORR_BTC" to 0.9
+        ))
+        val riskOn = neutral.copy(correlatedMarkets = mapOf(
+            "BTC/USD_CHANGE_PCT" to 1.0, "BTC/USD_CORR_BTC" to 1.0,
+            "SOL/USD_CHANGE_PCT" to 0.8, "SOL/USD_CORR_BTC" to 0.9
+        ))
+        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, riskOff, symbol = "BTCUSDT")).stance)
+        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, riskOn, symbol = "BTCUSDT")).stance)
+    }
+
+    @Test fun oracleUsesTwelveDataMacroSnapshotAndKeepsCalendarRiskUnverified() {
+        val market = neutral.copy(
+            oracleMarketStatus = "ok",
+            correlatedMarkets = mapOf("RISK_ASSET_AVERAGE_CHANGE_PCT" to 0.5, "RISK_ASSET_BREADTH_UP" to 0.75)
+        )
+        val note = OracleAnalyst.assess(input(1, market, symbol = "BTCUSDT"))
+        assertEquals(Stance.SUPPORT, note.stance)
+        assertTrue(note.reasons.any { it.contains("Scheduled event risk remains unverified") })
+        assertEquals(Stance.ABSTAIN, OracleAnalyst.assess(input(1, neutral, symbol = "BTCUSDT")).stance)
     }
 
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {

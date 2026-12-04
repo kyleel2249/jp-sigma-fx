@@ -124,7 +124,7 @@ class SessionReportAndCriticTest {
             bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
             rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
             cvdConfirmed=true, tapeAggressionConfirmed=true, spreadBps=4.0, bosConfirmed=true,
-            expectedSlippageBps=5.0, marketDataFresh=true, economicEventFeedAvailable=true
+            expectedSlippageBps=5.0, marketDataFresh=true, marketIntelligenceAvailable=true
         )
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
