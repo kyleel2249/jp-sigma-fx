@@ -1094,7 +1094,7 @@ object AutoTradeController {
             fvgUpper = gap?.upper
         )
         val sessionGate = SessionRuntime.evaluate(activeSession, goldEvidence, "trend", live, goldMarket.economicEventBlocked, side)
-        if (!sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
+        if (live && !sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
         if (live) {
             val goldSeries = Series.from(closedM15)
             val holdoutStart = goldSeries.size - AgentCycle.sealedBars(goldSeries.size, Gates())
@@ -1111,7 +1111,7 @@ object AutoTradeController {
         val invalidation = read.contractClose * (1.0 - dir * abs(signal.entry - edge) / signal.entry)
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl, invalidation)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && !live) {
+        if (reasons.isEmpty() && !live && mode != TradingModeStore.DEMO) {
             PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
                 ?.let { reasons = listOf(it) }
         }
@@ -1340,7 +1340,7 @@ object AutoTradeController {
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
         if (reasons.isEmpty() && !live) {
             val refusal = PositionRules.refusal(openPositions, symbol, dept, departments)
-                ?: PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
+                ?: if (mode == TradingModeStore.DEMO) null else PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
             if (refusal != null) reasons = listOf(refusal)
         }
         if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
