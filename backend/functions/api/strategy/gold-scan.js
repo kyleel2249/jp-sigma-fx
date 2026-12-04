@@ -241,6 +241,14 @@ async function scanAgent(env, base, agent, scanAt) {
     return { agentId: agent.id, symbol: agent.symbol, error: 'insufficient_completed_market_history' };
   }
 
+  if (String(env.TRADING_MODE || '').toLowerCase() === 'demo') {
+    const tickerResponse = await fetch(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
+    const tickerData = await tickerResponse.json().catch(() => null);
+    const mark = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
+    if (tickerResponse.ok && tickerData?.code === '00000' && mark > 0) {
+      await markDemoPositions(env, agent.contract, mark, scanAt);
+    }
+  }
   const result = evaluateGoldBreakoutRetest({ symbol: agent.symbol, candles15m, candles1h });
   const lastCandleAt = candles15m.at(-1)?.t || null;
   const state = result.state || await loadState(env.LEDGER_DB, agent.id);
