@@ -525,10 +525,12 @@ jobs:
             done
             echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and TPSL."
             if [ -n "$body" ]; then
-              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiHttpStatus:j.bitgetApiHttpStatus,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection}))}catch{console.log("No valid health payload")}})'
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection}))}catch{console.log("No valid health payload")}})'
             fi
             return 1
           }
-          verify_health "$IMMUTABLE_DEPLOYMENT_URL"
-          verify_health "${BACKEND_BASE_URL%/}"
+          overall=0
+          if ! verify_health "$IMMUTABLE_DEPLOYMENT_URL"; then overall=1; fi
+          if ! verify_health "${BACKEND_BASE_URL%/}"; then overall=1; fi
+          exit "$overall"
 
