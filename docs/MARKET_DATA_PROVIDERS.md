@@ -1,42 +1,39 @@
 # External market intelligence provider setup
 
-The backend has server-side adapters for:
+JP SIGMA FX uses **Twelve Data as its only configured external market-intelligence provider** for Oracle and Meridian.
 
-- **Trading Economics**: primary economic calendar. Finnhub remains the fallback calendar.
-- **Twelve Data**: daily XAU/USD, FX and silver series used for timestamp-aligned returns and rolling correlations to gold.
-- **FRED**: US Treasury yields, real yields and breakeven inflation series.
-- **Finnhub**: calendar fallback and daily FX context when Twelve Data is not configured.
+- **Twelve Data** supplies daily XAU/USD, FX, crypto and token time series used for timestamp-aligned returns, risk-asset breadth, and rolling correlations to XAU/USD and BTC/USD.
+- **Oracle** consumes the shared market snapshot to assess broad risk appetite and gold/FX proxies.
+- **Meridian** consumes the same snapshot for cross-asset correlation analysis.
+- The Twelve Data API does **not** provide a scheduled economic-event calendar. Oracle must report scheduled event risk as unverified; it must not claim that there are no high-impact events.
 
-## Configure secrets in Cloudflare Pages
+## Configure the Cloudflare secret
 
-Set these as **encrypted Pages secrets** for the `jp-bots` project, for both Production and Preview environments if Preview should use the same feeds:
+The `jp-bots` Cloudflare Pages backend reads the server-only secret:
 
-- `TRADING_ECONOMICS_API_KEY`
 - `TWELVE_DATA_API_KEY`
 
-Use the Cloudflare dashboard: **Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**. Never put either key in `wrangler.toml`, source code, Android configuration, GitHub commits, or chat messages.
+Set it as an encrypted Pages secret for Production and Preview environments as required:
 
-Alternatively, from a trusted terminal with Wrangler authenticated:
+**Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**
 
-```sh
-cd backend
-npx wrangler pages secret put TRADING_ECONOMICS_API_KEY --project-name jp-bots
-npx wrangler pages secret put TWELVE_DATA_API_KEY --project-name jp-bots
-```
+Never put the key in `wrangler.toml`, Android configuration, source code, GitHub commits, or chat messages. The Android app calls the authenticated backend endpoint and never receives the provider key.
 
-Paste each provider's key only into the secure prompt. Restart/redeploy the Pages project after changing secrets so the next isolate receives the new bindings.
+The local development template is `backend/.dev.vars.example`. Copy it to `.dev.vars` and provide the key locally; never commit the real `.dev.vars` file.
 
 ## Verification
 
 Call the authenticated `GET /api/intelligence` endpoint from the app. Inspect:
 
-- `economicEvents.provider`, `economicEvents.status`, and `economicEvents.freshness`
-- `correlatedMarkets.configuredProviders.tradingEconomics`
+- `oracleMarketContext.provider` and `oracleMarketContext.status`
 - `correlatedMarkets.configuredProviders.twelveData`
-- Each instrument's `source`, `status`, `timestamp`, and `correlationToGold`
+- Each instrument's `source`, `status`, `timestamp`, `changePercent`, `correlationToGold`, and `correlationToBtc`
+- `dataQuality.oracleMarket` and `dataQuality.marketInstruments`
 
-A provider is **configured** only when its secret is present. It is **working** only when the corresponding feed reports `status: ok` with fresh timestamps. Twelve Data's daily bars are macro/cross-asset context, not tick-level CVD or order-flow data. Exchange trades and order-book feeds remain the source for those execution signals.
+A configured key is not proof that the feed is working. Oracle and Meridian should only use instruments with `status: ok` and fresh timestamps. Insufficient or stale observations remain unavailable and produce an abstention, not a fabricated neutral signal.
 
-## Request limits and caching
+Twelve Data daily bars are macro/cross-asset context, not tick-level CVD, order-book or trade-tape data. Exchange order-book and trade feeds remain the source for those execution signals.
 
-The backend caches combined intelligence for five minutes per provider configuration. High-impact-event blocking is recalculated against the current time on every cache hit, so the event-window gate does not age with the cached payload. Missing or stale data is not converted into a neutral/positive signal.
+## Request caching
+
+The backend caches the shared Twelve Data snapshot for 15 minutes to avoid repeatedly consuming API quota during rapid agent scans. The cache is keyed by the provider secret and configured symbol list; the secret itself is never returned or logged.
