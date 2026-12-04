@@ -290,7 +290,7 @@ jobs:
       INVESTOR_MONITOR_INTERVAL_SECONDS: ${{ vars.INVESTOR_MONITOR_INTERVAL_SECONDS }}
       RECONCILE_INTERVAL_SECONDS: ${{ vars.RECONCILE_INTERVAL_SECONDS }}
       REQUIRE_FRESH_DATA_FOR_TRADING: ${{ vars.REQUIRE_FRESH_DATA_FOR_TRADING }}
-      GOLD_AUTO_EXECUTE: ${{ vars.GOLD_AUTO_EXECUTE || 'false' }}
+      GOLD_AUTO_EXECUTE: ${{ vars.GOLD_AUTO_EXECUTE || 'true' }}
       GOLD_AUTOTRADE_UID: ${{ vars.GOLD_AUTOTRADE_UID }}
       GOLD_AUTO_CAPITAL_USD: ${{ vars.GOLD_AUTO_CAPITAL_USD || '10' }}
       GOLD_AUTO_LEVERAGE: ${{ vars.GOLD_AUTO_LEVERAGE || '1' }}
@@ -358,7 +358,7 @@ jobs:
             DEPT_GUARD_ENABLED: process.env.DEPT_GUARD_ENABLED || 'true',
             DEPT_GUARD_ARM_PCT: process.env.DEPT_GUARD_ARM_PCT || '0.4',
             DEPT_GUARD_TRAIL_PCT: process.env.DEPT_GUARD_TRAIL_PCT || '0.25',
-            GOLD_AUTO_EXECUTE: process.env.GOLD_AUTO_EXECUTE || 'false',
+            GOLD_AUTO_EXECUTE: process.env.GOLD_AUTO_EXECUTE || 'true',
             GOLD_AUTOTRADE_UID: process.env.GOLD_AUTOTRADE_UID || '',
             GOLD_AUTO_CAPITAL_USD: process.env.GOLD_AUTO_CAPITAL_USD || '10',
             GOLD_AUTO_LEVERAGE: process.env.GOLD_AUTO_LEVERAGE || '1',
