@@ -1,0 +1,28 @@
+# Execution policy switches
+
+These Cloudflare variables control how live execution is gated. Code defaults are the strict values; `backend/wrangler.toml`
+sets the permissive values below. Per-trade risk sizing and the exchange-attached structural stop-loss/take-profit are never
+bypassed by any switch.
+
+| Variable | Values | Effect |
+|---|---|---|
+| `GOLD_AUTO_EXECUTE` | `true` (default when unset) / `false` | Scheduler places Gold signals automatically. Only the literal `false` disables it. |
+| `GOLD_EXECUTION_OWNER` | `server` / `app` / `both` | Which side may place **live** Gold orders. `server`: app orders for scheduler contracts get `409 gold_execution_owned_by_server`. `app`: scheduler records signals only. `both`: legacy behaviour (duplicate risk). Demo scheduler runs are isolated and unaffected. |
+| `STRATEGY_GOVERNANCE_MODE` | `enforce` / `self_approve` | `self_approve` skips the per-strategy D1 validation, approval and fingerprint lookups for automated live orders from allow-listed UIDs. Session windows, fresh evidence and UID allow-list still apply. |
+| `PORTFOLIO_RISK_MODE` | `enforce` / `advisory` | `advisory` logs open-position/total/symbol exposure breaches (`order_portfolio_risk_advisory`) instead of blocking. Gold orders still require a verified position list so a second position on the same contract cannot be opened. |
+
+Caps remain tunable: `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`,
+`MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, `RISK_PER_TRADE_PERCENT` (max 2).
+
+## What still has to be set for real orders
+
+- `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `LIVE_TRADING_UIDS` (and `GOLD_AUTOTRADE_UID` for the scheduler).
+- Secrets: `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `GOLD_SCHEDULER_TOKEN` (32+ chars, also a GitHub secret).
+- GitHub variable `GOLD_SCHEDULER_MODE=live` (the workflow defaults to `demo`).
+- Bitget key: Futures read + trade, **no IP whitelist** (Cloudflare egress IPs rotate), withdrawals off.
+
+## Cloudflare -> Bitget connectivity
+
+All Bitget calls go through `bitgetFetch`: 8 s timeout, GET retries on network errors and 429/502/503/504, never any retry on
+POST. Diagnose with `GET /api/health?probe=bitget` (rate-limited): reports public reachability, latency, clock skew and a signed
+read-only check, with a classified cause (`api_key_ip_whitelist`, `signature_rejected`, `edge_blocked`, ...) and the fix.
