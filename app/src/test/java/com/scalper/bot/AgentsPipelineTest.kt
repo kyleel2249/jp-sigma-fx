@@ -167,6 +167,17 @@ class AgentsPipelineTest {
         assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, riskOn, symbol = "BTCUSDT")).stance)
     }
 
+    @Test fun oracleUsesTwelveDataMacroSnapshotAndKeepsCalendarRiskUnverified() {
+        val market = neutral.copy(
+            oracleMarketStatus = "ok",
+            correlatedMarkets = mapOf("RISK_ASSET_AVERAGE_CHANGE_PCT" to 0.5, "RISK_ASSET_BREADTH_UP" to 0.75)
+        )
+        val note = OracleAnalyst.assess(input(1, market, symbol = "BTCUSDT"))
+        assertEquals(Stance.SUPPORT, note.stance)
+        assertTrue(note.reasons.any { it.contains("Scheduled event risk remains unverified") })
+        assertEquals(Stance.ABSTAIN, OracleAnalyst.assess(input(1, neutral, symbol = "BTCUSDT")).stance)
+    }
+
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {
         assertTrue(FundamentalsAnalyst.assess(input(1, neutral.copy(fundingRate = 0.002))).veto)
         assertTrue(FundamentalsAnalyst.assess(input(-1, neutral.copy(fundingRate = -0.002))).veto)
