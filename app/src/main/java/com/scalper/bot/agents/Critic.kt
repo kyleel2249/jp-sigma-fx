@@ -42,6 +42,8 @@ data class CriticChange(
 data class CriticHypothesis(val id: String, val title: String, val falsificationTest: String)
 
 object Critic {
+    /** Hard cap on candidate rewrites generated during one independent audit. */
+    const val MAX_HYPOTHESIS_EXPERIMENTS = 3
     fun competingHypotheses(): List<CriticHypothesis> = listOf(
         CriticHypothesis("H1","False breakout / failed liquidity reclaim","Compare sweep depth, reclaim close and follow-through against matched winners."),
         CriticHypothesis("H2","Wrong market regime","Re-segment trend, range and volatility regimes without tuning indicators."),
@@ -112,9 +114,12 @@ object Critic {
         val realSignalled = realBars.filter { original.signalAt(it) != 0 }
         var best: CriticChange? = null
         var bestScore = 0.0
-        for (slot in slots(spec)) {
+        var experiments = 0
+        slotLoop@ for (slot in slots(spec)) {
             val old = ruleOf(spec, slot)
             for (alt in rewrites(old)) {
+                if (experiments >= MAX_HYPOTHESIS_EXPERIMENTS) break@slotLoop
+                experiments++
                 val id = "${spec.id}~${if (slot.long) "L" else "S"}${slot.index}:${alt.hashCode().toUInt().toString(16)}"
                 val cand = replace(spec, slot, alt, id)
                 if (StrategyValidator.validate(cand).isNotEmpty()) continue

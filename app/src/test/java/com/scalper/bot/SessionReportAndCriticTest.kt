@@ -90,6 +90,10 @@ class SessionReportAndCriticTest {
         val brief = CriticDesk.brief(all, "BTCUSDT", null)
         assertEquals(listOf(15L, 5L), brief.losingEntryTimes)
         assertTrue(brief.lines.first().contains("3 trades (2 Live); related: 2"))
+        val nyTrade = trade(40L, "DEMO", 5.0, "BTCUSDT").copy(entrySession = "NEW_YORK")
+        val nyOnly = CriticDesk.brief(all + nyTrade, "BTCUSDT", null, session = "NEW_YORK")
+        assertEquals("NEW_YORK", nyOnly.session)
+        assertTrue(nyOnly.lines.none { it.contains("ASIA entries") })
     }
 
     @Test fun entryContextSurvivesRestartAndIsUsedOnce() {
@@ -125,6 +129,8 @@ class SessionReportAndCriticTest {
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
         assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).allowed)
+        assertEquals(3, com.scalper.bot.agents.Critic.MAX_HYPOTHESIS_EXPERIMENTS)
+        assertEquals(3, com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS)
         assertEquals("paper",SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",false,false).executionMode)
     }
 

@@ -151,7 +151,7 @@ fun AgentsScreen() {
             item {
                 val brief = CriticDesk.brief(hub.fullJournal(), report.intent?.symbol ?: "", report.chosen?.spec?.id)
                 Card("Independent Strategy Auditor • session-isolated") {
-                    Text("Critic Lab experiment budget: ${com.scalper.bot.agents.CriticLab.MAX_ROUNDS} rounds per improvement. Rejections are retained in the permanent ledger; approvals do not transfer between sessions.", color = TextSecondary, fontSize = 10.sp)
+                    Text("Critic Lab budget: ${com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS} candidate experiments per losing-trade review. Rejections are retained in the permanent ledger; approvals do not transfer between sessions.", color = TextSecondary, fontSize = 10.sp)
                     Critic.competingHypotheses().forEach { h ->
                         Text("${h.id} • ${h.title}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(h.falsificationTest, color = TextSecondary, fontSize = 10.sp)

@@ -423,16 +423,16 @@ object AutoTradeController {
             val klines = MarketRepository.klines(loss.symbol, ExchangePolicy.LABEL, "5m", 600)
             if (klines.size < 200) return
             val series = Series.from(klines)
-            val brief = withContext(Dispatchers.IO) { CriticDesk.brief(AppGraph.hub.fullJournal(), loss.symbol, loss.strategyId) }
+            val brief = withContext(Dispatchers.IO) { CriticDesk.brief(AppGraph.hub.fullJournal(), loss.symbol, loss.strategyId, session = loss.entrySession.takeIf { it != "UNKNOWN" }) }
             val own = loss.strategyId?.let { AppGraph.strategyBook.get(it)?.spec }
             val adopted = withContext(Dispatchers.Default) {
                 // The losing strategy first, then fresh ideas for this market if it cannot be repaired.
-                val specs = (listOfNotNull(own) + CriticLab.seeds(series)).distinctBy { it.id }
+                val specs = (listOfNotNull(own) + CriticLab.seeds(series, session = loss.entrySession)).distinctBy { it.id }.take(1)
                 var found: StrategySpec? = null
                 for (spec in specs) {
                     val discarded = ArrayList<String>()
                     val result = CriticLab.improve(series, spec, loss.symbol, AppGraph.strategyBook, AppGraph.ledger, System.currentTimeMillis(),
-                        realLossTimes = brief.losingEntryTimes, rejected = { discarded += it })
+                        realLossTimes = brief.losingEntryTimes, rejected = { discarded += it }, session = loss.entrySession.takeIf { it != "UNKNOWN" })
                     if (discarded.isNotEmpty()) TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, loss.symbol,
                         "Critic discarded ${discarded.size} rule variants of ${spec.id}", discarded))
                     result.attempts.forEach { AppGraph.hub.observer?.rewritten(loss.symbol, it.change, it.adopted, it.verdict) }
@@ -459,10 +459,10 @@ object AutoTradeController {
         }
     }
 
-    private fun queueIfLost(pos: ActiveScalpPosition, realized: Double, strategyId: String?) {
+    private fun queueIfLost(pos: ActiveScalpPosition, realized: Double, strategyId: String?, entrySession: String) {
         if (realized >= 0.0) return
         val id = strategyId?.removePrefix(PureStrategy.ID_PREFIX)
-        LossQueue.add(PendingLoss(pos.symbol, pos.broker, id))
+        LossQueue.add(PendingLoss(pos.symbol, pos.broker, id, entrySession = entrySession))
         lastCriticMs = 0L
     }
 
@@ -1342,10 +1342,11 @@ object AutoTradeController {
         val realized = bookRealized(m, grossUsd, mode, liquidated)
         val total = realized + m.bankedUsd
         recordDepartment(m, total, mode)
+        val closedCycle = cycles.remove(p.id)
         val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, exitPrice, movePct, total, reason,
-            cycles.remove(p.id), bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id)
+            closedCycle, bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id)
         log("[REPORT] " + rep.notes.joinToString(" "))
-        queueIfLost(p, total, m.strategyId)
+        queueIfLost(p, total, m.strategyId, closedCycle?.session?.name ?: rep.entrySession)
         if (openPositions.isEmpty()) pickedPair = null
         persist()
     }

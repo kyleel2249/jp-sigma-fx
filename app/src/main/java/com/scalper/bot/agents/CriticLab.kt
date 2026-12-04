@@ -15,7 +15,8 @@ data class LabResult(val attempts: List<Attempt>, val adopted: StrategySpec?, va
  * version goes to the ledger, so the next session explores different rewrites.
  */
 object CriticLab {
-    const val MAX_ROUNDS = 3
+    const val MAX_ROUNDS = 1
+    const val MAX_EXPERIMENTS_PER_LOSS = 3
 
     fun improve(
         series: Series,
@@ -27,16 +28,19 @@ object CriticLab {
         gates: Gates = Gates(),
         cfg: BacktestConfig = BacktestConfig(),
         realLossTimes: List<Long> = emptyList(),
-        rejected: ((String) -> Unit)? = null
+        rejected: ((String) -> Unit)? = null,
+        session: String? = null
     ): LabResult {
         val research = AgentCycle.research(series)
         val designSize = series.size - AgentCycle.sealedBars(series.size, gates)
         if (research == null || designSize < 120) return LabResult(emptyList(), null, "Not enough clean candles to rewrite.")
         val regime = research.regime.name
+        val sessionPrefix = session?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") }?.plus(":")
+        val scopedSpec = if (sessionPrefix != null && !spec.id.startsWith(sessionPrefix)) spec.copy(id = sessionPrefix + spec.id) else spec
         val design = series.slice(0, designSize)
         val isEnd = (design.size * gates.inSampleFraction).toInt()
         val attempts = ArrayList<Attempt>()
-        var current = spec
+        var current = scopedSpec
         repeat(MAX_ROUNDS) {
             val change = Critic.rewrite(design, current, cfg, isEnd, ledger, symbol, regime, nowMs, realLossTimes, rejected)
                 ?: return LabResult(attempts, null, "No further single-rule rewrite improves ${current.id} on this data.")
@@ -62,7 +66,7 @@ object CriticLab {
     }
 
     /** For losses that came from the fixed indicator library: the agent-authored ideas closest to working on this market. */
-    fun seeds(series: Series, count: Int = 3, cfg: BacktestConfig = BacktestConfig()): List<StrategySpec> {
+    fun seeds(series: Series, count: Int = 3, cfg: BacktestConfig = BacktestConfig(), session: String? = null): List<StrategySpec> {
         val research = AgentCycle.research(series) ?: return emptyList()
         val designSize = series.size - AgentCycle.sealedBars(series.size, Gates())
         val design = series.slice(0, designSize)
@@ -70,7 +74,10 @@ object CriticLab {
             .map { it to Backtester.run(design, it, cfg) }
             .filter { it.second.trades >= 8 }
             .sortedByDescending { it.second.profitFactor }
-            .take(count)
-            .map { it.first }
+            .take(count.coerceAtMost(MAX_EXPERIMENTS_PER_LOSS))
+            .map { pair ->
+                val prefix = session?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") }
+                pair.first.copy(id = prefix?.let { "$it:${pair.first.id}" } ?: pair.first.id)
+            }
     }
 }
