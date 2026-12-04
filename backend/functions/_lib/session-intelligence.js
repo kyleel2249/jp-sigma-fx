@@ -2,13 +2,12 @@
 const AGENTS = {
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
-  ASIA: ["bot_shade","bot_wraith","bot_nyx","day_sage"]
+  // Sydney and Asia remain market-observation windows; they are not execution sessions.
 };
 export const SESSION_POLICIES = {
   NEW_YORK: { agents: AGENTS.NEW_YORK, mode: "live_eligible_if_strategy_approved", setup: "15m_structure_sweep_displacement_fvg", requirements: ["15m directional bias","liquidity sweep and reclaim","displacement and FVG","CVD and tape-aggression confirmation","spread/slippage/risk pass"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, allowTrend: true, allowReversal: true },
   LONDON: { agents: AGENTS.LONDON, mode: "live_eligible_if_strategy_approved", setup: "sweep_displacement_retest", requirements: ["liquidity sweep","strong displacement","retest confirmation","separate trend-continuation/reversal label","CVD/tape-aggression diagnostics"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, requireRetest: true, allowTrend: true, allowReversal: true },
-  ASIA: { agents: AGENTS.ASIA, mode: "paper_only", setup: "range_vwap_mean_reversion_liquidity_rejection", requirements: ["range regime","VWAP mean-reversion or liquidity rejection","clear strategy/market fit","paper-only until sealed OOS pass"], maxSpreadBps: 10, maxSlippageBps: 6, minConfirmations: 3, requireRangeOrRejection: true, allowTrend: false, allowReversal: true }
-};
+ };
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
@@ -25,14 +24,14 @@ function activeWindow(date, timeZone, startHour, endHour) {
 export function currentTradingSession(now=new Date()) {
   if(activeWindow(now,"America/New_York",8,17)) return "NEW_YORK";
   if(activeWindow(now,"Europe/London",8,17)) return "LONDON";
-  if(activeWindow(now,"Asia/Tokyo",9,17)) return "ASIA";
+  // Sydney and Asia are observation-only. Never resolve them as executable sessions.
   return null;
 }
 export function sessionPolicy(session) { return SESSION_POLICIES[String(session||"").toUpperCase()] || null; }
 // Six evidence families. Individual indicators are evidence details, never independent votes.
 export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow","execution_conditions","risk_market_regime"];
 const DIRECTIONAL_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow"];
-const FAMILY_MINIMUMS = { NEW_YORK: 4, LONDON: 3, ASIA: 2 };
+const FAMILY_MINIMUMS = { NEW_YORK: 4, LONDON: 3 };
 export function evaluateEvidenceFamilies(input={}, direction="short", session="NEW_YORK") {
   const normalized = {}, accepted = [], rejected = [], globalGroups = new Set();
   for (const family of EVIDENCE_FAMILIES) {
@@ -54,7 +53,7 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
   }
   const s=String(session).toUpperCase(), directional=accepted.filter(f=>DIRECTIONAL_FAMILIES.includes(f));
   const minimum=FAMILY_MINIMUMS[s]||3;
-  const required=s==="NEW_YORK"?DIRECTIONAL_FAMILIES:s==="LONDON"?["market_structure","liquidity_behaviour"]:["liquidity_behaviour"];
+  const required=s==="NEW_YORK"?DIRECTIONAL_FAMILIES:s==="LONDON"?["market_structure","liquidity_behaviour"]:[];
   const missingRequired=required.filter(f=>!normalized[f]?.confirmed);
   const hasMomentumOrFlow=normalized.momentum_volume?.confirmed||normalized.order_flow?.confirmed;
   const gates=["execution_conditions","risk_market_regime"],missingGates=gates.filter(f=>!normalized[f]?.confirmed),reasons=[];
@@ -83,19 +82,13 @@ export function evaluateSessionSetup(session, x={}) {
     if (!x.liquiditySweep || !x.displacement || !x.retestConfirmed) reasons.push("sweep_displacement_retest_incomplete");
     if (!(x.cvdConfirmed && x.tapeAggressionConfirmed) && !x.independentOrderflowConfirmation) reasons.push("weak_cvd_tape_combination");
     if (!["trend_continuation","reversal"].includes(x.setupType)) reasons.push("setup_type_not_classified");
-  } else {
-    if (x.momentumOnly || x.weakMomentumCombination) reasons.push("weak_momentum_combination_quarantined");
-    if (!(x.rangeRegime || x.liquidityRejection)) reasons.push("no_range_or_liquidity_rejection");
-    if (!(x.vwapMeanReversion || x.liquidityRejection)) reasons.push("no_approved_asia_setup");
-    if (!x.clearMarketFit) reasons.push("market_conditions_not_suitable");
   }
   if (!finite(x.spreadBps) || num(x.spreadBps, Infinity) > p.maxSpreadBps) reasons.push("spread_filter_failed_or_missing");
   if (!finite(x.expectedSlippageBps) || num(x.expectedSlippageBps, Infinity) > p.maxSlippageBps) reasons.push("slippage_filter_failed_or_missing");
   if (x.riskApproved !== true) reasons.push("risk_gate_not_approved");
   if (x.marketDataFresh !== true) reasons.push("market_data_stale_or_missing");
   if (x.highImpactEventBlocked === true) reasons.push("high_impact_event_window");
-  if (s === "ASIA" && x.strategyApproval !== "paper_approved") reasons.push("asia_paper_validation_required");
-  return { allowed: reasons.length===0, session:s, agents:p.agents, evidence:familyResult, executionMode:s==="ASIA"?"paper":(x.strategyApproval==="live_approved"?"live":"paper"), reasons, policy:p.setup };
+   return { allowed: reasons.length===0, session:s, agents:p.agents, evidence:familyResult, executionMode:x.strategyApproval==="live_approved"?"live":"paper", reasons, policy:p.setup };
 }
 function parseJson(r) { return r.json().catch(()=>({})); }
 async function fetchJson(url, init={}) {
