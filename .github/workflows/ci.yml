@@ -345,19 +345,6 @@ jobs:
             MAX_TOTAL_EXPOSURE_USD: process.env.MAX_TOTAL_EXPOSURE_USD || '2500',
             MAX_SYMBOL_EXPOSURE_USD: process.env.MAX_SYMBOL_EXPOSURE_USD || '1000',
             ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || '',
-            ALPACA_BASE_URL: process.env.ALPACA_BASE_URL || '',
-            ALPACA_PAPER: process.env.ALPACA_PAPER || 'true',
-            DATA_MAX_AGE_SECONDS: process.env.DATA_MAX_AGE_SECONDS || '60',
-            DEFAULT_TIMEZONE: process.env.DEFAULT_TIMEZONE || 'UTC',
-            EVENT_FEED_URL: process.env.EVENT_FEED_URL || '',
-            EXPO_PUBLIC_FIREBASE_API_KEY: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
-            EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-            FX_CANDLES_URL: process.env.FX_CANDLES_URL || '',
-            INFURA_GAS_API_URL: process.env.INFURA_GAS_API_URL || '',
-            INVESTOR_MONITOR_INTERVAL_SECONDS: process.env.INVESTOR_MONITOR_INTERVAL_SECONDS || '300',
-            MTM_INTERVAL_SECONDS: process.env.MTM_INTERVAL_SECONDS || '5',
-            RECONCILE_INTERVAL_SECONDS: process.env.RECONCILE_INTERVAL_SECONDS || '30',
-            REQUIRE_FRESH_DATA_FOR_TRADING: process.env.REQUIRE_FRESH_DATA_FOR_TRADING || 'true',
             DEPT_GUARD_ENABLED: process.env.DEPT_GUARD_ENABLED || 'true',
             DEPT_GUARD_ARM_PCT: process.env.DEPT_GUARD_ARM_PCT || '0.4',
             DEPT_GUARD_TRAIL_PCT: process.env.DEPT_GUARD_TRAIL_PCT || '0.25',
@@ -367,9 +354,7 @@ jobs:
             GOLD_AUTO_LEVERAGE: process.env.GOLD_AUTO_LEVERAGE || '1',
             GOLD_AUTO_MAX_RISK_USD: process.env.GOLD_AUTO_MAX_RISK_USD || '1',
             GOLD_MAX_ENTRY_DRIFT_ATR: process.env.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25',
-            CORRELATED_SYMBOLS: process.env.CORRELATED_SYMBOLS || 'XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD',
-            EVENT_BLOCK_MINUTES: process.env.EVENT_BLOCK_MINUTES || '30',
-            CBOE_VIX_URL: process.env.CBOE_VIX_URL || ''
+            CORRELATED_SYMBOLS: process.env.CORRELATED_SYMBOLS || 'XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD'
           };
           for (const [key, value] of Object.entries(values)) {
             const line = new RegExp('^' + key + '\\s*=.*$', 'm');
