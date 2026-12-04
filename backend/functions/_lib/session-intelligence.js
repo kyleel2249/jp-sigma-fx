@@ -13,6 +13,40 @@ export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpecta
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
 export function sessionPolicy(session) { return SESSION_POLICIES[String(session||"").toUpperCase()] || null; }
+// Six evidence families. Individual indicators are evidence details, never independent votes.
+export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow","execution_conditions","risk_market_regime"];
+const DIRECTIONAL_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow"];
+const FAMILY_MINIMUMS = { NEW_YORK: 4, LONDON: 3, ASIA: 2 };
+export function evaluateEvidenceFamilies(input={}, direction="short", session="NEW_YORK") {
+  const normalized = {}, accepted = [], rejected = [];
+  for (const family of EVIDENCE_FAMILIES) {
+    const entry=input[family];
+    if (!entry || entry.confirmed!==true) { normalized[family]={confirmed:false,signals:[]}; continue; }
+    const groups=new Set(), independent=[];
+    for (const signal of (Array.isArray(entry.signals)?entry.signals:[])) {
+      if (!signal || signal.confirmed===false) continue;
+      const group=String(signal.correlationGroup||signal.sourceId||signal.name||family);
+      if (groups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
+      groups.add(group);
+      if (signal.direction && signal.direction!==direction) { rejected.push({family,signal:signal.name||group,reason:"direction_conflict"}); continue; }
+      independent.push({name:String(signal.name||group),correlationGroup:group,direction:signal.direction||direction});
+    }
+    const ok=entry.confirmed===true && (independent.length>0 || entry.independentEvidence===true);
+    normalized[family]={confirmed:ok,signals:independent};
+    if(ok) accepted.push(family);
+  }
+  const s=String(session).toUpperCase(), directional=accepted.filter(f=>DIRECTIONAL_FAMILIES.includes(f));
+  const minimum=FAMILY_MINIMUMS[s]||3;
+  const required=s==="NEW_YORK"?DIRECTIONAL_FAMILIES:s==="LONDON"?["market_structure","liquidity_behaviour"]:["liquidity_behaviour"];
+  const missingRequired=required.filter(f=>!normalized[f]?.confirmed);
+  const hasMomentumOrFlow=normalized.momentum_volume?.confirmed||normalized.order_flow?.confirmed;
+  const gates=["execution_conditions","risk_market_regime"],missingGates=gates.filter(f=>!normalized[f]?.confirmed),reasons=[];
+  if(directional.length<minimum) reasons.push("insufficient_independent_directional_families");
+  if(missingRequired.length) reasons.push("missing_required_evidence_families:"+missingRequired.join(","));
+  if(!hasMomentumOrFlow) reasons.push("missing_momentum_or_orderflow_family");
+  if(missingGates.length) reasons.push("missing_hard_gate_families:"+missingGates.join(","));
+  return {allowed:reasons.length===0,direction,session:s,familyCount:directional.length,minimumRequired:minimum,confirmedFamilies:directional,hardGates:gates.filter(f=>normalized[f]?.confirmed),missingRequired,missingGates,reasons,normalized,rejectedSignals:rejected,voteCount:directional.length,note:"Only the four directional evidence families vote. Execution and risk/regime are mandatory pass/fail gates, not directional votes. Correlated indicators sharing a correlationGroup are deduplicated."};
+}
 export function evaluateSessionSetup(session, x={}) {
   const s = String(session||"").toUpperCase(), p = sessionPolicy(s);
   if (!p) return { allowed:false, session:s, reasons:["unknown_session"] };
@@ -38,7 +72,7 @@ export function evaluateSessionSetup(session, x={}) {
   if (x.marketDataFresh !== true) reasons.push("market_data_stale_or_missing");
   if (x.highImpactEventBlocked === true) reasons.push("high_impact_event_window");
   if (s === "ASIA" && x.strategyApproval !== "paper_approved") reasons.push("asia_paper_validation_required");
-  return { allowed: reasons.length===0, session:s, agents:p.agents, executionMode:s==="ASIA"?"paper":(x.strategyApproval==="live_approved"?"live":"paper"), reasons, policy:p.setup };
+  return { allowed: reasons.length===0, session:s, agents:p.agents, evidence:familyResult, executionMode:s==="ASIA"?"paper":(x.strategyApproval==="live_approved"?"live":"paper"), reasons, policy:p.setup };
 }
 function parseJson(r) { return r.json().catch(()=>({})); }
 async function fetchJson(url, init={}) {
