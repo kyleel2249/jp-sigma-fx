@@ -42,8 +42,10 @@ class DepartmentsTest {
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
         assertEquals(listOf("BTC", "SOL", "XRP"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
-        assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "BNB", "LINK", "SUI", "XAUT", "SOPH"), TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
-        assertEquals(9, TradingDept.allPairs.size)
+        assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "BNB", "LINK", "SUI", "XAUT", "SOPH"), TradingDept.DAY.pairs.take(9).map { it.removeSuffix("USDT") })
+        assertTrue(SolanaEcosystemUniverse.pairs.all { it in TradingDept.DAY.pairs })
+        assertTrue(listOf("JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT", "BONKUSDT", "ORCAUSDT").all(SolanaEcosystemUniverse::contains))
+        assertTrue(TradingDept.allPairs.size > 9)
         assertFalse("ETHUSDT" in TradingDept.SCALPING.pairs || "DOGEUSDT" in TradingDept.SCALPING.pairs)
     }
 
