@@ -240,7 +240,8 @@ object AgentCycle {
         val assignedAgents = SessionRuntime.agents(c.session)
         val lead = c.leadAgent.lowercase().replace("-", "_").replace(" ", "_")
         val namedAgent = when {
-            "vega" in lead -> if (c.session == TradingSession.LONDON && "day_vega" in assignedAgents && !lead.startsWith("bot_")) "day_vega" else "bot_vega"
+            lead.startsWith("bot_") || lead.startsWith("agent_") || lead.startsWith("day_") -> lead
+            "vega" in lead -> if (c.session == TradingSession.LONDON && "day_vega" in assignedAgents) "day_vega" else "bot_vega"
             "cipher" in lead -> "bot_cipher"
             "nyx" in lead -> "bot_nyx"
             "pulse" in lead -> "bot_pulse"
