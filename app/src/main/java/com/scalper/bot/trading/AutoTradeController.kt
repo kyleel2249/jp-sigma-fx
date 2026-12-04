@@ -1168,7 +1168,8 @@ object AutoTradeController {
             val live = mode == TradingModeStore.LIVE
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
             val targets = dept.pairs.filter { symbol ->
-                (!live || PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol, dept == TradingDept.SCALPING || departments.dayRequiresPromotion) == null) &&
+                (!live || PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol,
+                    dept == TradingDept.SCALPING || departments.dayRequiresPromotion || SolanaEcosystemUniverse.contains(symbol)) == null) &&
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
                     if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
             }
