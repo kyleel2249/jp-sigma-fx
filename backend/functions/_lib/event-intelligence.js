@@ -82,7 +82,7 @@ export async function fetchEventIntelligence(env,now=new Date()) {
     const prior=eventMap.get(keyEvent);
     if(!prior||event.importance>prior.importance) eventMap.set(keyEvent,event);
   }
-  const economicEvents={provider:"forex_factory+finnhub",status:eventMap.size?"ok":(ff.status==="error"&&fh.status==="error"?"error":"unavailable"),events:[...eventMap.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)),sources:{forexFactory:ff.status,finnhub:fh.status},sourceErrors:{...(ff.error?{forexFactory:ff.error}:{}),...(fh.error?{finnhub:fh.error}:{})},fetchedAt:new Date().toISOString(),freshness:eventMap.size?"current":"unknown"};
+  const economicEvents={provider:"forex_factory+finnhub",status:(ff.status==="ok"||fh.status==="ok")?"ok":"error",events:[...eventMap.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)),sources:{forexFactory:ff.status,finnhub:fh.status},sourceErrors:{...(ff.error?{forexFactory:ff.error}:{}),...(fh.error?{finnhub:fh.error}:{})},fetchedAt:new Date().toISOString(),freshness:(ff.status==="ok"||fh.status==="ok")?"current":"unknown"};
   const value={economicEvents,cryptoEvents:cmc,financialNews:fj,providerHealth:{forexFactory:ff.status,finnhub:fh.status,coinMarketCal:cmc.status,financialJuice:fj.status},fetchedAt:new Date().toISOString()};
   if(cache.size>=50) cache.delete(cache.keys().next().value);
   cache.set(key,{at:Date.now(),value});
