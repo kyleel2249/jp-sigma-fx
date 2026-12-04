@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {SESSION_POLICIES,evaluateSessionSetup,evaluateEvidenceFamilies} from "../functions/_lib/session-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
-const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};\nconst families={
+const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
+const families={
  market_structure:{confirmed:true,signals:[{name:"15m bearish BOS",correlationGroup:"structure",direction:"short"}]},
  liquidity_behaviour:{confirmed:true,signals:[{name:"buy-side sweep rejection",correlationGroup:"liquidity",direction:"short"}]},
  momentum_volume:{confirmed:true,signals:[{name:"bearish displacement",correlationGroup:"momentum",direction:"short"}]},
