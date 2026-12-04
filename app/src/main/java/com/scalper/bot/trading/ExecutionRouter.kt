@@ -332,6 +332,12 @@ object ExecutionRouter {
 
     private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, backendNote: String): OrderResult {
         val venue = VaultFormat.displayName(ex)
+        if (entry.strategyId != null) {
+            val message = "Automated live orders require backend session, strategy and risk validation; direct-exchange fallback is not permitted for agent orders."
+            resolve(entry, OrderState.REJECTED, "direct-$ex", null, message, null)
+            note("direct-$ex", message)
+            return fail(message)
+        }
         suspend fun reject(msg: String, countFailure: Boolean = false): OrderResult {
             if (countFailure) orderFailures++
             resolve(entry, OrderState.REJECTED, "direct-$ex", null, msg, null)
