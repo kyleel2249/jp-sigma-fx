@@ -15,7 +15,8 @@ async function goldStateStatus(env) {
 
 export async function liveReadiness(env, fetchImpl = fetch) {
   const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
-  const allowlistConfigured = String(env.LIVE_TRADING_UIDS || '').split(',').some((uid) => uid.trim().length > 0);
+  const allowlist = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
+  const allowlistConfigured = allowlist.length > 0 && !allowlist.includes('*');
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
   const bitgetProductionEndpoint = !env.BITGET_BASE_URL || env.BITGET_BASE_URL === 'https://api.bitget.com';
   // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
