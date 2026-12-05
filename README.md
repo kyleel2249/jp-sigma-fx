@@ -141,3 +141,6 @@ See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules]
 - The production Android signing key currently needs repair/validation before production updates can be signed.
 
 See [docs/DEPARTMENT_EDGE.md](docs/DEPARTMENT_EDGE.md) for the backtester, live feed, flow filters, partial exits, alerts and server runner.
+
+## Trade council
+A rule-based council reviews every trading session and can halve or refuse automated Live orders for strategies whose evidence is poor. See [docs/TRADE_COUNCIL.md](docs/TRADE_COUNCIL.md).

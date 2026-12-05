@@ -300,6 +300,8 @@ fun TradeScreen(
 
         item { DeptDashboard() }
 
+        item { CouncilCard() }
+
         if (executionMode == TradingModeStore.DEMO) {
             item { PureStrategyCard(canChange = !isAutoRunning && activePosition == null && !submittingManual) }
         }

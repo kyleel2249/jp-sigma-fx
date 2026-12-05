@@ -33,6 +33,7 @@ import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.SessionRuntime
+import com.scalper.bot.council.CouncilStore
 import com.scalper.bot.agents.CriticLab
 import com.scalper.bot.agents.TradeContext
 import com.scalper.bot.agents.TradeContexts
@@ -1206,6 +1207,7 @@ object AutoTradeController {
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
             val targets = dept.pairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
+                (!live || CouncilStore.liveRefusal(DeptTradeCodec.strategyId(dept, "scan", emptyList()), symbol) == null) &&
                 (!live || PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol,
                     dept == TradingDept.SCALPING || departments.dayRequiresPromotion || SolanaEcosystemUniverse.contains(symbol)) == null) &&
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&

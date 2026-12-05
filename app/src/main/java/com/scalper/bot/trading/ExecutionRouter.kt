@@ -6,6 +6,7 @@ import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.SessionRuntime
+import com.scalper.bot.council.CouncilStore
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
@@ -222,7 +223,10 @@ object ExecutionRouter {
     // ---------------------------------------------------------------------------------------------------------------
 
     @Suppress("UNUSED_PARAMETER")
-    suspend fun executeLive(intent: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
+    suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
+        // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
+        if (strategyId != null) CouncilStore.liveRefusal(strategyId, requested.symbol)?.let { return fail(it) }
+        val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))
         val ex = intent.broker.trim().lowercase()
         if (ex != "bitget") {
             return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")

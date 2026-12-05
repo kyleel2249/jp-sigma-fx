@@ -49,7 +49,9 @@ class BundleSources(
     val openPositions: List<String>,
     val logs: () -> Sequence<LogLine>,
     val modeNow: String,
-    val demoBalanceUsd: Double? = null
+    val demoBalanceUsd: Double? = null,
+    /** Minutes of the trade council that sat on this session. */
+    val council: List<String> = emptyList()
 )
 
 /**
@@ -70,7 +72,8 @@ object SessionBundle {
         "Desk paper journal",
         "Department trade records",
         "Activity and learning timeline",
-        "Complete trade log"
+        "Complete trade log",
+        "Trade council minutes: every trade graded, approvals and disapprovals, rulings and action items"
     )
 
     private fun num(d: Double, dp: Int) = String.format(Locale.US, "%.${dp}f", d)
@@ -194,6 +197,10 @@ object SessionBundle {
                     }
                     yield("Total log lines: $count")
                 }
+            })
+
+            yieldAll(part(9, PARTS[8]) {
+                if (s.council.isEmpty()) sequenceOf("No council minutes were recorded for this session.") else s.council.asSequence()
             })
             yield("")
             yield("END OF SESSION PACKAGE")
