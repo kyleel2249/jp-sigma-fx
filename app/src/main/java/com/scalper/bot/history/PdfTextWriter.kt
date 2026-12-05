@@ -1,6 +1,8 @@
 package com.scalper.bot.history
 
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
+import java.util.zip.DeflaterOutputStream
 
 /**
  * Minimal streaming PDF writer for plain text reports (A4, Courier). Pages are written as they fill, so long
@@ -31,11 +33,25 @@ object PdfTextWriter {
     fun wrap(line: String, width: Int = CHARS_PER_LINE): List<String> =
         if (line.length <= width) listOf(line) else line.chunked(width)
 
-    fun write(out: OutputStream, title: String, lines: Sequence<String>) {
+    private fun deflate(data: ByteArray): ByteArray {
+        val buffer = ByteArrayOutputStream(data.size / 3 + 64)
+        DeflaterOutputStream(buffer).use { it.write(data) }
+        return buffer.toByteArray()
+    }
+
+    /**
+     * [compress] stores every page with Flate, which every PDF reader understands. A complete session package holds the
+     * full logs of a session, so it is kept small this way; the default keeps the plain, greppable layout.
+     */
+    fun write(out: OutputStream, title: String, lines: Sequence<String>, compress: Boolean = false) {
         var position = 0L
         val offsets = HashMap<Int, Long>()
         fun raw(s: String) {
             val bytes = s.toByteArray(Charsets.ISO_8859_1)
+            out.write(bytes)
+            position += bytes.size
+        }
+        fun binary(bytes: ByteArray) {
             out.write(bytes)
             position += bytes.size
         }
@@ -61,7 +77,16 @@ object PdfTextWriter {
                 append("ET")
             }
             obj(pageId, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents $streamId 0 R >>")
-            obj(streamId, "<< /Length ${body.toByteArray(Charsets.ISO_8859_1).size} >>\nstream\n$body\nendstream")
+            val bytes = body.toByteArray(Charsets.ISO_8859_1)
+            if (compress) {
+                val packed = deflate(bytes)
+                offsets[streamId] = position
+                raw("$streamId 0 obj\n<< /Length ${packed.size} /Filter /FlateDecode >>\nstream\n")
+                binary(packed)
+                raw("\nendstream\nendobj\n")
+            } else {
+                obj(streamId, "<< /Length ${bytes.size} >>\nstream\n$body\nendstream")
+            }
         }
 
         val buffer = ArrayList<String>(LINES_PER_PAGE)

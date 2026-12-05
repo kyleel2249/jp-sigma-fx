@@ -45,6 +45,16 @@ class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.system
     fun <T> read(since: LocalDate? = null, until: LocalDate? = null, block: (Sequence<LogLine>) -> T): T =
         block(files(since, until).asSequence().flatMap { f -> f.readLines().asSequence() }.mapNotNull(::parse))
 
+    /**
+     * Lines stamped inside [fromMs]..[toMs], oldest first. Only the day files that can hold them are listed, and each is
+     * opened only while the returned sequence is consumed, so the caller decides when (and on which thread) the reading happens.
+     */
+    fun between(fromMs: Long, toMs: Long): Sequence<LogLine> {
+        val since = Instant.ofEpochMilli(fromMs).atZone(zone).toLocalDate()
+        val until = Instant.ofEpochMilli(toMs).atZone(zone).toLocalDate()
+        return read(since, until) { seq -> seq.filter { it.atMs in fromMs..toMs } }
+    }
+
     /** Up to [limit] most recent lines, newest first. Only the tail of each file is read. */
     fun recent(limit: Int, maxBytesPerFile: Int = 512 * 1024): List<LogLine> {
         val out = ArrayList<LogLine>()
