@@ -44,8 +44,9 @@ GOLD_AUTO_LEVERAGE = "1"
 GOLD_AUTO_MAX_RISK_USD = "1"
 GOLD_MAX_ENTRY_DRIFT_ATR = "0.25"
 # Execution policy (see docs/EXECUTION_POLICY.md). Code defaults are strict; these opt in to unattended execution.
-# Live Gold orders are placed only by the server scheduler; the app Auto loop is rejected for those contracts.
-GOLD_EXECUTION_OWNER = "server"
+# Live auto-trading is commanded from the phone: the app's Auto switch places live Gold orders and the server
+# scheduler only records signals. "server" would let the scheduler trade without the phone.
+GOLD_EXECUTION_OWNER = "app"
 # Automated live orders from allow-listed UIDs no longer need per-strategy D1 validation/approval rows.
 STRATEGY_GOVERNANCE_MODE = "self_approve"
 # Exposure breaches are logged (order_portfolio_risk_advisory) instead of blocking.

@@ -558,7 +558,9 @@ jobs:
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+
                       " sessions="+j.automatedSessions.join(",")+" protection="+j.trailingProtection+
             " guardian="+j.tpslGuardianEnabled+" armPct="+j.tpslArmPct+" trailPct="+j.tpslTrailPct+
-                      " ledger="+j.ledger+" strategyState="+j.goldStrategyState);
+                      " ledger="+j.ledger+" strategyState="+j.goldStrategyState+
+                      " liveGoldOwner="+j.liveGoldOwner+" marketContextConfigured="+j.marketContextConfigured);
+                    if(j.marketContextConfigured!==true) console.log("::warning::TWELVE_DATA_API_KEY is not set: automated Live strategy and Gold orders are vetoed.");
                   } catch { process.exit(1); }
                 });'; then
                 return 0

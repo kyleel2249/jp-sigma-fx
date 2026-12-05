@@ -82,7 +82,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         if (blocker != null && health.state != BackendState.OFFLINE) {
             Text("Live orders via backend are blocked: $blocker", color = amber, fontSize = 11.sp, maxLines = 3)
         }
-        var deviceOn by remember { mutableStateOf(TradingSettings.deviceExecution) }
+        var deviceOn by remember(com.scalper.bot.trading.AutoTradeController.isRunning) { mutableStateOf(TradingSettings.deviceExecution) }
         var confirm by remember { mutableStateOf(false) }
         // Shown whenever it can act, and whenever it is on so it can always be switched off.
         if (health.egressBlocked || health.backendMode == "live" || deviceOn) {

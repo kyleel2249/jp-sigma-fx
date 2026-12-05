@@ -8,7 +8,7 @@ Live orders from the Android app straight to Bitget instead. No relay or extra s
 1. Save the Bitget API key, secret and passphrase in the app (Assets > API vault). Enable futures read and trade; keep withdrawals off.
 2. If the key has an IP allowlist, a phone's changing address will be refused.
 3. In the status bar, next to "Device execution is off", tap **Turn on** and confirm.
-4. Start Auto and allow the app to run in the background (exclude it from battery optimisation).
+4. Start Auto (in Live, the app offers to turn Device execution on at that moment) and allow the app to run in the background (exclude it from battery optimisation).
 
 ## When it applies
 All of: switched on, Bitget keys saved, and `/api/health` reports `bitgetEgressBlocked: true`. Otherwise the previous

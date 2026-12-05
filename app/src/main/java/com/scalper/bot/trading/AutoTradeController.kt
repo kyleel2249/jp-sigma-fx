@@ -197,8 +197,11 @@ object AutoTradeController {
         dayBotActivity.clear()
         goldScanAt = 0L
         pickedPair = openPositions.firstOrNull()?.position?.let { PickedPair(it.symbol, it.broker, it.entryPrice) }
+        if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
+            stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Open Demo positions are managed again once it is on.")
+        }
         val text = if (to == TradingModeStore.LIVE) {
-            "LIVE selected: every agent and bot now places real orders through the Live route only. Open Demo positions are still managed as Demo and never touch the Live account."
+            "LIVE selected: no Live auto order is placed until you switch Auto on. Open Demo positions stay Demo and never touch the Live account."
         } else {
             "DEMO selected: every agent and bot now trades the paper account only and no exchange order is sent. Open Live positions keep their exchange-side stop-loss and take-profit."
         }
@@ -237,7 +240,21 @@ object AutoTradeController {
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] ${universeLine()} Multiple positions may be open at once (min $1 capital). Keeps running in the background.")
         begin()
+        if (TradingModeStore.current() == TradingModeStore.LIVE) reportLiveReadiness()
         return true
+    }
+
+    /** Right after the switch is turned on in Live, says what (if anything) would stop an order. */
+    private fun reportLiveReadiness() {
+        scope.launch {
+            val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ExchangePolicy.ONLY_EXCHANGE) == true }
+            val marketOk = try {
+                AppGraph.hub.marketContext(TradingUniverse.symbols.firstOrNull() ?: "SOLUSDT", ExchangePolicy.LABEL).oracleMarketStatus == "ok"
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+            val blockers = LiveAutoPolicy.blockers(System.currentTimeMillis(), TradingSettings.deviceExecution, hasKeys, marketOk)
+            if (blockers.isEmpty()) log("[LIVE CHECK] Auto is on for Live. Orders are sent when a signal passes the strategy and risk checks.")
+            else blockers.forEach { log("[LIVE CHECK] $it") }
+        }
     }
 
     private fun begin() {
@@ -421,7 +438,11 @@ object AutoTradeController {
         return tradable.filter { it.symbol in pairs }
     }
 
-    private fun entriesAllowed(): Boolean = TradingModeStore.current() == TradingModeStore.DEMO || SessionSchedule.status(System.currentTimeMillis()).canTrade
+    private fun entriesAllowed(): Boolean {
+        if (TradingModeStore.current() == TradingModeStore.DEMO) return true
+        val now = System.currentTimeMillis()
+        return !LiveAutoPolicy.weekendClosed(now) && SessionSchedule.status(now).canTrade
+    }
 
     private fun announce(status: SessionStatus) {
         if (status.label == lastSessionLabel) return

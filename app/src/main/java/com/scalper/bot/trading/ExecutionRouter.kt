@@ -225,6 +225,7 @@ object ExecutionRouter {
 
     @Suppress("UNUSED_PARAMETER")
     suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
+        if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
         // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
         if (strategyId != null) CouncilStore.liveRefusal(strategyId, requested.symbol)?.let { return fail(it) }
         val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))
