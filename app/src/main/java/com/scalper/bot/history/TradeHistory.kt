@@ -10,7 +10,8 @@ import java.util.concurrent.Executors
 
 enum class ExportKind(val label: String, val slug: String) {
     LOGS("Trade logs", "trade-logs"), JOURNAL("Trade journal", "trade-journal"),
-    LEDGER("Hypothesis Ledger", "hypothesis-ledger"), DESK("Desk paper journal", "desk-journal")
+    LEDGER("Hypothesis Ledger", "hypothesis-ledger"), DESK("Desk paper journal", "desk-journal"),
+    AUDIT("Decision audit", "decision-audit")
 }
 enum class ExportFormat(val extension: String, val mime: String) { TXT("txt", "text/plain"), PDF("pdf", "application/pdf") }
 
@@ -36,6 +37,8 @@ object TradeHistory {
         val dir = File(context.applicationContext.filesDir, "history")
         if (archive == null) archive = LogArchive(dir)
         if (events == null) events = EventArchive(File(dir, "journal_events.jsonl"))
+        DecisionAudit.init(File(dir, "audit"))
+        com.scalper.bot.trading.OrderLedger.observer = com.scalper.bot.trading.Audit::ledger
     }
 
     val hasEvents: Boolean get() = events?.exists == true
@@ -131,6 +134,7 @@ object TradeHistory {
                 a.read { all -> emit(ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone)) }
             }
             ExportKind.DESK -> emit(data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.asSequence().map { it.text })
+            ExportKind.AUDIT -> emit(AuditReport.lines(DecisionAudit.between(0L, Long.MAX_VALUE).filter { within(it.atMs) }, zone))
         }
     }
 
@@ -167,6 +171,10 @@ object TradeHistory {
             ExportKind.DESK -> data.desk().filter { within(it.atMs) }.map { d ->
                 ExportItem("desk:${d.atMs}:${d.text.hashCode()}", d.text.take(80), "desk-${stamp(d.atMs)}", d.atMs) { sequenceOf(d.text) }
             }
+            ExportKind.AUDIT -> DecisionAudit.between(0L, Long.MAX_VALUE).filter { within(it.atMs) }
+                .groupBy { java.time.Instant.ofEpochMilli(it.atMs).atZone(zone).toLocalDate() }.map { (day, list) ->
+                    ExportItem("audit:$day", "Decision audit for $day", "decision-audit-$day", day.atStartOfDay(zone).toInstant().toEpochMilli()) { AuditReport.lines(list, zone) }
+                }
         }
         return found.sortedByDescending { it.atMs }
     }

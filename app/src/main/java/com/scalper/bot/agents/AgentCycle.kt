@@ -1,5 +1,6 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.history.AuditCondition
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.strategy.AtrPct
@@ -113,7 +114,9 @@ data class CycleReport(
     val sessionGate: SessionGate? = null,
     val strategyVersion: String? = null,
     val holdoutFingerprint: String? = null,
-    val marketContext: MarketContext? = null
+    val marketContext: MarketContext? = null,
+    /** Every strategy this cycle looked at and what each stage said about it. */
+    val evaluations: List<AuditCondition> = emptyList()
 )
 
 object AgentCycle {
@@ -229,12 +232,13 @@ object AgentCycle {
     fun run(s: Series, c: CycleContext): CycleReport {
         val log = mutableListOf<PhaseLog>()
         fun say(role: AgentRole, text: String) { log += PhaseLog(role, text) }
+        val checks = ArrayList<AuditCondition>()
         val g = c.gates
         val sealedN = sealedBars(s.size, g)
         val dn = s.size - sealedN
 
         fun empty(decision: CycleDecision, res: Research? = null) =
-            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs)
+            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs, evaluations = checks)
 
         if (c.session == null) { say(AgentRole.TRADER, "Outside configured entry windows; managing open positions only."); return empty(CycleDecision.NO_TRADE) }
         val assignedAgents = SessionRuntime.agents(c.session)
@@ -275,7 +279,10 @@ object AgentCycle {
         var skipped = 0
         val fresh = (generated + reused).distinctBy { it.id }.filter { sp ->
             val bad = c.book.isDemoted(sp.id) || c.ledger.isKnownBad(sp, c.symbol, regime, c.nowMs, c.session?.name) != null
-            if (bad) skipped++
+            if (bad) {
+                skipped++
+                checks += AuditCondition("Ledger/Book ${sp.id}", false, "known-bad or demoted; not re-tested")
+            }
             !bad
         }
         say(AgentRole.CODER, "Authored ${generated.size} sandboxed strategies, pulled ${reused.size} saved ones for re-testing. Ledger/book blocked $skipped known-bad ideas; testing ${fresh.size}.")
@@ -284,6 +291,8 @@ object AgentCycle {
 
         // Gates on design data
         val (passed0, failed0) = evaluate(design, fresh, g, c.cfg)
+        passed0.forEach { checks += AuditCondition("Tester ${it.spec.id}", true, "passed in-sample and out-of-sample gates") }
+        failed0.forEach { (sp, why) -> checks += AuditCondition("Tester ${sp.id}", false, why) }
         failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs, c.session?.name) }
         say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size} failures written to the ledger.")
 
@@ -316,6 +325,7 @@ object AgentCycle {
         for (p in ranked) {
             val v = Breaker.test(s, dn, p.spec, c.cfg, g)
             lastVerdict = v
+            checks += AuditCondition("Breaker ${p.spec.id}", v.passed, if (v.passed) "survived 2x costs on sealed data" else v.reasons.joinToString("; "))
             if (v.passed) {
                 approved += p to v
                 c.book.register(p.spec, p.inSample)
@@ -337,11 +347,12 @@ object AgentCycle {
 
         val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
         val holdoutFingerprint = fingerprintHoldout(s, dn)
-        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs, c.session, null, null, holdoutFingerprint, c.market)
+        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs, c.session, null, null, holdoutFingerprint, c.market, evaluations = checks)
         if (tradable.isEmpty()) {
             say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base
         }
+        tradable.forEach { checks += AuditCondition("Entry signal ${it.spec.id}", CompiledStrategy(it.spec, s).signalAt(s.size - 2) != 0, "on the last closed candle") }
         val live = tradable.firstOrNull { CompiledStrategy(it.spec, s).signalAt(s.size - 2) != 0 }
         if (live == null) {
             say(AgentRole.TRADER, "${tradable.size} approved strategies but none has an entry signal now. HOLD.")

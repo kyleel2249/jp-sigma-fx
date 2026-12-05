@@ -101,10 +101,15 @@ object TradingModeStore {
         prefs?.edit()?.remove("pending_live_order")?.apply()
     }
 
-    fun set(mode: String) {
+    /**
+     * The only way the account changes, and only ever from the user's own confirmed tap. Nothing in the app may call
+     * this on its own (ModeSwitchGuardTest enforces it). Saved with commit() so a killed process cannot fall back to
+     * the previous account.
+     */
+    fun setByUser(mode: String) {
         require(mode == DEMO || mode == LIVE) { "Unsupported execution mode" }
         val previous = current()
-        prefs?.edit()?.putString("mode", mode)?.apply()
+        prefs?.edit()?.putString("mode", mode)?.commit()
         if (previous != mode) {
             for (listener in listeners) {
                 try { listener(previous, mode) } catch (_: Exception) { /* one failing listener must not block the switch or the others */ }

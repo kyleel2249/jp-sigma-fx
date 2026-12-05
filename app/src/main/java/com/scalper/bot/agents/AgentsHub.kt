@@ -1,5 +1,7 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.history.AuditStage
+import com.scalper.bot.trading.Audit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -163,6 +165,7 @@ class AgentsHub(
         if (!SessionRuntime.allowedSymbol(leadAgent, symbol, SessionRuntime.current())) {
             status = com.scalper.bot.trading.TradingUniverse.rejection(symbol)
             AgentActivityBus.cycleSkipped(symbol, status)
+            Audit.refused(symbol, "Pair selection", status, TradingModeStore.current(), null)
             return null
         }
         running = true
@@ -179,6 +182,7 @@ class AgentsHub(
             } else {
                 status = "No real candles for $symbol; cycle skipped."
                 AgentActivityBus.cycleSkipped(symbol, "No real candles for $symbol ($broker); cycle skipped.")
+                Audit.broken(symbol, "Market data", "No real candles for $symbol ($broker); cycle skipped.", TradingModeStore.current(), stage = AuditStage.EVALUATION)
                 return null
             }
             val requireProven = TradingModeStore.current() == TradingModeStore.LIVE
@@ -225,6 +229,7 @@ class AgentsHub(
             status = "Cycle done ($label data): ${report.decision}"
             persist()
             AgentActivityBus.cycleFinished(symbol, report)
+            Audit.cycle(symbol, TradingModeStore.current(), report)
             return report
         } finally {
             running = false

@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.history.DecisionAudit
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -190,7 +191,8 @@ object SessionReportCenter {
                 logs = { TradeHistory.logsBetween(from, to) },
                 modeNow = modeNow,
                 demoBalanceUsd = demoBalance,
-                council = council
+                council = council,
+                audit = DecisionAudit.between(from, to)
             )
             // Emit a package for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))

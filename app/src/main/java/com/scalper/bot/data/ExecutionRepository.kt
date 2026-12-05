@@ -1,5 +1,9 @@
 package com.scalper.bot.data
 
+import com.scalper.bot.history.DecisionAudit
+import com.scalper.bot.history.AuditStage
+import com.scalper.bot.history.AuditOutcome
+import com.scalper.bot.trading.Audit
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
@@ -28,12 +32,25 @@ object ExecutionRepository {
      * [clientOrderId] is kept for source compatibility; the durable order ledger issues the idempotency key that is
      * actually sent on live orders so the backend and the direct route always share one id.
      */
+    /** Every order request from every agent, bot or manual button passes here and is audited with its result. */
     suspend fun placeOrder(
         intent: OrderIntent,
         clientOrderId: String = UUID.randomUUID().toString(),
         requestedMode: String = TradingModeStore.current(),
         botName: String = TradingSettings.botName,
         strategyId: String? = null
+    ): OrderResult {
+        val flow = DecisionAudit.flowFor(intent.symbol) ?: DecisionAudit.newFlow(intent.symbol)
+        DecisionAudit.bind(clientOrderId, flow)
+        Audit.note(intent.symbol, strategyId ?: "Manual order", AuditOutcome.PASSED,
+            "Order requested: ${intent.side}, ${intent.capitalUsd} USDT x${intent.leverage}, TP ${intent.tpPercent}% SL ${intent.slPercent}%", AuditStage.ORDER, requestedMode, flowId = flow)
+        val result = dispatch(intent, clientOrderId, requestedMode, botName, strategyId)
+        Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
+        return result
+    }
+
+    private suspend fun dispatch(
+        intent: OrderIntent, clientOrderId: String, requestedMode: String, botName: String, strategyId: String?
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true

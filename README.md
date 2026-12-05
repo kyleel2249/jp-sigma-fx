@@ -145,3 +145,8 @@ See [docs/DEPARTMENT_EDGE.md](docs/DEPARTMENT_EDGE.md) for the backtester, live 
 
 ## Trade council
 A rule-based council reviews every trading session and can halve or refuse automated Live orders for strategies whose evidence is poor. See [docs/TRADE_COUNCIL.md](docs/TRADE_COUNCIL.md).
+
+## Decision audit and account mode
+
+* Only the Demo/Live buttons on the Trade screen change the account, after a confirmation. Nothing switches it automatically.
+* Every session package has part 10, **Decision audit**: each evaluation (repeats counted), the agent or rule that refused it, failed conditions, no-opportunity versus technical failure, and each order's lifecycle to exchange confirmation. It is also exportable on its own. Records are kept on the phone for 30 days. The server scheduler's decisions are not part of it.

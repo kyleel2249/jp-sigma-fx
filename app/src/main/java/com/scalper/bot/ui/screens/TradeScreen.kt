@@ -60,6 +60,23 @@ fun TradeScreen(
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
     var confirmLiveStart by remember { mutableStateOf(false) }
+    var switchTo by remember { mutableStateOf<String?>(null) }
+    switchTo?.let { target ->
+        AlertDialog(
+            onDismissRequest = { switchTo = null },
+            title = { Text("Switch to ${target.uppercase(Locale.US)}?") },
+            text = { Text("The app stays on this account until you switch it again. It never changes account by itself.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    switchTo = null
+                    executionMode = target
+                    TradingModeStore.setByUser(target)
+                    AutoTradeController.log("[ACCOUNT] You switched to ${target.uppercase(Locale.US)} mode. Existing Live server settings were not changed.")
+                }) { Text("Switch") }
+            },
+            dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } }
+        )
+    }
 
     // The autonomous loop, its open position, its log and the Live-order notice live in AutoTradeController (app-wide,
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
@@ -253,9 +270,7 @@ fun TradeScreen(
                             val selected = executionMode == mode
                             val canSwitch = activePosition == null && !submittingManual && !isAutoRunning
                             Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
-                                executionMode = mode
-                                TradingModeStore.set(mode)
-                                AutoTradeController.log("[ACCOUNT] Switched to ${mode.uppercase()} mode. Existing Live server settings were not changed.")
+                                if (!selected) switchTo = mode
                             }) {
                                 Text(mode.uppercase(), color = if (selected) BgBlack else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                             }

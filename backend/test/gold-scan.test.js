@@ -76,3 +76,12 @@ test('Demo scheduler scans both gold contracts', async () => {
     globalThis.fetch = original;
   }
 });
+
+test('a Live-configured weekend run is skipped, never switched to Demo', async () => {
+  const token = 'scheduler-token-'.padEnd(40, 'x');
+  const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'live' } });
+  const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: { prepare: () => ({}) }, TRADING_MODE: 'live' }, nowMs: Date.parse('2026-12-05T12:00:00Z') });
+  const body = await response.json();
+  assert.equal(body.mode, 'live-skipped');
+  assert.deepEqual(body.results, []);
+});

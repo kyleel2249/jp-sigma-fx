@@ -298,7 +298,7 @@ async function scanAgent(env, base, agent, scanAt) {
 /**
  * POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job.
  * Weekdays: Live (subject to every existing gate) and only for strategies in the latest weekend ranking.
- * Weekends: always isolated Demo, which is the forward test that feeds the next weekend's review.
+ * Weekends: a Demo-configured scheduler keeps forward testing; a Live-configured one does nothing (no account switch).
  */
 export async function onRequestPost({ request, env, nowMs }) {
   const expected = env.GOLD_SCHEDULER_TOKEN;
@@ -311,7 +311,17 @@ export async function onRequestPost({ request, env, nowMs }) {
   // nowMs is injected by tests only; Pages never sets it.
   const scanAt = typeof nowMs === 'number' ? nowMs : Date.now();
   const weekend = weekendResearchWindow(new Date(scanAt));
-  // Scheduler defaults to Demo via its workflow header. Live still requires existing server-side gates.
+  // Never swap accounts on the caller's behalf: a run configured for Live does nothing when Live is unavailable,
+  // instead of trading the Demo account in its place. Demo runs only when Demo was asked for or is the configuration.
+  const envMode = String(env.TRADING_MODE || '').toLowerCase();
+  const wantsLive = requestedMode === 'live' || (requestedMode !== 'demo' && envMode === 'live');
+  if (wantsLive && (weekend || envMode === 'demo')) {
+    const reason = weekend ? 'live_closed_weekend' : 'live_not_enabled_on_server';
+    return json({ ok: true, scannedAt: scanAt, results: [], demoReconciliation: null,
+      phase: weekend ? 'weekend_research' : 'weekday_trading', mode: 'live-skipped', reason,
+      note: 'Live was requested and is not available now, so nothing was scanned or traded. The account is never switched to Demo automatically; set GOLD_SCHEDULER_MODE=demo to run the Demo forward test.' });
+  }
+  // The scheduler workflow asks for Demo by default. Live still requires every existing server-side gate.
   const executionEnv = requestedMode === 'demo' || weekend ? { ...env, TRADING_MODE:'demo' } : env;
   const isDemo = executionEnv.TRADING_MODE === 'demo';
   const rankings = isDemo ? null : await loadRankings(env.LEDGER_DB).catch(() => null);

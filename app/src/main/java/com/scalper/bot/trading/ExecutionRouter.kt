@@ -1,5 +1,7 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.history.DecisionAudit
+import com.scalper.bot.history.AuditOutcome
 import android.content.Context
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentActivityBus
@@ -229,6 +231,8 @@ object ExecutionRouter {
         // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
         if (strategyId != null) CouncilStore.liveRefusal(strategyId, requested.symbol)?.let { return fail(it) }
         val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))
+        if (intent.capitalUsd < requested.capitalUsd) Audit.note(requested.symbol, "Trade council", AuditOutcome.PASSED,
+            "Council ruling reduced Live capital from ${requested.capitalUsd} to ${intent.capitalUsd} USDT", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(requested.symbol))
         val ex = intent.broker.trim().lowercase()
         if (ex != "bitget") {
             return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")

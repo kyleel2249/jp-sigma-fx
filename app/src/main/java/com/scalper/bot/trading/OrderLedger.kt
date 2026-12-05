@@ -68,6 +68,12 @@ object OrderLedger {
     private const val KEEP_FINISHED_MS = 7L * 24 * 3600 * 1000
 
     private val entries = ArrayList<LedgerEntry>()
+    /** Told about every new or changed order (old is null for a new one); feeds the decision audit. */
+    @Volatile var observer: ((LedgerEntry?, LedgerEntry) -> Unit)? = null
+
+    private fun observe(old: LedgerEntry?, next: LedgerEntry) {
+        try { observer?.invoke(old, next) } catch (_: Exception) { /* auditing must never affect an order */ }
+    }
     @Volatile private var file: File? = null
 
     fun init(context: Context) = initDir(context.applicationContext.filesDir)
@@ -107,6 +113,7 @@ object OrderLedger {
         entries += entry
         prune(now)
         persist()
+        observe(null, entry)
         return BeginResult.Allowed(entry)
     }
 
@@ -114,9 +121,11 @@ object OrderLedger {
     fun update(id: String, change: (LedgerEntry) -> LedgerEntry): LedgerEntry? {
         val i = entries.indexOfFirst { it.clientOrderId == id }
         if (i < 0) return null
-        val next = change(entries[i]).copy(updatedAt = System.currentTimeMillis())
+        val old = entries[i]
+        val next = change(old).copy(updatedAt = System.currentTimeMillis())
         entries[i] = next
         persist()
+        observe(old, next)
         return next
     }
 
@@ -134,6 +143,7 @@ object OrderLedger {
             val e = entries[i]
             if (e.state == OrderState.AMBIGUOUS || e.state == OrderState.PENDING || e.state == OrderState.SENT) {
                 entries[i] = e.copy(state = OrderState.REJECTED, note = "Acknowledged by user after broker check", updatedAt = System.currentTimeMillis())
+                observe(e, entries[i])
                 n++
             }
         }

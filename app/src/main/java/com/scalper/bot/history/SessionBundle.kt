@@ -51,7 +51,9 @@ class BundleSources(
     val modeNow: String,
     val demoBalanceUsd: Double? = null,
     /** Minutes of the trade council that sat on this session. */
-    val council: List<String> = emptyList()
+    val council: List<String> = emptyList(),
+    /** Every evaluation, rejection and order step of the session. */
+    val audit: List<AuditRecord> = emptyList()
 )
 
 /**
@@ -73,7 +75,8 @@ object SessionBundle {
         "Department trade records",
         "Activity and learning timeline",
         "Complete trade log",
-        "Trade council minutes: every trade graded, approvals and disapprovals, rulings and action items"
+        "Trade council minutes: every trade graded, approvals and disapprovals, rulings and action items",
+        "Decision audit: every evaluation, who rejected and why, failed conditions, technical failures, order lifecycles"
     )
 
     private fun num(d: Double, dp: Int) = String.format(Locale.US, "%.${dp}f", d)
@@ -202,6 +205,7 @@ object SessionBundle {
             yieldAll(part(9, PARTS[8]) {
                 if (s.council.isEmpty()) sequenceOf("No council minutes were recorded for this session.") else s.council.asSequence()
             })
+            yieldAll(part(10, PARTS[9]) { AuditReport.lines(s.audit.filter { it.atMs in from..to }, zone) })
             yield("")
             yield("END OF SESSION PACKAGE")
         }
