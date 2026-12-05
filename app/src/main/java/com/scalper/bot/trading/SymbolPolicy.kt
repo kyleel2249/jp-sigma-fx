@@ -1,18 +1,12 @@
 package com.scalper.bot.trading
 
 /**
- * The only instruments the bots and agents may trade: Tether Gold (XAUT), Solana (SOL) and Sophon (SOPH) USDT perpetuals.
- * Mirrors backend/functions/_lib/trading-universe.js. Consulted by [SafetyGate] for every order and by the market scanner.
+ * Order-level guard used by [SafetyGate] and the market scanner. It follows the user's pair selection
+ * ([TradingUniverse]); XAUT, SOL and SOPH until the user changes it.
  */
 object SymbolPolicy {
-    val ALLOWED: Set<String> = linkedSetOf("XAUTUSDT", "SOLUSDT", "SOPHUSDT")
-    const val LABEL = "XAUT, SOL and SOPH"
-
-    fun allowed(symbol: String?): Boolean {
-        val s = symbol?.trim()?.uppercase() ?: return false
-        return s in ALLOWED
-    }
+    fun allowed(symbol: String?): Boolean = symbol != null && TradingUniverse.allows(symbol)
 
     fun rejection(symbol: String?): String =
-        "${symbol?.takeIf { it.isNotBlank() } ?: "This symbol"} is not tradable: bots and agents may trade only $LABEL."
+        TradingUniverse.rejection(symbol?.takeIf { it.isNotBlank() } ?: "This symbol")
 }

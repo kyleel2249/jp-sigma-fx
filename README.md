@@ -2,7 +2,7 @@
 
 JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
-> **Bitget is the only exchange, and the bots and agents trade XAUT, SOL and SOPH only.** Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
+> **Bitget is the only exchange, and the bots and agents trade only the pairs you tick (XAUT, SOL and SOPH until changed).** Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
 
 ## Project identity
 
@@ -26,10 +26,10 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 
 | Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
-| Scalping | SOL | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
+| Scalping | XAUT, SOL, SOPH | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
 | Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
 
-**Trading universe:** bots, agents, manual orders and the server accept new entries only for XAUT, SOL and SOPH (`TradingUniverse.kt` and `backend/functions/_lib/trading-universe.js`; keep the two in step). Positions already open on other symbols are still managed and can be closed. The earlier department and Solana ecosystem watchlists remain in the code, filtered by this universe.
+**Choosing pairs:** Trade > Pairs to trade lists every Bitget USDT perpetual with separate Scalp and Day ticks (up to 20 each). The default is XAUT, SOL and SOPH in both departments. The selection is saved on the server (`POST /api/settings/pairs`), which refuses orders outside it. New entries only; open positions stay managed. The scheduled department runner scans the default pairs, and the server Gold scheduler trades XAUT only while it is selected.
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Automated entries are restricted to London and New York. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.

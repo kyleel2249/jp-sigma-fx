@@ -295,6 +295,7 @@ fun TradeScreen(
         item { SessionCard() }
 
         item { DepartmentCard() }
+        item { PairPickerCard() }
 
         item { GoldCard() }
 

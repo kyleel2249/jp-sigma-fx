@@ -9,7 +9,7 @@ import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
-import { isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -244,8 +244,9 @@ export async function onRequestPost({ request, env }) {
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
   }
-  if (!isTradableSymbol(body.symbol)) {
-    return json({ ...symbolRejection(body.symbol), mode }, 422, cors);
+  const allowedSymbols = await allowedSymbolsFor(env, auth.uid);
+  if (!isTradableSymbol(body.symbol, allowedSymbols)) {
+    return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
   const limits = limitsFromEnv(env);
   const policy = riskPolicyFromEnv(env);
@@ -255,7 +256,7 @@ export async function onRequestPost({ request, env }) {
     ...limits, maxCapitalUsd: 1e9, maxLeverage: 125, maxSlPercent: 100,
     maxOrderNotionalUsd: 1e9, minRewardToRisk: 0,
   } : limits;
-  const v = validateOrder(body, validationLimits);
+  const v = validateOrder(body, { ...validationLimits, allowedSymbols });
   if (!v.ok) {
     log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
     return json({ ok: false, mode, error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);

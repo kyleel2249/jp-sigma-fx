@@ -67,18 +67,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val pairs = listOf(
-    Triple("XAUTUSDT", "Bitget", "Cipher"),
-    Triple("SOLUSDT", "Bitget", "Cipher"),
-    Triple("SOPHUSDT", "Bitget", "Cipher")
-)
-
 private fun fmtTime(ms: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(ms))
 private fun f2(d: Double): String = String.format(Locale.US, "%.2f", d)
 
 @Composable
 fun AgentsScreen() {
     val hub = AppGraph.hub
+    val pairs = com.scalper.bot.trading.PairStore.selection.all
+        .ifEmpty { com.scalper.bot.trading.TradingUniverse.defaultSymbols }
+        .map { Triple(it, "Bitget", "Cipher") }
     val scope = rememberCoroutineScope()
     var pairIdx by remember { mutableIntStateOf(0) }
     val rev = hub.revision                       // read so the lists below refresh after each cycle/trade
@@ -127,7 +124,7 @@ fun AgentsScreen() {
                 }
                 Button(
                     onClick = {
-                        val p = pairs[pairIdx]
+                        val p = pairs[pairIdx.coerceIn(0, pairs.lastIndex)]
                         scope.launch { hub.runCycle(p.first, p.second, 10.0, 10, p.third, allowSimulated = true) }
                     },
                     enabled = !hub.running,

@@ -52,6 +52,7 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 /** Department switches, pair lists and position limits. */
 @Composable
 fun DepartmentCard() {
+    com.scalper.bot.trading.PairStore.selection // recompose when the pair selection changes
     val cfg = DepartmentStore.config
     val departments = cfg.universe == PairUniverse.DEPARTMENTS
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -79,7 +80,7 @@ fun DepartmentCard() {
                                 }
                             }
                         }
-                        Text(dept.pairs.joinToString(" · ") { it.removeSuffix("USDT") }, color = BullCyan, fontSize = 11.sp)
+                        Text(dept.pairs.joinToString(" · ") { it.removeSuffix("USDT") }.ifEmpty { "No pairs selected" }, color = BullCyan, fontSize = 11.sp)
                         Text(dept.focus, color = TextSecondary, fontSize = 10.sp)
                     }
                 }

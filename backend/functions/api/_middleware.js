@@ -1,7 +1,7 @@
 // Runs in front of every /api route. It adds what the individual handlers lack and records the order ledger.
 //  1. CORS + security headers on EVERY response (error() responses such as 401/429 previously had no CORS headers,
 //     so browser callers could not read them).
-//  2. For POST /api/orders only: refuse any symbol outside the trading universe (XAUT, SOL, SOPH) before anything else runs.
+//  2. For POST /api/orders only: refuse any symbol the user has not selected (default XAUT, SOL, SOPH) before anything else runs.
 //  3. For POST /api/orders only: refuse live entries at weekends (Saturday/Sunday UTC are for review, backtesting and
 //     Demo forward testing). Demo and paper orders are unaffected.
 //  4. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
@@ -10,7 +10,7 @@ import { corsHeaders } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
-import { isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -33,8 +33,12 @@ export async function onRequest(context) {
   if (request.method === 'POST' && path === '/api/orders') {
     let body = null;
     try { body = await request.clone().json(); } catch { /* malformed JSON is answered by the handler */ }
-    if (body && typeof body === 'object' && !isTradableSymbol(body.symbol)) {
-      return withHeaders(refusal(symbolRejection(body.symbol), 422), extra);
+    if (body && typeof body === 'object') {
+      const user = await requireUser(request, env);
+      const allowed = await allowedSymbolsFor(env, user.uid);
+      if (!isTradableSymbol(body.symbol, allowed)) {
+        return withHeaders(refusal(symbolRejection(body.symbol, allowed), 422), extra);
+      }
     }
     // nowMs is injected by tests only; Pages never sets it.
     const now = new Date(typeof context.nowMs === 'number' ? context.nowMs : Date.now());

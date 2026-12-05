@@ -5,6 +5,7 @@ import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolve
 import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder, markDemoPositions, markAllDemoPositions } from '../../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../../_lib/bitget-net.js';
+import { allowedSymbolsFor, isTradableSymbol } from '../../_lib/trading-universe.js';
 import { log } from '../../_lib/http.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { weekendResearchWindow } from '../../_lib/trading-calendar.js';
@@ -317,7 +318,9 @@ export async function onRequestPost({ request, env, nowMs }) {
   const results = [];
   const demoReconciliation = isDemo ? await markAllDemoPositions(executionEnv, base, scanAt, bitgetFetch(env, fetch)) : null;
   // One at a time, so the second contract's exposure check sees the first contract's order.
-  for (const agent of GOLD_AGENTS.filter((a) => a.contract)) {
+  const allowed = await allowedSymbolsFor(env, String(env.GOLD_AUTOTRADE_UID || '').trim());
+  const agents = GOLD_AGENTS.filter((a) => a.contract && isTradableSymbol(a.contract, allowed));
+  for (const agent of agents) {
     if (!isDemo) {
       const eligibility = strategyEligibility(rankings, 'gold-breakout-retest', agent.symbol, scanAt);
       if (!eligibility.allowed) {
@@ -333,7 +336,7 @@ export async function onRequestPost({ request, env, nowMs }) {
       results.push({ agentId: agent.id, symbol: agent.symbol, error: known ? error.message : 'gold_scan_failed' });
     }
   }
-  const ok = results.some((r) => !r.error);
+  const ok = agents.length === 0 || results.some((r) => !r.error);
   return json({
     ok, scannedAt: scanAt, results, demoReconciliation,
     phase: weekend ? 'weekend_research' : 'weekday_trading',

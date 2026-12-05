@@ -59,7 +59,9 @@ export function validateOrder(body, limits, now = new Date()) {
   };
   if (!/^[A-Za-z0-9-]{8,36}$/.test(order.clientOrderId)) errors.push('clientOrderId must be 8-36 chars [A-Za-z0-9-]');
   if (!/^[A-Z0-9]{3,20}$/.test(order.symbol)) errors.push('symbol is invalid');
-  else if (!isTradableSymbol(order.symbol)) errors.push(`symbol is not traded: only ${TRADING_SYMBOLS.join(', ')}`);
+  else if (!isTradableSymbol(order.symbol, limits.allowedSymbols ?? TRADING_SYMBOLS)) {
+    errors.push(`symbol is not traded: only ${(limits.allowedSymbols ?? TRADING_SYMBOLS).join(', ') || 'none selected'}`);
+  }
   if (order.exchange !== 'bitget') errors.push('exchange must be bitget');
   if (!['LONG', 'SHORT'].includes(order.side)) errors.push('side must be LONG or SHORT');
   if (!Number.isFinite(order.capitalUsd) || order.capitalUsd < limits.minCapitalUsd) errors.push(`capitalUsd must be >= ${limits.minCapitalUsd}`);

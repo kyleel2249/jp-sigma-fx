@@ -47,6 +47,7 @@ private fun SwitchRow(title: String, detail: String, on: Boolean, onClick: () ->
 /** Switches and live status for the Gold break-and-retest agents inside the trading universe. */
 @Composable
 fun GoldCard() {
+    com.scalper.bot.trading.PairStore.selection // recompose when the pair selection changes
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("GOLD BREAK & RETEST AGENTS", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold)

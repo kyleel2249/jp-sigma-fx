@@ -9,7 +9,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Cached scanner for the Bitget USDT perpetuals the bots may trade: only XAUT, SOL and SOPH (see [SymbolPolicy]) on the
+ * Cached scanner for the Bitget USDT perpetuals the bots may trade: the selected pairs (see [SymbolPolicy]) on the
  * only permitted exchange (see [ExchangePolicy]).
  *
  * InstrumentRepository owns the durable on-device catalogue and refreshes it from the backend/public
@@ -48,7 +48,7 @@ object PerpetualUniverseScanner {
             val instruments = InstrumentRepository.all.value
                 .filter { it.quote.equals("USDT", true) && ExchangePolicy.allowed(it.exchange) && SymbolPolicy.allowed(it.symbol) }
             if (instruments.isEmpty()) {
-                status = status.copy(warning = "XAUT, SOL and SOPH are not in the synced Bitget perpetual catalogue yet; waiting for a successful exchange sync.")
+                status = status.copy(warning = "None of the selected pairs is in the synced Bitget perpetual catalogue yet; waiting for a successful exchange sync.")
                 return cached
             }
 

@@ -18,20 +18,27 @@ enum class TradingDept(
     val scanEveryMs: Long,
     val maxHoldMs: Long,
     val focus: String,
-    val pairs: List<String>
+    /** Common choices listed first in the pair picker. What is traded is the user's [TradingUniverse] selection. */
+    val suggested: List<String>
 ) {
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        TradingUniverse.symbols
+        listOf("BTCUSDT", "SOLUSDT", "XRPUSDT")
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
         "Higher-timeframe liquidity, session ranges, BOS/CHoCH, FVG, volume profile, VWAP",
-        (listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs).filter(TradingUniverse::allows).distinct()
+        (listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs).distinct()
     );
 
+    val pairs: List<String> get() = if (this == SCALPING) TradingUniverse.selection.scalping else TradingUniverse.selection.day
+
+    /** Live Day entries on a pair outside the original core list must earn promotion first. */
+    fun extraPair(symbol: String): Boolean = SolanaEcosystemUniverse.contains(symbol) || symbol !in CORE_PAIRS
+
     companion object {
+        private val CORE_PAIRS = setOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT")
         val allPairs: List<String> get() = values().flatMap { it.pairs }.distinct()
     }
 }
@@ -55,8 +62,8 @@ data class DepartmentConfig(
     val dayRequiresPromotion: Boolean = false
 ) {
     fun sanitized(): DepartmentConfig = copy(
-        maxScalping = maxScalping.coerceIn(1, TradingDept.SCALPING.pairs.size),
-        maxDay = maxDay.coerceIn(1, TradingDept.DAY.pairs.size),
+        maxScalping = maxScalping.coerceIn(1, TradingUniverse.MAX_PER_DEPARTMENT),
+        maxDay = maxDay.coerceIn(1, TradingUniverse.MAX_PER_DEPARTMENT),
         maxScanner = maxScanner.coerceIn(1, 20)
     )
 

@@ -57,7 +57,7 @@ data class DeskView(
  * State survives restarts in the app's private files directory.
  */
 object DeskRuntime {
-    val SYMBOLS: List<String> = TradingDept.allPairs
+    val SYMBOLS: List<String> get() = TradingDept.allPairs
 
     /** Which departments' agents may paper trade a symbol. */
     fun departmentsFor(symbol: String): Set<Department> = buildSet {

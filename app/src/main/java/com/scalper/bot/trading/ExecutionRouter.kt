@@ -150,6 +150,7 @@ object ExecutionRouter {
         started = true
         val app = context.applicationContext
         TradingSettings.init(app)
+        PairStore.init()
         OrderLedger.init(app)
         InstrumentRepository.init(app)
         SafetyGate.restore()

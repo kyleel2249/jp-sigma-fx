@@ -10,6 +10,7 @@ import { onRequestGet as health } from '../functions/api/health.js';
 function fakeD1({ migrate = true } = {}) {
   const db = new DatabaseSync(':memory:');
   if (migrate) db.exec(readFileSync(new URL('../migrations/0001_order_ledger.sql', import.meta.url), 'utf8'));
+  if (migrate) db.exec(readFileSync(new URL('../migrations/0010_trading_pairs.sql', import.meta.url), 'utf8'));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     run: async () => { const result = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(result.changes || 0) } }; },
@@ -119,7 +120,15 @@ test('middleware records intent and outcome for an authenticated order (real RS2
     const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"demo","exchangeOrderId":null}', { status: 200 }) });
     await Promise.all(pending);
     assert.equal(res.status, 200);
-    const row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
+    const pairs = await import('../functions/api/settings/pairs.js');
+    const auth = { authorization: `Bearer ${head}.${claims}.${sig}` };
+    const saved = await pairs.onRequestPost({ env, request: new Request('https://x/api/settings/pairs', { method: 'POST', headers: auth, body: '{"symbols":["BTCUSDT"]}' }) });
+    assert.equal(saved.status, 200);
+    const post = (symbol) => middleware({ env, waitUntil: () => {}, next: async () => new Response('{"ok":true}', { status: 200 }),
+      request: new Request('https://x/api/orders', { method: 'POST', headers: auth, body: JSON.stringify({ ...body, clientOrderId: `pair-${symbol}`, symbol }) }) });
+    assert.equal((await post('BTCUSDT')).status, 200);
+    assert.equal((await post('SOLUSDT')).status, 422, 'a deselected default pair is refused');
+    const row = env.LEDGER_DB.raw.prepare("SELECT * FROM order_ledger WHERE client_order_id = 'abcd-1234-efgh'").get();
     // USDT perpetuals trade 24/7, so the intent is recorded on weekends too.
     assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'demo', 'simulated', 'demo', 200]);
   } finally {

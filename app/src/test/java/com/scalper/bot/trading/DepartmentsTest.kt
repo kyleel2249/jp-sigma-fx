@@ -41,6 +41,7 @@ class DepartmentsTest {
 
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
+        TradingUniverse.select(TradingUniverse.defaultSelection)
         assertEquals(listOf("XAUT", "SOL", "SOPH"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
         assertEquals(listOf("SOL", "XAUT", "SOPH"), TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
@@ -49,11 +50,28 @@ class DepartmentsTest {
     }
 
     @Test
+    fun theUsersSelectionDecidesWhatIsTradable() {
+        try {
+            TradingUniverse.select(PairSelection(listOf("btcusdt", "BTCUSDT", "bad symbol"), listOf("DOGEUSDT")))
+            assertEquals(listOf("BTCUSDT"), TradingDept.SCALPING.pairs)
+            assertEquals(listOf("DOGEUSDT"), TradingDept.DAY.pairs)
+            assertTrue(TradingUniverse.allows("BTCUSDT") && TradingUniverse.allows("DOGEUSDT"))
+            assertFalse(TradingUniverse.allows("SOLUSDT"))
+            assertTrue(TradingDept.DAY.extraPair("DOGEUSDT") && !TradingDept.DAY.extraPair("BTCUSDT"))
+            TradingUniverse.select(PairSelection(emptyList(), emptyList()))
+            assertTrue(TradingDept.allPairs.isEmpty())
+            assertFalse(TradingUniverse.allows("SOLUSDT"))
+        } finally {
+            TradingUniverse.select(TradingUniverse.defaultSelection)
+        }
+    }
+
+    @Test
     fun configRoundTripsAndBadTextFallsBack() {
         val c = DepartmentConfig(PairUniverse.FULL_SCANNER, false, true, 2, 4, 7, true)
         assertEquals(c.sanitized(), DepartmentConfig.decode(c.encode()))
         assertEquals(DepartmentConfig(), DepartmentConfig.decode("nonsense"))
-        assertEquals(TradingDept.SCALPING.pairs.size, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
+        assertEquals(TradingUniverse.MAX_PER_DEPARTMENT, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
     }
 
     @Test

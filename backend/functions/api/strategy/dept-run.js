@@ -3,7 +3,7 @@ import { normalizeBitgetPositions } from '../../_lib/positions.js';
 import { resolveBitgetBaseUrl } from '../orders.js';
 import { trailingStopAllowed } from '../positions.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
-import { isTradableSymbol } from '../../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol } from '../../_lib/trading-universe.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -16,11 +16,11 @@ function safeEqual(a, b) {
   return diff === 0;
 }
 
-export function validateSignal(s, now = Date.now()) {
+export function validateSignal(s, now = Date.now(), allowed = undefined) {
   if (!s || !/^[A-Z0-9]{3,20}$/.test(String(s.symbol || '')) || !['LONG', 'SHORT'].includes(s.side)) return null;
   if (!/^[a-z_]{3,30}$/.test(String(s.botId || ''))) return null;
-  // Every bot and agent, not only the day squad, is limited to XAUT, SOL and SOPH.
-  if (!isTradableSymbol(s.symbol)) return null;
+  // Every bot and agent is limited to the owner's selected pairs.
+  if (!isTradableSymbol(s.symbol, allowed)) return null;
   const barT = Number(s.barT); const score = Number(s.score);
   const tpPercent = Number(s.tpPercent); const slPercent = Number(s.slPercent);
   if (!(barT > 0) || barT > now || now - barT > 40 * 60_000) return null;
@@ -108,8 +108,9 @@ export async function onRequestPost({ request, env }) {
   try {
     const now = Date.now();
     let recorded = 0;
+    const allowed = await allowedSymbolsFor(env, String(env.GOLD_AUTOTRADE_UID || '').trim());
     for (const raw of body.signals) {
-      const s = validateSignal(raw, now);
+      const s = validateSignal(raw, now, allowed);
       if (!s) continue;
       const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
         (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)

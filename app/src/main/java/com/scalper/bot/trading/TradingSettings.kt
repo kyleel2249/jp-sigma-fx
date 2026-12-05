@@ -43,6 +43,15 @@ object TradingSettings {
         get() = prefs?.getBoolean("device_execution", false) ?: false
         set(v) { prefs?.edit()?.putBoolean("device_execution", v)?.apply() }
 
+    /** Comma-separated pairs per department; null until the user changes the default. */
+    var scalpPairs: String?
+        get() = prefs?.getString("pairs_scalp", null)
+        set(v) { prefs?.edit()?.putString("pairs_scalp", v)?.apply() }
+
+    var dayPairs: String?
+        get() = prefs?.getString("pairs_day", null)
+        set(v) { prefs?.edit()?.putString("pairs_day", v)?.apply() }
+
     /** Rest a post-only entry briefly before paying the taker fee. */
     var makerFirst: Boolean
         get() = prefs?.getBoolean("maker_first", true) ?: true

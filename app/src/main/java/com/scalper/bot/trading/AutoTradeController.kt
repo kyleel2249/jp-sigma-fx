@@ -408,7 +408,7 @@ object AutoTradeController {
     private fun universeLine(): String {
         val d = DepartmentStore.config
         return if (d.universe == PairUniverse.DEPARTMENTS) "Trading the department pairs: ${d.activePairs().joinToString { it.removeSuffix("USDT") }}."
-        else "Scanning the Bitget perpetual universe; entries limited to ${TradingUniverse.LABEL}."
+        else "Scanning the Bitget perpetual universe; entries limited to ${TradingUniverse.label}."
     }
 
     /** Restricts scanner candidates to the department pairs unless the full-universe scanner is selected. */
@@ -1209,7 +1209,7 @@ object AutoTradeController {
                 symbol in listedBitgetUsdt &&
                 (!live || CouncilStore.liveRefusal(DeptTradeCodec.strategyId(dept, "scan", emptyList()), symbol) == null) &&
                 (!live || PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol,
-                    dept == TradingDept.SCALPING || departments.dayRequiresPromotion || SolanaEcosystemUniverse.contains(symbol)) == null) &&
+                    dept == TradingDept.SCALPING || departments.dayRequiresPromotion || dept.extraPair(symbol)) == null) &&
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
                     if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
             }
