@@ -1,3 +1,4 @@
+import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { bitgetHeaders } from '../_lib/sign.js';
@@ -76,6 +77,9 @@ export function protectiveStopAllowed(side, stopLoss, position) {
  */
 export async function onRequestPost({ request, env }) {
   const cors = corsHeaders(request, env);
+  // Older app builds still repair a missing stop through this route and market-close the position after three refusals.
+  // A harmless success keeps them from closing take-profit-only positions; nothing is sent to the exchange.
+  if (!stopLossEnabled(env)) return json({ ok: true, placed: false, reason: 'stop_losses_disabled' }, 200, cors);
   if (!rateLimit(`pt:${clientKey(request)}`, 20, 60_000)) return error(429, 'rate_limited');
   const auth = await requireUser(request, env);
   if (auth.error) return error(401, auth.error);

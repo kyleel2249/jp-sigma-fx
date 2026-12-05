@@ -7,6 +7,7 @@ import com.scalper.bot.trading.DirectExchange
 import com.scalper.bot.trading.DirectHttp
 import com.scalper.bot.trading.DirectOrder
 import com.scalper.bot.trading.DirectStatus
+import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.trading.OrderLookup
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -90,7 +91,8 @@ class DirectExchangeTest {
         val body = JSONObject(http.calls[1].third!!)
         assertEquals("buy", body.getString("side"))
         assertEquals("50225.0", body.getString("presetStopSurplusPrice"))
-        assertTrue("structural stop attached to the entry", body.getString("presetStopLossPrice").toDouble() < 50000.0)
+        assertEquals("the entry carries a stop-loss only while stops are switched on", EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY, body.has("presetStopLossPrice"))
+        if (EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) assertTrue(body.getString("presetStopLossPrice").toDouble() < 50000.0)
         assertEquals("test-order-0001", body.getString("clientOid"))
     }
 

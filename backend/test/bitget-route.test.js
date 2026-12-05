@@ -22,7 +22,7 @@ test('prices respect priceEndStep', () => {
   assert.equal(priceToTick(1.23456, 4, undefined), '1.2346');
 });
 
-test('Bitget entry carries tick-aligned exits and exact size', async () => {
+test('Bitget entry carries tick-aligned exits and exact size (stops switched on)', async () => {
   let sent;
   const fake = async (url, init) => {
     if (url.includes('/contracts')) return reply({ code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', sizeMultiplier: '0.1', volumePlace: '1', pricePlace: '1', priceEndStep: '5' }] });
@@ -30,7 +30,7 @@ test('Bitget entry carries tick-aligned exits and exact size', async () => {
     sent = JSON.parse(init.body);
     return reply({ code: '00000', data: { orderId: '1' } });
   };
-  const result = await placeBitgetLiveOrder({ clientOrderId: 'abcdefgh', symbol: 'SOLUSDT', side: 'LONG', leverage: 2, positionNotionalUsd: 820, tpPercent: 1.0007, slPercent: 0.5003 }, creds, fake, 100);
+  const result = await placeBitgetLiveOrder({ clientOrderId: 'abcdefgh', symbol: 'SOLUSDT', side: 'LONG', leverage: 2, positionNotionalUsd: 820, tpPercent: 1.0007, slPercent: 0.5003 }, { ...creds, STOP_LOSS_ENABLED: 'true' }, fake, 100);
   assert.equal(result.ok, true);
   assert.equal(sent.size, '8.2');
   for (const price of [sent.presetStopSurplusPrice, sent.presetStopLossPrice]) assert.equal(Math.round(Number(price) * 10) % 5, 0);

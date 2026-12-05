@@ -110,7 +110,7 @@ test('Bitget live order requires API key, secret and passphrase', async () => {
   assert.equal(missing.error, 'bitget_credentials_not_configured');
 });
 
-test('Bitget live order sets leverage then submits market order with exchange TP and structural entry SL', async () => {
+test('Bitget live order sets leverage then submits market order with exchange TP and structural entry SL (stops switched on)', async () => {
   const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const calls = [];
   const fake = async (url, init) => {
@@ -122,7 +122,7 @@ test('Bitget live order sets leverage then submits market order with exchange TP
         : { code: '00000', data: { orderId: 'bg-123', clientOid: order.clientOrderId } };
     return new Response(JSON.stringify(payload), { status: 200 });
   };
-  const env = { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
+  const env = { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', STOP_LOSS_ENABLED: 'true' };
   const result = await placeBitgetLiveOrder(order, env, fake, 100);
   assert.equal(result.ok, true);
   assert.equal(result.exchangeOrderId, 'bg-123');

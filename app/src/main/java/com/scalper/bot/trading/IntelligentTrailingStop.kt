@@ -29,14 +29,14 @@ data class TrailingStopInput(
 )
 
 /**
- * Stop policy: every trade is opened WITH one stop-loss, attached to the entry order on the exchange at the strategy's
- * structural distance (slPercent). That same stop is a TRAILING PROFIT STOP-LOSS: from the first favourable move it
- * ratchets behind the best price at the initial risk distance, locks break-even + costs at 0.5R, then trails by
- * ATR/structure from 1R and keeps locking more profit. It only ever tightens; it never loosens.
+ * Stop policy: stop-losses are OFF. Trades carry a take-profit only; slPercent remains the risk distance used for sizing
+ * and strategy reward-to-risk, and is never sent to the exchange. When [ATTACH_STOP_LOSS_AT_ENTRY] is true again, every
+ * trade is opened WITH one stop-loss at that structural distance, which trails behind the best price (break-even + costs
+ * at 0.5R, ATR/structure trailing from 1R) and only ever tightens. The backend has the matching STOP_LOSS_ENABLED switch.
  */
 object EntryStopPolicy {
-    /** The structural stop-loss is attached when a trade is placed. */
-    const val ATTACH_STOP_LOSS_AT_ENTRY = true
+    /** Master stop-loss switch. False: no stop is attached, repaired, trailed or enforced; take-profit only. */
+    const val ATTACH_STOP_LOSS_AT_ENTRY = false
 
     // Shared trailing parameters: the live/Demo engine and the strategy Backtester (Critic, gates, Breaker) use the same ones.
     const val FEE_BUFFER_PCT = TakeProfitLadder.BREAKEVEN_PCT
