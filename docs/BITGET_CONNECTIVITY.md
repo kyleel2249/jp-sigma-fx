@@ -32,7 +32,13 @@ Pages Functions honour them is confirmed only by the `egress` field in `/api/hea
 The block can differ between two requests to the same deployment (observed 2026-12-05 in the deploy verification:
 `liveExecutionReady=true`, then `false` one second later). The backend therefore repeats an edge-refused request up to
 three times, alternating `api.bitget.com` and `capi.bitget.com`, and the deploy script asks each region four times.
-Only the edge refusal is repeated; it never reaches the trading API, so no order can be duplicated.
+The edge refusal is repeated for any request; it never reaches the trading API, so no order can be duplicated. A 403 with
+no Bitget result code (seen on some deploy probes, origin unknown) is repeated for reads only. The deploy log now prints
+its content type and message.
+
+In the `main` deploys from 2026-12-05 12:51 to 16:01 UTC that were inspected, São Paulo was accepted and the runtime
+verification reported `liveExecutionReady=true`; some needed a second or third probe. This is a short sample, and no live
+order was placed to confirm execution.
 
 ## If no region is accepted
 The deploy log says so, the first region is kept, and `/api/health` keeps reporting `bitgetEgressBlocked: true`. The

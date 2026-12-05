@@ -16,21 +16,26 @@ export const EDGE_RETRY_DELAY_MS = 150;
 /** The other documented Bitget REST host. */
 export const alternateBitgetHost = (hostname) => (hostname === 'api.bitget.com' ? 'capi.bitget.com' : 'api.bitget.com');
 
-async function edgeBlocked(response) {
+/**
+ * Whether a refused call may be sent again. The edge block is safe for any method. A 403 carrying no Bitget result code
+ * (seen on deploy probes, followed by acceptance seconds later) has an unknown origin, so only reads are repeated.
+ */
+async function repeatable(response, method) {
   if (response?.status !== 403 || typeof response.clone !== 'function') return false;
   const payload = await response.clone().json().catch(() => null);
-  return isEgressBlock(response.status, payload);
+  return isEgressBlock(response.status, payload) || (method === 'GET' && !payload?.code);
 }
 
 /**
- * Direct call with edge-block retries. Only the edge refusal is repeated: every other answer is returned as is and a first
+ * Direct call with refusal retries (see repeatable). Every other answer is returned as is and a first
  * attempt that throws is never repeated. Each repeat gets a fresh timeout unless the caller supplied its own signal.
  */
 async function directFetch(url, input, init, fetchImpl) {
   const options = () => ({ ...init, signal: init.signal || AbortSignal.timeout(BITGET_TIMEOUT_MS) });
+  const method = String(init.method || 'GET').toUpperCase();
   const first = await fetchImpl(input, options());
   let last = first;
-  for (let attempt = 1; attempt < EDGE_ATTEMPTS && await edgeBlocked(last); attempt++) {
+  for (let attempt = 1; attempt < EDGE_ATTEMPTS && await repeatable(last, method); attempt++) {
     await new Promise((resolve) => setTimeout(resolve, EDGE_RETRY_DELAY_MS * (attempt - 1)));
     const target = new URL(url);
     if (attempt % 2 === 1) target.hostname = alternateBitgetHost(url.hostname);
@@ -38,7 +43,7 @@ async function directFetch(url, input, init, fetchImpl) {
       last = await fetchImpl(target.toString(), options());
     } catch (error) {
       // A blocked read stays "blocked". A write whose repeat was lost has an unknown outcome and must surface as such.
-      if (String(init.method || 'GET').toUpperCase() === 'GET') return first;
+      if (method === 'GET') return first;
       throw error;
     }
   }

@@ -139,3 +139,14 @@ test('a blocked entry is reported as not sent at every step', async () => {
     assert.equal(result.status, 503);
   }
 });
+
+test('a 403 without a Bitget result code is repeated for reads only', async () => {
+  let calls = 0;
+  const flaky = async () => (++calls === 1 ? reply({ message: 'Forbidden' }, 403) : reply({ code: '00000', data: [] }));
+  assert.equal((await bitgetFetch({}, flaky)('https://api.bitget.com/api/v2/mix/market/tickers')).status, 200);
+  assert.equal(calls, 2);
+  calls = 0;
+  const post = await bitgetFetch({}, flaky)('https://api.bitget.com/api/v2/mix/order/place-order', { method: 'POST' });
+  assert.equal(post.status, 403);
+  assert.equal(calls, 1);
+});

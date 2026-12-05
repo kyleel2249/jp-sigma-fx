@@ -25,7 +25,7 @@ accepted() {
   for _ in $(seq 1 "${ACCEPT_ATTEMPTS:-4}"); do
     body="$(curl -fsS --max-time 25 "$DEPLOY_URL/api/health?probe=bitget" 2>/dev/null || true)"
     if [ -n "$body" ]; then
-      if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({egress:j.egress,authenticated:j.bitgetApiAuthenticated,code:j.bitgetApiErrorCode,blocked:j.bitgetEgressBlocked}));process.exit(j.bitgetApiAuthenticated===true?0:1)})'; then
+      if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({egress:j.egress,authenticated:j.bitgetApiAuthenticated,code:j.bitgetApiErrorCode,blocked:j.bitgetEgressBlocked,...(j.bitgetApiAuthenticated?{}:{type:j.bitgetApiContentType,message:j.bitgetApiErrorMessage})}));process.exit(j.bitgetApiAuthenticated===true?0:1)})'; then
         return 0
       fi
     fi
