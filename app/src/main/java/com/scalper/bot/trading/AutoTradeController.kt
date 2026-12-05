@@ -171,6 +171,8 @@ object AutoTradeController {
         GoldStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
+        // Every agent and bot follows the selected account the moment it is switched (registered once: init is idempotent).
+        TradingModeStore.addModeListener { from, to -> scope.launch { onModeSwitched(from, to) } }
         // Bring saved history back on screen; the full record stays on disk.
         logs.addAll(TradeHistory.recent(MAX_LOG_LINES - logs.size).map { it.message }.filterNot { it.startsWith("[FLOOR]") })
         // Older builds paused Live trading until the user acknowledged an order. That gate is gone, so a leftover flag must not block anything.
@@ -183,6 +185,25 @@ object AutoTradeController {
         log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
+    }
+
+    /**
+     * Moves every agent and bot to the newly selected account at once. Entries follow the account that is selected when the
+     * order is sent; Demo positions stay Demo and Live orders are only ever sent while Live is selected.
+     */
+    private fun onModeSwitched(from: String, to: String) {
+        liveCooldownUntilMs = 0L
+        deptScanAt.clear()
+        dayBotActivity.clear()
+        goldScanAt = 0L
+        pickedPair = openPositions.firstOrNull()?.position?.let { PickedPair(it.symbol, it.broker, it.entryPrice) }
+        val text = if (to == TradingModeStore.LIVE) {
+            "LIVE selected: every agent and bot now places real orders through the Live route only. Open Demo positions are still managed as Demo and never touch the Live account."
+        } else {
+            "DEMO selected: every agent and bot now trades the paper account only and no exchange order is sent. Open Live positions keep their exchange-side stop-loss and take-profit."
+        }
+        log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
+        AgentActivityBus.operation(stage = "ACCOUNT SWITCH", detail = text)
     }
 
     private fun restore() {
@@ -275,7 +296,8 @@ object AutoTradeController {
         val dir = if (p.side == "SHORT") -1.0 else 1.0
         val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
         log("[MANUAL CLOSE] Closed ${p.symbol} ${p.side}")
-        close(m, p.unrealizedPnlUsd, pct, p.currentPrice, "MANUAL", TradingModeStore.current(), liquidated = false)
+        // An open position here is always a Demo position, so it is booked to the Demo account whichever account is selected now.
+        close(m, p.unrealizedPnlUsd, pct, p.currentPrice, "MANUAL", TradingModeStore.DEMO, liquidated = false)
     }
 
     /** Closes every open Demo position. */
@@ -343,8 +365,10 @@ object AutoTradeController {
         val now = System.currentTimeMillis()
         val status = SessionSchedule.status(now)
         if (SessionStore.sessionsOnly) announce(status)
-        // Open positions are always managed, in or out of session, so stops and targets keep working.
-        managePositions(cfg, mode)
+        // Open positions are always managed, in or out of session, so stops and targets keep working. They are Demo
+        // positions (Live orders are tracked by the order ledger), so they are always booked to the Demo account, even
+        // if Live is the account selected right now.
+        managePositions(cfg, TradingModeStore.DEMO)
         if (now - lastCriticMs >= CRITIC_INTERVAL_MS) {
             lastCriticMs = now
             reviseNextLoss()
@@ -370,8 +394,9 @@ object AutoTradeController {
         } else {
             BitgetStream.stop()
         }
-        // Live keeps the full agent and veto pipeline running beside the departments, so Live trading never waits on promotion.
-        if (mode == TradingModeStore.LIVE || (!deptStrategies && PositionRules.refusal(openPositions, "", null, departments) == null)) {
+        // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
+        // so every agent and bot trades whichever account is selected (Live never waits on promotion).
+        if (mode == TradingModeStore.LIVE || PositionRules.refusal(openPositions, "", null, departments) == null) {
             scanAndEnter(cfg, mode)
         }
     }
@@ -809,6 +834,13 @@ object AutoTradeController {
             log("[SESSION] ${picked.symbol}: the session closed during analysis; no order was sent.")
             return
         }
+        // The analysis above takes many network calls. If the account was switched meanwhile, this pass belongs to the
+        // old account and must not send an order: the next pass runs on the newly selected one.
+        if (TradingModeStore.current() != mode) {
+            pickedPair = null
+            log("[MODE] ${picked.symbol}: the account was switched to ${TradingModeStore.current().uppercase(Locale.US)} during analysis; no order was sent from the ${mode.uppercase(Locale.US)} pass.")
+            return
+        }
 
         // The order and the bookkeeping that records it must not be torn apart by a stop request: a Live order whose
         // outcome was never recorded would be an unreconciled position.
@@ -1124,6 +1156,8 @@ object AutoTradeController {
             "15m close outside the zone, retest, rejection; 1h EMA trend aligned",
             "TP ${String.format(Locale.US, "%.3f", tp)}% SL ${String.format(Locale.US, "%.3f", sl)}%")
         val strategyId = "GOLD:${agent.symbol}"
+        // The analysis above made several network calls; an account switched meanwhile belongs to the next pass, not this order.
+        if (!isRunning || TradingModeStore.current() != mode) return
         // An order and its bookkeeping must not be torn apart by a stop request.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
