@@ -37,8 +37,9 @@ no Bitget result code (seen on some deploy probes, origin unknown) is repeated f
 its content type and message.
 
 In the `main` deploys from 2026-12-05 12:51 to 16:01 UTC that were inspected, São Paulo was accepted and the runtime
-verification reported `liveExecutionReady=true`; some needed a second or third probe. This is a short sample, and no live
-order was placed to confirm execution.
+verification reported `liveExecutionReady=true`; some needed a second or third probe. The 16:15 UTC deploy was accepted on the
+immutable deployment URL, then refused on the production address one second later despite the repeats, so the server
+route is still intermittent. No live order was placed to confirm execution.
 
 ## If no region is accepted
 The deploy log says so, the first region is kept, and `/api/health` keeps reporting `bitgetEgressBlocked: true`. The
