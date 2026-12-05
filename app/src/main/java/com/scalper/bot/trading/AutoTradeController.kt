@@ -1782,11 +1782,12 @@ object AutoTradeController {
                 AgentActivityBus.operation(pos.symbol, "TRAILING STOP", nextTrail.stage + "; stop=" + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R; stop only tightens.", pos.side)
             }
         }
-        // The trailing level replaces the structural stop only once it is in profit.
-        val currentStop = trailing?.stopPrice?.takeIf { EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, it) } ?: pos.stopLossPrice
+        // One stop: the entry stop-loss trails (tightens only) and becomes a profit lock as price moves in favour.
+        val currentStop = trailing?.stopPrice?.takeIf { t -> if (pos.side == "SHORT") t <= pos.stopLossPrice else t >= pos.stopLossPrice } ?: pos.stopLossPrice
         val hitTp = deltaPct >= m.tpPercent
         val hitSl = currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
         val hitTrailingSl = hitSl && EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
+        val hitTightenedSl = hitSl && !hitTrailingSl && (trailing?.stage ?: "INITIAL") != "INITIAL"
         val liquidated = !hitSl && PureStrategy.isLiquidated(deltaPct, m.leverage)
         // Only candles that opened after the entry can invalidate it.
         val invalid = quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
@@ -1799,6 +1800,7 @@ object AutoTradeController {
                 liquidated -> "LIQUIDATED"
                 hitTp -> "TP HIT"
                 hitTrailingSl -> "TRAILING PROFIT SL HIT"
+                hitTightenedSl -> "TRAILING SL HIT (reduced loss)"
                 hitSl -> "STOP LOSS HIT"
                 invalid -> "SETUP INVALIDATED"
                 else -> "TIME EXIT IN PROFIT"

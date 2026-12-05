@@ -29,9 +29,10 @@ data class TrailingStopInput(
 )
 
 /**
- * Stop policy: every trade is opened WITH a structural stop-loss (slPercent from the strategy), attached to the entry
- * order on the exchange. A trailing stop is a profit stop only: it is placed or moved solely when it sits far enough
- * beyond the entry to cover fees, and it can only tighten. No trailing stop ever sits in loss.
+ * Stop policy: every trade is opened WITH one stop-loss, attached to the entry order on the exchange at the strategy's
+ * structural distance (slPercent). That same stop is a TRAILING PROFIT STOP-LOSS: from the first favourable move it
+ * ratchets behind the best price at the initial risk distance, locks break-even + costs at 0.5R, then trails by
+ * ATR/structure from 1R and keeps locking more profit. It only ever tightens; it never loosens.
  */
 object EntryStopPolicy {
     /** The structural stop-loss is attached when a trade is placed. */
@@ -101,6 +102,13 @@ object IntelligentTrailingStop {
         val trailReady = r >= input.trailAtR || previous?.activated == true
         var next = input.currentStop
         var stage = "INITIAL"
+        // Trailing from entry: the stop follows the best price at the initial risk distance, so every favourable move
+        // reduces the risk until the stop crosses into profit.
+        val ratchet = if (long) best - risk else best + risk
+        if (if (long) ratchet > next else ratchet < next) {
+            next = ratchet
+            stage = "TRAILING_FROM_ENTRY"
+        }
         if (beReached) {
             next = if (long) max(next, breakEven) else min(next, breakEven)
             stage = "BREAK_EVEN_PROTECTED"

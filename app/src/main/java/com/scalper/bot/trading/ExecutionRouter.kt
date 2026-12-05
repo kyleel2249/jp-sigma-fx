@@ -703,7 +703,7 @@ object ExecutionRouter {
         if (initialRisk <= 0.0) return
         val oldBest = entry.trailingBestPrice ?: mark
         val entryPx = entry.entryPrice ?: position.entryPrice
-        // The structural stop is the R reference; the trailing engine only ever moves it once the new level is in profit.
+        // The entry stop is the trailing profit stop-loss: it starts at the structural distance and only ever tightens.
         val referenceStop = EntryStopPolicy.referenceStop(entry.side, entryPx, entry.slPercent) ?: return
         val oldStop = entry.trailingStopPrice ?: position.stopLoss ?: referenceStop
         val previous = TrailingStopState(
@@ -724,15 +724,16 @@ object ExecutionRouter {
         val tickUnits = next.stopPrice / instrument.tickSize
         val roundedStop = (if (long) kotlin.math.ceil(tickUnits) else kotlin.math.floor(tickUnits)) * instrument.tickSize
         if (!roundedStop.isFinite() || roundedStop <= 0.0 || (long && roundedStop >= mark) || (!long && roundedStop <= mark)) return
-        // Only a profit-locking stop is ever placed; anything at or behind the entry stays unplaced.
-        val placeable = EntryStopPolicy.isProfitLock(entry.side, entryPx, roundedStop)
+        // Without an exchange stop the first one placed must already lock profit (the protective path restores a missing
+        // structural stop separately); an existing stop may be tightened anywhere behind the mark.
+        val placeable = position.stopLoss != null || entry.trailingStopPrice != null || EntryStopPolicy.isProfitLock(entry.side, entryPx, roundedStop)
         val effectiveExchangeStop = if (long) maxOf(position.stopLoss ?: 0.0, entry.trailingStopPrice ?: 0.0)
             else minOf(position.stopLoss ?: Double.POSITIVE_INFINITY, entry.trailingStopPrice ?: Double.POSITIVE_INFINITY)
         val tightensExchangeStop = if (long) roundedStop > effectiveExchangeStop else roundedStop < effectiveExchangeStop
         val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
         if (!tightensExchangeStop || !placeable) {
             if (bestImproved || next.breakEvenLocked != entry.trailingBreakEvenLocked || next.activated != entry.trailingActivated) {
-                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = effectiveExchangeStop.takeIf { v -> EntryStopPolicy.isProfitLock(entry.side, entryPx, v) }, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
+                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = entry.trailingStopPrice, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
             }
             return
         }
@@ -740,7 +741,7 @@ object ExecutionRouter {
         if (updated) {
             OrderLedger.update(entry.clientOrderId) {
                 it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = roundedStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked,
-                    note = (if (entry.trailingStopPrice == null) "Profit-lock trailing SL placed at " else "Profit-lock trailing SL tightened to ") + roundedStop)
+                    note = (if (EntryStopPolicy.isProfitLock(entry.side, entryPx, roundedStop)) "Trailing profit SL locked profit at " else "Trailing SL tightened (risk reduced) to ") + roundedStop)
             }
             AgentActivityBus.operation(entry.symbol, "LIVE TRAILING STOP", next.stage + "; exchange-side stop tightened to " + next.stopPrice +
                 "; favorable excursion=" + String.format(java.util.Locale.US, "%.2f", next.favorableR) + "R.", entry.side)
