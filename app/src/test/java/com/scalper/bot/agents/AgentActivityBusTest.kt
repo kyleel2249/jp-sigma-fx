@@ -34,11 +34,11 @@ class AgentActivityBusTest {
     @Test
     fun strategyTpSlOverrideLevelsWhenPositionFollowsTradeDecision() {
         val intent = OrderIntent(
-            symbol = "BTCUSDT", broker = "Bybit", side = "LONG", capitalUsd = 10.0,
+            symbol = "BTCUSDT", broker = "Bitget", side = "LONG", capitalUsd = 10.0,
             leverage = 10, tpPercent = 1.0, slPercent = 0.5
         )
         AgentActivityBus.cycleFinished("BTCUSDT", report(CycleDecision.TRADE, "LONG", intent))
-        AgentActivityBus.positionOpened("p1", "BTCUSDT", "Bybit", "LONG", 100.0, 100.45, 99.8, 10.0, 10)
+        AgentActivityBus.positionOpened("p1", "BTCUSDT", "Bitget", "LONG", 100.0, 100.45, 99.8, 10.0, 10)
         val p = AgentActivityBus.openPosition
         assertNotNull(p)
         assertEquals(101.0, p!!.tp, 1e-9)
@@ -47,7 +47,7 @@ class AgentActivityBusTest {
 
     @Test
     fun suppliedLevelsAreKeptWithoutAMatchingTradeDecision() {
-        AgentActivityBus.positionOpened("p1", "BTCUSDT", "Bybit", "SHORT", 100.0, 99.55, 100.2, 10.0, 10)
+        AgentActivityBus.positionOpened("p1", "BTCUSDT", "Bitget", "SHORT", 100.0, 99.55, 100.2, 10.0, 10)
         val p = AgentActivityBus.openPosition
         assertNotNull(p)
         assertEquals(99.55, p!!.tp, 1e-9)

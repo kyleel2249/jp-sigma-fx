@@ -20,7 +20,7 @@ class HistoryTest {
     private val day = 86_400_000L
 
     private fun report(id: String, pnl: Double) =
-        TradeReport(id, 1000L, "BTCUSDT", "Bybit", "LONG", null, 100.0, 101.0, 1.0, pnl, "TP HIT", "REAL", emptyList(), null, listOf("note"))
+        TradeReport(id, 1000L, "BTCUSDT", "Bitget", "LONG", null, 100.0, 101.0, 1.0, pnl, "TP HIT", "REAL", emptyList(), null, listOf("note"))
 
     @Test fun logsSurviveReopenAndAreNeverTrimmed() {
         val dir = tmp.newFolder()

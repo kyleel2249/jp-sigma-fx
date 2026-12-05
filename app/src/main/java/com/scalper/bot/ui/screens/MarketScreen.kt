@@ -59,9 +59,9 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> }) {
-    val topCategories = listOf("Favorites", "Forex", "Perps", "Indices", "Metals", "Commodities")
+    val topCategories = listOf("Favorites", "Perps", "Metals")
     var selectedCategory by remember { mutableStateOf("Perps") }
-    var selectedAsset by remember { mutableStateOf("BTCUSDT") }
+    var selectedAsset by remember { mutableStateOf("SOLUSDT") }
     var selectedBroker by remember { mutableStateOf("Bitget") }
     var selectedTimeframe by remember { mutableStateOf("1m") }
     var pairQuery by remember { mutableStateOf("") }
@@ -119,7 +119,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
     var crossDelta by remember { mutableStateOf("n/a") }
     var feedStatus by remember { mutableStateOf("CONNECTING") }
     var available by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val feedSupported = selectedBroker.equals("Bybit", true) || selectedBroker.equals("Bitget", true)
+    val feedSupported = selectedBroker.equals("Bitget", true)
 
     // Fast loop: candles, quote and depth for the selected market (backend first, direct exchange fallback).
     // The three requests run concurrently so one slow endpoint no longer delays the others, and failures back off
@@ -161,12 +161,13 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         available = if (feedSupported) MarketRepository.instruments(selectedBroker).toSet() else emptySet()
     }
 
-    // Slow loop: multi-timeframe alignment, SMT divergence, correlation and cross-exchange comparison (fetched concurrently).
+    // Slow loop: multi-timeframe alignment, SMT divergence and correlation against a traded peer, and perpetual basis.
     LaunchedEffect(selectedAsset, selectedBroker) {
         if (!feedSupported) { related = emptyList(); mtf = "n/a"; smt = "n/a"; crossDelta = "n/a"; return@LaunchedEffect }
         val asset = selectedAsset
         val broker = selectedBroker
-        val refSymbol = if (asset == "BTCUSDT") "ETHUSDT" else "BTCUSDT"
+        // The reference is always one of the traded symbols; no outside correlated market is read.
+        val refSymbol = if (asset == "SOLUSDT") "SOPHUSDT" else "SOLUSDT"
         while (true) {
             coroutineScope {
                 val tfDeferred = listOf("1m", "5m", "15m").map { tf ->
@@ -174,7 +175,6 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                 }
                 val ownDeferred = async { MarketRepository.klines(asset, broker, "5m", 60) }
                 val refDeferred = async { MarketRepository.klines(refSymbol, broker, "5m", 60) }
-                val bybitDeferred = async { MarketRepository.ticker(asset, "Bybit") }
                 val bitgetDeferred = async { MarketRepository.ticker(asset, "Bitget") }
                 val refQuoteDeferred = async { MarketRepository.ticker(refSymbol, broker) }
 
@@ -186,16 +186,12 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                 val ref = refDeferred.await()
                 smt = MarketIntel.smtDivergence(own, ref, asset, refSymbol)
                 corr = (MarketIntel.returnCorrelation(own, ref) ?: 0.0).toFloat()
-                val onBybit = bybitDeferred.await()
                 val onBitget = bitgetDeferred.await()
                 val refQuote = refQuoteDeferred.await()
-                crossDelta = if (onBybit != null && onBitget != null && onBybit.last > 0.0)
-                    String.format(Locale.US, "Bybit %s | Bitget %s (Δ %+.3f%%)", quoteText(onBybit.last), quoteText(onBitget.last), (onBitget.last / onBybit.last - 1.0) * 100.0)
-                else "n/a"
+                crossDelta = MarketIntel.perpBasis(onBitget?.last, onBitget?.indexPrice)
                 related = listOfNotNull(
-                    onBybit?.let { RelatedQuote(asset, "Perp • Bybit (Funding ${fundingText(it.fundingRate)})", "Bybit", it) },
                     onBitget?.let { RelatedQuote(asset, "Perp • Bitget (Funding ${fundingText(it.fundingRate)})", "Bitget", it) },
-                    refQuote?.let { RelatedQuote(refSymbol, "Correlated • $broker (Corr ${String.format(Locale.US, "%+.2f", corr)})", broker, it) }
+                    refQuote?.let { RelatedQuote(refSymbol, "Peer • $broker (Corr ${String.format(Locale.US, "%+.2f", corr)})", broker, it) }
                 )
             }
             delay(15000)
@@ -337,7 +333,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Bybit", "Bitget").forEach { b ->
+                listOf("Bitget").forEach { b ->
                     ChartChip(b, selectedBroker == b, BullCyan) { selectedBroker = b }
                 }
             }
@@ -364,7 +360,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
             val symbols = (if (selectedCategory == "Perps") available.sorted() else categorySymbols(selectedCategory).filter { available.isEmpty() || it in available })
                 .filter { it.contains(pairQuery.trim(), ignoreCase = true) }
             if (symbols.isEmpty()) {
-                Text("No public feed for $selectedCategory here — it needs the MT5 bridge. Pick Perps or Metals for live data.", color = TextSecondary, fontSize = 11.sp)
+                Text("No matching contract in $selectedCategory.", color = TextSecondary, fontSize = 11.sp)
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(symbols) { sym ->
@@ -420,7 +416,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                             Text(intelSnapshot.smtDivergenceStatus, color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text(intelSnapshot.sessionBandForecast, color = TextSecondary, fontSize = 10.sp)
                         }
-                        Text("X-Exch: ${intelSnapshot.crossExchangeDelta} • Corr ${String.format(Locale.US, "%+.2f", intelSnapshot.correlationScore)}", color = TextSecondary, fontSize = 10.sp)
+                        Text("${intelSnapshot.crossExchangeDelta} • Peer corr ${String.format(Locale.US, "%+.2f", intelSnapshot.correlationScore)}", color = TextSecondary, fontSize = 10.sp)
                     }
                 }
             }
@@ -453,7 +449,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                             Text(
                                 if (hasCandles) String.format(Locale.US, "O:%.2f H:%.2f L:%.2f C:%.2f • %s", activeCandle.open, activeCandle.high, activeCandle.low, activeCandle.close, feedStatus)
                                 else when (feedStatus) {
-                                    "NO FEED" -> "No public market feed for $selectedBroker (needs the MT5 bridge)"
+                                    "NO FEED" -> "No public market feed for $selectedBroker"
                                     "OFFLINE" -> "Live feed unreachable, retrying automatically"
                                     else -> "Connecting to live market data…"
                                 },
@@ -1002,10 +998,10 @@ private data class RelatedQuote(val symbol: String, val sub: String, val broker:
 private val EMPTY_CANDLE = CandleAnalysis("--", 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 50f, 50f, 0f, 0f, 0f, 1f)
 
 private fun categorySymbols(category: String): List<String> = when (category) {
-    "Favorites" -> listOf("BTCUSDT", "ETHUSDT", "SOLUSDT")
-    "Perps" -> listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "ADAUSDT", "LINKUSDT")
-    "Metals" -> listOf("XAUTUSDT", "XAUUSDT", "PAXGUSDT")
-    else -> emptyList() // Forex / Indices / Commodities have no public exchange feed without the MT5 bridge
+    "Favorites" -> com.scalper.bot.trading.TradingUniverse.symbols
+    "Perps" -> com.scalper.bot.trading.TradingUniverse.symbols
+    "Metals" -> listOf("XAUTUSDT")
+    else -> emptyList()
 }
 
 private fun quoteText(p: Double): String = when {

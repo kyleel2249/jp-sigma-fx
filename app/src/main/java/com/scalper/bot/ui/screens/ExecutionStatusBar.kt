@@ -58,7 +58,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         BackendState.DEGRADED -> { dot = amber; label = "Backend degraded · ${health.detail}" }
         BackendState.OFFLINE -> {
             dot = red
-            label = if (route.directReady) "Backend offline · direct Bybit/Bitget route armed · retrying in ${(health.nextRetryMs / 1000).coerceAtLeast(1)}s"
+            label = if (route.directReady) "Backend offline · direct Bitget route armed · retrying in ${(health.nextRetryMs / 1000).coerceAtLeast(1)}s"
             else "Backend offline · no direct route (save exchange keys in the API vault) · retrying in ${(health.nextRetryMs / 1000).coerceAtLeast(1)}s"
         }
         BackendState.UNKNOWN -> { dot = grey; label = "Checking backend…" }

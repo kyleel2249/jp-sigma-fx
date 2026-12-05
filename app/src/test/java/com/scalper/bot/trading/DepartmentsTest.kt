@@ -41,7 +41,7 @@ class DepartmentsTest {
 
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
-        assertEquals(listOf("SOL"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
+        assertEquals(listOf("XAUT", "SOL", "SOPH"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
         assertEquals(listOf("SOL", "XAUT", "SOPH"), TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertTrue(listOf("JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT", "BONKUSDT", "ORCAUSDT").all(SolanaEcosystemUniverse::contains))

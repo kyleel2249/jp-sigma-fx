@@ -136,7 +136,7 @@ object OracleAnalyst : Analyst {
             listOf("Twelve Data market context is unavailable or stale; macro direction is unknown. Scheduled economic events are not supplied by Twelve Data."))
         val m=i.market.correlatedMarkets
         val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
-        val proxy=if(isGold) m["XAU/USD_CHANGE_PCT"] else m["RISK_ASSET_AVERAGE_CHANGE_PCT"]
+        val proxy=if(isGold) m["XAUT/USD_CHANGE_PCT"] else m["RISK_ASSET_AVERAGE_CHANGE_PCT"]
         val breadth=if(isGold) null else m["RISK_ASSET_BREADTH_UP"]
         if(proxy==null && breadth==null) return AnalystNote(name,Stance.ABSTAIN,false,
             listOf("Twelve Data is reachable, but no usable macro proxy was returned; scheduled event risk remains unverified."))
@@ -151,52 +151,42 @@ object OracleAnalyst : Analyst {
         }
     }
 }
-/** Meridian consumes timestamp-aligned cross-asset returns and their rolling XAU correlations; missing values stay missing. */
+/** Meridian reads the traded asset's own Twelve Data daily change and its headlines. It uses no other market; missing values stay missing. */
 object MeridianAnalyst : Analyst {
     override val name = "Meridian"
+    private const val GOLD_MOVE_PCT = 0.5
+    private const val CRYPTO_MOVE_PCT = 2.0
+
     override fun assess(i: AnalystInput): AnalystNote {
-        val m=i.market.correlatedMarkets
-        val symbol=i.market.instrumentSymbol.uppercase(Locale.US)
-        val matchingCatalysts=i.market.cryptoCatalysts.filter { it.substringBefore("|").uppercase(Locale.US).let { coin -> coin.isNotBlank() && (symbol.contains(coin) || coin=="BTC" && symbol.startsWith("BTC") || coin=="SOL" && symbol.startsWith("SOL") || coin=="XRP" && symbol.startsWith("XRP") || coin=="SOPH" && symbol.startsWith("SOPH") || coin=="XAUT" && symbol.startsWith("XAUT")) } }
-        val headlineMatches=i.market.financialHeadlines.filter { line ->
-            val t=line.uppercase(Locale.US)
-            (symbol.startsWith("BTC") && listOf("BITCOIN","BTC","CRYPTO").any(t::contains)) ||
-            (symbol.startsWith("SOL") && listOf("SOLANA","SOL","CRYPTO").any(t::contains)) ||
-            (symbol.startsWith("XRP") && listOf("XRP","RIPPLE","CRYPTO").any(t::contains)) ||
-            (symbol.startsWith("SOPH") && listOf("SOPHON","SOPH","CRYPTO").any(t::contains)) ||
-            (symbol.startsWith("XAUT") && listOf("GOLD","XAU","TREASURY","FED","DOLLAR","YIELD").any(t::contains))
+        val symbol = i.market.instrumentSymbol.ifBlank { i.symbol }.uppercase(Locale.US)
+        val base = symbol.removeSuffix("USDT")
+        val gold = base == "XAUT"
+        val change = i.market.correlatedMarkets["$base/USD_CHANGE_PCT"]
+        val catalysts = i.market.cryptoCatalysts.filter { it.substringBefore("|").uppercase(Locale.US).split("/").any { coin -> coin.trim() == base } }
+        val words = when (base) {
+            "SOL" -> listOf("SOLANA", "SOL", "CRYPTO")
+            "SOPH" -> listOf("SOPHON", "SOPH", "CRYPTO")
+            "XAUT" -> listOf("GOLD", "XAU", "TREASURY", "FED", "DOLLAR", "YIELD")
+            else -> emptyList()
         }
-        if(m.isEmpty() && matchingCatalysts.isEmpty() && headlineMatches.isEmpty())
-            return AnalystNote(name, Stance.ABSTAIN, false, listOf("Meridian has no fresh correlated-market, relevant crypto-event or relevant FinancialJuice headline evidence for $symbol."))
-        val contextNotes=mutableListOf<String>()
-        if(i.market.economicEvents.isNotEmpty()) contextNotes += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
-        if(matchingCatalysts.isNotEmpty()) contextNotes += "Relevant CoinMarketCal catalyst(s): " + matchingCatalysts.take(3).joinToString("; ")
-        if(headlineMatches.isNotEmpty()) contextNotes += "Relevant FinancialJuice headline(s): " + headlineMatches.take(3).joinToString("; ")
-        if(i.market.cryptoEventStatus!="ok" && i.market.cryptoEventStatus!="unknown") contextNotes += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
-        if(i.market.financialNewsStatus!="ok" && i.market.financialNewsStatus!="unknown") contextNotes += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
-        val reasons=mutableListOf<String>()
-        val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
-        val pairs=if(isGold) listOf("EUR/USD","USD/JPY","GBP/USD","XAG/USD","XAUT/USD") else listOf("BTC/USD","ETH/USD","SOL/USD","XRP/USD","SOPH/USD")
-        val suffix=if(isGold) "_CORR_XAU" else "_CORR_BTC"
-        val contributions=pairs.mapNotNull { symbol ->
-            val change=m["${symbol}_CHANGE_PCT"]
-            val correlation=m["${symbol}${suffix}"]
-            if(change==null||correlation==null||abs(correlation)<0.15) null else correlation to change
+        val headlines = i.market.financialHeadlines.filter { line -> line.uppercase(Locale.US).let { t -> words.any(t::contains) } }
+        val context = mutableListOf<String>()
+        if (i.market.economicEvents.isNotEmpty()) context += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
+        if (catalysts.isNotEmpty()) context += "Relevant CoinMarketCal catalyst(s): " + catalysts.take(3).joinToString("; ")
+        if (headlines.isNotEmpty()) context += "Relevant FinancialJuice headline(s): " + headlines.take(3).joinToString("; ")
+        if (i.market.cryptoEventStatus != "ok" && i.market.cryptoEventStatus != "unknown") context += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
+        if (i.market.financialNewsStatus != "ok" && i.market.financialNewsStatus != "unknown") context += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
+
+        if (change == null) return AnalystNote(name, Stance.ABSTAIN, false,
+            listOf("Twelve Data did not return a daily change for $base.") + context)
+        val move = if (gold) GOLD_MOVE_PCT else CRYPTO_MOVE_PCT
+        val withSide = change * i.side
+        val shown = "%+.2f%%".format(Locale.US, change)
+        return when {
+            withSide <= -move -> AnalystNote(name, Stance.OPPOSE, false, listOf("$base daily move $shown runs against this direction.") + context)
+            withSide >= move -> AnalystNote(name, Stance.SUPPORT, false, listOf("$base daily move $shown supports this direction.") + context)
+            else -> AnalystNote(name, Stance.ABSTAIN, false, listOf("$base daily move $shown is too small to lean either way.") + context)
         }
-        val crossAssetBias=if(contributions.size>=2) {
-            val weight=contributions.sumOf { abs(it.first) }
-            if(weight>0.0) contributions.sumOf { it.first*it.second }/weight else null
-        } else null
-        if(crossAssetBias!=null && i.side>0 && crossAssetBias < -0.15)
-            reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-off headwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
-        if(crossAssetBias!=null && i.side<0 && crossAssetBias > 0.15)
-            reasons += if(isGold) "Timestamp-aligned FX/metals returns imply a gold tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)." else "Timestamp-aligned crypto returns imply a crypto risk-on tailwind (${"%.2f".format(java.util.Locale.US,crossAssetBias)}% proxy)."
-        if(contributions.size < 2)
-            return AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data did not return enough timestamp-aligned observations for the selected asset class."))
-        if(reasons.isNotEmpty()) return AnalystNote(name,Stance.OPPOSE,false,reasons)
-        if(crossAssetBias!=null)
-            return AnalystNote(name,Stance.SUPPORT,false,listOf("Available Twelve Data cross-asset context does not currently oppose this direction."))
-        return AnalystNote(name,Stance.ABSTAIN,false,listOf("No supported correlated instruments or sufficient aligned returns in this snapshot."))
     }
 }
 

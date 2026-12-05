@@ -92,7 +92,7 @@ class SessionAndLearningTest {
     @Test fun lossQueuePersistsAndKeepsUnsolvedLosses() {
         val f = File(tmp.newFolder(), "q.tsv")
         LossQueue.init(f)
-        LossQueue.add(PendingLoss("BTCUSDT", "Bybit", null))
+        LossQueue.add(PendingLoss("BTCUSDT", "Bitget", null))
         LossQueue.init(f)
         val item = LossQueue.take()!!
         assertNull(item.strategyId)

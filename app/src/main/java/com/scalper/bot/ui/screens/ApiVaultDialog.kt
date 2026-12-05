@@ -130,7 +130,7 @@ fun ApiVaultDialog(drafts: VaultDrafts, onClose: () -> Unit) {
                     Icon(Icons.Default.Key, contentDescription = null, tint = BullCyan, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Exchange & MT5 API Vault",
+                        "Bitget API Vault",
                         color = TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp,
@@ -203,18 +203,14 @@ fun ApiVaultDialog(drafts: VaultDrafts, onClose: () -> Unit) {
                             onValueChange = { drafts.set(venue, draft.copy(extra = it)) },
                             label = extraLabel,
                             secret = venueKey == "bitget",
-                            keyboardType = if (venueKey == "mt5") KeyboardType.Uri else KeyboardType.Password,
+                            keyboardType = KeyboardType.Password,
                             error = problem?.takeIf { showProblem && it.field == VaultField.EXTRA }?.message,
                             enabled = !saving
                         )
                     }
 
                     Text(
-                        if (venueKey == "mt5") {
-                            "Credentials are encrypted with a device-bound Android Keystore key and never leave this phone from this screen."
-                        } else {
-                            "Use Trade + Read permissions only and leave withdrawals disabled. Credentials are encrypted with a device-bound Android Keystore key."
-                        },
+                        "Use Trade + Read permissions only and leave withdrawals disabled. Credentials are encrypted with a device-bound Android Keystore key.",
                         color = TextSecondary,
                         fontSize = 11.sp,
                         lineHeight = 15.sp

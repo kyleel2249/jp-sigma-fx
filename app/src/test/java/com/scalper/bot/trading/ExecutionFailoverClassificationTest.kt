@@ -17,12 +17,12 @@ class ExecutionFailoverClassificationTest {
     }
 
     @Test fun knownPreflightCredentialFailureIsSafeToFailOver() {
-        val result = classifyBackendResponse(503, """{"ok":false,"error":"bybit_credentials_not_configured"}""")
+        val result = classifyBackendResponse(503, """{"ok":false,"error":"bitget_credentials_not_configured"}""")
         assertTrue(result is BackendAttempt.NotSent)
     }
 
     @Test fun portfolioStateFailureDoesNotFailOverBlindly() {
-        val result = classifyBackendResponse(503, """{"ok":false,"error":"bybit_positions_unavailable"}""")
+        val result = classifyBackendResponse(503, """{"ok":false,"error":"bitget_positions_unavailable"}""")
         assertTrue(result is BackendAttempt.Done)
     }
 

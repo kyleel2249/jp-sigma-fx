@@ -3,39 +3,15 @@ import assert from 'node:assert/strict';
 import { onRequestGet as health, liveReadiness } from '../functions/api/health.js';
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
 import {
-  onRequestPost as orders, tradingMode, placeBybitLiveOrder, placeBitgetLiveOrder, resolveBybitBaseUrl, resolveBitgetBaseUrl,
+  onRequestPost as orders, tradingMode, placeBitgetLiveOrder, resolveBitgetBaseUrl,
   resolveExecution, liveTradingUids, floorToStep, roundToTick,
 } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
 const req = (url, init) => new Request(url, init);
 
-const bybitInstrument = (overrides = {}) => ({
-  retCode: 0,
-  result: {
-    list: [{
-      symbol: 'BTCUSDT', status: 'Trading',
-      priceFilter: { tickSize: '0.10' },
-      lotSizeFilter: { minOrderQty: '0.001', maxMktOrderQty: '500', qtyStep: '0.001', minNotionalValue: '5', ...(overrides.lotSizeFilter || {}) },
-      leverageFilter: { maxLeverage: '100.00', ...(overrides.leverageFilter || {}) },
-      ...(overrides.status ? { status: overrides.status } : {}),
-    }],
-  },
-});
-
-/** Routes fake Bybit calls by URL and records them in order. */
-const bybitRouter = (calls, { instrument = bybitInstrument(), leverage = { retCode: 0, result: {} } } = {}) => async (url, init) => {
-  calls.push({ url, init });
-  if (url.includes('/v5/market/instruments-info')) return new Response(JSON.stringify(instrument), { status: 200 });
-  if (url.endsWith('/v5/position/set-leverage')) return new Response(JSON.stringify(leverage), { status: 200 });
-  return new Response(JSON.stringify({ retCode: 0, result: { orderId: 'ex-1' } }), { status: 200 });
-};
-
-const bybitOrder = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, positionNotionalUsd: 100, tpPercent: 0.4, slPercent: 0.2 };
-const bybitEnv = { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com' };
-
 test('health reports paper mode by default and never leaks secrets', async () => {
-  const r = await health({ env: { BYBIT_API_SECRET: 'topsecret', FIREBASE_PROJECT_ID: 'p' } });
+  const r = await health({ env: { BITGET_SECRET_KEY: 'topsecret', FIREBASE_PROJECT_ID: 'p' } });
   const j = await r.json();
   assert.equal(j.tradingMode, 'paper');
   assert.equal(j.tpslGuardianEnabled, false, 'the live-only guardian must not manage positions in paper mode');
@@ -98,9 +74,9 @@ test('Live requires an explicit UID allowlist or an explicit wildcard opt-in', (
 });
 
 test('klines validates input before any upstream call', async () => {
-  const bad = await klines({ request: req('https://x/api/market/klines?exchange=bybit&symbol=BTC%26x'), env: {} });
+  const bad = await klines({ request: req('https://x/api/market/klines?exchange=bitget&symbol=SOL%26x'), env: {} });
   assert.equal(bad.status, 400);
-  const bad2 = await klines({ request: req('https://x/api/market/klines?exchange=kraken&symbol=BTCUSDT'), env: {} });
+  const bad2 = await klines({ request: req('https://x/api/market/klines?exchange=kraken&symbol=SOLUSDT'), env: {} });
   assert.equal(bad2.status, 400);
 });
 
@@ -119,57 +95,6 @@ test('step and tick helpers round safely', () => {
   assert.equal(roundToTick(0, 0.1), 0);
 });
 
-test('live order fails closed without credentials and signs when present', async () => {
-  const noEndpoint = await placeBybitLiveOrder(bybitOrder, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's' }, fetch, 100);
-  assert.equal(noEndpoint.error, 'bybit_base_url_not_configured');
-  const noCreds = await placeBybitLiveOrder(bybitOrder, { BYBIT_BASE_URL: 'https://api-testnet.bybit.com' }, fetch, 100);
-  assert.equal(noCreds.ok, false);
-
-  const calls = [];
-  const ok = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter(calls), 100);
-  assert.equal(ok.ok, true);
-  assert.equal(ok.exchangeOrderId, 'ex-1');
-  assert.equal(calls.length, 3);
-  assert.ok(calls[0].url.startsWith('https://api-testnet.bybit.com/v5/market/instruments-info'), 'reads contract rules first');
-  assert.ok(calls[1].url.endsWith('/v5/position/set-leverage'), 'sets leverage before ordering');
-  assert.ok(calls[2].url.startsWith('https://api-testnet.bybit.com'), 'uses explicitly configured testnet endpoint');
-  const leverageBody = JSON.parse(calls[1].init.body);
-  assert.equal(leverageBody.buyLeverage, '10');
-  assert.equal(leverageBody.sellLeverage, '10');
-  const sent = JSON.parse(calls[2].init.body);
-  assert.equal(sent.orderLinkId, bybitOrder.clientOrderId);
-  assert.equal(sent.qty, '1.000'); // risk engine's approved 100 USD notional / price 100
-  assert.equal(sent.takeProfit, '100.4');
-  assert.equal(sent.stopLoss, '99.8', 'structural stop is attached with exchange-side protection');
-  assert.equal(sent.tpslMode, 'Full');
-  assert.equal(ok.protectionAccepted, true);
-  assert.equal(ok.stopLossPrice, 99.8);
-  assert.ok(calls[2].init.headers['X-BAPI-SIGN']);
-});
-
-test('Bybit treats an unchanged leverage (110043) as success but stops on other leverage errors', async () => {
-  const unchanged = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { leverage: { retCode: 110043 } }), 100);
-  assert.equal(unchanged.ok, true);
-  const rejected = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { leverage: { retCode: 10001 } }), 100);
-  assert.equal(rejected.error, 'bybit_leverage_rejected:10001');
-});
-
-test('Bybit refuses orders that violate the contract rules before any signed request', async () => {
-  const tooSmallCalls = [];
-  const tooSmall = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter(tooSmallCalls, { instrument: bybitInstrument({ lotSizeFilter: { minOrderQty: '5' } }) }), 100);
-  assert.equal(tooSmall.error, 'bybit_order_size_outside_contract_limits');
-  assert.equal(tooSmallCalls.length, 1, 'only the public contract lookup was made');
-
-  const highLeverage = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { instrument: bybitInstrument({ leverageFilter: { maxLeverage: '5.00' } }) }), 100);
-  assert.equal(highLeverage.error, 'bybit_contract_leverage_limit_exceeded');
-
-  const closed = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([], { instrument: bybitInstrument({ status: 'Closed' }) }), 100);
-  assert.equal(closed.error, 'bybit_contract_unavailable_or_not_trading');
-
-  const badPrice = await placeBybitLiveOrder(bybitOrder, bybitEnv, bybitRouter([]), 0);
-  assert.equal(badPrice.error, 'no_price_for_sizing');
-});
-
 test('rate limiter blocks after limit and recovers after window', () => {
   const k = 'test-key';
   assert.equal(rateLimit(k, 2, 1000, 0), true);
@@ -179,32 +104,19 @@ test('rate limiter blocks after limit and recovers after window', () => {
 });
 
 
-test('Live endpoint rejects untrusted Bybit base URLs', async () => {
-  const result = await placeBybitLiveOrder(bybitOrder, { BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'http://127.0.0.1' }, fetch, 100);
-  assert.equal(result.error, 'untrusted_bybit_base_url');
-});
-
-test('Bybit endpoint resolver rejects missing, invalid and untrusted endpoints', () => {
-  assert.equal(resolveBybitBaseUrl('').error, 'bybit_base_url_not_configured');
-  assert.equal(resolveBybitBaseUrl('not a url').error, 'invalid_bybit_base_url');
-  assert.equal(resolveBybitBaseUrl('http://api.bybit.com').error, 'untrusted_bybit_base_url');
-  assert.equal(resolveBybitBaseUrl('https://evil.example').error, 'untrusted_bybit_base_url');
-  assert.equal(resolveBybitBaseUrl('https://api.bybit.com').base, 'https://api.bybit.com');
-});
-
 test('Bitget live order requires API key, secret and passphrase', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const missing = await placeBitgetLiveOrder(order, { BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's' }, fetch, 100);
   assert.equal(missing.error, 'bitget_credentials_not_configured');
 });
 
 test('Bitget live order sets leverage then submits market order with exchange TP and structural entry SL', async () => {
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', side: 'SHORT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const calls = [];
   const fake = async (url, init) => {
     calls.push({ url, init });
     const payload = calls.length === 1
-      ? { code: '00000', data: [{ symbol: 'BTCUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', minTradeNum: '0.001', maxMarketOrderQty: '100', minTradeUSDT: '5', pricePlace: '1' }] }
+      ? { code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', minTradeNum: '0.001', maxMarketOrderQty: '100', minTradeUSDT: '5', pricePlace: '1' }] }
       : calls.length === 2
         ? { code: '00000', data: 'success' }
         : { code: '00000', data: { orderId: 'bg-123', clientOid: order.clientOrderId } };
@@ -236,7 +148,7 @@ test('Bitget accepts only the documented primary and legacy HTTPS REST hosts', a
   assert.equal(resolveBitgetBaseUrl('https://capi.bitget.com').base, 'https://capi.bitget.com');
   assert.equal(resolveBitgetBaseUrl('http://capi.bitget.com').error, 'untrusted_bitget_base_url');
   assert.equal(resolveBitgetBaseUrl('https://evil.example').error, 'untrusted_bitget_base_url');
-  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.4, slPercent: 0.2 };
   const result = await placeBitgetLiveOrder(order, {
     BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p',
     BITGET_BASE_URL: 'https://evil.example',

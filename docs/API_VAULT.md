@@ -1,6 +1,6 @@
-# Exchange & MT5 API Vault
+# Bitget API Vault
 
-Where: **Assets tab → key icon** (also the "Configure API Keys" link). Venues: Bitget, Bybit, MT5.
+Where: **Assets tab → key icon** (also the "Configure API Keys" link). Venue: Bitget only. Credentials saved by older versions for other venues are erased when the app starts.
 
 ## Storage
 - `data/SecureStore.kt` encrypts every field with AES-256-GCM using a non-exportable Android Keystore key
@@ -17,7 +17,7 @@ Where: **Assets tab → key icon** (also the "Configure API Keys" link). Venues:
 - Drafts are kept per venue in memory (`VaultDrafts`, owned by `AssetsScreen`), so closing the dialog or
   switching venue never loses typed values. Drafts are never written to disk or saved-instance state.
 - Validation lives in `data/VaultFormat.kt` (unit tested): required fields per venue, no stray whitespace in
-  exchange keys, Bitget passphrase required, MT5 bridge must be `wss://` or `https://` (cleartext is blocked).
+  exchange keys, Bitget passphrase required.
 - Per-venue status card with masked key, save time and a confirmed **Remove** action; secrets have show/hide.
 
 ## Tests

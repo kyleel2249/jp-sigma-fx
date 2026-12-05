@@ -1,3 +1,5 @@
+import { isTradableSymbol, TRADING_SYMBOLS } from './trading-universe.js';
+
 // Server-side risk validation. The server never trusts the client's own risk checks.
 export function limitsFromEnv(env) {
   const n = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -57,7 +59,8 @@ export function validateOrder(body, limits, now = new Date()) {
   };
   if (!/^[A-Za-z0-9-]{8,36}$/.test(order.clientOrderId)) errors.push('clientOrderId must be 8-36 chars [A-Za-z0-9-]');
   if (!/^[A-Z0-9]{3,20}$/.test(order.symbol)) errors.push('symbol is invalid');
-  if (!['bybit', 'bitget'].includes(order.exchange)) errors.push('exchange must be bybit or bitget');
+  else if (!isTradableSymbol(order.symbol)) errors.push(`symbol is not traded: only ${TRADING_SYMBOLS.join(', ')}`);
+  if (order.exchange !== 'bitget') errors.push('exchange must be bitget');
   if (!['LONG', 'SHORT'].includes(order.side)) errors.push('side must be LONG or SHORT');
   if (!Number.isFinite(order.capitalUsd) || order.capitalUsd < limits.minCapitalUsd) errors.push(`capitalUsd must be >= ${limits.minCapitalUsd}`);
   if (order.capitalUsd > limits.maxCapitalUsd) errors.push(`capitalUsd exceeds cap ${limits.maxCapitalUsd}`);

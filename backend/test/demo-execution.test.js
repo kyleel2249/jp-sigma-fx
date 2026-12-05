@@ -24,7 +24,7 @@ function fakeDb({ insertChanges = 1, rows = [] } = {}) {
 }
 
 const order = {
-  clientOrderId:'demo-order-0001', symbol:'BTCUSDT', exchange:'bitget', side:'LONG',
+  clientOrderId:'demo-order-0001', symbol:'SOLUSDT', exchange:'bitget', side:'LONG',
   capitalUsd:10, leverage:2, positionNotionalUsd:20, slPercent:1, tpPercent:2,
 };
 
@@ -64,7 +64,7 @@ test('Demo position guardian closes positions at SL/TP and records net P&L after
     id:3,side:'LONG',entry_price:100,stop_loss:99,take_profit:102,quantity:1,
     notional_usd:100,entry_fee_usd:0.06,created_at:Date.now()-3600000,
   }]});
-  const result = await markDemoPositions({LEDGER_DB:db,DEMO_TAKER_FEE_BPS:'6'},'BTCUSDT',102);
+  const result = await markDemoPositions({LEDGER_DB:db,DEMO_TAKER_FEE_BPS:'6'},'SOLUSDT',102);
   assert.equal(result.ok,true);
   assert.equal(result.marked,1);
   assert.equal(result.closed,1);

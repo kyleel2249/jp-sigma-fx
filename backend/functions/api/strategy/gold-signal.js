@@ -12,9 +12,7 @@ export async function onRequestPost({ request, env }) {
   if (!agent) return error(400, 'unsupported_gold_agent');
   if (!isValidSymbol(symbol)) return error(400, 'invalid_symbol');
 
-  // Synthetic crosses have no single contract here; the in-app agents evaluate them.
   const contract = agent.contract;
-  if (!contract) return error(422, 'instrument_not_supported_by_current_market_adapter');
   const base = env.BITGET_PUBLIC_BASE_URL || 'https://api.bitget.com';
   try {
     const [m15res, h1res] = await Promise.all([

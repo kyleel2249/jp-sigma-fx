@@ -55,7 +55,7 @@ class AgentsPipelineTest {
     @Test fun secondCycleDoesNotRetestKnownBadIdeas() {
         val s = walk(400, 3)
         val ledger = HypothesisLedger(); val book = StrategyBook()
-        fun ctx() = CycleContext("BTCUSDT", "Bybit", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
+        fun ctx() = CycleContext("BTCUSDT", "Bitget", 10.0, 10, "day_vega", book, ledger, RiskGuard(today = { weekday }), false,
             MarketContext(0.0001, 1.0, 0.6, 3, oracleMarketStatus = "ok"), "REAL", nowMs = 5_000L,
             session = TradingSession.LONDON,
             sessionEvidence = SessionEvidence(sweep = true, reclaim = true, displacement = true, fvg = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true, spreadBps = 4.0, expectedSlippageBps = 2.0, marketDataFresh = true, marketIntelligenceAvailable = true))
@@ -96,7 +96,7 @@ class AgentsPipelineTest {
         book.register(sp, BacktestResult.of(listOf(0.5, 0.5, -0.2)))
         book.recordOutcome(sp.id, 0.4)
         ledger.record(AgentCycle.generate(regime)[1], "BTCUSDT", "RANGING", "BREAKER", "why", sp.id, 10L)
-        val rep = TradeReporter.build("id1", 5L, "BTCUSDT", "Bybit", "LONG", 100.0, 101.0, 1.0, 0.5, "TP HIT", null, null, book)
+        val rep = TradeReporter.build("id1", 5L, "BTCUSDT", "Bitget", "LONG", 100.0, 101.0, 1.0, 0.5, "TP HIT", null, null, book)
         AgentStore(f).save(book, ledger, listOf(rep))
 
         val book2 = StrategyBook(); val ledger2 = HypothesisLedger()
@@ -140,31 +140,20 @@ class AgentsPipelineTest {
         assertEquals(setOf("Price", "Fundamentals", "Macro", "Oracle", "Meridian", "Skeptic"), forward.map { it.agent }.toSet())
     }
 
-    @Test fun meridianUsesRollingXauCorrelationsWithoutInventingMissingValues() {
-        val headwind = neutral.copy(correlatedMarkets = mapOf(
-            "EUR/USD_CHANGE_PCT" to -1.0, "EUR/USD_CORR_XAU" to 0.9,
-            "XAG/USD_CHANGE_PCT" to -0.8, "XAG/USD_CORR_XAU" to 0.85
-        ))
-        val tailwind = neutral.copy(correlatedMarkets = mapOf(
-            "EUR/USD_CHANGE_PCT" to 1.0, "EUR/USD_CORR_XAU" to 0.9,
-            "XAG/USD_CHANGE_PCT" to 0.8, "XAG/USD_CORR_XAU" to 0.85
-        ))
-        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, headwind)).stance)
-        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, tailwind)).stance)
-        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -1.0)))).stance)
+    @Test fun meridianReadsOnlyTheTradedAssetsOwnDailyMove() {
+        val down = neutral.copy(correlatedMarkets = mapOf("XAUT/USD_CHANGE_PCT" to -1.0))
+        val up = neutral.copy(correlatedMarkets = mapOf("XAUT/USD_CHANGE_PCT" to 1.0))
+        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, down)).stance)
+        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, up)).stance)
+        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(-1, down)).stance)
+        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("SOL/USD_CHANGE_PCT" to -9.0)))).stance)
     }
 
-    @Test fun meridianUsesBitcoinCorrelationsForCryptoPairs() {
-        val riskOff = neutral.copy(correlatedMarkets = mapOf(
-            "BTC/USD_CHANGE_PCT" to -1.0, "BTC/USD_CORR_BTC" to 1.0,
-            "SOL/USD_CHANGE_PCT" to -0.8, "SOL/USD_CORR_BTC" to 0.9
-        ))
-        val riskOn = neutral.copy(correlatedMarkets = mapOf(
-            "BTC/USD_CHANGE_PCT" to 1.0, "BTC/USD_CORR_BTC" to 1.0,
-            "SOL/USD_CHANGE_PCT" to 0.8, "SOL/USD_CORR_BTC" to 0.9
-        ))
-        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, riskOff, symbol = "BTCUSDT")).stance)
-        assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, riskOn, symbol = "BTCUSDT")).stance)
+    @Test fun meridianNeedsALargerMoveForCrypto() {
+        val small = neutral.copy(correlatedMarkets = mapOf("SOPH/USD_CHANGE_PCT" to -1.0))
+        val large = neutral.copy(correlatedMarkets = mapOf("SOPH/USD_CHANGE_PCT" to -3.0))
+        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, small, symbol = "SOPHUSDT")).stance)
+        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, large, symbol = "SOPHUSDT")).stance)
     }
 
     @Test fun oracleUsesTwelveDataMacroSnapshotAndKeepsCalendarRiskUnverified() {
@@ -294,10 +283,10 @@ class AgentsPipelineTest {
     // ---- reports -----------------------------------------------------------------------------------------
     @Test fun reportIsWrittenForLossesAndWinsWithoutStrategy() {
         val book = StrategyBook()
-        val loss = TradeReporter.build("a", 1L, "BTCUSDT", "Bybit", "LONG", 100.0, 99.8, -0.2, -0.02, "CAPITAL GUARD SL", null, null, book)
+        val loss = TradeReporter.build("a", 1L, "BTCUSDT", "Bitget", "LONG", 100.0, 99.8, -0.2, -0.02, "CAPITAL GUARD SL", null, null, book)
         assertTrue(loss.notes.first().startsWith("Loss"))
         assertTrue(loss.notes.any { it.contains("No agent strategy") })
-        val win = TradeReporter.build("b", 2L, "BTCUSDT", "Bybit", "LONG", 100.0, 100.5, 0.5, 0.05, "TP HIT", null, null, book)
+        val win = TradeReporter.build("b", 2L, "BTCUSDT", "Bitget", "LONG", 100.0, 100.5, 0.5, 0.05, "TP HIT", null, null, book)
         assertTrue(win.notes.first().startsWith("Win"))
         assertEquals("NO_STRATEGY", win.dataMode)
     }

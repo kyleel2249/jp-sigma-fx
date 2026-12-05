@@ -58,7 +58,7 @@ test('outcomeFromResponse maps responses to statuses', () => {
   assert.equal(outcomeFromResponse(502, { ok: false, error: 'exchange_unreachable' }).status, 'ambiguous');
   assert.equal(outcomeFromResponse(504, { ok: false, error: 'gateway_timeout' }).status, 'ambiguous');
   assert.equal(outcomeFromResponse(503, { ok: false, error: 'gateway_error' }).status, 'ambiguous');
-  assert.equal(outcomeFromResponse(503, { ok: false, error: 'bybit_positions_unavailable' }).status, 'rejected');
+  assert.equal(outcomeFromResponse(503, { ok: false, error: 'bitget_positions_unavailable' }).status, 'rejected');
   assert.equal(outcomeFromResponse(500, null).error, 'http_500');
 });
 
@@ -113,7 +113,7 @@ test('middleware records intent and outcome for an authenticated order (real RS2
   resetJwksCache();
   try {
     const env = { LEDGER_DB: fakeD1(), FIREBASE_PROJECT_ID: 'proj' };
-    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', exchange: 'bybit', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'demo' };
+    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'demo' };
     const request = new Request('https://x/api/orders', { method: 'POST', headers: { authorization: `Bearer ${head}.${claims}.${sig}` }, body: JSON.stringify(body) });
     const pending = [];
     const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"demo","exchangeOrderId":null}', { status: 200 }) });

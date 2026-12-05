@@ -18,16 +18,16 @@ import org.junit.Test
 class LiveMarketDataTest {
     private fun k(t: Long, c: Double, h: Double = c + 1, l: Double = c - 1, v: Double = 10.0) = Kline(t, c, h, l, c, v)
 
-    @Test fun bybitKlinesAreSortedAscending() {
-        val body = """{"retCode":0,"result":{"list":[["2000","2","3","1","2.5","10","25"],["1000","1","2","0.5","1.5","8","12"]]}}"""
-        val out = DirectMarketData.parseKlines("bybit", body)
+    @Test fun klinesAreSortedAscending() {
+        val body = """{"code":"00000","data":[["2000","2","3","1","2.5","10","25"],["1000","1","2","0.5","1.5","8","12"]]}"""
+        val out = DirectMarketData.parseKlines("bitget", body)
         assertEquals(listOf(1000L, 2000L), out.map { it.t })
         assertEquals(2.5, out[1].c, 1e-9)
     }
 
     @Test fun directKlineParserRejectsZeroAndMalformedOhlc() {
-        val body = """{"retCode":0,"result":{"list":[["1000","0","0","0","0","0"],["2000","10","8","9","11","5"],["3000","10","12","9","11","5"]]}}"""
-        val out = DirectMarketData.parseKlines("bybit", body)
+        val body = """{"code":"00000","data":[["1000","0","0","0","0","0"],["2000","10","8","9","11","5"],["3000","10","12","9","11","5"]]}"""
+        val out = DirectMarketData.parseKlines("bitget", body)
         assertEquals(1, out.size)
         assertEquals(3000L, out.single().t)
     }
@@ -36,22 +36,20 @@ class LiveMarketDataTest {
         val ok = """{"code":"00000","data":[["1000","1","2","0.5","1.5","8","12"]]}"""
         assertEquals(1, DirectMarketData.parseKlines("bitget", ok).size)
         assertTrue(DirectMarketData.parseKlines("bitget", """{"code":"40001","data":[]}""").isEmpty())
-        assertTrue(DirectMarketData.parseKlines("bybit", """{"retCode":10001}""").isEmpty())
     }
 
-    @Test fun tickersAreNormalisedToPercent() {
-        val bybit = """{"retCode":0,"result":{"list":[{"symbol":"BTCUSDT","lastPrice":"94000.5","price24hPcnt":"0.012","fundingRate":"0.0001"}]}}"""
-        val t = DirectMarketData.parseTickers("bybit", bybit).single()
-        assertEquals(94000.5, t.last, 1e-9)
-        assertEquals(1.2, t.change24hPct!!, 1e-9)
-        val bitget = """{"code":"00000","data":[{"symbol":"ETHUSDT","lastPr":"3300","change24h":"-0.02","fundingRate":"0.00005"}]}"""
-        assertEquals(-2.0, DirectMarketData.parseTickers("bitget", bitget).single().change24hPct!!, 1e-9)
+    @Test fun tickersAreNormalisedToPercentAndCarryTheIndexPrice() {
+        val body = """{"code":"00000","data":[{"symbol":"SOLUSDT","lastPr":"101","change24h":"-0.02","fundingRate":"0.00005","indexPrice":"100"}]}"""
+        val t = DirectMarketData.parseTickers("bitget", body).single()
+        assertEquals(-2.0, t.change24hPct!!, 1e-9)
+        assertEquals("Basis +1.000% vs index", MarketIntel.perpBasis(t.last, t.indexPrice))
+        assertEquals("n/a", MarketIntel.perpBasis(t.last, null))
     }
 
     @Test fun orderBookParsersAndImbalance() {
-        val bybit = DirectMarketData.parseOrderBook("bybit", """{"retCode":0,"result":{"b":[["100","3"]],"a":[["101","1"]]}}""")
-        assertNotNull(bybit)
-        assertEquals(50.0, bybit!!.imbalancePct(), 1e-9) // (3-1)/(3+1)
+        val direct = DirectMarketData.parseOrderBook("bitget", """{"code":"00000","data":{"bids":[["100","3"]],"asks":[["101","1"]]}}""")
+        assertNotNull(direct)
+        assertEquals(50.0, direct!!.imbalancePct(), 1e-9) // (3-1)/(3+1)
         val backend = MarketParsers.parseOrderBook("""{"ok":true,"bids":[{"p":10,"q":1}],"asks":[{"p":11,"q":3}]}""")
         assertEquals(-50.0, backend!!.imbalancePct(), 1e-9)
         assertNull(MarketParsers.parseOrderBook("""{"ok":false}"""))
@@ -60,10 +58,10 @@ class LiveMarketDataTest {
     }
 
     @Test fun urlBuildersRejectInjectedSymbols() {
-        assertNull(DirectMarketData.klinesUrl("bybit", "BTCUSDT&category=spot", "1m", 10))
+        assertNull(DirectMarketData.klinesUrl("bitget", "BTCUSDT&category=spot", "1m", 10))
         assertNull(DirectMarketData.orderBookUrl("bitget", "btc", 5))
         assertNull(DirectMarketData.klinesUrl("kraken", "BTCUSDT", "1m", 10))
-        assertTrue(DirectMarketData.klinesUrl("bybit", "BTCUSDT", "5m", 50)!!.contains("interval=5&limit=50"))
+        assertTrue(DirectMarketData.klinesUrl("bitget", "BTCUSDT", "5m", 50)!!.contains("granularity=5m&limit=50"))
     }
 
     @Test fun analyzerProducesOneRowPerCandleWithSaneIndicators() {

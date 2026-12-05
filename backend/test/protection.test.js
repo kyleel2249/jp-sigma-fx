@@ -22,7 +22,7 @@ test('a protective stop is only accepted for a position without one, on the loss
 });
 
 test('a full close must be requested explicitly', () => {
-  const body = { exchange: 'bitget', symbol: 'BTCUSDT', side: 'LONG', size: '1', clientOrderId: 'abcdefgh12' };
+  const body = { exchange: 'bitget', symbol: 'SOLUSDT', side: 'LONG', size: '1', clientOrderId: 'abcdefgh12' };
   assert.equal(validatePartialClose(body).full, false);
   assert.equal(validatePartialClose({ ...body, full: true }).full, true);
 });

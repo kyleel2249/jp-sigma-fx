@@ -30,6 +30,12 @@ sealed interface VaultStatus {
 class SecureStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("venue_vault_v2", Context.MODE_PRIVATE)
 
+    init {
+        // Credentials saved by older versions for venues that no longer exist are erased rather than left on the device.
+        val retired = prefs.all.keys.filter { it.substringBefore('.') in RETIRED_VENUES }
+        if (retired.isNotEmpty()) prefs.edit().apply { retired.forEach { remove(it) } }.apply()
+    }
+
     /** Human-readable reason the last [save] failed, or null. */
     @Volatile var lastError: String? = null
         private set
@@ -53,7 +59,7 @@ class SecureStore(context: Context) {
         }
         val cleanKey = key.trim()
         val cleanSecret = secret.trim()
-        val cleanExtra = if (v == "bybit") "" else extra.trim()
+        val cleanExtra = extra.trim()
         return try {
             val k = usableKey()
             val editor = prefs.edit()
@@ -189,6 +195,7 @@ class SecureStore(context: Context) {
     }
 
     companion object {
+        private val RETIRED_VENUES = setOf("bybit", "mt5")
         private const val KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "jp_sigma_fx_api_vault_v2"
         private const val IV_BYTES = 12

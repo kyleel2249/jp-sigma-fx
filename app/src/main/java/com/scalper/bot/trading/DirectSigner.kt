@@ -14,15 +14,6 @@ object DirectSigner {
 
     fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
-    /** Bybit v5: HMAC_SHA256(secret, timestamp + apiKey + recvWindow + payload) as lowercase hex. GET payload is the query string. */
-    fun bybitHeaders(apiKey: String, apiSecret: String, payload: String, timestamp: Long, recvWindow: Long = 5000L): Map<String, String> =
-        mapOf(
-            "X-BAPI-API-KEY" to apiKey,
-            "X-BAPI-TIMESTAMP" to timestamp.toString(),
-            "X-BAPI-RECV-WINDOW" to recvWindow.toString(),
-            "X-BAPI-SIGN" to hex(hmacSha256(apiSecret, "$timestamp$apiKey$recvWindow$payload"))
-        )
-
     /** Bitget v2: Base64(HMAC_SHA256(secret, timestamp + METHOD + requestPath(with query) + body)). */
     fun bitgetSignature(apiSecret: String, timestamp: Long, method: String, requestPath: String, body: String): String =
         Base64.getEncoder().encodeToString(hmacSha256(apiSecret, "$timestamp${method.uppercase()}$requestPath$body"))

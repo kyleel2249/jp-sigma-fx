@@ -4,6 +4,8 @@ import { bitgetHeaders } from '../_lib/sign.js';
 import { probeBitget } from '../_lib/bitget-net.js';
 import { bitgetFetch, isEgressBlock, relayConfig } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
+import { ACCOUNT_COUNTRY, egressLocation } from '../_lib/regions.js';
+import { TRADING_SYMBOLS } from '../_lib/trading-universe.js';
 
 async function goldStateStatus(env) {
   if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return 'not_bound';
@@ -23,7 +25,6 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
   const configuredBitgetBase = env.BITGET_BASE_URL || 'https://api.bitget.com';
   const bitgetProductionEndpoint = ['https://api.bitget.com', 'https://capi.bitget.com'].includes(configuredBitgetBase);
-  // Live order routing is explicitly Bitget-only; Bybit credentials must never make this check pass.
   const exchangeCredentialsConfigured = bitgetCredentialsConfigured && bitgetProductionEndpoint;
   let bitgetApiAuthenticated = false;
   let bitgetApiErrorCode = 'not_checked';
@@ -73,6 +74,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
     blockers,
     bitgetRoute: relay && !relay.error ? 'relay' : 'direct',
     bitgetEgressBlocked,
+    // The server's policy gates work, only its path to Bitget does not: the app may submit approved orders itself.
     liveExecutionReady: liveMode && allowlistConfigured && exchangeCredentialsConfigured && bitgetApiAuthenticated,
     liveMode,
     liveExchange: 'bitget',
@@ -97,6 +99,8 @@ export async function onRequestGet({ env, request }) {
     ...readiness,
     authConfigured: Boolean(env.FIREBASE_PROJECT_ID),
     ledger: await ledgerStatus(env),
+    tradedSymbols: TRADING_SYMBOLS,
+    accountCountry: ACCOUNT_COUNTRY,
     goldStrategyState: await goldStateStatus(env),
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
     goldAutoExecute: String(env.GOLD_AUTO_EXECUTE ?? 'true').trim().toLowerCase() !== 'false',
@@ -107,6 +111,8 @@ export async function onRequestGet({ env, request }) {
     tpslArmPct: Number(env.DEPT_GUARD_ARM_PCT || 0.4),
     tpslTrailPct: Number(env.DEPT_GUARD_TRAIL_PCT || 0.25),
   };
+  // Only looked up when something needs explaining: the server is blocked, or a probe was asked for.
+  if (readiness.bitgetEgressBlocked) body.egress = await egressLocation(request);
   // Opt-in connectivity diagnostic (GET /api/health?probe=bitget): never runs unless requested, and is rate limited.
   let wantsProbe = false;
   try { wantsProbe = Boolean(request?.url) && new URL(request.url).searchParams.get('probe') === 'bitget'; } catch { /* ignore */ }
@@ -114,6 +120,7 @@ export async function onRequestGet({ env, request }) {
     body.bitgetConnectivity = rateLimit(`hp:${clientKey(request)}`, 6, 60_000)
       ? await probeBitget(env, { fetchImpl: bitgetFetch(env) })
       : { error: 'rate_limited' };
+    if (!body.egress) body.egress = await egressLocation(request);
   }
   return json(body);
 }

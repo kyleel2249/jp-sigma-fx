@@ -13,7 +13,7 @@ export function sanitizeSyncedOrder(o) {
   const side = o.side === 'LONG' || o.side === 'SHORT' ? o.side : null;
   const nums = [o.capitalUsd, o.leverage, o.tpPercent, o.slPercent].map(Number);
   if (!CLIENT_ID.test(String(o.clientOrderId || '')) || !SYMBOL.test(String(o.symbol || '')) || !side) return null;
-  if (!['bybit', 'bitget', 'mt5'].includes(exchange) || nums.some((n) => !Number.isFinite(n) || n <= 0)) return null;
+  if (exchange !== 'bitget' || nums.some((n) => !Number.isFinite(n) || n <= 0)) return null;
   return {
     clientOrderId: String(o.clientOrderId), exchange, symbol: String(o.symbol), side,
     capitalUsd: nums[0], leverage: nums[1], tpPercent: nums[2], slPercent: nums[3],

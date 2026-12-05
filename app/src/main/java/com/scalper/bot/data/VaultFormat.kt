@@ -10,7 +10,7 @@ data class VaultProblem(val field: VaultField, val message: String)
  * Kept separate from [SecureStore] so the rules can be unit-tested on the JVM.
  */
 object VaultFormat {
-    val VENUES: List<String> = listOf("Bitget", "Bybit", "MT5")
+    val VENUES: List<String> = listOf("Bitget")
 
     private const val MAX_KEY = 256
     private const val MAX_SECRET = 512
@@ -20,8 +20,6 @@ object VaultFormat {
 
     fun displayName(venue: String): String = when (normalizeVenue(venue)) {
         "bitget" -> "Bitget"
-        "bybit" -> "Bybit"
-        "mt5" -> "MT5"
         else -> venue.trim()
     }
 
@@ -30,7 +28,6 @@ object VaultFormat {
 
     /** Venue-specific form labels: key, secret, extra (null when the venue has no third field). */
     fun labels(venue: String): Triple<String, String, String?> = when (normalizeVenue(venue)) {
-        "mt5" -> Triple("MT5 Login ID", "MT5 Password / Token", "MT5 Bridge URL (wss://...)")
         "bitget" -> Triple("Bitget API Key", "Bitget API Secret", "Bitget Passphrase")
         else -> Triple("${displayName(venue)} API Key", "${displayName(venue)} API Secret", null)
     }
@@ -47,23 +44,22 @@ object VaultFormat {
         val cleanExtra = extra.trim()
 
         if (cleanKey.isEmpty()) {
-            return VaultProblem(VaultField.KEY, if (v == "mt5") "Enter your MT5 login ID." else "Enter your $name API key.")
+            return VaultProblem(VaultField.KEY, "Enter your $name API key.")
         }
         if (cleanKey.length > MAX_KEY) {
-            return VaultProblem(VaultField.KEY, "That value is too long to be a valid $name ${if (v == "mt5") "login" else "API key"}.")
+            return VaultProblem(VaultField.KEY, "That value is too long to be a valid $name API key.")
         }
         if (cleanKey.any { it.isWhitespace() }) {
             return VaultProblem(VaultField.KEY, "This field contains spaces or line breaks. Copy it again without them.")
         }
 
         if (cleanSecret.isEmpty()) {
-            return VaultProblem(VaultField.SECRET, if (v == "mt5") "Enter your MT5 password or token." else "Enter your $name API secret.")
+            return VaultProblem(VaultField.SECRET, "Enter your $name API secret.")
         }
         if (cleanSecret.length > MAX_SECRET) {
             return VaultProblem(VaultField.SECRET, "That value is too long to be a valid $name secret.")
         }
-        // Exchange secrets never contain whitespace; MT5 passwords legitimately might.
-        if (v != "mt5" && cleanSecret.any { it.isWhitespace() }) {
+        if (cleanSecret.any { it.isWhitespace() }) {
             return VaultProblem(VaultField.SECRET, "This field contains spaces or line breaks. Copy it again without them.")
         }
 
@@ -72,21 +68,6 @@ object VaultFormat {
                 if (cleanExtra.isEmpty()) return VaultProblem(VaultField.EXTRA, "Enter your Bitget API passphrase.")
                 if (cleanExtra.length > MAX_EXTRA || cleanExtra.any { it == '\n' || it == '\r' }) {
                     return VaultProblem(VaultField.EXTRA, "The passphrase is not valid. Enter it on a single line.")
-                }
-            }
-            "mt5" -> {
-                if (cleanExtra.isEmpty()) return VaultProblem(VaultField.EXTRA, "Enter your MT5 bridge endpoint.")
-                val lower = cleanExtra.lowercase()
-                val schemeLength = when {
-                    lower.startsWith("wss://") -> 6
-                    lower.startsWith("https://") -> 8
-                    else -> return VaultProblem(
-                        VaultField.EXTRA,
-                        "Bridge URL must start with wss:// or https:// (cleartext ws:// and http:// are blocked)."
-                    )
-                }
-                if (cleanExtra.length > MAX_EXTRA || cleanExtra.any { it.isWhitespace() } || cleanExtra.length <= schemeLength) {
-                    return VaultProblem(VaultField.EXTRA, "Enter a complete bridge URL such as wss://bridge.example.com/mt5.")
                 }
             }
         }

@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PureStrategyTest {
-    private val wild = OrderIntent("BTCUSDT", "Bybit", "LONG", 5000.0, 125, 0.1, 10.0)
+    private val wild = OrderIntent("BTCUSDT", "Bitget", "LONG", 5000.0, 125, 0.1, 10.0)
 
     @Test fun onlyDemoCanActivate() {
         assertTrue(PureStrategy.isActive(true, "demo"))

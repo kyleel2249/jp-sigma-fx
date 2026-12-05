@@ -13,7 +13,7 @@ The trailing-stop manager is part of the position-management loop, not an entry 
 ## Demo
 The app-scope position manager refreshes 5m candles and market price on its three-second management cycle. It updates the active position's stop, emits a bot activity event, persists high-water/stop state, and closes the Demo position when the trailing stop is crossed.
 
-## Live Bybit / Bitget
+## Live Bitget
 The background execution router reconciles open positions every ten seconds. It uses the position's original risk basis and persisted favorable-price high-water mark, then requests a tighter stop through the same account route that opened the position:
 - Backend route: authenticated POST /api/positions/trailing-stop.
 - Direct route: signed exchange request using that venue's saved API credentials.

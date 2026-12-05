@@ -1,6 +1,6 @@
 # Profit-first aggressive scalping policy
 
-JP SIGMA FX's autonomous Bybit and Bitget USDT-perpetual bots now prioritize profit-seeking scalping opportunities.
+JP SIGMA FX's autonomous Bitget USDT-perpetual bots now prioritize profit-seeking scalping opportunities.
 
 ## Behaviour
 

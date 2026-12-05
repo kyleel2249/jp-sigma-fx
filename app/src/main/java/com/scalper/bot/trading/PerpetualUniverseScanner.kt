@@ -14,7 +14,7 @@ import kotlin.math.abs
  *
  * InstrumentRepository owns the durable on-device catalogue and refreshes it from the backend/public
  * exchange endpoints. This class refreshes the exchange-wide ticker snapshot and ranks the complete
- * eligible catalogue; it never manufactures prices or includes MT5/spot/other-exchange instruments.
+ * eligible catalogue; it never manufactures prices or includes spot or other-exchange instruments.
  */
 object PerpetualUniverseScanner {
     private const val SNAPSHOT_TTL_MS = 12_000L

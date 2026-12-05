@@ -2,6 +2,8 @@
 
 JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
+> **Bitget is the only exchange, and the bots and agents trade XAUT, SOL and SOPH only.** Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
+
 ## Project identity
 
 - Android application ID: `com.scalper.bot`
@@ -14,15 +16,11 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 
 | Capability | Status |
 |---|---|
-| Bybit linear USDT perpetual market data | Implemented |
 | Bitget USDT perpetual market data | Implemented |
-| Bybit Live order route | Adapter kept in the code; **blocked** by the Bitget-only trading policy in the app and the backend |
 | Bitget Live order route | Implemented through the Bitget USDT-Futures API |
 | Demo/Paper execution | Implemented; does not submit exchange orders |
-| MT5 / MetaApi live execution | **Not implemented or verified** |
 | Binance execution | Not part of the current supported execution router |
 
-The MT5-related feature branches are divergent and are not integrated into the current mainline/PR implementation. Do not treat MT5 credentials stored in the vault as proof of a working MT5 execution adapter.
 
 ## Trading departments
 
@@ -64,7 +62,7 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 
 ### Entry stop-loss policy
 
-- **Every Live entry carries an exchange-attached structural stop-loss and take-profit at submission.** Bitget uses `presetStopLossPrice` and `presetStopSurplusPrice`; the retained Bybit adapter uses `stopLoss`, `takeProfit` and full-position TP/SL mode.
+- **Every Live entry carries an exchange-attached structural stop-loss and take-profit at submission.** Bitget uses `presetStopLossPrice` and `presetStopSurplusPrice`.
 - The strategy supplies the structural invalidation distance as `slPercent`. The server risk engine independently calculates a risk budget (default 1% of allocated `capitalUsd`, configurable with `RISK_PER_TRADE_PERCENT`, capped at 2%) and sizes notional to the smaller of the leverage/margin ceiling and risk-budget/stop-distance. The existing maximum notional and portfolio exposure limits still apply.
 - The stop price is calculated from the live exchange ticker and rounded to the venue's price precision. Invalid, zero, wrong-side or unrepresentable stops reject the entry before submission. The order response reports the accepted structural stop price and protection status.
 - **Fail closed:** no valid structural stop means no live entry. If the exchange rejects the entry request (including its attached protection parameters), the backend reports failure and does not retry an unprotected order.
@@ -132,14 +130,12 @@ Important variables include:
 - `FIREBASE_PROJECT_ID=jp-sigma-fx`
 - `TRADING_MODE=live` and `LIVE_TRADING_ENABLED=true` to expose Live mode
 - `LIVE_TRADING_UIDS` with the Firebase UID(s) authorized to use server-held venue keys
-- `BYBIT_BASE_URL=https://api.bybit.com` for Bybit mainnet (the safe default is testnet)
 - `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`
 
 See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules](docs/EXECUTION_FAILOVER.md).
 
 ## Current limitations
 
-- MT5 and MetaApi adapters are not implemented or verified.
 - Exchange market-data and order routes have fixture/mock coverage, not end-to-end real-account certification.
 - No guarantee is made about profitability, continuous background operation, or execution availability during exchange/network outages.
 - The production Android signing key currently needs repair/validation before production updates can be signed.

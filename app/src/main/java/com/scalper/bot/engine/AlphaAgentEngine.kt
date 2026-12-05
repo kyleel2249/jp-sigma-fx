@@ -199,7 +199,7 @@ object AlphaAgentEngine {
                     )
                     bearConfirm -> AlphaAgentDecision(
                         agent, TradeSignalType.ALPHA_SELL, 86, regime,
-                        "Bearish cross-market confirmation (${intel.crossExchangeDelta})",
+                        "Bearish peer confirmation (${intel.crossExchangeDelta})",
                         riskOk && eventOk
                     )
                     else -> AlphaAgentDecision(

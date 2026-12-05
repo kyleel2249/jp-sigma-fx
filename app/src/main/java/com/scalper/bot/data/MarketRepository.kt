@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * Read-only market data. The backend (Cloudflare Pages market endpoints under /api/market/) is tried first; if it is not configured, offline,
- * unreachable or returns something unusable, the same public Bybit/Bitget endpoints are read directly. Either way Demo and Live both see
+ * unreachable or returns something unusable, the same public Bitget endpoints are read directly. Either way Demo and Live both see
  * live market data; nothing here is simulated. Returns null/empty only when no source answered.
  *
  * While [BackendHealthMonitor] says the backend is OFFLINE the backend attempt is skipped entirely, so a dead backend does not add
@@ -15,9 +15,8 @@ import org.json.JSONObject
  */
 object MarketRepository {
     private fun exchangeParam(broker: String): String? = when (broker.lowercase()) {
-        "bybit" -> "bybit"
         "bitget" -> "bitget"
-        else -> null // MT5 has no public HTTP market API; needs a bridge
+        else -> null
     }
 
     /** Configured and not known to be down. UNKNOWN (cold start) and DEGRADED still try the backend. */

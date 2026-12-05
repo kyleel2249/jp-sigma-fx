@@ -23,7 +23,7 @@ import java.util.TimeZone
 data class IntelligenceRefreshStatus(
     val state: String = "STARTING",
     val message: String = "Preparing independent market data refresh.",
-    val symbol: String = "BTCUSDT",
+    val symbol: String = "SOLUSDT",
     val exchange: String = "Bitget",
     val candles: Int = 0,
     val peers: Int = 0,
@@ -59,7 +59,7 @@ object IntelligenceRefreshWorker {
     /** Follow the pair currently selected on the Trade screen and refresh Intel immediately. */
     fun selectInstrument(symbol: String, exchange: String) {
         val cleanSymbol = symbol.trim().uppercase(Locale.US)
-        val cleanExchange = exchange.trim().lowercase(Locale.US).let { if (it == "bybit") "Bybit" else if (it == "bitget") "Bitget" else "" }
+        val cleanExchange = exchange.trim().lowercase(Locale.US).let { if (it == "bitget") "Bitget" else "" }
         if (!cleanSymbol.matches(Regex("^[A-Z0-9]{3,20}$")) || cleanExchange.isEmpty()) return
         if (preferredSymbol == cleanSymbol && preferredExchange == cleanExchange) return
         preferredSymbol = cleanSymbol
@@ -81,13 +81,13 @@ object IntelligenceRefreshWorker {
                     val selected = if (wantedSymbol != null && wantedExchange != null) {
                         universe.firstOrNull { it.symbol == wantedSymbol && it.broker.equals(wantedExchange, true) }
                     } else null
-                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "BTCUSDT"
+                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "SOLUSDT"
                     val exchange = wantedExchange ?: selected?.broker ?: universe.firstOrNull()?.broker ?: "Bitget"
                     val candles = MarketRepository.klines(symbol, exchange, "5m", 300)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                     val book = MarketRepository.orderBook(symbol, exchange, 20)
                     val peers = linkedMapOf<String, List<MarketCandle>>()
-                    universe.asSequence().filter { it.symbol != symbol }.distinctBy { it.symbol }.take(2).forEach { peer ->
+                    universe.asSequence().filter { it.symbol != symbol && TradingUniverse.allows(it.symbol) }.distinctBy { it.symbol }.take(2).forEach { peer ->
                         val bars = MarketRepository.klines(peer.symbol, peer.broker, "5m", 120)
                             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                         if (bars.isNotEmpty()) peers[peer.symbol] = bars

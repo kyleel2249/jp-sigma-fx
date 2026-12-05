@@ -5,32 +5,6 @@ const num = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Bybit v5 /market/instruments-info?category=linear -> { instruments, nextCursor } or null when the payload is unusable. */
-export function normalizeBybitInstruments(body) {
-  if (!body || body.retCode !== 0 || !Array.isArray(body.result?.list)) return null;
-  const instruments = [];
-  for (const i of body.result.list) {
-    if (!i || i.status !== 'Trading' || i.contractType !== 'LinearPerpetual' || i.quoteCoin !== 'USDT') continue;
-    const tickSize = num(i.priceFilter?.tickSize);
-    const qtyStep = num(i.lotSizeFilter?.qtyStep);
-    if (!i.symbol || !(tickSize > 0) || !(qtyStep > 0)) continue;
-    instruments.push({
-      symbol: String(i.symbol),
-      base: String(i.baseCoin || ''),
-      quote: 'USDT',
-      tickSize,
-      qtyStep,
-      minQty: num(i.lotSizeFilter?.minOrderQty) ?? 0,
-      maxMarketQty: num(i.lotSizeFilter?.maxMktOrderQty) ?? 0,
-      minNotionalUsd: num(i.lotSizeFilter?.minNotionalValue) ?? 0,
-      maxLeverage: num(i.leverageFilter?.maxLeverage) ?? 0,
-      contractSize: 1,
-    });
-  }
-  const cursor = body.result.nextPageCursor;
-  return { instruments, nextCursor: cursor ? String(cursor) : null };
-}
-
 /** Bitget v2 /mix/market/contracts?productType=USDT-FUTURES -> { instruments } or null. */
 export function normalizeBitgetInstruments(body) {
   if (!body || body.code !== '00000' || !Array.isArray(body.data)) return null;

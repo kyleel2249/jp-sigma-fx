@@ -533,7 +533,7 @@ object AutoTradeController {
         val live = mode == TradingModeStore.LIVE
         if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
         // Refresh the complete cached Bitget USDT perpetual universe. The scanner returns ranked
-        // candidates from the exchange catalogues; no fixed symbol shortlist or MT5 pseudo-markets remain.
+        // candidates from the exchange catalogues; entries are then limited to the trading universe.
         AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bitget USDT perpetual universe; mode=$mode.")
         val scanned = inUniverse(PerpetualUniverseScanner.scan()).filter { c -> live || openPositions.none { it.dept == null && it.position.symbol == c.symbol } }
         AgentActivityBus.operation(stage = "UNIVERSE", detail = "${PerpetualUniverseScanner.status.instruments} instruments, ${PerpetualUniverseScanner.status.tickers} tickers, ${PerpetualUniverseScanner.status.eligible} eligible; source=${PerpetualUniverseScanner.status.source}.")

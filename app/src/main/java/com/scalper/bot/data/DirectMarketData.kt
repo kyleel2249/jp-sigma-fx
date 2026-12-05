@@ -3,12 +3,10 @@ package com.scalper.bot.data
 import org.json.JSONObject
 
 /**
- * Public, unauthenticated Bybit v5 / Bitget v2 market endpoints, used when the backend is unconfigured or unreachable so
+ * Public, unauthenticated Bitget v2 market endpoints, used when the backend is unconfigured or unreachable so
  * that Demo and Live screens still read live prices. No keys are sent. Parsers are pure and unit tested on fixtures.
  */
 object DirectMarketData {
-    private const val BYBIT = "https://api.bybit.com"
-    private val bybitIv = mapOf("1m" to "1", "3m" to "3", "5m" to "5", "15m" to "15", "30m" to "30", "1h" to "60", "4h" to "240", "1d" to "D")
     private val bitgetIv = mapOf("1m" to "1m", "3m" to "3m", "5m" to "5m", "15m" to "15m", "30m" to "30m", "1h" to "1H", "4h" to "4H", "1d" to "1D")
     private val symbolRe = Regex("^[A-Z0-9]{3,20}$")
 
@@ -18,7 +16,6 @@ object DirectMarketData {
         if (!isValidSymbol(symbol)) return null
         val n = limit.coerceIn(1, 1000)
         return when (exchange) {
-            "bybit" -> bybitIv[interval]?.let { "$BYBIT/v5/market/kline?category=linear&symbol=$symbol&interval=$it&limit=$n" }
             "bitget" -> bitgetIv[interval]?.let { "https://api.bitget.com/api/v2/mix/market/candles?symbol=$symbol&productType=USDT-FUTURES&granularity=$it&limit=$n" }
             else -> null
         }
@@ -26,7 +23,6 @@ object DirectMarketData {
 
     /** Public exchange contract catalogues. Only active USDT-settled perpetual contracts are returned. */
     fun instrumentsUrl(exchange: String): String? = when (exchange) {
-        "bybit" -> "https://api.bybit.com/v5/market/instruments-info?category=linear&limit=1000"
         "bitget" -> "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES"
         else -> null
     }
@@ -35,17 +31,6 @@ object DirectMarketData {
         val root = JSONObject(body)
         val symbols = linkedSetOf<String>()
         when (exchange) {
-            "bybit" -> {
-                if (root.optInt("retCode", -1) != 0) return emptyList()
-                val rows = root.optJSONObject("result")?.optJSONArray("list") ?: return emptyList()
-                for (i in 0 until rows.length()) {
-                    val item = rows.optJSONObject(i) ?: continue
-                    val symbol = item.optString("symbol")
-                    if (item.optString("status") == "Trading" &&
-                        item.optString("quoteCoin") == "USDT" &&
-                        item.optString("settleCoin") == "USDT" && isValidSymbol(symbol)) symbols += symbol
-                }
-            }
             "bitget" -> {
                 if (root.optString("code") != "00000") return emptyList()
                 val rows = root.optJSONArray("data") ?: return emptyList()
@@ -62,7 +47,6 @@ object DirectMarketData {
     }
 
     fun tickersUrl(exchange: String): String? = when (exchange) {
-        "bybit" -> "$BYBIT/v5/market/tickers?category=linear"
         "bitget" -> "https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES"
         else -> null
     }
@@ -71,7 +55,6 @@ object DirectMarketData {
         if (!isValidSymbol(symbol)) return null
         val n = limit.coerceIn(1, 50)
         return when (exchange) {
-            "bybit" -> "$BYBIT/v5/market/orderbook?category=linear&symbol=$symbol&limit=$n"
             "bitget" -> "https://api.bitget.com/api/v2/mix/market/merge-depth?symbol=$symbol&productType=USDT-FUTURES&limit=$n"
             else -> null
         }
@@ -105,7 +88,6 @@ object DirectMarketData {
     fun parseKlines(exchange: String, body: String): List<Kline> {
         val root = JSONObject(body)
         val rows = when (exchange) {
-            "bybit" -> if (root.optInt("retCode", -1) == 0) root.optJSONObject("result")?.optJSONArray("list") else null
             "bitget" -> if (root.optString("code") == "00000") root.optJSONArray("data") else null
             else -> null
         } ?: return emptyList()
@@ -116,13 +98,12 @@ object DirectMarketData {
             if (t != null && o != null && h != null && l != null && c != null && v != null &&
                 MarketParsers.isValidOhlc(t.toLong(), o, h, l, c, v)) out += Kline(t.toLong(), o, h, l, c, v)
         }
-        return out.sortedBy { it.t } // Bybit returns newest first
+        return out.sortedBy { it.t }
     }
 
     fun parseTickers(exchange: String, body: String): List<Ticker> {
         val root = JSONObject(body)
         val rows = when (exchange) {
-            "bybit" -> if (root.optInt("retCode", -1) == 0) root.optJSONObject("result")?.optJSONArray("list") else null
             "bitget" -> if (root.optString("code") == "00000") root.optJSONArray("data") else null
             else -> null
         } ?: return emptyList()
@@ -131,9 +112,9 @@ object DirectMarketData {
             val o = rows.optJSONObject(i) ?: continue
             val symbol = o.optString("symbol")
             if (symbol.isEmpty()) continue
-            val last = d(if (exchange == "bybit") o.opt("lastPrice") else o.opt("lastPr")) ?: continue
-            val chg = d(if (exchange == "bybit") o.opt("price24hPcnt") else o.opt("change24h"))?.times(100.0)
-            if (last > 0.0) out += Ticker(symbol, last, chg, d(o.opt("fundingRate")))
+            val last = d(o.opt("lastPr")) ?: continue
+            val chg = d(o.opt("change24h"))?.times(100.0)
+            if (last > 0.0) out += Ticker(symbol, last, chg, d(o.opt("fundingRate")), d(o.opt("indexPrice"))?.takeIf { it > 0.0 })
         }
         return out
     }
@@ -142,10 +123,7 @@ object DirectMarketData {
         val root = JSONObject(body)
         var bidsArr: org.json.JSONArray? = null
         var asksArr: org.json.JSONArray? = null
-        if (exchange == "bybit" && root.optInt("retCode", -1) == 0) {
-            val res = root.optJSONObject("result")
-            bidsArr = res?.optJSONArray("b"); asksArr = res?.optJSONArray("a")
-        } else if (exchange == "bitget" && root.optString("code") == "00000") {
+        if (exchange == "bitget" && root.optString("code") == "00000") {
             val data = root.optJSONObject("data")
             bidsArr = data?.optJSONArray("bids"); asksArr = data?.optJSONArray("asks")
         }

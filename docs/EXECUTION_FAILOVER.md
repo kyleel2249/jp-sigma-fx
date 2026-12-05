@@ -1,7 +1,7 @@
 # Execution routing, failover and reconnection
 
 Live orders normally go through the backend (`/api/orders`). When the backend cannot carry an order, the app can place it
-directly on Bybit or Bitget with the API keys saved in the on-device vault, then reconcile and report it back once the
+directly on Bitget with the API keys saved in the on-device vault, then reconcile and report it back once the
 backend returns.
 
 ## Components (`app/src/main/java/com/scalper/bot/trading`)
@@ -10,7 +10,7 @@ backend returns.
 |---|---|
 | `BackendHealthMonitor` | Probes `/api/health`, classifies ONLINE / DEGRADED / OFFLINE, retries with jittered exponential backoff (2 s to 64 s), re-probes when the network changes or the app returns to the foreground, announces a reconnect. |
 | `ExecutionRouter` | Chooses the route per order, runs the safety gate, keeps the ledger, reconciles and syncs in a background loop. |
-| `DirectExchange` / `DirectSigner` | Signed Bybit v5 and Bitget v2 order, lookup and position calls (mirrors `backend/functions/api/orders.js`). |
+| `DirectExchange` / `DirectSigner` | Signed Bitget v2 order, lookup and position calls (mirrors `backend/functions/api/orders.js`). |
 | `OrderLedger` | Durable record of every live intent. One active order per symbol and venue, 20 s cooldown, one idempotency key for both routes. |
 | `SafetyGate` | Independent risk layer evaluated for every order whatever the route; critical failures suspend new trades. |
 | `ui/screens/ExecutionStatusBar` | Backend state, route, suspension and reconciliation status on every tab, with a Retry button. |
@@ -46,7 +46,7 @@ are updated.
 
 ### Market data while the backend is down
 
-`MarketRepository` skips the backend attempt entirely while the monitor says OFFLINE and reads the public Bybit/Bitget endpoints
+`MarketRepository` skips the backend attempt entirely while the monitor says OFFLINE and reads the public Bitget endpoints
 directly, so a dead backend does not add its connect timeout to every price, candle or depth request. Traffic returns to the
 backend as soon as the monitor reconnects.
 
@@ -98,24 +98,20 @@ reconcile every 30 s:
   it stops too; on the next launch it probes immediately and the maintenance pass reconciles anything left open.
 - **Two accounts.** The backend trades with server-side keys; the direct route uses the keys on the device. They may be different exchange accounts. Each order records its route (`backend` or `direct-<exchange>`) and reconciliation checks the matching account.
 - **Realised PnL** of positions closed by TP/SL is not read back, so the daily-loss and loss-streak limits only see PnL recorded elsewhere in the app.
-- **MT5** has no live execution: there is no bridge protocol in this repository and the router refuses MT5 live orders with a clear message. A proposed bridge contract (JSON over `wss`, `place`/`status`/`positions` with the client order id as idempotency key) is the next step and needs the bridge's real message format.
 - Not yet exercised against live exchanges. Unit tests use fake HTTP and hand-written payloads only; run on testnet or with the minimum size before relying on it.
 
 ## Live trading is a supported mode
 
-This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget or Bybit credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
+This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
 
 The fallback boundary is deliberately strict: every unstructured HTTP 5xx, gateway timeout and any response that could mean an order reached the exchange are treated as AMBIGUOUS. Only explicit pre-submit infrastructure/configuration failures can trigger direct failover. The global Live kill switch and rate limits are authoritative and never fall back. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
 
 ### Live execution release gate
 
 - [x] Backend-first live order route exists.
-- [x] Signed direct Bitget and Bybit live route exists when device credentials are present and direct fallback is enabled.
+- [x] Signed direct Bitget live route exists when device credentials are present and direct fallback is enabled.
 - [x] Shared client order ID, durable ledger, duplicate guard, ambiguous-outcome suspension and reconciliation exist.
 - [x] Independent risk gate is applied before live submissions.
-- [ ] MT5 live route: not implemented. The MT5 vault fields alone do not constitute an executable bridge.
 - [ ] MetaApi live route: not implemented.
-- [ ] End-to-end testnet verification for Bitget and Bybit: not yet recorded.
+- [ ] End-to-end testnet verification for Bitget: not yet recorded.
 - [ ] Production live trading approval: requires testnet verification, account-specific risk configuration and explicit user activation.
-
-**Do not describe MT5 or MetaApi as live-capable until their authenticated place/status/positions/protection flows are implemented and tested.** Live trading must remain opt-in; this change does not enable or submit real orders.
