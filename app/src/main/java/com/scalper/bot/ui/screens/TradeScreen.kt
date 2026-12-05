@@ -39,6 +39,7 @@ import com.scalper.bot.trading.AutoConfig
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.BackgroundRunSupport
 import com.scalper.bot.trading.IntelligenceRefreshWorker
+import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -58,6 +59,7 @@ fun TradeScreen(
     var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
+    var confirmLiveStart by remember { mutableStateOf(false) }
 
     // The autonomous loop, its open position, its log and the Live-order notice live in AutoTradeController (app-wide,
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
@@ -199,6 +201,29 @@ fun TradeScreen(
         } ?: 0.5f
     }
 
+    if (confirmLiveStart) {
+        AlertDialog(
+            onDismissRequest = { confirmLiveStart = false },
+            title = { Text("Start Live auto-trading?") },
+            text = { Text(
+                "Allow Live orders to go from this phone to Bitget with your saved keys when Bitget blocks the server, and for department bots always. " +
+                    "The server does not validate orders sent this way. Stop-loss and take-profit are attached on the exchange. Without it, " +
+                    "department orders are not sent and other orders fail while the server is blocked."
+            ) },
+            confirmButton = { TextButton(onClick = {
+                confirmLiveStart = false
+                TradingSettings.deviceExecution = true
+                AutoTradeController.start()
+            }) { Text("Start with phone orders") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { confirmLiveStart = false }) { Text("Cancel") }
+                    TextButton(onClick = { confirmLiveStart = false; AutoTradeController.start() }) { Text("Server only") }
+                }
+            }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -274,7 +299,8 @@ fun TradeScreen(
                                 ) {
                                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                                AutoTradeController.start()
+                                if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
+                                else AutoTradeController.start()
                             } else {
                                 AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
                             }

@@ -1,5 +1,7 @@
 # Weekday trading, weekend research
 
+The app enforces the same window itself, because orders sent from the phone do not pass through the server.
+
 Saturday and Sunday (UTC, the same as Ghana time) are for strategy and trade review, repositioning, backtesting and forward
 testing. Live trading runs Monday 00:00 to Friday 23:59 UTC with only the best-ranked strategies.
 

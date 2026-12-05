@@ -52,7 +52,5 @@ server is, and what Bitget uses to judge a request is unknown. Because the Unite
 confirm with Bitget support that API trading through this hosted backend is acceptable for your Ghana account.
 
 ## Live Gold (XAUT) ownership
-`GOLD_EXECUTION_OWNER=server` means the app's Auto loop is refused for live XAUT Gold orders. The server scheduler only
-places them when the `GOLD_AUTOTRADE_UID` repository variable names an authorised user (empty on 2026-12-05) and the
-scheduler runs in live mode (`GOLD_SCHEDULER_MODE`, default `demo`). Either set both, or set `GOLD_EXECUTION_OWNER=app`
-in `backend/wrangler.toml` to let the app place them. Until then no component places live XAUT Gold-agent orders.
+`GOLD_EXECUTION_OWNER=app`: the phone's Auto switch places live Gold orders and the server scheduler only records
+signals. See [LIVE_AUTO_TRADING.md](LIVE_AUTO_TRADING.md).
