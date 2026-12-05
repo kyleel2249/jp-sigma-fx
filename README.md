@@ -27,7 +27,7 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 | Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
 | Scalping | XAUT, SOL, SOPH | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
-| Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
+| Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP; dedicated setups: break-and-retest (Vector), 1h Magic Lines (Vega), Asia → London → New York session cycle (Lyra, [docs](docs/SESSION_CYCLE.md)) |
 
 **Choosing pairs:** Trade > Pairs to trade lists every Bitget USDT perpetual with separate Scalp and Day ticks (up to 20 each). The default is XAUT, SOL and SOPH in both departments. The selection is saved on the server (`POST /api/settings/pairs`), which refuses orders outside it. New entries only; open positions stay managed. The scheduled department runner scans the default pairs, and the server Gold scheduler trades a gold contract Live only while it is selected. In Demo, the Gold agents paper trade XAUUSDT and XAUTUSDT whether or not they are ticked.
 
@@ -35,7 +35,7 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 - Demo owns its own assets: a separate paper wallet with refill, withdraw, optional auto refill and funding history. See [Demo wallet](docs/DEMO_WALLET.md).
 - Automated entries are restricted to London and New York. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
 - **Live:** department strategies remain subject to their existing promotion and strategy-governance gates. Solana ecosystem contracts (SOL) require promotion evidence even when the general Day squad promotion option is off. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
-- Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
+- Aggression, rolling CVD, depth changes and absorption are measured from Bitget trade prints and the live book when they are available, and fall back to candle-derived proxies (labelled as such) otherwise. See [Order flow engine](docs/ORDER_FLOW_ENGINE.md).
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
 
 ## Gold agent

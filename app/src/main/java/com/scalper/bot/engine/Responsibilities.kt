@@ -6,9 +6,9 @@ import com.scalper.bot.trading.DayTradingBotPersona
 object Responsibilities {
     val day: Map<String, String> = linkedMapOf(
         "day_atlas" to "Higher-timeframe and 15m market structure",
-        "day_vega" to "Liquidity levels and sweep/reclaim confirmation",
+        "day_vega" to "Liquidity levels, sweep/reclaim confirmation and the 1h Magic Lines",
         "day_vector" to "Breakout, displacement and retest validation",
-        "day_lyra" to "UTC day-open range and opening-range behaviour",
+        "day_lyra" to "Session cycle: Asia range, London sweep, New York distribution; day-open range",
         "day_sage" to "Day-trading signal quality and strategy coordination"
     )
 

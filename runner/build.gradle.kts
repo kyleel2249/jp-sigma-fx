@@ -42,6 +42,8 @@ sourceSets {
             "com/scalper/bot/trading/RiskTools.kt",
             "com/scalper/bot/trading/Scorecard.kt",
             "com/scalper/bot/strategy/Series.kt",
+            "com/scalper/bot/trading/MagicLinesStrategy.kt",
+            "com/scalper/bot/trading/SessionCycleStrategy.kt",
             "com/scalper/bot/trading/SessionOrderFlowIntelligence.kt",
             "com/scalper/bot/trading/SessionSchedule.kt",
             "com/scalper/bot/desk/Signals.kt",

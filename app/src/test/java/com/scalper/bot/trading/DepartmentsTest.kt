@@ -132,6 +132,10 @@ class DepartmentsTest {
                 assertEquals("day_vega", signal.botId)
                 continue
             }
+            if (SessionCycleStrategy.TAG in signal.tags) {
+                assertEquals("day_lyra", signal.botId)
+                continue
+            }
             assertTrue("institutional_15m" in signal.tags)
             assertTrue(signal.tags.any { it == "bos" || it == "choch" })
             assertTrue(signal.tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" })

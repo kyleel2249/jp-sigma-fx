@@ -262,7 +262,7 @@ enum class DayTradingBotPersona(
     ATLAS("day_atlas", "Atlas", "Higher-timeframe and 15m market structure", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
     VEGA("day_vega", "Vega", "Liquidity levels, sweep/reclaim confirmation and the 1h Magic Lines", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
     VECTOR("day_vector", "Vector", "Breakout, displacement and retest validation", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2, 3.0),
-    LYRA("day_lyra", "Lyra", "UTC day-open range and opening-range behaviour", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
+    LYRA("day_lyra", "Lyra", "Session cycle: Asia range, London sweep, New York distribution; day-open range", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
     SAGE("day_sage", "Sage", "Day-trading signal quality and strategy coordination", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2, 2.5)
 }
 
@@ -284,16 +284,18 @@ object DayBotRiskPolicy {
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
 object DayTradingSquad {
     /**
-     * Runs the SMC confluence squad and two dedicated setups on the same closed candles. Break-and-retest signals belong to
-     * Vector and the 1h Magic Lines setup belongs to Vega. Each obeys its bot's score, stop and reward/risk policy and
+     * Runs the SMC confluence squad and three dedicated setups on the same closed candles. Break-and-retest signals belong
+     * to Vector, the 1h Magic Lines setup belongs to Vega and the Asia → London → New York session cycle belongs to Lyra. Each obeys its bot's score, stop and reward/risk policy and
      * competes with the signals already found on score.
      */
     fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision {
         val confluence = evaluateConfluence(s, paused)
         val withRetest = compete(s, confluence, BreakRetestStrategy.evaluate(s, paused), DayTradingBotPersona.VECTOR,
             "break-retest", "Break-retest", "15m break-and-retest")
-        return compete(s, withRetest, MagicLinesStrategy.evaluate(s, paused), DayTradingBotPersona.VEGA,
+        val withLines = compete(s, withRetest, MagicLinesStrategy.evaluate(s, paused), DayTradingBotPersona.VEGA,
             "magic-lines", "Magic Lines", "1h Magic Lines")
+        return compete(s, withLines, SessionCycleStrategy.evaluate(s, paused), DayTradingBotPersona.LYRA,
+            "session-cycle", "Session cycle", "Asia/London/New York session cycle")
     }
 
     /** Applies [bot]'s risk policy to a dedicated setup and lets it compete with the signal already chosen in [current]. */
