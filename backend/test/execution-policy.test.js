@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { limitsFromEnv, riskPolicyFromEnv, validatePortfolioExposure } from '../functions/_lib/risk.js';
 import { bitgetFetch, classifyBitgetFailure } from '../functions/_lib/bitget-net.js';
 import { isGoldAgentOrder, SERVER_GOLD_CONTRACTS } from '../functions/api/orders.js';
+import { TRADING_SYMBOLS, isTradableSymbol, symbolRejection } from '../functions/_lib/trading-universe.js';
+import { onRequest as middleware } from '../functions/api/_middleware.js';
 
 const limits = limitsFromEnv({});
 const order = { symbol: 'XAUUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
@@ -53,8 +55,29 @@ test('bitgetFetch retries GET network errors but never retries POST', async () =
 });
 
 test('gold order detection and server-owned contracts', () => {
-  assert.equal(isGoldAgentOrder({ agentId: 'gold-xauusd' }), true);
+  assert.equal(isGoldAgentOrder({ agentId: 'gold-xautusdt' }), true);
   assert.equal(isGoldAgentOrder({ strategyId: 'gold-breakout-retest' }), true);
-  assert.equal(isGoldAgentOrder({ agentId: 'day_btc' }), false);
-  assert.ok(SERVER_GOLD_CONTRACTS.has('XAUUSDT'));
+  assert.equal(isGoldAgentOrder({ agentId: 'day_sol' }), false);
+  assert.ok(SERVER_GOLD_CONTRACTS.has('XAUTUSDT'));
+  assert.equal(SERVER_GOLD_CONTRACTS.has('XAUUSDT'), false);
+});
+
+test('trading universe is exactly XAUT, SOL and SOPH', () => {
+  assert.deepEqual([...TRADING_SYMBOLS], ['XAUTUSDT', 'SOLUSDT', 'SOPHUSDT']);
+  for (const s of TRADING_SYMBOLS) assert.equal(isTradableSymbol(s), true);
+  for (const s of ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'XAUUSDT', 'XAGUSDT', '', undefined]) assert.equal(isTradableSymbol(s), false, String(s));
+  assert.equal(symbolRejection('BTCUSDT').error, 'symbol_not_in_trading_universe');
+});
+
+test('the API middleware refuses an off-universe order before any other work', async () => {
+  let reachedHandler = false;
+  const next = async () => { reachedHandler = true; return new Response('{}', { status: 200 }); };
+  const post = (symbol) => new Request('https://x/api/orders', { method: 'POST', body: JSON.stringify({ symbol }) });
+  const refused = await middleware({ request: post('BTCUSDT'), env: {}, next });
+  assert.equal(refused.status, 422);
+  assert.equal((await refused.json()).error, 'symbol_not_in_trading_universe');
+  assert.equal(reachedHandler, false);
+  const allowed = await middleware({ request: post('SOLUSDT'), env: {}, next });
+  assert.equal(allowed.status, 200);
+  assert.equal(reachedHandler, true);
 });

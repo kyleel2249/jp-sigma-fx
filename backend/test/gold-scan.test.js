@@ -19,7 +19,7 @@ test('scheduled Gold scan fails closed when durable D1 state is unavailable', as
   assert.equal((await response.json()).error, 'strategy_state_database_unavailable');
 });
 
-test('authorised scan covers both direct Gold contracts and reports each failure without ordering', async () => {
+test('authorised scan covers only the XAUTUSDT contract and reports the failure without ordering', async () => {
   const token = 'scheduler-token-'.padEnd(40, 'x');
   const original = globalThis.fetch;
   const urls = [];
@@ -34,8 +34,9 @@ test('authorised scan covers both direct Gold contracts and reports each failure
     const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db } });
     const body = await response.json();
     assert.equal(response.status, 502);
-    assert.deepEqual(body.results.map((r) => [r.symbol, r.error]), [['XAUUSD', 'contract_not_verified'], ['XAUTUSDT', 'contract_not_verified']]);
-    assert.ok(urls.some((u) => u.includes('symbol=XAUUSDT')));
+    assert.deepEqual(body.results.map((r) => [r.symbol, r.error]), [['XAUTUSDT', 'contract_not_verified']]);
+    assert.ok(urls.some((u) => u.includes('symbol=XAUTUSDT')));
+    assert.ok(urls.every((u) => !u.includes('symbol=XAUUSDT')), 'the removed XAUUSDT contract is never queried');
   } finally {
     globalThis.fetch = original;
   }

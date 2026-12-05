@@ -49,7 +49,7 @@ GOLD_EXECUTION_OWNER = "server"
 STRATEGY_GOVERNANCE_MODE = "self_approve"
 # Exposure breaches are logged (order_portfolio_risk_advisory) instead of blocking.
 PORTFOLIO_RISK_MODE = "advisory"
-CORRELATED_SYMBOLS = "XAU/USD,EUR/USD,USD/JPY,GBP/USD,XAG/USD,BTC/USD,ETH/USD,SOL/USD,XRP/USD,XAUT/USD,SOPH/USD"
+# The tradable symbols (XAUT, SOL, SOPH) are fixed in backend/functions/_lib/trading-universe.js. CORRELATED_SYMBOLS was removed.
 
 # Cloudflare Workers Free allows 64 variables + secrets per deployment. The settings below are not read by any
 # backend code yet, so they are not deployed. When a feature starts reading one, uncomment it here and add it back

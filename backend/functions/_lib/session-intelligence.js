@@ -1,5 +1,7 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
-export const DAY_TRADER_SYMBOLS = Object.freeze(["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"]);
+import { TRADING_SYMBOLS, CONTEXT_SYMBOLS } from "./trading-universe.js";
+// Bots and agents trade XAUT, SOL and SOPH only (see trading-universe.js).
+export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
 const AGENTS = {
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
@@ -127,9 +129,12 @@ function returnMap(rows) {
   for(let i=1;i<rows.length;i++) out.set(rows[i].date,rows[i].close/rows[i-1].close-1);
   return out;
 }
+/**
+ * Market context for the three traded assets only (XAUT, SOL, SOPH). The former CORRELATED_SYMBOLS list (FX, silver, BTC, ETH, XRP)
+ * is gone, and no environment variable can add symbols back.
+ */
 export async function correlatedMarkets(env) {
-  const defaultSymbols="XAU/USD,EUR/USD,USD/JPY,GBP/USD,XAG/USD,BTC/USD,ETH/USD,SOL/USD,XRP/USD,XAUT/USD,SOPH/USD";
-  const symbols=[...new Set(String(env.CORRELATED_SYMBOLS||defaultSymbols).split(",").map(s=>s.trim()).filter(Boolean))].slice(0,16);
+  const symbols=[...CONTEXT_SYMBOLS];
   if(!env.TWELVE_DATA_API_KEY) return {
     instruments:symbols.map(symbol=>({symbol,source:"twelve_data",status:"not_configured"})),
     configuredProviders:{twelveData:false},fetchedAt:new Date().toISOString(),
@@ -150,33 +155,26 @@ export async function correlatedMarkets(env) {
     } catch(e) { return {symbol,source:"twelve_data",status:"error",error:String(e.message||e)}; }
   }));
   const histories=new Map(results.filter(x=>x._returns).map(x=>[x.symbol,x._returns]));
-  const gold=histories.get("XAU/USD"), btc=histories.get("BTC/USD");
+  const gold=histories.get("XAUT/USD");
   const instruments=results.map(({_returns,...item})=>{
     if(!_returns) return item;
-    const enrich=(reference)=>{
-      if(!reference) return {correlation:null,observations:0};
-      const dates=[...reference.keys()].filter(date=>_returns.has(date)).sort().slice(-20);
-      return {correlation:pearsonCorrelation(dates.map(date=>reference.get(date)),dates.map(date=>_returns.get(date))),observations:dates.length};
-    };
-    const g=enrich(gold), b=enrich(btc);
-    return {...item,correlationToGold:item.symbol==="XAU/USD"?1:g.correlation,correlationGoldObservations:g.observations,
-      correlationToBtc:item.symbol==="BTC/USD"?1:b.correlation,correlationBtcObservations:b.observations};
+    const dates=gold?[...gold.keys()].filter(date=>_returns.has(date)).sort().slice(-20):[];
+    const correlation=gold?pearsonCorrelation(dates.map(date=>gold.get(date)),dates.map(date=>_returns.get(date))):null;
+    return {...item,correlationToGold:item.symbol==="XAUT/USD"?1:correlation,correlationGoldObservations:dates.length};
   });
   const available=new Set(instruments.filter(x=>x.status==="ok").map(x=>x.symbol));
-  const coreCount=["XAU/USD","EUR/USD","USD/JPY","BTC/USD"].filter(x=>available.has(x)).length;
-  const riskSymbols=["BTC/USD","ETH/USD","SOL/USD","XRP/USD"];
+  const riskSymbols=["SOL/USD","SOPH/USD"];
   const riskChanges=riskSymbols.map(symbol=>instruments.find(x=>x.symbol===symbol)?.changePercent).filter(Number.isFinite);
   const oracleMarketContext={
-    provider:"twelve_data",status:available.size>=2?"ok":"degraded",
-    availableSymbols:[...available],coreProxyCount:coreCount,
+    provider:"twelve_data",status:available.size>=1?"ok":"degraded",
+    availableSymbols:[...available],coreProxyCount:available.size,
     riskAssetBreadthUp:riskChanges.length?riskChanges.filter(x=>x>0).length/riskChanges.length:null,
     riskAssetAverageChangePct:riskChanges.length?riskChanges.reduce((a,b)=>a+b,0)/riskChanges.length:null,
-    goldChangePercent:instruments.find(x=>x.symbol==="XAU/USD")?.changePercent??null,
-    fxProxiesAvailable:["EUR/USD","USD/JPY","GBP/USD"].filter(x=>available.has(x)).length,
+    goldChangePercent:instruments.find(x=>x.symbol==="XAUT/USD")?.changePercent??null,
     fetchedAt:new Date().toISOString()
   };
   return {instruments,configuredProviders:{twelveData:true},fetchedAt:new Date().toISOString(),oracleMarketContext,
-    note:"Twelve Data daily bars provide timestamp-aligned returns and rolling Pearson correlations to XAU/USD and BTC/USD when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
+    note:"Twelve Data daily bars for XAUT, SOL and SOPH provide timestamp-aligned returns and rolling Pearson correlations to XAUT when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
 }
 // Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
 // multi-symbol Twelve Data snapshot. Secrets are used only as an in-memory cache
@@ -184,7 +182,7 @@ export async function correlatedMarkets(env) {
 const intelligenceCache = new Map();
 const INTELLIGENCE_CACHE_TTL_MS = 15 * 60_000;
 export async function marketIntelligence(env, now=new Date()) {
-  const cacheKey=JSON.stringify([env.TWELVE_DATA_API_KEY||"",env.CORRELATED_SYMBOLS||""]);
+  const cacheKey=JSON.stringify([env.TWELVE_DATA_API_KEY||""]);
   const cached=intelligenceCache.get(cacheKey);
   if(cached&&Date.now()-cached.cachedAt<INTELLIGENCE_CACHE_TTL_MS)
     return {...cached.value,asOf:now.toISOString(),highImpactEventBlocked:false,cached:true};

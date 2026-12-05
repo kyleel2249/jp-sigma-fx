@@ -24,8 +24,9 @@ const drift = [107.2, 107.3, 106.8, 106.9];
 const rejection = [106.7, 107.1, 106.3, 107.0];
 const run = (m15, h1) => evaluateGoldBreakoutRetest({ symbol: 'XAUTUSDT', candles15m: m15, candles1h: h1 });
 
-test('five specialised Gold agents are registered', () => {
-  assert.deepEqual(GOLD_AGENTS.map(x => x.symbol), ['XAUUSD', 'XAUTUSDT', 'XAUAUD', 'XAUEUR', 'XAUJPY']);
+test('only the Tether Gold agent is registered', () => {
+  assert.deepEqual(GOLD_AGENTS.map(x => x.symbol), ['XAUTUSDT']);
+  assert.deepEqual(GOLD_AGENTS.map(x => x.contract), ['XAUTUSDT']);
 });
 
 test('long enters only after breakout, retest and rejection', () => {
