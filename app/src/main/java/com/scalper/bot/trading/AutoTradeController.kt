@@ -1393,6 +1393,9 @@ object AutoTradeController {
         }
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
+            if (live) SessionRuntime.current()?.let { session ->
+                DeptApprovals.put(symbol, DeptApproval(DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), side, session, System.currentTimeMillis()))
+            }
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = DeptTradeCodec.strategyId(dept, signal.botId, signal.tags))
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
