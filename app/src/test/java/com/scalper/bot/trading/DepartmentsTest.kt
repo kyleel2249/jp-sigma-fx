@@ -230,4 +230,11 @@ class DepartmentsTest {
         }
         assertTrue("expected the day-trading engine to produce signals, got $found", found > 0)
     }
+
+    @Test fun goldIsAlwaysAvailableToGoldAgentsInDemoOnly() {
+        TradingUniverse.select(TradingUniverse.defaultSelection)
+        assertTrue(TradingUniverse.allowsGold("XAUUSDT", demo = true))
+        assertFalse(TradingUniverse.allowsGold("XAUUSDT", demo = false))
+        assertFalse(TradingUniverse.allowsGold("BTCUSDT", demo = true))
+    }
 }

@@ -10,7 +10,7 @@ import { corsHeaders } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
-import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -35,7 +35,7 @@ export async function onRequest(context) {
     try { body = await request.clone().json(); } catch { /* malformed JSON is answered by the handler */ }
     if (body && typeof body === 'object') {
       const user = await requireUser(request, env);
-      const allowed = await allowedSymbolsFor(env, user.uid);
+      const allowed = withDemoGold(await allowedSymbolsFor(env, user.uid), body);
       if (!isTradableSymbol(body.symbol, allowed)) {
         return withHeaders(refusal(symbolRejection(body.symbol, allowed), 422), extra);
       }
@@ -57,7 +57,8 @@ export async function onRequest(context) {
   try {
     const auth = await requireUser(request, env);
     const body = await request.clone().json();
-    const v = validateOrder(body, limitsFromEnv(env));
+    const allowedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);
+    const v = validateOrder(body, { ...limitsFromEnv(env), allowedSymbols });
     if (!auth.error && v.ok) {
       uid = auth.uid;
       order = v.order;

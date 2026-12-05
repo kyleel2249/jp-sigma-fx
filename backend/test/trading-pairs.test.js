@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { allowedSymbolsFor, normalizeSymbols, TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
 import { onRequestPost, onRequestGet } from '../functions/api/settings/pairs.js';
 import { validateOrder, limitsFromEnv } from '../functions/_lib/risk.js';
+import { withDemoGold } from '../functions/_lib/trading-universe.js';
 import { validateSignal } from '../functions/api/strategy/dept-run.js';
 
 function d1() {
@@ -45,4 +46,12 @@ test('order validation follows the selection', () => {
   const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
   assert.equal(validateOrder(order, limitsFromEnv({})).ok, false);
   assert.equal(validateOrder(order, { ...limitsFromEnv({}), allowedSymbols: ['BTCUSDT'] }).ok, true);
+});
+
+test('Demo gold agents may trade gold; nothing else is widened', () => {
+  const base = ['SOLUSDT'];
+  assert.ok(withDemoGold(base, { requestedMode: 'demo', strategyId: 'GOLD:XAUUSD' }).includes('XAUUSDT'));
+  assert.deepEqual(withDemoGold(base, { requestedMode: 'live', strategyId: 'GOLD:XAUUSD' }), base);
+  assert.deepEqual(withDemoGold(base, { requestedMode: 'demo', strategyId: 'DEPT:DAY' }), base);
+  assert.deepEqual(withDemoGold(base, { strategyId: 'GOLD:XAUUSD' }), base);
 });

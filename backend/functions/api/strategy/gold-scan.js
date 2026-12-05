@@ -1,4 +1,4 @@
-import { GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../../_lib/gold-breakout-retest.js';
+import { DEMO_GOLD_AGENTS, GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../../_lib/gold-breakout-retest.js';
 import { normalizeBitgetKlines } from '../../_lib/exchanges.js';
 import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../../_lib/risk.js';
 import { fetchLivePositions, placeBitgetLiveOrder, resolveBitgetBaseUrl, resolveExecution, liveTradingUids } from '../orders.js';
@@ -97,7 +97,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     const candidate = {clientOrderId,symbol:agent.contract,exchange:'bitget',side:isLong?'LONG':'SHORT',
       capitalUsd,leverage,tpPercent,slPercent,strategyId:'gold-breakout-retest'};
     const demoLimits = {...limitsFromEnv(env),maxCapitalUsd:1e9,maxLeverage:125,maxSlPercent:100,
-      maxOrderNotionalUsd:1e9,minRewardToRisk:0};
+      maxOrderNotionalUsd:1e9,minRewardToRisk:0,allowedSymbols:[agent.contract]};
     const validation = validateOrder(candidate,demoLimits);
     if (!validation.ok) {
       await updateExecution(db,signalKey,'rejected',{error:validation.errors.join('; ')});
@@ -184,7 +184,7 @@ async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
     clientOrderId, symbol: agent.contract, exchange: 'bitget',
     side: isLong ? 'LONG' : 'SHORT', capitalUsd, leverage, tpPercent, slPercent,
   };
-  const limits = limitsFromEnv(env);
+  const limits = { ...limitsFromEnv(env), allowedSymbols: await allowedSymbolsFor(env, uid) };
   const validation = validateOrder(candidate, limits);
   if (!validation.ok) {
     await updateExecution(db, signalKey, 'rejected', { error: validation.errors.join('; ') });
@@ -319,7 +319,8 @@ export async function onRequestPost({ request, env, nowMs }) {
   const demoReconciliation = isDemo ? await markAllDemoPositions(executionEnv, base, scanAt, bitgetFetch(env, fetch)) : null;
   // One at a time, so the second contract's exposure check sees the first contract's order.
   const allowed = await allowedSymbolsFor(env, String(env.GOLD_AUTOTRADE_UID || '').trim());
-  const agents = GOLD_AGENTS.filter((a) => a.contract && isTradableSymbol(a.contract, allowed));
+  // Demo paper trades every gold contract; Live only the owner's selection.
+  const agents = isDemo ? DEMO_GOLD_AGENTS : GOLD_AGENTS.filter((a) => a.contract && isTradableSymbol(a.contract, allowed));
   for (const agent of agents) {
     if (!isDemo) {
       const eligibility = strategyEligibility(rankings, 'gold-breakout-retest', agent.symbol, scanAt);

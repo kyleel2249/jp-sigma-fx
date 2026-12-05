@@ -61,3 +61,18 @@ test('live weekday scan benches a strategy that is not in the latest weekend ran
     globalThis.fetch = original;
   }
 });
+
+test('Demo scheduler scans both gold contracts', async () => {
+  const token = 'scheduler-token-'.padEnd(40, 'x');
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: '00000', data: [] }));
+  try {
+    const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}), all: async () => ({ results: [] }) }), all: async () => ({ results: [] }) }) };
+    const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'demo' } });
+    const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
+    const body = await response.json();
+    assert.deepEqual(body.results.map((r) => r.symbol), ['XAUTUSDT', 'XAUUSD']);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

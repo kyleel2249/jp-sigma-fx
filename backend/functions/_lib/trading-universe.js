@@ -27,6 +27,15 @@ export async function allowedSymbolsFor(env, uid) {
   }
 }
 
+/** Gold contracts that Gold agents may paper trade whether or not they are selected. Never widens Live. */
+export const DEMO_GOLD_CONTRACTS = Object.freeze(['XAUUSDT', 'XAUTUSDT']);
+
+export function withDemoGold(allowed, body) {
+  const gold = body?.requestedMode === 'demo'
+    && [body.agentId, body.botId, body.botName, body.strategyId].some((v) => /gold/i.test(String(v || '')));
+  return gold ? [...new Set([...allowed, ...DEMO_GOLD_CONTRACTS])] : allowed;
+}
+
 export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {
   return allowed.includes(String(symbol ?? '').trim().toUpperCase());
 }

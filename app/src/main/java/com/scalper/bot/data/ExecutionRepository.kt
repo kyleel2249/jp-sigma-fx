@@ -34,7 +34,8 @@ object ExecutionRepository {
         strategyId: String? = null
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
-        if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
+        val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true
+        if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))

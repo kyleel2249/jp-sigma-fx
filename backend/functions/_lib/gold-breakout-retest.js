@@ -8,9 +8,15 @@
  * It deliberately does not place orders. Execution must still pass through the existing
  * authenticated order router, contract checks, exposure checks and idempotency controls.
  */
-// Only Tether Gold is traded. XAUUSD and the synthetic XAU crosses (AUD, EUR, JPY) were removed with the correlated symbols.
+// Only Tether Gold is traded Live. XAUUSD and the synthetic XAU crosses (AUD, EUR, JPY) were removed with the correlated symbols.
 export const GOLD_AGENTS = Object.freeze([
   { id: 'gold-xautusdt', symbol: 'XAUTUSDT', contract: 'XAUTUSDT', display: 'Tether Gold / USDT' },
+]);
+
+// The scheduler's Demo (paper) runs also trade XAUUSD. Never used for Live.
+export const DEMO_GOLD_AGENTS = Object.freeze([
+  ...GOLD_AGENTS,
+  { id: 'gold-xauusd', symbol: 'XAUUSD', contract: 'XAUUSDT', display: 'Gold / USDT' },
 ]);
 
 export const GOLD_STRATEGY_DEFAULTS = Object.freeze({

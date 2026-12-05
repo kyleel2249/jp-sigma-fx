@@ -989,7 +989,7 @@ object AutoTradeController {
         goldScanAt = now
         val cache = HashMap<String, Series?>()
         for (agent in GoldAgent.values()) {
-            if (!GoldStore.agentOn(agent) || !TradingUniverse.allows(agent.contract)) continue
+            if (!GoldStore.agentOn(agent) || !TradingUniverse.allowsGold(agent.contract, mode == TradingModeStore.DEMO)) continue
             val read = try {
                 readGold(agent, cache)
             } catch (e: CancellationException) {
