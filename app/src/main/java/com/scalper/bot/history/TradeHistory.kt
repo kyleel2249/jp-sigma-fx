@@ -142,8 +142,8 @@ object TradeHistory {
     }
 
     /**
-     * Writes one PDF holding everything of a period: trade logs, trade journal, Hypothesis Ledger, desk paper journal and
-     * every session report, each section on its own page after a contents list. [sessions] is oldest first.
+     * Writes one PDF holding everything of a period: trade logs, trade journal, Hypothesis Ledger, desk paper journal, decision
+     * audit and every session report, each section on its own page after a contents list. [sessions] is oldest first.
      * Call off the main thread.
      */
     fun exportCombinedPdf(out: OutputStream, range: ExportRange, data: ExportData, sessions: List<SessionDoc>, zone: ZoneId = ZoneId.systemDefault()) {
@@ -172,6 +172,7 @@ object TradeHistory {
                         a.read { all -> ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone).forEach { sink.line(it) } }
                     }
                     ExportKind.DESK -> data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.forEach { sink.line(it.text) }
+                    ExportKind.AUDIT -> AuditReport.lines(DecisionAudit.between(0L, Long.MAX_VALUE).filter { within(it.atMs) }, zone).forEach { sink.line(it) }
                 }
             }
         }

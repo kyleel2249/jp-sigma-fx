@@ -78,7 +78,7 @@ fun TradeHistoryCard() {
             Text("History and downloads", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(String.format(Locale.US, "Logs are kept on this phone (%.2f MB so far).", TradeHistory.sizeBytes() / 1_048_576.0), color = TextSecondary, fontSize = 10.sp)
             PeriodChips(range) { range = it; status = "" }
-            Text("Everything in one PDF: trade logs, trade journal, Hypothesis Ledger, desk journal and every session report.", color = TextSecondary, fontSize = 10.sp)
+            Text("Everything in one PDF: trade logs, trade journal, Hypothesis Ledger, desk journal, decision audit and every session report.", color = TextSecondary, fontSize = 10.sp)
             Row {
                 LinkButton("Download ONE PDF") { save(combinedPdfName(range), ExportFormat.PDF.mime, listOf(COMBINED, range.name)) }
                 LinkButton("Share ONE PDF") {

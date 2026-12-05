@@ -155,5 +155,5 @@ A rule-based council reviews every trading session and can halve or refuse autom
 Bitget fill/bill import, trade ledger, equity engine and reconciliation: see [docs/LIVE_ACCOUNTING.md](docs/LIVE_ACCOUNTING.md).
 
 ## One-PDF history export
-History and downloads has **Download ONE PDF** / **Share ONE PDF** for the chosen period (Yesterday, Today, 7 days, All). The single PDF has a contents list, then trade logs, trade journal, Hypothesis Ledger, desk paper journal and every stored session report, each section starting on its own page. The ZIP and per-record downloads are unchanged.
+History and downloads has **Download ONE PDF** / **Share ONE PDF** for the chosen period (Yesterday, Today, 7 days, All). The single PDF has a contents list, then trade logs, trade journal, Hypothesis Ledger, desk paper journal, decision audit and every stored session report, each section starting on its own page. The ZIP and per-record downloads are unchanged.
 
