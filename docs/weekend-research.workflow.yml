@@ -1,0 +1,49 @@
+name: Weekend research
+
+# Saturday and Sunday are for strategy and trade review, backtesting and Demo forward testing. This job backtests the
+# strategies, ranks them and publishes the best to the backend; the live scheduler uses only those on weekdays.
+on:
+  schedule:
+    - cron: "0 6 * * 6"
+    - cron: "0 12 * * 0"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the ranking to the backend (live scheduler will bench everything not ranked best)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekend-research
+  cancel-in-progress: false
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PUBLISH_RANKINGS: ${{ github.event_name == 'schedule' && 'true' || inputs.publish }}
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
+      GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
+      RESEARCH_DAYS: ${{ vars.RESEARCH_DAYS || '90' }}
+      RESEARCH_OUT: weekend-research
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Backtest, rank and publish
+        run: node backend/scripts/weekend-research.mjs
+      - name: Job summary
+        if: always()
+        run: cat weekend-research/report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: weekend-research
+          path: weekend-research/
+          if-no-files-found: ignore
+          retention-days: 90
