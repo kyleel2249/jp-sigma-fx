@@ -1,0 +1,47 @@
+// Weekend research publishes a ranking of strategies per symbol. Live execution uses only the best ones.
+// The ranking lives in the existing D1 strategy_state table (no migration, no new Cloudflare variable).
+import { isTradableSymbol } from './trading-universe.js';
+
+export const RANKINGS_AGENT_ID = 'strategy-rankings';
+export const RANKING_MAX_AGE_MS = 14 * 86_400_000;
+
+export async function loadRankings(db) {
+  const row = await db.prepare('SELECT state_json FROM strategy_state WHERE agent_id = ?1').bind(RANKINGS_AGENT_ID).first();
+  if (!row?.state_json) return null;
+  try { return JSON.parse(row.state_json); } catch { return null; }
+}
+
+export async function saveRankings(db, rankings, now = Date.now()) {
+  await db.prepare(`INSERT INTO strategy_state (agent_id, symbol, state_json, last_scan_at, last_candle_at, updated_at)
+    VALUES (?1, 'ALL', ?2, ?3, NULL, ?3)
+    ON CONFLICT(agent_id) DO UPDATE SET symbol=excluded.symbol, state_json=excluded.state_json,
+      last_scan_at=excluded.last_scan_at, updated_at=excluded.updated_at`)
+    .bind(RANKINGS_AGENT_ID, JSON.stringify(rankings), now).run();
+}
+
+const ID = /^[a-z0-9-]{3,60}$/;
+const reasons = (v) => (Array.isArray(v) ? v.map((x) => String(x).slice(0, 80)).slice(0, 8) : []);
+
+/** Validates a posted ranking. The generation time is the server's, never the caller's. Returns null when unusable. */
+export function sanitizeRankings(body, now = Date.now()) {
+  if (!body || typeof body !== 'object' || !Array.isArray(body.eligible)) return null;
+  const eligible = body.eligible.slice(0, 50)
+    .filter((e) => e && ID.test(String(e.strategyId)) && isTradableSymbol(e.symbol) && Number.isFinite(Number(e.score)))
+    .map((e) => ({ strategyId: String(e.strategyId), symbol: String(e.symbol).toUpperCase(), score: Number(e.score), oos: e.oos && typeof e.oos === 'object' ? e.oos : null }));
+  const benched = (Array.isArray(body.benched) ? body.benched : []).slice(0, 50)
+    .filter((b) => b && ID.test(String(b.strategyId)) && isTradableSymbol(b.symbol))
+    .map((b) => ({ strategyId: String(b.strategyId), symbol: String(b.symbol).toUpperCase(), reasons: reasons(b.reasons) }));
+  const out = { generatedAt: now, periodDays: Number(body.periodDays) || null, eligible, benched };
+  return JSON.stringify(out).length <= 40_000 ? out : null;
+}
+
+/**
+ * Live gate: a strategy may trade a symbol only if the latest weekend ranking lists it among the best.
+ * No ranking yet = bootstrapping (allowed, so the first week is not silently blocked). A stale ranking blocks.
+ */
+export function strategyEligibility(rankings, strategyId, symbol, now = Date.now()) {
+  if (!rankings || !rankings.generatedAt) return { allowed: true, reason: 'no_weekend_ranking_yet_bootstrapping' };
+  if (now - Number(rankings.generatedAt) > RANKING_MAX_AGE_MS) return { allowed: false, reason: 'weekend_ranking_stale' };
+  const hit = (rankings.eligible || []).find((e) => e.strategyId === strategyId && e.symbol === symbol);
+  return hit ? { allowed: true, reason: 'ranked_best', score: hit.score } : { allowed: false, reason: 'strategy_not_among_best_ranked' };
+}
