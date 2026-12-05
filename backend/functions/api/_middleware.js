@@ -1,12 +1,14 @@
 // Runs in front of every /api route. It adds what the individual handlers lack and records the order ledger.
 //  1. CORS + security headers on EVERY response (error() responses such as 401/429 previously had no CORS headers,
 //     so browser callers could not read them).
-//  2. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
+//  2. For POST /api/orders only: refuse any symbol outside the trading universe (XAUT, SOL, SOPH) before anything else runs.
+//  3. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
 //     afterwards. Ledger problems are swallowed; order handling itself is never changed by this file.
 import { corsHeaders } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
+import { isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 
@@ -20,6 +22,16 @@ export async function onRequest(context) {
   const { request, env, next } = context;
   const extra = { ...SECURITY_HEADERS, ...corsHeaders(request, env) };
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
+
+  if (request.method === 'POST' && path === '/api/orders') {
+    let body = null;
+    try { body = await request.clone().json(); } catch { /* malformed JSON is answered by the handler */ }
+    if (body && typeof body === 'object' && !isTradableSymbol(body.symbol)) {
+      return withHeaders(new Response(JSON.stringify(symbolRejection(body.symbol)), {
+        status: 422, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      }), extra);
+    }
+  }
 
   if (request.method !== 'POST' || path !== '/api/orders' || !ledgerBound(env)) {
     return withHeaders(await next(), extra);
