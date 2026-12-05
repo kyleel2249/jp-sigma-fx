@@ -123,6 +123,9 @@ object SafetyGate {
             val validOrder = validNotional && validProtection
             checks += SafetyCheck("Order parameters", validOrder, true, false,
                 "capital, leverage, take-profit, stop-loss or reward-to-risk is invalid")
+            // Non-critical on purpose: an off-universe order is refused on its own and never suspends the other bots.
+            checks += SafetyCheck("Trading universe", SymbolPolicy.allowed(intent.symbol), false, false,
+                SymbolPolicy.rejection(intent.symbol))
             checks += SafetyCheck("Single-order notional", validNotional && notional <= c.config.maxSingleOrderNotionalUsd, false, false,
                 if (!validNotional) "calculated notional is invalid" else "${"%.2f".format(notional)} USDT exceeds the per-order ceiling of ${c.config.maxSingleOrderNotionalUsd} USDT")
             checks += SafetyCheck("Open positions", validNotional && c.openPositions < c.config.maxOpenPositions, false, false,
