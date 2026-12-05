@@ -5,6 +5,7 @@ import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
+import com.scalper.bot.trading.RankingPolicy
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.TradingUniverse
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,7 @@ import java.util.UUID
  * Live orders go through [ExecutionRouter]: backend first, with a safe direct Bitget fallback when the backend is
  * unavailable. Live remains server-gated on the backend route.
  * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
+ * Live Gold orders must also be ranked best by the latest weekend research ([RankingPolicy]).
  */
 object ExecutionRepository {
     /** Backend answers that mean "the service cannot take this order right now" rather than "the order is invalid". */
@@ -38,6 +40,7 @@ object ExecutionRepository {
         if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
+        RankingPolicy.liveRefusal(strategyId, intent.symbol)?.let { return OrderResult(false, "none", it, null) }
         return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
     }
 
