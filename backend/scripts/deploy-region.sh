@@ -4,7 +4,7 @@
 # reports bitgetEgressBlocked, leaving Device execution in the app (docs/DEVICE_EXECUTION.md). Never places an order.
 set -uo pipefail
 
-REGIONS="${BITGET_EGRESS_REGIONS:-aws:af-south-1 aws:eu-west-2 aws:sa-east-1}"
+REGIONS="${BITGET_EGRESS_REGIONS:-aws:sa-east-1 aws:af-south-1 aws:eu-west-2}"
 DEPLOY_URL=""
 
 deploy() {

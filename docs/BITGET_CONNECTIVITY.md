@@ -18,13 +18,13 @@ Worker's requests leave from.
 `backend/scripts/deploy-region.sh` pins the Pages project with a
 [placement hint](https://developers.cloudflare.com/changelog/post/2026-01-22-explicit-placement-hints/) and tries, in order:
 
-| Placement | Location |
-|---|---|
-| `aws:af-south-1` | Cape Town, South Africa |
-| `aws:eu-west-2` | London, United Kingdom |
-| `aws:sa-east-1` | São Paulo, Brazil |
+| Placement | Location | Result on 2026-12-05 |
+|---|---|---|
+| `aws:sa-east-1` | São Paulo, Brazil (served from `GRU`) | **Accepted**: signed read returned `00000`, `liveExecutionReady=true` |
+| `aws:af-south-1` | Cape Town, South Africa (`CPT`) | Refused, HTTP 403 |
+| `aws:eu-west-2` | London, United Kingdom (`LHR`) | Refused, HTTP 403 |
 
-It keeps the first region from which Bitget accepts a signed **read-only** request (no order is placed). Override the
+It keeps the first region from which Bitget accepts a signed **read-only** request (no order is placed). Acceptance can change at any time, which is why every deploy re-checks. Override the
 list with the repository variable `BITGET_EGRESS_REGIONS`. Cloudflare documents placement hints for Workers; whether
 Pages Functions honour them is confirmed only by the `egress` field in `/api/health?probe=bitget`.
 
@@ -32,3 +32,14 @@ Pages Functions honour them is confirmed only by the `egress` field in `/api/hea
 The deploy log says so, the first region is kept, and `/api/health` keeps reporting `bitgetEgressBlocked: true`. The
 server then cannot trade. Live orders can still be sent from the signed-in app with Bitget keys saved on the phone:
 see [DEVICE_EXECUTION.md](DEVICE_EXECUTION.md). The relay in [BITGET_RELAY.md](BITGET_RELAY.md) stays optional.
+
+## Reading the health output
+`egress.traceCountry` read `US` from all three data centres, including the refused ones. It is not evidence of where the
+server is, and what Bitget uses to judge a request is unknown. Because the United States is on Bitget's prohibited list,
+confirm with Bitget support that API trading through this hosted backend is acceptable for your Ghana account.
+
+## Live Gold (XAUT) ownership
+`GOLD_EXECUTION_OWNER=server` means the app's Auto loop is refused for live XAUT Gold orders. The server scheduler only
+places them when the `GOLD_AUTOTRADE_UID` repository variable names an authorised user (empty on 2026-12-05) and the
+scheduler runs in live mode (`GOLD_SCHEDULER_MODE`, default `demo`). Either set both, or set `GOLD_EXECUTION_OWNER=app`
+in `backend/wrangler.toml` to let the app place them. Until then no component places live XAUT Gold-agent orders.

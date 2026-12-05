@@ -71,11 +71,12 @@ test('the account country is allowed and every candidate server region is outsid
   const countryOf = { 'aws:af-south-1': 'ZA', 'aws:eu-west-2': 'GB', 'aws:sa-east-1': 'BR' };
   const ci = fs.readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
   const regions = ci.match(/BITGET_EGRESS_REGIONS \|\| '([^']+)'/)[1].split(' ');
-  assert.deepEqual(regions, Object.keys(countryOf));
+  assert.deepEqual([...regions].sort(), Object.keys(countryOf).sort());
+  assert.equal(regions[0], 'aws:sa-east-1', 'the region Bitget accepted is tried first');
   for (const region of regions) assert.equal(regionStatus(countryOf[region]), 'not_prohibited', region);
   const where = await egressLocation(new Request('https://x', { headers: { 'cf-placement': 'remote-CPT' } }),
-    async () => new Response('fl=1\ncolo=CPT\nloc=ZA\n'));
-  assert.deepEqual(where, { colo: 'CPT', country: 'ZA', regionStatus: 'not_prohibited', placement: 'remote-CPT' });
+    async () => new Response('fl=1\ncolo=GRU\nloc=US\n'));
+  assert.deepEqual(where, { colo: 'GRU', traceCountry: 'US', placement: 'remote-CPT' }, 'the trace country is reported but never judged');
 });
 
 test('placement rewrite pins a region or restores smart placement and rejects junk', () => {

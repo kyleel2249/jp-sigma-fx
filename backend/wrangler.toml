@@ -6,7 +6,7 @@ pages_build_output_dir = "./public"
 # Bitget's own servers or leave them in the caller's country). CI tries BITGET_EGRESS_REGIONS in order and keeps the
 # first one Bitget accepts. See docs/BITGET_CONNECTIVITY.md.
 [placement]
-region = "aws:af-south-1"
+region = "aws:sa-east-1"
 
 [[d1_databases]]
 binding = "LEDGER_DB"

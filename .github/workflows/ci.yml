@@ -261,7 +261,7 @@ jobs:
       BITGET_RELAY_URL: ${{ vars.BITGET_RELAY_URL }}
       BITGET_RELAY_TOKEN: ${{ secrets.BITGET_RELAY_TOKEN }}
       BITGET_API_KEY: ${{ secrets.BITGET_API_KEY }}
-      BITGET_EGRESS_REGIONS: ${{ vars.BITGET_EGRESS_REGIONS || 'aws:af-south-1 aws:eu-west-2 aws:sa-east-1' }}
+      BITGET_EGRESS_REGIONS: ${{ vars.BITGET_EGRESS_REGIONS || 'aws:sa-east-1 aws:af-south-1 aws:eu-west-2' }}
       BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
       BITGET_SECRET_KEY: ${{ secrets.BITGET_SECRET_KEY }}
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}

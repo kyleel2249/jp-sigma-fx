@@ -17,18 +17,19 @@ export function regionStatus(country) {
 }
 
 /**
- * Where this invocation's outbound requests leave from, as reported by Cloudflare's own trace endpoint.
- * `placement` is Cloudflare's cf-placement request header (for example "remote-CPT"); it is absent without placement.
+ * Diagnostics from Cloudflare's own trace endpoint. `colo` is the data centre that served the outbound request.
+ * `traceCountry` is the trace's `loc` field: it has read "US" from three different data centres, so it is NOT treated as
+ * the server's location and no allowed/prohibited verdict is derived from it.
+ * `placement` is the cf-placement request header, when Cloudflare sends one.
  */
 export async function egressLocation(request, fetchImpl = fetch) {
-  const out = { colo: null, country: null, regionStatus: 'unknown', placement: request?.headers?.get?.('cf-placement') || null };
+  const out = { colo: null, traceCountry: null, placement: request?.headers?.get?.('cf-placement') || null };
   try {
     const response = await fetchImpl('https://cloudflare.com/cdn-cgi/trace', { signal: AbortSignal.timeout(4000) });
     if (!response.ok) return out;
     const fields = Object.fromEntries((await response.text()).split('\n').filter((l) => l.includes('=')).map((l) => l.split('=')));
     out.colo = /^[A-Z]{3}$/.test(fields.colo || '') ? fields.colo : null;
-    out.country = /^[A-Z]{2}$/.test(fields.loc || '') ? fields.loc : null;
-    out.regionStatus = regionStatus(out.country);
+    out.traceCountry = /^[A-Z]{2}$/.test(fields.loc || '') ? fields.loc : null;
   } catch { /* diagnostic only */ }
   return out;
 }
