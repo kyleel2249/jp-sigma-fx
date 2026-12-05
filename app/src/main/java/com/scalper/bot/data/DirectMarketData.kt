@@ -77,8 +77,10 @@ object DirectMarketData {
             val size = d(o.opt("size"))
             val at = o.optString("ts").toLongOrNull()
             val side = o.optString("side").lowercase()
-            if (id.isEmpty() || price == null || size == null || at == null || (side != "buy" && side != "sell")) continue
-            out += com.scalper.bot.trading.TapePrint(id, at, price, size, side == "buy")
+            if (id.isEmpty() || price == null || size == null || at == null) continue
+            // A print without a taker side is kept and classified later by the quote / tick rule.
+            out += if (side != "buy" && side != "sell") com.scalper.bot.trading.TapePrint(id, at, price, size, false, com.scalper.bot.trading.AggressorSource.UNKNOWN)
+            else com.scalper.bot.trading.TapePrint(id, at, price, size, side == "buy")
         }
         return out
     }

@@ -2,6 +2,7 @@ package com.scalper.bot.data
 
 import com.scalper.bot.trading.LiquidationWindow
 import com.scalper.bot.trading.OpenInterestTrack
+import com.scalper.bot.trading.OrderFlowHub
 import com.scalper.bot.trading.TapePrint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -107,12 +108,19 @@ object BitgetStream {
 
     internal fun accept(text: String, nowMs: Long = System.currentTimeMillis()) {
         when (val e = StreamParsers.parse(text) ?: return) {
-            is StreamEvent.Trades -> synchronized(lock) {
-                val q = prints.getOrPut(e.symbol) { ArrayDeque() }
-                e.prints.forEach { q.addLast(it) }
-                while (q.size > MAX_PRINTS) q.removeFirst()
+            is StreamEvent.Trades -> {
+                synchronized(lock) {
+                    val q = prints.getOrPut(e.symbol) { ArrayDeque() }
+                    e.prints.forEach { q.addLast(it) }
+                    while (q.size > MAX_PRINTS) q.removeFirst()
+                }
+                // Every print reaches the order-flow engine as it arrives, not only the last few hundred at decision time.
+                OrderFlowHub.onStreamTrades(e.symbol, e.prints, nowMs)
             }
-            is StreamEvent.Book -> synchronized(lock) { books[e.symbol] = Timed(e.book, nowMs) }
+            is StreamEvent.Book -> {
+                synchronized(lock) { books[e.symbol] = Timed(e.book, nowMs) }
+                OrderFlowHub.onStreamBook(e.symbol, e.book, nowMs)
+            }
             is StreamEvent.Tick -> {
                 synchronized(lock) { tickers[e.ticker.symbol] = Timed(e.ticker, nowMs) }
                 val oi = e.ticker.openInterest

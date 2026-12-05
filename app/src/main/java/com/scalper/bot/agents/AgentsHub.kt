@@ -17,7 +17,7 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.InstitutionalCandleIntelligence
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.OrderBookStrategy
-import com.scalper.bot.trading.TradeTape
+import com.scalper.bot.trading.OrderFlowHub
 import com.scalper.bot.trading.StrategyIndicatorLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +44,6 @@ class AgentsHub(
 
     @Volatile private var store: AgentStore? = null
     @Volatile private var journal: JournalArchive? = null
-    private val tapes = HashMap<String, TradeTape>()
     private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Full journal history. Imports whatever the recent list already holds, so earlier reports are kept too. */
@@ -192,16 +191,17 @@ class AgentsHub(
             val bookSnapshot = MarketRepository.orderBook(symbol, broker, 20)
             val bookFlow = OrderBookStrategy.evaluate(bookSnapshot, px)
             val now = System.currentTimeMillis()
-            val tape = synchronized(tapes) { tapes.getOrPut(symbol) { TradeTape() } }
-            tape.add(MarketRepository.recentTrades(symbol, broker), now)
-            val tapeReading = tape.reading(now)
+            OrderFlowHub.track(symbol, now)
+            OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, broker), now, bookSnapshot)
+            val tapeReading = OrderFlowHub.tapeReading(symbol, now)
             val structural = SessionRuntime.analyze(m15Candles, m15.size >= 25 && px != null && bookSnapshot != null)
             val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
             val fvgGap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
             val biasLong = structural.bias == "long"
             val biasShort = structural.bias == "short"
-            val cvdConfirmed = tapeReading?.let { if (biasLong) it.cvdSlope > 0.05 else if (biasShort) it.cvdSlope < -0.05 else false } ?: false
-            val tapeConfirmed = tapeReading?.let { if (biasLong) it.buyShare >= 0.55 else if (biasShort) it.buyShare <= 0.45 else false } ?: false
+            val biasDir = if (biasLong) 1 else if (biasShort) -1 else 0
+            val cvdConfirmed = tapeReading?.cvdConfirms(biasDir) ?: false
+            val tapeConfirmed = tapeReading?.aggressionConfirms(biasDir) ?: false
             val notional = capitalUsd * leverage
             val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
             val sessionEvidence = structural.copy(

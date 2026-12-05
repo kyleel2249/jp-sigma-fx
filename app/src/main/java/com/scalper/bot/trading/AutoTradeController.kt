@@ -123,7 +123,6 @@ object AutoTradeController {
     private val deptCooldown = HashMap<String, Long>()
     private val dayBotActivity = HashMap<String, String>()
     private val depth = HashMap<String, DepthTracker>()
-    private val tapes = HashMap<String, TradeTape>()
     private val returns = HashMap<String, DoubleArray>()
     private var lastBlackout: String? = null
     @Volatile private var liveCooldownUntilMs = 0L
@@ -390,10 +389,12 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
-            BitgetStream.ensure(departments.activePairs())
+            BitgetStream.ensure(departments.activePairs() + OrderFlowHub.tracked())
             scanDepartments(cfg, mode, departments)
         } else {
-            BitgetStream.stop()
+            // Agents and Gold still need real prints and depth for the symbols they are analysing.
+            val wanted = OrderFlowHub.tracked()
+            if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
         // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
         // so every agent and bot trades whichever account is selected (Live never waits on promotion).
@@ -637,17 +638,18 @@ object AutoTradeController {
         val liveBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
         val orderFlow = OrderBookStrategy.evaluate(liveBook, picked.price)
         val checkAt = System.currentTimeMillis()
-        val tape = tapes.getOrPut(picked.symbol) { TradeTape() }
-        tape.add(MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt)
-        val tapeReading = tape.reading(checkAt)
+        OrderFlowHub.track(picked.symbol, checkAt)
+        OrderFlowHub.onPolledTrades(picked.symbol, MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt, liveBook)
+        val tapeReading = OrderFlowHub.tapeReading(picked.symbol, checkAt)
         val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null)
         val institutional15m = InstitutionalCandleIntelligence.analyze(candles15m)
         val fvgGap15m = institutional15m.bullishFvg ?: institutional15m.bearishFvg
         val marketContext = AppGraph.hub.marketContext(picked.symbol, picked.broker)
         val isLongBias = structural.bias == "long"
         val isShortBias = structural.bias == "short"
-        val cvdOk = tapeReading?.let { if (isLongBias) it.cvdSlope > 0.05 else if (isShortBias) it.cvdSlope < -0.05 else false } ?: false
-        val tapeOk = tapeReading?.let { if (isLongBias) it.buyShare >= 0.55 else if (isShortBias) it.buyShare <= 0.45 else false } ?: false
+        val biasDir = if (isLongBias) 1 else if (isShortBias) -1 else 0
+        val cvdOk = tapeReading?.cvdConfirms(biasDir) ?: false
+        val tapeOk = tapeReading?.aggressionConfirms(biasDir) ?: false
         val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
         val finalEvidence = structural.copy(
             cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
@@ -1107,14 +1109,14 @@ object AutoTradeController {
         val goldBook = MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
         val bookFlow = OrderBookStrategy.evaluate(goldBook, price)
         val nowMs = System.currentTimeMillis()
-        val tape = synchronized(tapes) { tapes.getOrPut(symbol) { TradeTape() } }
-        tape.add(MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs)
-        val tapeReading = tape.reading(nowMs)
+        OrderFlowHub.track(symbol, nowMs)
+        OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs, goldBook)
+        val tapeReading = OrderFlowHub.tapeReading(symbol, nowMs)
         val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && goldBook != null && price > 0.0)
         val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
         val gap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
-        val cvdConfirmed = tapeReading?.let { if (dir > 0) it.cvdSlope > 0.05 else it.cvdSlope < -0.05 } ?: false
-        val tapeConfirmed = tapeReading?.let { if (dir > 0) it.buyShare >= 0.55 else it.buyShare <= 0.45 } ?: false
+        val cvdConfirmed = tapeReading?.cvdConfirms(dir) ?: false
+        val tapeConfirmed = tapeReading?.aggressionConfirms(dir) ?: false
         val notional = capital * cfg.leverage
         val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
         val goldEvidence = structural.copy(
@@ -1280,11 +1282,14 @@ object AutoTradeController {
             } else if (dept == TradingDept.SCALPING) {
                 val book = BitgetStream.book(symbol) ?: MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
                 val reading = book?.let { depth.getOrPut(symbol) { DepthTracker() }.update(it) }
-                val tape = tapes.getOrPut(symbol) { TradeTape() }
                 val now = System.currentTimeMillis()
-                tape.add(BitgetStream.trades(symbol, now).ifEmpty { MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL) }, now)
-                val flow = tape.reading(now)
-                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused) })
+                OrderFlowHub.track(symbol, now)
+                // The live stream pushes every print into the hub; poll only when it is not delivering.
+                if (BitgetStream.trades(symbol, now).isEmpty()) OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), now, book)
+                val flow = OrderFlowHub.tapeReading(symbol, now)
+                val measured = OrderFlowHub.snapshot(symbol, now)
+                val bars = OrderFlowHub.barFlow(symbol, closed.t, 60_000L)
+                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) })
             } else {
                 Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) })
             }
@@ -1329,7 +1334,7 @@ object AutoTradeController {
         val side = signal.side
         val seenAt = System.currentTimeMillis()
         val crowded = FundingFilter.refusal(side, BitgetStream.ticker(symbol, seenAt)?.fundingRate ?: ticker.fundingRate)
-            ?: MarketPressure.refusal(side, if (dept == TradingDept.SCALPING) tapes[symbol]?.reading(seenAt) else null,
+            ?: MarketPressure.refusal(side, if (dept == TradingDept.SCALPING) OrderFlowHub.tapeReading(symbol, seenAt) else null,
                 BitgetStream.liquidations.totals(symbol, seenAt), BitgetStream.openInterest.change(symbol, seenAt))
         if (crowded != null) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS

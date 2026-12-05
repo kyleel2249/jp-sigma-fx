@@ -6,6 +6,8 @@ import com.scalper.bot.desk.intel.DepthGate
 import com.scalper.bot.desk.intel.DepthReading
 import com.scalper.bot.desk.intel.LiquidityEngine
 import com.scalper.bot.desk.intel.MultiTimeframeEngine
+import com.scalper.bot.desk.intel.BarFlow
+import com.scalper.bot.desk.intel.FlowBasis
 import com.scalper.bot.desk.intel.OrderFlowEngine
 import com.scalper.bot.desk.intel.StructureEngine
 import com.scalper.bot.strategy.Series
@@ -57,8 +59,10 @@ private class Tally(private val paused: Set<String> = emptySet()) {
 private fun f(v: Double) = String.format(Locale.US, "%.2f", v)
 
 /**
- * Scalping department. [s] holds closed 1m candles only. Real tape and live book are used when supplied; without a tape the
- * aggression and CVD figures are candle-derived proxies and are labelled as such. Pure Kotlin.
+ * Scalping department. [s] holds closed 1m candles only. Order flow comes from real trade prints when supplied:
+ * [bars] carries per-candle aggressor volume and measured absorption ([OrderFlowHub]); [measured] carries the rolling CVD,
+ * depth changes (OFI) and any absorption happening now. Only measured evidence (prints / prints + book) can trigger a
+ * trade; candle-derived proxies remain as weak, labelled context and never trigger. Pure Kotlin.
  */
 object ScalpingStrategy {
     const val MIN_BARS = 80
@@ -68,26 +72,50 @@ object ScalpingStrategy {
     const val MAX_SL = 0.80
     const val REWARD = 1.8
 
-    fun evaluate(s: Series, book: DepthReading?, tape: TapeReading?, paused: Set<String> = emptySet()): DeptDecision {
+    fun evaluate(
+        s: Series, book: DepthReading?, tape: TapeReading?, paused: Set<String> = emptySet(),
+        bars: BarFlow? = null, measured: OrderFlowSnapshot? = null
+    ): DeptDecision {
         if (s.size < MIN_BARS) return DeptDecision(null, "needs $MIN_BARS closed 1m candles, have ${s.size}")
         if (book == null || book.spreadBps.isNaN()) return DeptDecision(null, "no usable order book")
         val atr = Ind.atr(s, 14)
         val micro = StructureEngine.compute(s, atr, 2)
         val liq = LiquidityEngine.compute(s, atr, micro.trend, 2)
-        val flow = OrderFlowEngine.compute(s, atr)
+        val flow = OrderFlowEngine.compute(s, atr, bars)
         val last = s.size - 1
         val from = last - RECENT + 1
+        val depthFlow = measured?.depth
+        val liveAbsorb = measured?.absorption?.takeIf { it.lastHitMs >= s.t[last] }
 
         fun tally(dir: Int): Tally {
             val t = Tally(paused)
             val side = if (dir > 0) "sell-side" else "buy-side"
             if ((from..last).any { liq.sweep[it] == dir }) t.add(35, "liquidity_sweep", "$side liquidity swept and rejected", true)
-            if ((from..last).any { flow.absorption[it] == dir }) t.add(20, "absorption", "heavy volume absorbed against the move (candle proxy)", true)
-            if ((from..last).any { flow.divergence[it] == dir }) t.add(15, "cvd_divergence", "CVD diverges from the price extreme (candle proxy)")
+            val absorbBar = (from..last).filter { flow.absorption[it] == dir }.maxByOrNull { flow.absorptionBasis[it] }
+            val aggressor = if (dir > 0) "sellers" else "buyers"
+            when {
+                absorbBar != null && flow.absorptionBasis[absorbBar] == FlowBasis.MEASURED ->
+                    t.add(25, "absorption", "measured absorption: aggressive $aggressor kept hitting a resting level that refilled and held (prints + book)", true)
+                liveAbsorb != null && liveAbsorb.side == dir ->
+                    t.add(25, "absorption", "measured absorption now at ${liveAbsorb.price}: ${f(liveAbsorb.refillRatio)}x the displayed size traded and the level held", true)
+                absorbBar != null && flow.absorptionBasis[absorbBar] == FlowBasis.PRINTS ->
+                    t.add(20, "absorption", "real aggressor volume ($aggressor) absorbed against the candle (trade prints)", true)
+                absorbBar != null ->
+                    t.add(8, "absorption_proxy", "wick-based absorption (candle proxy, not order flow; cannot trigger)")
+            }
+            val divBar = (from..last).filter { flow.divergence[it] == dir }.maxByOrNull { flow.divergenceBasis[it] }
+            if (divBar != null) {
+                if (flow.divergenceBasis[divBar] == FlowBasis.PRINTS) t.add(15, "cvd_divergence", "real CVD (trade prints) diverges from the price extreme")
+                else t.add(5, "cvd_divergence_proxy", "candle-proxy CVD diverges from the price extreme (not order flow)")
+            }
+            if (depthFlow != null && depthFlow.direction == dir) {
+                t.add(10, "depth_ofi", "book flow supports: OFI ${f(depthFlow.ofiNormalized)}, liquidity bias ${f(depthFlow.netLiquidityBias)}")
+            }
             if (tape != null) {
                 val share = if (dir > 0) tape.buyShare else 1.0 - tape.buyShare
-                if (share >= 0.58) t.add(20, "tape_aggression", "aggressive ${if (dir > 0) "buyers" else "sellers"} ${f(share * 100)}% of tape volume (${tape.prints} prints)")
-                if (tape.cvd * dir > 0.0) t.add(5, "tape_cvd", "tape CVD agrees")
+                val basis = if (tape.complete1m) "complete" else "sampled"
+                if (share >= 0.58) t.add(20, "tape_aggression", "aggressive ${if (dir > 0) "buyers" else "sellers"} ${f(share * 100)}% of tape volume (${tape.prints} prints, $basis)")
+                if (tape.cvdConfirms(dir)) t.add(5, "tape_cvd", "rolling CVD agrees (1m ${f(tape.cvd1m)}, 5m ${f(tape.cvd5m)})")
             } else {
                 val aggr = (from..last).sumOf { flow.aggression[it] } / RECENT * dir
                 if (aggr >= 0.25) t.add(10, "aggression_proxy", "candle-derived aggression agrees (no tape)")
@@ -107,6 +135,9 @@ object ScalpingStrategy {
         if (tape != null) {
             val against = if (dir > 0) 1.0 - tape.buyShare else tape.buyShare
             if (against >= 0.65) return DeptDecision(null, "tape aggression opposes the setup (${f(against * 100)}%)")
+        }
+        if (depthFlow != null && depthFlow.ofiNormalized * dir <= -2 * DepthFlowReading.OFI_PRESSURE) {
+            return DeptDecision(null, "order-book flow opposes the setup (OFI ${f(depthFlow.ofiNormalized)})")
         }
         val gate = DepthGate.judge(dir, book, hardGate = true)
         if (!gate.allowed) return DeptDecision(null, gate.reason)

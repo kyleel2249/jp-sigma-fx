@@ -44,7 +44,9 @@ object StreamParsers {
         val size = number(o, "size")
         val at = o.optString("ts").toLongOrNull()
         val side = o.optString("side").lowercase()
-        if (id.isEmpty() || price == null || size == null || at == null || (side != "buy" && side != "sell")) null
+        if (id.isEmpty() || price == null || size == null || at == null) null
+        // A print without a taker side is kept and classified later by the quote / tick rule.
+        else if (side != "buy" && side != "sell") TapePrint(id, at, price, size, false, com.scalper.bot.trading.AggressorSource.UNKNOWN)
         else TapePrint(id, at, price, size, side == "buy")
     }
 
