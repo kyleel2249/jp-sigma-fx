@@ -166,7 +166,7 @@ class AgentsHub(
         allowSimulated: Boolean = false
     ): CycleReport? {
         if (!SessionRuntime.allowedSymbol(leadAgent, symbol, SessionRuntime.current())) {
-            status = "Day Trader universe excludes $symbol; allowed: BTC, SOL, SOPH, XRP, XAUT."
+            status = com.scalper.bot.trading.TradingUniverse.rejection(symbol)
             AgentActivityBus.cycleSkipped(symbol, status)
             return null
         }

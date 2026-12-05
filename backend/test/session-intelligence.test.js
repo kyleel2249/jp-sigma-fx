@@ -80,25 +80,26 @@ test("server session clock uses exchange-local windows and deterministic priorit
 });
 
 
-test("Twelve Data daily series provide fresh prices and aligned XAU correlations",async()=>{
+test("Twelve Data daily series provide fresh prices and aligned XAUT correlations",async()=>{
  const original=globalThis.fetch;
  const dates=Array.from({length:12},(_,i)=>new Date(Date.UTC(2026,10,23+i)).toISOString().slice(0,10));
  globalThis.fetch=async url=>{
    const u=new URL(String(url));
    assert.equal(u.hostname,"api.twelvedata.com"); assert.equal(u.pathname,"/time_series");
    const symbol=u.searchParams.get("symbol");
-   const base=symbol==="XAU/USD"?2000:1.0;
-   const values=dates.slice().reverse().map((date,index)=>({datetime:date,close:String(base+index*(symbol==="XAU/USD"?2:0.01))}));
+   const base=symbol==="XAUT/USD"?2000:1.0;
+   const values=dates.slice().reverse().map((date,index)=>({datetime:date,close:String(base+index*(symbol==="XAUT/USD"?2:0.01))}));
    return new Response(JSON.stringify({meta:{symbol},values}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
    const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"});
-   const gold=result.instruments.find(x=>x.symbol==="XAU/USD");
-   const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
-   const btc=result.instruments.find(x=>x.symbol==="BTC/USD");
-   assert.equal(gold.status,"ok"); assert.equal(eur.status,"ok");
-   assert.equal(eur.correlationGoldObservations,11); assert.ok(eur.correlationToGold>0.99);
-   assert.equal(btc.status,"ok"); assert.equal(btc.correlationToBtc,1);
+   const gold=result.instruments.find(x=>x.symbol==="XAUT/USD");
+   const sol=result.instruments.find(x=>x.symbol==="SOL/USD");
+   const soph=result.instruments.find(x=>x.symbol==="SOPH/USD");
+   assert.equal(gold.status,"ok"); assert.equal(sol.status,"ok");
+   assert.equal(sol.correlationGoldObservations,11); assert.ok(sol.correlationToGold>0.99);
+   assert.equal(soph.status,"ok");
+   assert.deepEqual(result.instruments.map(x=>x.symbol),["XAUT/USD","SOL/USD","SOPH/USD"],"an environment variable cannot add symbols");
    assert.equal(result.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
 });
@@ -114,8 +115,8 @@ test("Twelve Data is the sole shared Oracle and Meridian source and is cached",a
    const u=new URL(String(url));
    assert.equal(u.hostname,"api.twelvedata.com");
    const symbol=u.searchParams.get("symbol");
-   const base=symbol==="XAU/USD"?2000:symbol==="BTC/USD"?90000:1;
-   return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i*(symbol==="XAU/USD"?2:1))}))}),{status:200,headers:{"content-type":"application/json"}});
+   const base=symbol==="XAUT/USD"?2000:1;
+   return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i*(symbol==="XAUT/USD"?2:1))}))}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
    const env={TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"};
@@ -138,16 +139,15 @@ test("Twelve Data absence is explicit and never treated as a clear event calenda
  assert.match(result.note,/not a scheduled economic-event calendar/);
 });
 
-test("Day Trader universe is exactly BTC, SOL, SOPH, XRP and XAUT",()=>{
- assert.deepEqual(DAY_TRADER_SYMBOLS,["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"]);
+test("Day Trader universe is exactly XAUT, SOL and SOPH",()=>{
+ assert.deepEqual([...DAY_TRADER_SYMBOLS],["XAUTUSDT","SOLUSDT","SOPHUSDT"]);
  for(const symbol of DAY_TRADER_SYMBOLS) assert.equal(isDayTraderSymbol(symbol),true);
- for(const symbol of ["ETHUSDT","DOGEUSDT","ADAUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
+ for(const symbol of ["BTCUSDT","XRPUSDT","ETHUSDT","DOGEUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
 });
 
-test("scheduled Day Trader signals reject symbols outside the approved universe",()=>{
+test("scheduled signals from every bot reject symbols outside the trading universe",()=>{
  const now=Date.now();
- const base={symbol:"BTCUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
+ const base={symbol:"SOLUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
  assert.ok(validateSignal(base,now));
- assert.equal(validateSignal({...base,symbol:"ETHUSDT"},now),null);
- assert.ok(validateSignal({...base,symbol:"ETHUSDT",botId:"bot_vega"},now));
+ for(const botId of ["day_atlas","bot_vega"]) assert.equal(validateSignal({...base,symbol:"BTCUSDT",botId},now),null);
 });

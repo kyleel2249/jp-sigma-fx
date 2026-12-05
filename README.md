@@ -28,20 +28,20 @@ The MT5-related feature branches are divergent and are not integrated into the c
 
 | Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
-| Scalping | BTC, SOL, XRP | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
-| Day trading | BTC, ETH, SOL, XRP, BNB, LINK, SUI, XAUT, SOPH plus Solana ecosystem contracts | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
+| Scalping | SOL | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
+| Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
 
-The Solana ecosystem watchlist includes SOL, JUP, RAY, JTO, PYTH, WIF, BONK, ORCA, HNT, DRIFT, KMNO and TNSR USDT perpetual symbols. The scanner only produces executable candidates when the instrument exists in the synced Bitget USDT-perpetual catalogue and has fresh market data. Each added Solana ecosystem contract must pass the Live promotion gate before real orders are allowed.
+**Trading universe:** bots, agents, manual orders and the server accept new entries only for XAUT, SOL and SOPH (`TradingUniverse.kt` and `backend/functions/_lib/trading-universe.js`; keep the two in step). Positions already open on other symbols are still managed and can be closed. The earlier department and Solana ecosystem watchlists remain in the code, filtered by this universe.
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Automated entries are restricted to London and New York. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
-- **Live:** department strategies remain subject to their existing promotion and strategy-governance gates. New Solana ecosystem pairs require promotion evidence even when the general Day squad promotion option is off. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
+- **Live:** department strategies remain subject to their existing promotion and strategy-governance gates. Solana ecosystem contracts (SOL) require promotion evidence even when the general Day squad promotion option is off. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
 - Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
 
-## Gold agents
+## Gold agent
 
-Five break-and-retest agents (XAUUSD, XAUTUSDT, XAUAUD, XAUEUR, XAUJPY) trade in Demo and Live from the Auto loop. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
+The XAUTUSDT break-and-retest agent trades in Demo and Live from the Auto loop. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
 
 ## Trading intelligence
 

@@ -298,7 +298,6 @@ jobs:
       GOLD_AUTO_LEVERAGE: ${{ vars.GOLD_AUTO_LEVERAGE || '1' }}
       GOLD_AUTO_MAX_RISK_USD: ${{ vars.GOLD_AUTO_MAX_RISK_USD || '1' }}
       GOLD_MAX_ENTRY_DRIFT_ATR: ${{ vars.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25' }}
-      CORRELATED_SYMBOLS: ${{ vars.CORRELATED_SYMBOLS || 'XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD' }}
       EVENT_BLOCK_MINUTES: ${{ vars.EVENT_BLOCK_MINUTES || '30' }}
       CBOE_VIX_URL: ${{ vars.CBOE_VIX_URL }}
     steps:
@@ -353,8 +352,7 @@ jobs:
             GOLD_AUTO_CAPITAL_USD: process.env.GOLD_AUTO_CAPITAL_USD || '10',
             GOLD_AUTO_LEVERAGE: process.env.GOLD_AUTO_LEVERAGE || '1',
             GOLD_AUTO_MAX_RISK_USD: process.env.GOLD_AUTO_MAX_RISK_USD || '1',
-            GOLD_MAX_ENTRY_DRIFT_ATR: process.env.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25',
-            CORRELATED_SYMBOLS: process.env.CORRELATED_SYMBOLS || 'XAU/USD,EUR/USD,USD/JPY,GBP/USD,AUD/USD,XAG/USD'
+            GOLD_MAX_ENTRY_DRIFT_ATR: process.env.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25'
           };
           for (const [key, value] of Object.entries(values)) {
             const line = new RegExp('^' + key + '\\s*=.*$', 'm');

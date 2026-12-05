@@ -23,12 +23,12 @@ enum class TradingDept(
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        listOf("BTCUSDT", "SOLUSDT", "XRPUSDT")
+        listOf("BTCUSDT", "SOLUSDT", "XRPUSDT").filter(TradingUniverse::allows)
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
         "Higher-timeframe liquidity, session ranges, BOS/CHoCH, FVG, volume profile, VWAP",
-        listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs
+        (listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs).filter(TradingUniverse::allows)
     );
 
     companion object {

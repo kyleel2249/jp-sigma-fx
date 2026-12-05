@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainAppScaffold() {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var activeBotSymbol by remember { mutableStateOf("BTCUSDT") }
+    var activeBotSymbol by remember { mutableStateOf("SOLUSDT") }
     var activeBotBroker by remember { mutableStateOf(ExchangePolicy.LABEL) }
     // Live Floor is pinned above the Trade and Agents tabs. Collapsed on Trade so the order form keeps its room.
     var floorExpandedHome by remember { mutableStateOf(false) }

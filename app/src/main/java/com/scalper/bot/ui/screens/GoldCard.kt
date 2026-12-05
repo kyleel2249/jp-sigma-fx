@@ -44,7 +44,7 @@ private fun SwitchRow(title: String, detail: String, on: Boolean, onClick: () ->
     }
 }
 
-/** Switches and live status for the five Gold break-and-retest agents. */
+/** Switches and live status for the Gold break-and-retest agents inside the trading universe. */
 @Composable
 fun GoldCard() {
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -54,13 +54,15 @@ fun GoldCard() {
                 GoldStore.setEnabledAll(!GoldStore.enabled)
             }
             if (!GoldStore.enabled) return@Column
-            GoldAgent.values().forEach { a ->
+            GoldAgent.values().filter { com.scalper.bot.trading.TradingUniverse.allows(it.contract) }.forEach { a ->
                 val target = if (a.isCross) "synthetic cross; proxy order on ${a.contract}" else "orders ${a.contract}"
                 SwitchRow("${a.symbol} • $target", GoldStore.status[a] ?: "Waiting for Auto to run.", GoldStore.agentOn(a)) { GoldStore.toggle(a) }
             }
-            SwitchRow("Cross-agent proxy orders",
-                "XAUAUD, XAUEUR and XAUJPY signals order XAUUSDT (gold in USD), which does not carry the currency leg. Off: signals only.",
-                GoldStore.crossProxyOrders) { GoldStore.setCrossProxy(!GoldStore.crossProxyOrders) }
+            if (GoldAgent.values().any { it.isCross && com.scalper.bot.trading.TradingUniverse.allows(it.contract) }) {
+                SwitchRow("Cross-agent proxy orders",
+                    "XAUAUD, XAUEUR and XAUJPY signals order XAUUSDT (gold in USD), which does not carry the currency leg. Off: signals only.",
+                    GoldStore.crossProxyOrders) { GoldStore.setCrossProxy(!GoldStore.crossProxyOrders) }
+            }
         }
     }
 }

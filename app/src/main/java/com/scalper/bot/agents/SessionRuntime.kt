@@ -1,5 +1,6 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import java.time.LocalTime
 import java.time.ZoneId
@@ -32,15 +33,9 @@ object SessionRuntime {
         TradingSession.ASIA to listOf("bot_shade","bot_wraith","bot_nyx","day_sage")
     )
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
-    private val dayTraderSymbols = setOf("BTCUSDT", "SOLUSDT", "SOPHUSDT", "XRPUSDT", "XAUTUSDT")
-    private fun isDayTrader(agentId: String, session: TradingSession?): Boolean {
-        val id = agentId.trim().lowercase().replace("-", "_").replace(" ", "_")
-        if (id.startsWith("day_") || id == "sage") return true
-        // Bare Atlas/Vega resolve to the Day squad in London; explicitly named bot_/agent_ IDs do not.
-        return session == TradingSession.LONDON && !id.startsWith("bot_") && !id.startsWith("agent_") && ("atlas" in id || "vega" in id)
-    }
+    /** Every bot and agent, in every session, is limited to the [TradingUniverse]. */
     fun allowedSymbol(agentId: String, symbol: String, session: TradingSession? = current()): Boolean =
-        !isDayTrader(agentId, session) || symbol.trim().uppercase() in dayTraderSymbols
+        TradingUniverse.allows(symbol)
     fun current(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("UTC"))): TradingSession? {
         fun active(zone:String,start:LocalTime,end:LocalTime):Boolean {
             val t=now.withZoneSameInstant(ZoneId.of(zone)).toLocalTime()

@@ -405,7 +405,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                         modifier = Modifier.clickable(enabled = !running) {
                             scope.launch {
                                 try {
-                                    hub.runCycle("BTCUSDT", "Bitget", 10.0, 10, "Cipher", allowSimulated = true)
+                                    hub.runCycle("SOLUSDT", "Bitget", 10.0, 10, "Cipher", allowSimulated = true)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

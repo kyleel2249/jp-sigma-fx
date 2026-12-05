@@ -382,15 +382,16 @@ object AutoTradeController {
     private fun universeLine(): String {
         val d = DepartmentStore.config
         return if (d.universe == PairUniverse.DEPARTMENTS) "Trading the department pairs: ${d.activePairs().joinToString { it.removeSuffix("USDT") }}."
-        else "Scanning the full Bitget perpetual universe."
+        else "Scanning the Bitget perpetual universe; entries limited to ${TradingUniverse.LABEL}."
     }
 
     /** Restricts scanner candidates to the department pairs unless the full-universe scanner is selected. */
     private fun inUniverse(candidates: List<TradableCandidate>): List<TradableCandidate> {
         val d = DepartmentStore.config
-        if (d.universe == PairUniverse.FULL_SCANNER) return candidates
+        val tradable = candidates.filter { TradingUniverse.allows(it.symbol) }
+        if (d.universe == PairUniverse.FULL_SCANNER) return tradable
         val pairs = d.activePairs()
-        return candidates.filter { it.symbol in pairs }
+        return tradable.filter { it.symbol in pairs }
     }
 
     private fun entriesAllowed(): Boolean = TradingModeStore.current() == TradingModeStore.DEMO || SessionSchedule.status(System.currentTimeMillis()).canTrade
@@ -955,7 +956,7 @@ object AutoTradeController {
         goldScanAt = now
         val cache = HashMap<String, Series?>()
         for (agent in GoldAgent.values()) {
-            if (!GoldStore.agentOn(agent)) continue
+            if (!GoldStore.agentOn(agent) || !TradingUniverse.allows(agent.contract)) continue
             val read = try {
                 readGold(agent, cache)
             } catch (e: CancellationException) {

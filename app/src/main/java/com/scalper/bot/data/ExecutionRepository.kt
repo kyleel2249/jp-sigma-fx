@@ -6,6 +6,7 @@ import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.TradingSettings
+import com.scalper.bot.trading.TradingUniverse
 import org.json.JSONObject
 import java.util.UUID
 
@@ -27,6 +28,7 @@ object ExecutionRepository {
         strategyId: String? = null
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
+        if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) {
             if (!BackendConfig.isConfigured) return OrderResult(false, "demo", "Demo backend is not configured; no simulated order was created.", null)
             val token = AuthRepository.idToken()

@@ -68,9 +68,9 @@ import java.util.Date
 import java.util.Locale
 
 private val pairs = listOf(
-    Triple("BTCUSDT", "Bitget", "Cipher"),
-    Triple("ETHUSDT", "Bitget", "Cipher"),
-    Triple("SOLUSDT", "Bitget", "Cipher")
+    Triple("XAUTUSDT", "Bitget", "Cipher"),
+    Triple("SOLUSDT", "Bitget", "Cipher"),
+    Triple("SOPHUSDT", "Bitget", "Cipher")
 )
 
 private fun fmtTime(ms: Long): String = SimpleDateFormat("MM-dd HH:mm", Locale.US).format(Date(ms))

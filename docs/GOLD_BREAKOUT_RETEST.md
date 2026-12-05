@@ -1,5 +1,7 @@
 # Gold break-and-retest agents
 
+> **Current universe:** only `gold-xautusdt` (XAUTUSDT) runs. The XAUUSD and cross agents below are kept in the app code but are inactive because their contract is outside the XAUT/SOL/SOPH universe.
+
 ## Rules (15m, closed candles only)
 1. Strong move: at least 2.0 ATR over the 12 bars before the zone.
 2. Zone: the next 12-bar consolidation, no taller than 3.0 ATR.

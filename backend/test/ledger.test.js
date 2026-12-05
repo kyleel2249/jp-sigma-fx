@@ -78,7 +78,7 @@ test('listOrders is per-user, newest first, and paginates', async () => {
 
 test('middleware adds CORS/security headers, passes unauthenticated orders through untouched and never records them', async () => {
   const env = { LEDGER_DB: fakeD1(), ALLOWED_ORIGINS: 'https://app.example', FIREBASE_PROJECT_ID: 'p' };
-  const request = new Request('https://x/api/orders', { method: 'POST', headers: { origin: 'https://app.example' }, body: JSON.stringify({ ...order, side: 'LONG' }) });
+  const request = new Request('https://x/api/orders', { method: 'POST', headers: { origin: 'https://app.example' }, body: JSON.stringify({ ...order, symbol: 'SOLUSDT', side: 'LONG' }) });
   const res = await middleware({ request, env, next: async () => new Response('{"ok":false,"error":"missing_bearer_token"}', { status: 401 }) });
   assert.equal(res.status, 401);
   assert.equal(res.headers.get('access-control-allow-origin'), 'https://app.example');
@@ -112,17 +112,16 @@ test('middleware records intent and outcome for an authenticated order (real RS2
   globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
   resetJwksCache();
   try {
-    // validateOrder uses the real clock, so on weekends the risk guard rejects the order and nothing is recorded.
-    const d = new Date().getUTCDay();
     const env = { LEDGER_DB: fakeD1(), FIREBASE_PROJECT_ID: 'proj' };
-    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'BTCUSDT', exchange: 'bybit', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'demo' };
+    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', exchange: 'bybit', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'demo' };
     const request = new Request('https://x/api/orders', { method: 'POST', headers: { authorization: `Bearer ${head}.${claims}.${sig}` }, body: JSON.stringify(body) });
     const pending = [];
     const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"demo","exchangeOrderId":null}', { status: 200 }) });
     await Promise.all(pending);
     assert.equal(res.status, 200);
     const row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
-    if (d === 0 || d === 6) assert.equal(row, undefined, 'weekend guard rejects the order, so no intent is recorded');
+    // USDT perpetuals trade 24/7, so the intent is recorded on weekends too.
+    assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'demo', 'simulated', 'demo', 200]);
     else assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'demo', 'simulated', 'demo', 200]);
   } finally {
     globalThis.fetch = realFetch;

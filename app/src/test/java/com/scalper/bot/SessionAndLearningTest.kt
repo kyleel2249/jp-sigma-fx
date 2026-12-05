@@ -100,14 +100,11 @@ class SessionAndLearningTest {
         assertEquals(1, LossQueue.size())
     }
 
-    @Test fun dayTradersCanOnlyScanTheApprovedFiveSymbols() {
-        val allowed = listOf("BTCUSDT", "SOLUSDT", "SOPHUSDT", "XRPUSDT", "XAUTUSDT")
-        allowed.forEach { assertTrue(SessionRuntime.allowedSymbol("day_atlas", it)) }
-        listOf("ETHUSDT", "DOGEUSDT", "ADAUSDT").forEach {
-            assertFalse(SessionRuntime.allowedSymbol("day_vega", it))
+    @Test fun everyAgentIsLimitedToTheTradingUniverse() {
+        val ny = com.scalper.bot.agents.TradingSession.NEW_YORK
+        for (agent in listOf("day_atlas", "bot_vega", "Vega")) {
+            listOf("XAUTUSDT", "SOLUSDT", "SOPHUSDT").forEach { assertTrue(SessionRuntime.allowedSymbol(agent, it, ny)) }
+            listOf("BTCUSDT", "XRPUSDT", "ETHUSDT", "XAUUSDT").forEach { assertFalse(SessionRuntime.allowedSymbol(agent, it, ny)) }
         }
-        assertTrue(SessionRuntime.allowedSymbol("bot_vega", "ETHUSDT", com.scalper.bot.agents.TradingSession.NEW_YORK))
-        assertFalse(SessionRuntime.allowedSymbol("Vega", "ETHUSDT", com.scalper.bot.agents.TradingSession.LONDON))
-        assertTrue(SessionRuntime.allowedSymbol("Vega", "ETHUSDT", com.scalper.bot.agents.TradingSession.NEW_YORK))
     }
 }

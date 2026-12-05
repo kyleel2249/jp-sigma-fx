@@ -41,20 +41,19 @@ class DepartmentsTest {
 
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
-        assertEquals(listOf("BTC", "SOL", "XRP"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
-        assertEquals(listOf("BTC", "ETH", "SOL", "XRP", "BNB", "LINK", "SUI", "XAUT", "SOPH"), TradingDept.DAY.pairs.take(9).map { it.removeSuffix("USDT") })
-        assertTrue(SolanaEcosystemUniverse.pairs.all { it in TradingDept.DAY.pairs })
+        assertEquals(listOf("SOL"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
+        assertEquals(listOf("SOL", "XAUT", "SOPH"), TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
+        assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertTrue(listOf("JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT", "BONKUSDT", "ORCAUSDT").all(SolanaEcosystemUniverse::contains))
-        assertTrue(TradingDept.allPairs.size > 9)
-        assertFalse("ETHUSDT" in TradingDept.SCALPING.pairs || "DOGEUSDT" in TradingDept.SCALPING.pairs)
+        assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSDT", "").any(TradingUniverse::allows))
     }
 
     @Test
     fun configRoundTripsAndBadTextFallsBack() {
         val c = DepartmentConfig(PairUniverse.FULL_SCANNER, false, true, 2, 4, 7, true)
-        assertEquals(c, DepartmentConfig.decode(c.encode()))
+        assertEquals(c.sanitized(), DepartmentConfig.decode(c.encode()))
         assertEquals(DepartmentConfig(), DepartmentConfig.decode("nonsense"))
-        assertEquals(3, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
+        assertEquals(TradingDept.SCALPING.pairs.size, DepartmentConfig(maxScalping = 99).sanitized().maxScalping)
     }
 
     @Test
