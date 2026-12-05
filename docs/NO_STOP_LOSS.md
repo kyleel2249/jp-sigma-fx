@@ -5,7 +5,9 @@ Stop-losses are switched off everywhere orders are placed or managed. Take-profi
 ## What is off
 - Backend `/api/orders` (live): `presetStopLossPrice` is no longer sent with the entry (market or post-only).
 - Backend Demo exchange: no stop is stored (`stop_loss = 0`) or simulated; positions close on take-profit only.
-- `/api/positions/trailing-stop` and `/tpsl`: refuse with `409 stop_losses_disabled`.
+- `/api/positions/trailing-stop` and `/tpsl`: place nothing and answer `200 {ok:true, placed:false}`. Older app builds repair a
+  missing stop through this route and market-close the position after three refusals, so a refusal would close positions
+  until the app is updated. Their log will say a stop was placed; none was.
 - Server guardian (`dept-run`): places nothing.
 - `/api/health`: reports `stopLossEnabled:false`, `trailingProtection:"take_profit_only"`, `tpslGuardianEnabled:false`. CI's deploy verification expects exactly this.
 - Android: device execution omits the stop; the live position manager no longer places, repairs or trails stops and no

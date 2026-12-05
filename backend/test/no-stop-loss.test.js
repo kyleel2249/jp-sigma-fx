@@ -54,11 +54,14 @@ test('the server guardian places nothing while stops are off', async () => {
   assert.equal(called, 0);
 });
 
-test('the trailing-stop route refuses with stop_losses_disabled', async () => {
+test('the trailing-stop route places nothing and succeeds, so older apps do not close positions', async () => {
   const request = new Request('https://x.test/api/positions/trailing-stop', { method: 'POST', body: '{}' });
   const res = await trailing({ request, env: { ...keys } });
-  assert.equal(res.status, 409);
-  assert.equal((await res.json()).error, 'stop_losses_disabled');
+  assert.equal(res.status, 200);
+  const j = await res.json();
+  assert.equal(j.ok, true);
+  assert.equal(j.placed, false);
+  assert.equal(j.reason, 'stop_losses_disabled');
 });
 
 function demoDb(rows = []) {
