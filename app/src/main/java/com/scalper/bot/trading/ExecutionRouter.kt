@@ -585,7 +585,12 @@ object ExecutionRouter {
         OrderLedger.update(e.clientOrderId) {
             it.copy(entryPrice = p.entryPrice.takeIf { px -> px > 0.0 } ?: it.entryPrice, initialSize = it.initialSize ?: p.size.takeIf { s -> s > 0.0 })
         }
-        if (p.stopLoss != null) {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) {
+            // Take-profit only by design: nothing to place or repair, and no position is closed for lacking a stop.
+            if (!e.protectionVerified || e.stopFailures > 0) {
+                OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Take-profit only: no stop-loss by design") }
+            }
+        } else if (p.stopLoss != null) {
             if (!e.protectionVerified || e.stopFailures > 0) {
                 OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Protected: exchange holds a stop-loss at ${p.stopLoss}") }
             }
@@ -600,6 +605,7 @@ object ExecutionRouter {
 
     /** Places the missing structural stop. If the exchange refuses it repeatedly, the unprotected position is closed. */
     private suspend fun ensureStop(entry: LedgerEntry, position: ExchangePosition, isDirect: Boolean, creds: VenueCredentials?, token: String?) {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return
         val entryPx = position.entryPrice.takeIf { it > 0.0 } ?: entry.entryPrice ?: return
         val raw = EntryStopPolicy.referenceStop(entry.side, entryPx, entry.slPercent) ?: return
@@ -618,7 +624,8 @@ object ExecutionRouter {
     /** Invalidation (closed 15m candle back through the setup level) and maximum holding time (only when in profit). */
     private suspend fun exitIfDue(entry: LedgerEntry, position: ExchangePosition, now: Long, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
         if (entry.partialState == "pending" || entry.partialState == "closing") return false
-        val level = entry.invalidationPrice
+        // A close through the setup level is a discretionary stop-loss, so it is off together with the exchange stop.
+        val level = if (EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) entry.invalidationPrice else null
         if (level != null) {
             val bar = MarketRepository.klines(entry.symbol, entry.exchange, "15m", 4)
                 .lastOrNull { it.t + 15 * 60_000L <= now && it.t >= entry.createdAt }
@@ -691,6 +698,7 @@ object ExecutionRouter {
         creds: VenueCredentials?,
         token: String?
     ) {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return
         val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return
         val bars = MarketRepository.klines(entry.symbol, entry.exchange, "5m", 32)
             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
@@ -756,6 +764,7 @@ object ExecutionRouter {
         entry: LedgerEntry, position: ExchangePosition, stopPrice: Double, isDirect: Boolean, creds: VenueCredentials?, token: String?,
         protective: Boolean = false
     ): Boolean {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return false
         if (isDirect) return creds != null && direct.amendStopLoss(entry.exchange, creds, position, stopPrice)
         if (token == null) return false
         return try {
@@ -782,6 +791,10 @@ object ExecutionRouter {
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return false
         val levels = TradingSettings.takeProfitLevels
         if (entry.partialState == "stop") {
+            if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) {
+                setPartial(entry, "done", "TP${entry.tpLevel}: take-profit level booked; no stop is placed (stop-losses are off).")
+                return true
+            }
             val raw = TakeProfitLadder.lockStop(entry.side, position.entryPrice, entry.tpPercent, levels.coerceAtLeast(2), entry.tpLevel)
             val stop = OrderMath.roundToTick(raw, instrument.tickSize)
             val held = position.stopLoss

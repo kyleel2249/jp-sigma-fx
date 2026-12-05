@@ -24,6 +24,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.AppUpdateManager
 import com.scalper.bot.trading.DirectExchange
+import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.trading.ExchangePosition
 import com.scalper.bot.trading.FuturesBalance
 import kotlinx.coroutines.Dispatchers
@@ -337,7 +338,7 @@ fun AssetsScreen(
                     ) {
                         Column {
                             Text(position.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("${position.side} • ${if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
+                            Text("${position.side} • ${if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) "take-profit only" else if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY || position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)

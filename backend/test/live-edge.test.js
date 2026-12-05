@@ -61,7 +61,7 @@ test('TPSL guardian arms after profit, trails the favorable price and never loos
   assert.ok(shortHigherProfit < shortFirst && shortHigherProfit > 98);
 });
 
-test('server guardian submits only a profit-locking TPSL in live mode', async () => {
+test('server guardian submits only a profit-locking TPSL in live mode (stops switched on)', async () => {
   const calls = [];
   const fake = async (url, init = {}) => {
     calls.push({ url, init });
@@ -73,7 +73,7 @@ test('server guardian submits only a profit-locking TPSL in live mode', async ()
     return reply({ code: '00000', data: { orderId: 'tpsl-1' } });
   };
   const liveEnv = {
-    ...env, DEPT_GUARD_ENABLED: 'true', DEPT_GUARD_ARM_PCT: '0.4',
+    ...env, STOP_LOSS_ENABLED: 'true', DEPT_GUARD_ENABLED: 'true', DEPT_GUARD_ARM_PCT: '0.4',
     DEPT_GUARD_TRAIL_PCT: '0.25', TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true',
   };
   const result = await runGuard(liveEnv, fake);
@@ -102,7 +102,7 @@ test('runner endpoint rejects strangers and stale signals', async () => {
   assert.equal(validateSignal({ symbol: 'SOLUSDT', side: 'LONG', botId: 'day_atlas', barT: 1, score: 70, tpPercent: 1, slPercent: 0.5 }), null);
 });
 
-test('a maker-first live entry still carries the structural stop', async () => {
+test('a maker-first live entry still carries the structural stop (stops switched on)', async () => {
   const q = queue(
     () => reply({ code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', pricePlace: '1', minTradeNum: '0.001', minTradeUSDT: '5' }] }),
     () => reply({ code: '00000' }),
@@ -111,7 +111,7 @@ test('a maker-first live entry still carries the structural stop', async () => {
     () => reply({ code: '00000', data: { orderId: 'm1', state: 'filled' } }),
   );
   const order = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', side: 'LONG', leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
-  const r = await placeBitgetLiveOrder(order, { ...env, MAKER_FIRST_MS: '1000' }, q.impl, 100);
+  const r = await placeBitgetLiveOrder(order, { ...env, STOP_LOSS_ENABLED: 'true', MAKER_FIRST_MS: '1000' }, q.impl, 100);
   assert.equal(r.maker, true);
   assert.equal(r.protectionAccepted, true);
   const sent = JSON.parse(q.calls[3].body);

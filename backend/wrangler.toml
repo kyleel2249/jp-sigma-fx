@@ -32,6 +32,8 @@ ALLOWED_ORIGINS = ""
 # Post-only entry wait before a market fallback, in milliseconds. "0" disables.
 MAKER_FIRST_MS = "4000"
 # Server position guardian: only adds or tightens a profit-locking stop.
+# Master stop-loss switch. "false": no stop-loss is attached, trailed, guarded or simulated; take-profit only.
+STOP_LOSS_ENABLED = "false"
 DEPT_GUARD_ENABLED = "true"
 DEPT_GUARD_ARM_PCT = "0.4"
 DEPT_GUARD_TRAIL_PCT = "0.25"

@@ -1,3 +1,4 @@
+import { stopLossEnabled } from '../../_lib/stop-policy.js';
 import { bitgetHeaders } from '../../_lib/sign.js';
 import { normalizeBitgetPositions } from '../../_lib/positions.js';
 import { resolveBitgetBaseUrl } from '../orders.js';
@@ -57,7 +58,7 @@ export function guardStop(position, armPct, trailPct = 0.25) {
 
 /** Server-side position guardian: only ever adds or tightens a profit-locking stop. Never opens or closes a position. */
 export async function runGuard(env, fetchImpl = fetch) {
-  if (env.DEPT_GUARD_ENABLED !== 'true' || env.TRADING_MODE !== 'live' || env.LIVE_TRADING_ENABLED !== 'true') {
+  if (!stopLossEnabled(env) || env.DEPT_GUARD_ENABLED !== 'true' || env.TRADING_MODE !== 'live' || env.LIVE_TRADING_ENABLED !== 'true') {
     return { enabled: false, moved: [] };
   }
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return { enabled: true, error: 'bitget_credentials_not_configured', moved: [] };

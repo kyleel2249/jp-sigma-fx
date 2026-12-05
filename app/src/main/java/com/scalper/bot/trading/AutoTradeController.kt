@@ -1771,7 +1771,7 @@ object AutoTradeController {
 
         // Preserve the original risk so R does not shrink as the stop tightens.
         var trailing = m.trailing
-        val nextTrail = IntelligentTrailingStop.update(
+        val nextTrail = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) null else IntelligentTrailingStop.update(
             TrailingStopInput(pos.side, pos.entryPrice, live, pos.stopLossPrice, averageTrueRange(quote.bars), quote.bars),
             trailing
         )
@@ -1785,13 +1785,13 @@ object AutoTradeController {
         // One stop: the entry stop-loss trails (tightens only) and becomes a profit lock as price moves in favour.
         val currentStop = trailing?.stopPrice?.takeIf { t -> if (pos.side == "SHORT") t <= pos.stopLossPrice else t >= pos.stopLossPrice } ?: pos.stopLossPrice
         val hitTp = deltaPct >= m.tpPercent
-        val hitSl = currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
+        val hitSl = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
         val hitTrailingSl = hitSl && EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
         val hitTightenedSl = hitSl && !hitTrailingSl && (trailing?.stage ?: "INITIAL") != "INITIAL"
         val liquidated = !hitSl && PureStrategy.isLiquidated(deltaPct, m.leverage)
         // Only candles that opened after the entry can invalidate it.
-        val invalid = quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
-            ?.let { TakeProfitLadder.invalidated(pos.side, it.close, m.invalidationPrice) } ?: false
+        val invalid = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && (quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
+            ?.let { TakeProfitLadder.invalidated(pos.side, it.close, m.invalidationPrice) } ?: false)
         val maxHold = m.dept?.maxHoldMs ?: TakeProfitLadder.maxHoldMs(m.strategyId)
         val expired = maxHold != null && TakeProfitLadder.timeExitDue(m.openedAtMs, System.currentTimeMillis(), maxHold, deltaPct)
 
