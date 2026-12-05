@@ -1,6 +1,7 @@
 package com.scalper.bot
 
 import android.content.Context
+import com.scalper.bot.accounting.LiveAccounting
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.AgentStore
 import com.scalper.bot.agents.JournalArchive
@@ -106,6 +107,8 @@ object AppGraph {
         LiveCloseRecorder.start(context)
         // The council must be ready before the report centre, which convenes it after each session.
         com.scalper.bot.council.CouncilStore.init(context)
+        // Live ledger: imports Bitget fills and bills by exchange id, derives realised profit and equity, reconciles with Bitget.
+        LiveAccounting.start(context)
         SessionReportCenter.start(context)
         // Trading desk: regime detection, forward paper trading of the day-trading and scalping agents, research and lifecycle.
         DeskRuntime.start(context)

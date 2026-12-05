@@ -65,6 +65,22 @@ class AgentsHub(
 
     fun fullJournal(): List<TradeReport> = journal?.all() ?: tradeReports.toList()
 
+    /**
+     * Puts an exact net P&L on a stored report (Bitget's fills, after fees and funding). The report keeps its id, so it is
+     * still one report and one count in every total. Returns true when something changed. Call on the main thread.
+     */
+    fun amendReportPnl(id: String, pnlUsd: Double, note: String): Boolean {
+        if (!pnlUsd.isFinite()) return false
+        val current = tradeReports.firstOrNull { it.id == id } ?: journal?.all()?.firstOrNull { it.id == id } ?: return false
+        if (kotlin.math.abs(current.pnlUsd - pnlUsd) < 1e-9) return false
+        val updated = current.copy(pnlUsd = pnlUsd, notes = current.notes + note)
+        val index = tradeReports.indexOfFirst { it.id == id }
+        if (index >= 0) tradeReports[index] = updated
+        try { journal?.amend(updated) } catch (e: Exception) { status = "Could not save trade journal: ${e.message}" }
+        persist()
+        return true
+    }
+
     fun attachStore(s: AgentStore) {
         store = s
         val saved = s.load(book, ledger)

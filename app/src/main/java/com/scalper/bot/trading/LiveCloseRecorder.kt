@@ -101,7 +101,8 @@ object ClosedPositions {
  * Feeds Live results back into the agents. The execution router closes a ledger entry when the exchange no longer
  * reports the position, but it does not know the realised PnL. This reads it from Bitget's closed-position history
  * (never estimated), then writes the trade report and journal event, credits the strategy, and, for a loss, queues it
- * for the Critic so the strategy's rules are rewritten.
+ * for the Critic so the strategy's rules are rewritten. Trades opened or closed outside the app are imported from Bitget's
+ * fill history by [com.scalper.bot.accounting.LiveAccounting], which also puts the exact net P&L on every report.
  */
 object LiveCloseRecorder {
     private const val INTERVAL_MS = 30_000L
@@ -124,7 +125,7 @@ object LiveCloseRecorder {
         try { if (f.isFile) synchronized(done) { done.addAll(f.readLines()) } } catch (_: Exception) { /* start with none processed */ }
         scope.launch {
             while (isActive) {
-                try { processOnce(); importExternal(context.applicationContext) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("LiveCloseRecorder", "pass failed", e) }
+                try { processOnce() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("LiveCloseRecorder", "pass failed", e) }
                 delay(INTERVAL_MS)
             }
         }
@@ -163,53 +164,14 @@ object LiveCloseRecorder {
         }
     }
 
-    private const val IMPORT_EVERY_MS = 5 * 60_000L
-    private const val SETTLE_MS = 5 * 60_000L
-    private var lastImportMs = 0L
-
     /**
-     * Brings in Live positions the app did not place or no longer tracks (opened or closed on Bitget directly), so the
-     * journal and the Critic see every Live trade. Starts from 24 hours before the first run.
+     * True while the app's own Live order for this symbol and side has not been recorded yet: still open, or closed on the
+     * exchange and waiting for this recorder. That report carries the strategy, so the Live ledger leaves it to this class
+     * and only amends its P&L afterwards. Orders created long after the trade closed are ignored.
      */
-    private suspend fun importExternal(context: Context) {
-        val now = System.currentTimeMillis()
-        if (now - lastImportMs < IMPORT_EVERY_MS) return
-        lastImportMs = now
-        val prefs = context.getSharedPreferences("jp_sigma_live_import", Context.MODE_PRIVATE)
-        val since = prefs.getLong("since", 0L).takeIf { it > 0L } ?: (now - GIVE_UP_MS).also { prefs.edit().putLong("since", it).apply() }
-        val list = fetchAll(maxOf(since, now - 7 * GIVE_UP_MS)) ?: return
-        val known = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }.filter { it.executionMode == "LIVE" }
-        for (p in list.sortedBy { it.closedAt }) {
-            val id = "ext:${p.symbol}:${p.side}:${p.openedAt}:${p.closedAt}"
-            if (p.closedAt < since || now - p.closedAt < SETTLE_MS || isDone(id)) continue
-            if (!ClosedPositions.usable(p)) continue
-            if (known.any { ClosedPositions.sameTrade(p, it.symbol, it.side, it.entryPrice, it.exitPrice) }) { markDone(id); continue }
-            // An order this app placed is recorded by the ledger path, with its strategy.
-            if (OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.symbol == p.symbol && it.side == p.side && (it.active || (it.state == OrderState.CLOSED && !isDone(it.clientOrderId))) }) continue
-            val pct = ClosedPositions.movePct(p.side, p.openAvg, p.closeAvg)
-            withContext(Dispatchers.Main.immediate) {
-                AppGraph.hub.onTradeClosed(p.symbol, ExchangePolicy.LABEL, p.side, p.openAvg, p.closeAvg, pct, p.realized,
-                    "EXCHANGE CLOSE (imported from Bitget history)", null, null, "LIVE", p.closedAt, p.openedAt)
-                if (p.realized < 0.0) LossQueue.add(PendingLoss(p.symbol, ExchangePolicy.LABEL, null))
-            }
-            TradeHistory.event(JournalEvent(p.closedAt, EventType.REPORT, p.symbol,
-                "LIVE ${p.side} imported from Bitget history: net ${String.format(Locale.US, "%.4f", p.realized)} USDT",
-                listOf("entry ${p.openAvg}, exit ${p.closeAvg}", "strategy used: none recorded (not matched to an order tracked by the app)")))
-            markDone(id)
-        }
-    }
-
-    private suspend fun fetchAll(start: Long): List<ClosedPosition>? {
-        val creds = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials(ExchangePolicy.ONLY_EXCHANGE) }
-        if (creds != null && creds.extra.isNotBlank()) {
-            val path = "/api/v2/mix/position/history-position?productType=USDT-FUTURES&startTime=$start&limit=100"
-            val r = ApiClient.send("GET", DirectExchange.BITGET + path, DirectSigner.bitgetHeaders(creds.apiKey, creds.secret, creds.extra, "GET", path, "", System.currentTimeMillis()), null)
-            return if (r.code == 200) ClosedPositions.parseBitget(r.body) else null
-        }
-        if (!BackendConfig.isConfigured) return null
-        val token = AuthRepository.idToken() ?: return null
-        val r = ApiClient.get("/api/positions/history?exchange=${ExchangePolicy.ONLY_EXCHANGE}&startTime=$start", token)
-        return if (r.code == 200) ClosedPositions.parseBackend(r.body) else null
+    fun awaitingRecord(symbol: String, side: String, closedAtMs: Long): Boolean = OrderLedger.all().any {
+        it.mode == TradingModeStore.LIVE && it.symbol == symbol && it.side == side && it.createdAt - 120_000L <= closedAtMs &&
+            (it.active || (it.state == OrderState.CLOSED && !isDone(it.clientOrderId)))
     }
 
     private suspend fun fetch(e: LedgerEntry): List<ClosedPosition>? {
@@ -241,7 +203,7 @@ object LiveCloseRecorder {
         withContext(Dispatchers.Main.immediate) {
             AppGraph.hub.onTradeClosed(e.symbol, ExchangePolicy.LABEL, e.side, m.openAvg, m.closeAvg, pct, net, reason, null, e.strategyId, "LIVE",
                 m.closedAt.takeIf { it > 0L } ?: now, m.openedAt)
-            AppGraph.riskGuardFor(TradingModeStore.LIVE).recordRealized(net)
+            // Today's Live realised figure is set from the Bitget ledger (LiveAccounting); adding it here as well would count it twice.
             if (net < 0.0) LossQueue.add(PendingLoss(e.symbol, ExchangePolicy.LABEL, e.strategyId))
         }
         val f = { d: Double, dp: Int -> String.format(Locale.US, "%.${dp}f", d) }

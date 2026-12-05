@@ -25,6 +25,9 @@ class ExportData(
     val desk: () -> List<DeskLine> = { emptyList() }
 )
 
+/** A stored session report, ready to be merged into the combined PDF as text. */
+class SessionDoc(val title: String, val lines: () -> Sequence<String>)
+
 /** Process-wide access to the permanent history. Writes happen in order on one background thread. */
 object TradeHistory {
     private val writer = Executors.newSingleThreadExecutor { Thread(it, "trade-history").apply { isDaemon = true } }
@@ -136,6 +139,51 @@ object TradeHistory {
             ExportKind.DESK -> emit(data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.asSequence().map { it.text })
             ExportKind.AUDIT -> emit(AuditReport.lines(DecisionAudit.between(0L, Long.MAX_VALUE).filter { within(it.atMs) }, zone))
         }
+    }
+
+    /**
+     * Writes one PDF holding everything of a period: trade logs, trade journal, Hypothesis Ledger, desk paper journal and
+     * every session report, each section on its own page after a contents list. [sessions] is oldest first.
+     * Call off the main thread.
+     */
+    fun exportCombinedPdf(out: OutputStream, range: ExportRange, data: ExportData, sessions: List<SessionDoc>, zone: ZoneId = ZoneId.systemDefault()) {
+        val today = LocalDate.now(zone)
+        fun within(atMs: Long) = range.contains(atMs, zone, today)
+        val kinds = ExportKind.values().map { kind ->
+            PdfSection(kind.label) { sink ->
+                when (kind) {
+                    ExportKind.LOGS -> {
+                        val a = checkNotNull(archive) { "History is not initialised" }
+                        flush()
+                        a.read(range.fromDate(today), range.toDate(today)) { seq -> seq.forEach { sink.line(ReportFormat.log(it, zone)) } }
+                    }
+                    ExportKind.JOURNAL -> {
+                        val reports = data.reports().filter { within(it.atMs) }
+                        val orders = data.orders().filter { within(it.first) }.map { it.second }
+                        val a = checkNotNull(events) { "History is not initialised" }
+                        flush()
+                        a.read { all ->
+                            (ReportFormat.journal(reports, orders, zone) + ReportFormat.events(all.filter { within(it.atMs) }, zone)).forEach { sink.line(it) }
+                        }
+                    }
+                    ExportKind.LEDGER -> {
+                        val a = checkNotNull(events) { "History is not initialised" }
+                        flush()
+                        a.read { all -> ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone).forEach { sink.line(it) } }
+                    }
+                    ExportKind.DESK -> data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.forEach { sink.line(it.text) }
+                }
+            }
+        }
+        val sessionSection = PdfSection("Trade session reports") { sink ->
+            sessions.forEachIndexed { i, doc ->
+                if (i > 0) sink.pageBreak()
+                sink.line("--- ${doc.title} ---")
+                sink.line("")
+                doc.lines().forEach { sink.line(it) }
+            }
+        }
+        CombinedPdf.write(out, "JP SIGMA FX Complete history (${range.label})", ReportFormat.time(System.currentTimeMillis(), zone), kinds + sessionSection)
     }
 
     /**

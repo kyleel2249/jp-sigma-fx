@@ -31,6 +31,8 @@ import com.scalper.bot.history.ExportData
 import com.scalper.bot.history.ExportFormat
 import com.scalper.bot.history.ExportKind
 import com.scalper.bot.history.ExportRange
+import com.scalper.bot.history.PdfTextReader
+import com.scalper.bot.history.SessionDoc
 import com.scalper.bot.history.ReportFormat
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.history.ZipPart
@@ -104,6 +106,21 @@ internal fun everythingParts(range: ExportRange, data: ExportData): List<ZipPart
     }
     val single = ExportKind.values().flatMap { itemParts(it, ExportFormat.TXT, range, null, data) }
     return combined + single + sessionReportParts(SessionReportCenter.reportsIn(range, zone, today))
+}
+
+/** The one file holding every log, journal, ledger, desk record and session report of a period. */
+internal fun combinedPdfName(range: ExportRange) = "jp-sigma-complete-history-${BatchZip.safeName(range.label.lowercase(Locale.US))}-${LocalDate.now()}.pdf"
+
+internal fun writeCombinedPdf(out: OutputStream, range: ExportRange, data: ExportData) {
+    val zone = ZoneId.systemDefault()
+    val sessions = SessionReportCenter.reportsIn(range, zone, LocalDate.now(zone)).reversed().map { name ->
+        SessionDoc(SessionReportCenter.title(name)) {
+            val file = SessionReportCenter.file(name)
+            val text = try { file?.let { PdfTextReader.lines(it.readBytes()) } } catch (_: Exception) { null }
+            (text ?: listOf("(this session report could not be read)")).asSequence()
+        }
+    }
+    TradeHistory.exportCombinedPdf(out, range, data, sessions, zone)
 }
 
 internal fun writeZip(out: OutputStream, parts: List<ZipPart>) {

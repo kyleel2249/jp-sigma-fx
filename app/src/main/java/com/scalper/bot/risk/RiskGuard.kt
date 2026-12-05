@@ -45,6 +45,17 @@ class RiskGuard(
         realizedTodayUsd += pnlUsd
     }
 
+    /**
+     * Replaces today's realised figure with an exact one from the Live ledger, so the figure is never the sum of two
+     * sources and an imported trade cannot be counted twice.
+     */
+    @Synchronized
+    fun syncRealizedToday(pnlUsd: Double) {
+        if (!pnlUsd.isFinite()) return
+        rollDay()
+        realizedTodayUsd = pnlUsd
+    }
+
     @Synchronized
     fun realizedToday(): Double {
         rollDay()
