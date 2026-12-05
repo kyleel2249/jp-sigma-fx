@@ -52,6 +52,8 @@ sourceSets {
             "com/scalper/bot/engine/StrategyModels.kt",
             "com/scalper/bot/desk/intel/Structure.kt",
             "com/scalper/bot/trading/TradeTape.kt",
+            "com/scalper/bot/trading/OrderFlowData.kt",
+            "com/scalper/bot/trading/OrderFlowHub.kt",
             "com/scalper/bot/data/MarketParsers.kt",
             "com/scalper/bot/data/DirectMarketData.kt",
         )
