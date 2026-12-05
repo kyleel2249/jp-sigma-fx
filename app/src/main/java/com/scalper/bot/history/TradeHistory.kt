@@ -54,6 +54,13 @@ object TradeHistory {
         catch (e: Exception) { Log.w("TradeHistory", "Could not read journal events", e); emptyList() }
     }
 
+    /** Every recorded Demo/Live switch, oldest first. Call off the main thread. */
+    fun modeSwitches(): List<JournalEvent> {
+        val a = events ?: return emptyList()
+        return try { flush(); a.read { all -> all.filter { it.summary.startsWith(ModeTimeline.TAG) }.toList() } }
+        catch (e: Exception) { Log.w("TradeHistory", "Could not read mode switches", e); emptyList() }
+    }
+
     fun record(message: String, atMs: Long = System.currentTimeMillis()) {
         val a = archive ?: return
         writer.execute {
@@ -67,6 +74,13 @@ object TradeHistory {
     fun recent(limit: Int): List<LogLine> {
         val a = archive ?: return emptyList()
         return try { flush(); a.recent(limit) } catch (e: Exception) { Log.w("TradeHistory", "Could not read history", e); emptyList() }
+    }
+
+    /** Log lines stamped inside [fromMs]..[toMs], oldest first. The sequence is lazy: consume it off the main thread. */
+    fun logsBetween(fromMs: Long, toMs: Long): Sequence<LogLine> {
+        val a = archive ?: return emptySequence()
+        return try { flush(); a.between(fromMs, toMs) }
+        catch (e: Exception) { Log.w("TradeHistory", "Could not read the log history", e); emptySequence() }
     }
 
     fun sizeBytes(): Long = archive?.sizeBytes() ?: 0L
