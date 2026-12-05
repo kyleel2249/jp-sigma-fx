@@ -7,6 +7,9 @@ set -uo pipefail
 REGIONS="${BITGET_EGRESS_REGIONS:-aws:sa-east-1 aws:af-south-1 aws:eu-west-2}"
 DEPLOY_URL=""
 
+# GitHub repository variables (data settings) become Cloudflare variables here; keys travel as secrets.
+node scripts/sync-env.mjs || echo "::warning::Could not apply GitHub repository variables to wrangler.toml; deploying with the committed values."
+
 deploy() {
   node scripts/set-placement.mjs "$1" || return 1
   local out
