@@ -122,7 +122,6 @@ test('middleware records intent and outcome for an authenticated order (real RS2
     const row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
     // USDT perpetuals trade 24/7, so the intent is recorded on weekends too.
     assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'demo', 'simulated', 'demo', 200]);
-    else assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'demo', 'simulated', 'demo', 200]);
   } finally {
     globalThis.fetch = realFetch;
     resetJwksCache();
