@@ -150,8 +150,9 @@ fun TradeScreen(
                 val tp = tpPct.toDoubleOrNull() ?: 0.45
                 val sl = slPct.toDoubleOrNull() ?: 0.20
                 val intent = OrderIntent(activePair, activeBroker, side, selectedCapital, leverage, tp, sl)
-                if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoBalanceUsd()) {
-                    AutoTradeController.log("[DEMO RISK BLOCKED] Capital exceeds available Demo equity.")
+                if (executionMode == TradingModeStore.DEMO) AutoTradeController.fundDemoEntry(selectedCapital)
+                if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoWallet().availableUsd(AutoTradeController.demoLockedUsd)) {
+                    AutoTradeController.log("[DEMO RISK BLOCKED] Capital exceeds free Demo funds. Refill the Demo wallet.")
                     return@launch
                 }
                 val verdict = AppGraph.riskGuardFor(executionMode).evaluate(intent)
@@ -236,7 +237,8 @@ fun TradeScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo equity ${String.format("%.2f", TradingModeStore.demoBalanceUsd())}" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())}" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        if (executionMode == TradingModeStore.DEMO) DemoRefillLink()
                         if (liveOrderNotice.isNotBlank()) {
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)

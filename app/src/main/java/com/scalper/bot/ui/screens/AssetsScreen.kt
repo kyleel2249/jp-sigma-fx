@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.AppUpdateManager
 import com.scalper.bot.trading.DirectExchange
@@ -56,8 +57,11 @@ fun AssetsScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var activeModalAction by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(refreshTick, showApiSheet) {
-        if (showApiSheet) return@LaunchedEffect
+    val isDemo = TradingModeStore.current() == TradingModeStore.DEMO
+
+    LaunchedEffect(refreshTick, showApiSheet, isDemo) {
+        // Demo owns its assets; the exchange account is only read in Live.
+        if (showApiSheet || isDemo) return@LaunchedEffect
         val credentials = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials("Bitget") }
         if (credentials == null) {
             balance = null; positions = emptyList(); accountNote = "Save your Bitget API key in the vault to see your balance."
@@ -114,7 +118,11 @@ fun AssetsScreen(
             }
         }
 
-        if (showUpgradeBanner) {
+        if (isDemo) {
+            item { DemoAssetsPanel(hide = hideBalances, onToggleHide = { hideBalances = !hideBalances }, onOpenTradeTab = onOpenTradeTab) }
+        }
+
+        if (!isDemo && showUpgradeBanner) {
             item {
                 Surface(
                     color = CardDark,
@@ -158,190 +166,192 @@ fun AssetsScreen(
             }
         }
 
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!isDemo) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Total balance", color = TextSecondary, fontSize = 13.sp)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = if (hideBalances) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = "Toggle Balance Visibility",
+                                tint = TextSecondary,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clickable { hideBalances = !hideBalances }
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(
+                                Icons.Default.Analytics,
+                                contentDescription = "PnL Analytics",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp).clickable { expandBreakdown = !expandBreakdown }
+                            )
+                            Icon(
+                                Icons.Default.History,
+                                contentDescription = "Execution History",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp).clickable { showApiSheet = true }
+                            )
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = money(balance?.equityUsdt),
+                            color = TextPrimary,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "USDT ▾",
+                            color = TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(bottom = 5.dp)
+                        )
+                    }
+
+                    Text(
+                        text = accountNote,
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandBreakdown = !expandBreakdown }
+                            .padding(vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (expandBreakdown) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Expand Breakdown",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (expandBreakdown) {
+                        Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VenueRow("Equity", "${money(balance?.equityUsdt)} USDT", balance != null)
+                                VenueRow("Available", "${money(balance?.availableUsdt)} USDT", balance != null)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { activeModalAction = "Add funds" },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) {
+                        Text("Add funds", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = { activeModalAction = "Withdraw" },
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfacePill, contentColor = TextPrimary),
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) {
+                        Text("Withdraw", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = { activeModalAction = "Transfer" },
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfacePill, contentColor = TextPrimary),
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) {
+                        Text("Transfer", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+            }
+
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Total balance", color = TextSecondary, fontSize = 13.sp)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            imageVector = if (hideBalances) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Toggle Balance Visibility",
-                            tint = TextSecondary,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { hideBalances = !hideBalances }
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        listOf("Assets", "Accounts").forEach { tab ->
+                            val active = activeSection == tab
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable { activeSection = tab }
+                            ) {
+                                Text(
+                                    text = tab,
+                                    color = if (active) TextPrimary else TextSecondary,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 16.sp
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Box(
+                                    Modifier
+                                        .width(20.dp)
+                                        .height(3.dp)
+                                        .background(if (active) TextPrimary else Color.Transparent, RoundedCornerShape(2.dp))
+                                )
+                            }
+                        }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(
-                            Icons.Default.Analytics,
-                            contentDescription = "PnL Analytics",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp).clickable { expandBreakdown = !expandBreakdown }
-                        )
-                        Icon(
-                            Icons.Default.History,
-                            contentDescription = "Execution History",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(18.dp).clickable { showApiSheet = true }
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = money(balance?.equityUsdt),
-                        color = TextPrimary,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "USDT ▾",
-                        color = TextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(bottom = 5.dp)
-                    )
-                }
-
-                Text(
-                    text = accountNote,
-                    color = TextSecondary,
-                    fontSize = 12.sp
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { expandBreakdown = !expandBreakdown }
-                        .padding(vertical = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
                     Icon(
-                        imageVector = if (expandBreakdown) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = "Expand Breakdown",
+                        Icons.Outlined.Info,
+                        contentDescription = "Account Info",
                         tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(16.dp).clickable { showApiSheet = true }
                     )
                 }
+            }
 
-                if (expandBreakdown) {
-                    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            VenueRow("Equity", "${money(balance?.equityUsdt)} USDT", balance != null)
-                            VenueRow("Available", "${money(balance?.availableUsdt)} USDT", balance != null)
+            if (activeSection == "Assets") {
+                if (positions.isEmpty()) {
+                    item { Text(if (balance == null) accountNote else "No open Bitget futures positions.", color = TextSecondary, fontSize = 12.sp) }
+                }
+                items(positions) { position ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenTradeTab() }.padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(position.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("${position.side} • ${if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("${money(position.notionalUsd)} USDT", color = TextSecondary, fontSize = 11.sp)
                         }
                     }
                 }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = { activeModalAction = "Add funds" },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.weight(1f).height(42.dp)
-                ) {
-                    Text("Add funds", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                }
-
-                Button(
-                    onClick = { activeModalAction = "Withdraw" },
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfacePill, contentColor = TextPrimary),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.weight(1f).height(42.dp)
-                ) {
-                    Text("Withdraw", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-
-                Button(
-                    onClick = { activeModalAction = "Transfer" },
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfacePill, contentColor = TextPrimary),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.weight(1f).height(42.dp)
-                ) {
-                    Text("Transfer", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    listOf("Assets", "Accounts").forEach { tab ->
-                        val active = activeSection == tab
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { activeSection = tab }
-                        ) {
-                            Text(
-                                text = tab,
-                                color = if (active) TextPrimary else TextSecondary,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 16.sp
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Box(
-                                Modifier
-                                    .width(20.dp)
-                                    .height(3.dp)
-                                    .background(if (active) TextPrimary else Color.Transparent, RoundedCornerShape(2.dp))
-                            )
+            } else {
+                item {
+                    Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            VenueRow("Bitget Futures equity", "${money(balance?.equityUsdt)} USDT", balance != null)
+                            VenueRow("Available margin", "${money(balance?.availableUsdt)} USDT", balance != null)
                         }
-                    }
-                }
-
-                Icon(
-                    Icons.Outlined.Info,
-                    contentDescription = "Account Info",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(16.dp).clickable { showApiSheet = true }
-                )
-            }
-        }
-
-        if (activeSection == "Assets") {
-            if (positions.isEmpty()) {
-                item { Text(if (balance == null) accountNote else "No open Bitget futures positions.", color = TextSecondary, fontSize = 12.sp) }
-            }
-            items(positions) { position ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenTradeTab() }.padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(position.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("${position.side} • ${if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("${money(position.notionalUsd)} USDT", color = TextSecondary, fontSize = 11.sp)
-                    }
-                }
-            }
-        } else {
-            item {
-                Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VenueRow("Bitget Futures equity", "${money(balance?.equityUsdt)} USDT", balance != null)
-                        VenueRow("Available margin", "${money(balance?.availableUsdt)} USDT", balance != null)
                     }
                 }
             }
