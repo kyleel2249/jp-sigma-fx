@@ -85,13 +85,13 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         var deviceOn by remember { mutableStateOf(TradingSettings.deviceExecution) }
         var confirm by remember { mutableStateOf(false) }
         // Shown whenever it can act, and whenever it is on so it can always be switched off.
-        if (health.egressBlocked || deviceOn) {
+        if (health.egressBlocked || health.backendMode == "live" || deviceOn) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val state = when {
                     !deviceOn -> "Device execution is off"
                     !route.directReady && !hasBitgetKeys() -> "Device execution on · save Bitget keys in the API vault"
                     health.egressBlocked -> "Device execution on · orders go from this phone to Bitget"
-                    else -> "Device execution on standby · the backend route is in use"
+                    else -> "Device execution on · department orders go from this phone; others use the backend"
                 }
                 Text(state, color = if (deviceOn) green else text, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
@@ -104,8 +104,8 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 onDismissRequest = { confirm = false },
                 title = { Text("Trade from this phone?") },
                 text = { Text(
-                    "Live orders, including automatic agent orders, will go from this phone to Bitget with your saved keys. " +
-                        "The server does not validate them. Stop-loss and take-profit are attached on the exchange, but " +
+                    "When Bitget blocks the server, Live orders, including automatic agent orders, will go from this phone to Bitget " +
+                        "with your saved keys. Department bot orders always go from this phone while this is on. The server does not validate them. Stop-loss and take-profit are attached on the exchange, but " +
                         "partial exits, trailing stops and new entries need this app to keep running."
                 ) },
                 confirmButton = { TextButton(onClick = { TradingSettings.deviceExecution = true; deviceOn = true; confirm = false }) { Text("Turn on") } },

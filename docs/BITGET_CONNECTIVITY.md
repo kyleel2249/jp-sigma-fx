@@ -28,6 +28,12 @@ It keeps the first region from which Bitget accepts a signed **read-only** reque
 list with the repository variable `BITGET_EGRESS_REGIONS`. Cloudflare documents placement hints for Workers; whether
 Pages Functions honour them is confirmed only by the `egress` field in `/api/health?probe=bitget`.
 
+## Intermittent refusals
+The block can differ between two requests to the same deployment (observed 2026-12-05 in the deploy verification:
+`liveExecutionReady=true`, then `false` one second later). The backend therefore repeats an edge-refused request up to
+three times, alternating `api.bitget.com` and `capi.bitget.com`, and the deploy script asks each region four times.
+Only the edge refusal is repeated; it never reaches the trading API, so no order can be duplicated.
+
 ## If no region is accepted
 The deploy log says so, the first region is kept, and `/api/health` keeps reporting `bitgetEgressBlocked: true`. The
 server then cannot trade. Live orders can still be sent from the signed-in app with Bitget keys saved on the phone:

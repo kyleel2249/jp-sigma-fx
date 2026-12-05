@@ -103,3 +103,39 @@ test('relay server enforces token and paths, strips unknown headers and reports 
   assert.equal((await fetch(`${base}${path}`, { method: 'POST', headers: auth, body: '{}' })).status, 504);
   assert.throws(() => createRelay({ token: 'short' }));
 });
+
+test('a request refused by the edge is repeated, starting on the other Bitget host', async () => {
+  const hosts = [];
+  const f = bitgetFetch({}, async (url) => {
+    hosts.push(new URL(url).hostname);
+    return hosts.length === 1 ? reply({ cloudflare: 'block' }, 403) : reply({ code: '00000', data: [] });
+  });
+  assert.equal((await f('https://api.bitget.com/api/v2/mix/order/place-order', { method: 'POST', body: '{}' })).status, 200);
+  assert.deepEqual(hosts, ['api.bitget.com', 'capi.bitget.com']);
+});
+
+test('a steady edge block stops after three attempts and stays a block', async () => {
+  let calls = 0;
+  const response = await bitgetFetch({}, async () => { calls++; return reply({ cloudflare: 'block' }, 403); })('https://api.bitget.com/api/v2/mix/market/tickers');
+  assert.equal(calls, 3);
+  assert.equal(response.status, 403);
+});
+
+test('only an edge block is repeated; lost writes surface as unknown', async () => {
+  let calls = 0;
+  await bitgetFetch({}, async () => { calls++; return reply({ code: '40012' }, 403); })('https://api.bitget.com/api/v2/mix/order/place-order', { method: 'POST' });
+  assert.equal(calls, 1);
+  const lost = async (url) => { if (url.includes('capi')) throw new Error('lost'); return reply({ cloudflare: 'block' }, 403); };
+  await assert.rejects(() => bitgetFetch({}, lost)('https://api.bitget.com/api/v2/mix/order/place-order', { method: 'POST' }), /lost/);
+  assert.equal((await bitgetFetch({}, lost)('https://api.bitget.com/api/v2/mix/market/tickers')).status, 403);
+});
+
+test('a blocked entry is reported as not sent at every step', async () => {
+  const contract = { code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', sizeMultiplier: '0.1', volumePlace: '1', pricePlace: '1' }] };
+  for (const step of ['/contracts', 'set-leverage', 'place-order']) {
+    const fake = async (url) => url.includes(step) ? reply({ cloudflare: 'block' }, 403) : reply(url.includes('/contracts') ? contract : { code: '00000', data: { orderId: '1' } });
+    const result = await placeBitgetLiveOrder({ clientOrderId: 'abcdefgh', symbol: 'SOLUSDT', side: 'LONG', leverage: 2, positionNotionalUsd: 820, tpPercent: 1, slPercent: 0.5 }, { ...creds, MAKER_FIRST_MS: '0' }, fake, 100);
+    assert.equal(result.error, 'bitget_egress_blocked', step);
+    assert.equal(result.status, 503);
+  }
+});

@@ -36,7 +36,7 @@ import org.json.JSONObject
 /** How one attempt to send an order through the backend ended. */
 sealed interface BackendAttempt {
     /** The backend itself answered (accepted or refused). Never fall back after this. */
-    data class Done(val result: OrderResult, val serverFailure: Boolean) : BackendAttempt
+    data class Done(val result: OrderResult, val serverFailure: Boolean, val egressBlocked: Boolean = false) : BackendAttempt
     /** The order provably did not reach the exchange; falling back to the direct route is safe. */
     data class NotSent(val reason: String, val backendFault: Boolean = true) : BackendAttempt
     /** The order may have been placed. Falling back could open a second position, so it must be reconciled instead. */
@@ -65,7 +65,7 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
         if (error == "bitget_egress_blocked") {
             return BackendAttempt.Done(
                 OrderResult(false, "none", "Bitget is refusing the backend's network, so no live order was sent. Turn on Device execution (status bar) to send orders from this phone.", null),
-                serverFailure = false
+                serverFailure = false, egressBlocked = true
             )
         }
         if (error == "bitget_positions_unavailable" ||
@@ -101,6 +101,13 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
  */
 internal fun useDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, egressBlocked: Boolean): Boolean =
     enabled && exchange == "bitget" && hasKeys && egressBlocked
+
+/**
+ * Department signals exist only in the app, so their orders use the device route whether or not the server is blocked.
+ * The server must still be reachable and report Live, which keeps its Live switch able to stop them.
+ */
+internal fun useDepartmentDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean, backendMode: String?): Boolean =
+    enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live"
 
 data class RouteStatus(
     val lastRoute: String = "none",
@@ -222,11 +229,16 @@ object ExecutionRouter {
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
         var approvedReport: CycleReport? = null
+        // Department orders carry their own signal approval; they are not products of the 15m strategy cycle.
+        val deptOrder = DeptApprovals.isDepartmentId(strategyId)
+        val deptApproval = if (deptOrder) DeptApprovals.take(intent.symbol) else null
+        if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis())
+            ?.let { return fail("Department order rejected: $it") }
         val goldApproval = if (strategyId?.startsWith("GOLD:") == true) GoldSessionApprovals.take(intent.symbol) else null
         if (strategyId?.startsWith("GOLD:") == true && (goldApproval == null || !goldApproval.gate.allowed || goldApproval.session != SessionRuntime.current())) {
             return fail("Gold agent order rejected: no fresh session-approved Gold evidence is attached.")
         }
-        if (strategyId != null && !strategyId.startsWith("GOLD:")) {
+        if (strategyId != null && !deptOrder && !strategyId.startsWith("GOLD:")) {
             var report = AppGraph.hub.lastReport
             val current = SessionRuntime.current()
             val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
@@ -248,10 +260,12 @@ object ExecutionRouter {
             approvedReport = report
         }
         val health = BackendHealthMonitor.health.value
-        val device = useDeviceRoute(
-            TradingSettings.deviceExecution, ex,
-            withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }, health.egressBlocked
-        )
+        val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
+        val device = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode)
+            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked)
+        if (deptOrder && !device) {
+            return fail("Department orders are sent from this phone because the server cannot validate department signals. Turn on Device execution, save Bitget keys, and make sure the server is reachable with Live switched on.")
+        }
         val backendUsable = !device && BackendConfig.isConfigured && health.usable
         val verdict = SafetyGate.evaluate(context(intent, backendUsable, device || directReady(ex)))
         if (!verdict.allowed) return fail("Blocked by the safety gate: ${verdict.reasons.joinToString("; ")}")
@@ -259,7 +273,7 @@ object ExecutionRouter {
         val entry = when (val begin = OrderLedger.begin(
             intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
-            entrySession = approvedReport?.session?.name ?: goldApproval?.session?.name,
+            entrySession = approvedReport?.session?.name ?: goldApproval?.session?.name ?: deptApproval?.session?.name,
             strategyVersion = approvedReport?.strategyVersion ?: goldApproval?.strategyVersion ?: strategyId,
             holdoutFingerprint = approvedReport?.holdoutFingerprint ?: goldApproval?.holdoutFingerprint
         )) {
@@ -269,10 +283,17 @@ object ExecutionRouter {
 
         var backendNote = ""
         if (device) {
-            backendNote = "Bitget is refusing the server; device execution is on."
+            backendNote = if (deptOrder) "Department order: device execution is on." else "Bitget is refusing the server; device execution is on."
         } else if (backendUsable) {
             when (val attempt = tryBackend(entry, intent, ex, strategyId, goldApproval)) {
-                is BackendAttempt.Done -> return finishBackend(entry, attempt, price, ex)
+                is BackendAttempt.Done -> {
+                    // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
+                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true)) {
+                        BackendHealthMonitor.kick()
+                        return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
+                    }
+                    return finishBackend(entry, attempt, price, ex)
+                }
                 is BackendAttempt.Ambiguous -> {
                     resolve(entry, OrderState.AMBIGUOUS, "backend", null, attempt.reason, price)
                     BackendHealthMonitor.reportFailure(attempt.reason)
@@ -385,6 +406,14 @@ object ExecutionRouter {
             ?: return reject("$backendNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
         val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
         if (!verdict.allowed) return reject("Direct route blocked by the risk guard: ${verdict.reasons.joinToString(" ")}")
+
+        // Automated device orders are checked against the real account, not only against this phone's ledger.
+        if (device && entry.strategyId != null) {
+            val held = try { direct.positions(ex, creds) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+            val notional = OrderMath.riskCappedNotional(intent.capitalUsd, intent.leverage, intent.slPercent, TradingSettings.risk.maxSingleOrderNotionalUsd)
+            DeviceExposure.refusal(held, intent.symbol, notional, TradingSettings.risk, entry.strategyId.startsWith("GOLD:"))
+                ?.let { return reject("$backendNote $it") }
+        }
 
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "direct-$ex") }
         // On the device route the server's per-trade risk sizing is applied here instead.

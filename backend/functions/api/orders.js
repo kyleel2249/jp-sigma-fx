@@ -126,6 +126,8 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   const contractsUrl = `${endpoint.base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${encodeURIComponent(order.symbol)}`;
   const contractsResponse = await fetchImpl(contractsUrl);
   const contractsData = await contractsResponse.json().catch(() => null);
+  const blocked = { ok: false, status: 503, error: 'bitget_egress_blocked' };
+  if (isEgressBlock(contractsResponse.status, contractsData)) return blocked;
   const contract = contractsData?.code === '00000' && Array.isArray(contractsData.data)
     ? contractsData.data.find((item) => item.symbol === order.symbol) : null;
   if (!contractsResponse.ok || !contract || contract.symbolStatus !== 'normal') {
@@ -172,6 +174,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   const leverageHeaders = await bitgetHeaders({ ...credentials, requestPath: leveragePath, body: leverageBody });
   const leverageResponse = await fetchImpl(`${endpoint.base}${leveragePath}`, { method: 'POST', headers: leverageHeaders, body: leverageBody });
   const leverageData = await leverageResponse.json().catch(() => null);
+  if (isEgressBlock(leverageResponse.status, leverageData)) return blocked;
   if (!leverageResponse.ok || !leverageData || leverageData.code !== '00000') {
     return { ok: false, status: 502, error: `bitget_leverage_rejected:${leverageData?.code ?? leverageResponse.status}` };
   }
@@ -208,6 +211,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
   const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
   const data = await response.json().catch(() => null);
+  if (isEgressBlock(response.status, data)) return blocked;
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
     return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}` };
   }
@@ -368,6 +372,9 @@ export async function onRequestPost({ request, env }) {
     const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
     const tickerData = await tickerResponse.json().catch(() => null);
     price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
+    if (isEgressBlock(tickerResponse.status, tickerData)) {
+      return json({ ok: false, mode, error: 'bitget_egress_blocked', message: 'Bitget refused this server, so no order was sent. Device execution in the app can place it.' }, 503, cors);
+    }
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
     }

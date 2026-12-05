@@ -18,16 +18,18 @@ deploy() {
   [ -n "$DEPLOY_URL" ]
 }
 
-# 0 when Bitget authenticated from this deployment.
+# 0 when Bitget authenticated from this deployment. Bitget's edge is not consistent between requests, so one refusal
+# does not disqualify a region: each is asked ACCEPT_ATTEMPTS times.
 accepted() {
   local body
-  for _ in 1 2 3; do
+  for _ in $(seq 1 "${ACCEPT_ATTEMPTS:-4}"); do
     body="$(curl -fsS --max-time 25 "$DEPLOY_URL/api/health?probe=bitget" 2>/dev/null || true)"
     if [ -n "$body" ]; then
-      printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({egress:j.egress,authenticated:j.bitgetApiAuthenticated,code:j.bitgetApiErrorCode,blocked:j.bitgetEgressBlocked}));process.exit(j.bitgetApiAuthenticated===true?0:1)})'
-      return $?
+      if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({egress:j.egress,authenticated:j.bitgetApiAuthenticated,code:j.bitgetApiErrorCode,blocked:j.bitgetEgressBlocked}));process.exit(j.bitgetApiAuthenticated===true?0:1)})'; then
+        return 0
+      fi
     fi
-    sleep 8
+    sleep "${ACCEPT_PAUSE_SECONDS:-8}"
   done
   return 1
 }

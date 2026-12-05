@@ -14,11 +14,24 @@ Live orders from the Android app straight to Bitget instead. No relay or extra s
 All of: switched on, Bitget keys saved, and `/api/health` reports `bitgetEgressBlocked: true`. Otherwise the previous
 routing is unchanged, including the block on agent orders when the backend is merely unreachable.
 
+The block is not consistent between requests. If the backend answers `bitget_egress_blocked` to an order while health had
+not shown a block, the same order (same client order id) is sent from the phone.
+
+## Department bot orders
+Scalping and Day-trading department signals exist only in the app and the server cannot validate them. With Device
+execution on, Bitget keys saved and the server reachable with Live switched on, they are sent from the phone, blocked or
+not. Each needs a signal from the last 30 seconds that matches the bot, side and London or New York session.
+
+## Account check
+Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be
+read, if your open-position, total or per-symbol limits would be exceeded, or if a Gold order's contract already has a
+position.
+
 ## What still applies, and what does not
-Applies: the XAUT/SOL/SOPH universe, session and strategy approval, safety gate, risk guard, order ledger, exchange-attached
+Applies: the XAUT/SOL/SOPH universe, session and strategy or department-signal approval, safety gate, risk guard, account
+exposure check, order ledger, exchange-attached
 stop-loss and take-profit, reconciliation, and per-trade sizing (1% of capital at the stop, as on the server).
-Does not: server-side validation, the backend's live UID allowlist, its exchange-wide portfolio exposure check (the app
-counts only positions in its own ledger), and the server-side Gold scheduler and department runner.
+Does not: server-side validation, the backend's live UID allowlist, and the server-side Gold scheduler and department runner.
 
 Because size is limited by risk, small capital can fall below Bitget's minimum order and be rejected.
 
