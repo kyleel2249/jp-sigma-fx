@@ -7,6 +7,8 @@ import { executeDemoOrder, markDemoPositions, markAllDemoPositions } from '../..
 import { bitgetFetch as boundedFetch } from '../../_lib/bitget-net.js';
 import { log } from '../../_lib/http.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
+import { weekendResearchWindow } from '../../_lib/trading-calendar.js';
+import { loadRankings, strategyEligibility } from '../../_lib/strategy-rankings.js';
 
 // Bounded Bitget requests (timeout, GET-only retries). POSTs are never retried: an ambiguous order is reconciled, not resent.
 const fetch = (url, init) => boundedFetch(url, init);
@@ -292,22 +294,38 @@ async function scanAgent(env, base, agent, scanAt) {
   };
 }
 
-/** POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job. */
-export async function onRequestPost({ request, env }) {
+/**
+ * POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job.
+ * Weekdays: Live (subject to every existing gate) and only for strategies in the latest weekend ranking.
+ * Weekends: always isolated Demo, which is the forward test that feeds the next weekend's review.
+ */
+export async function onRequestPost({ request, env, nowMs }) {
   const expected = env.GOLD_SCHEDULER_TOKEN;
   const supplied = request.headers.get('x-gold-scheduler-token') || '';
   if (!expected || expected.length < 32 || !safeEqual(supplied, expected)) return json({ ok: false, error: 'unauthorized_scheduler' }, 401);
   if (!dbReady(env)) return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
 
   const requestedMode = String(request.headers.get('x-jp-execution-mode') || '').toLowerCase();
-  // Scheduler defaults to Demo via its workflow header. Live still requires existing server-side gates.
-  const executionEnv = requestedMode === 'demo' ? { ...env, TRADING_MODE:'demo' } : env;
   const base = 'https://api.bitget.com';
-  const scanAt = Date.now();
+  // nowMs is injected by tests only; Pages never sets it.
+  const scanAt = typeof nowMs === 'number' ? nowMs : Date.now();
+  const weekend = weekendResearchWindow(new Date(scanAt));
+  // Scheduler defaults to Demo via its workflow header. Live still requires existing server-side gates.
+  const executionEnv = requestedMode === 'demo' || weekend ? { ...env, TRADING_MODE:'demo' } : env;
+  const isDemo = executionEnv.TRADING_MODE === 'demo';
+  const rankings = isDemo ? null : await loadRankings(env.LEDGER_DB).catch(() => null);
   const results = [];
-  const demoReconciliation = executionEnv.TRADING_MODE === 'demo' ? await markAllDemoPositions(executionEnv, base, scanAt, bitgetFetch(env, fetch)) : null;
+  const demoReconciliation = isDemo ? await markAllDemoPositions(executionEnv, base, scanAt, bitgetFetch(env, fetch)) : null;
   // One at a time, so the second contract's exposure check sees the first contract's order.
   for (const agent of GOLD_AGENTS.filter((a) => a.contract)) {
+    if (!isDemo) {
+      const eligibility = strategyEligibility(rankings, 'gold-breakout-retest', agent.symbol, scanAt);
+      if (!eligibility.allowed) {
+        results.push({ agentId: agent.id, symbol: agent.symbol, contract: agent.contract, decision: 'NO_TRADE', reason: eligibility.reason,
+          signalRecorded: false, execution: 'benched', executionReason: eligibility.reason });
+        continue;
+      }
+    }
     try {
       results.push(await scanAgent(executionEnv, base, agent, scanAt));
     } catch (error) {
@@ -318,7 +336,8 @@ export async function onRequestPost({ request, env }) {
   const ok = results.some((r) => !r.error);
   return json({
     ok, scannedAt: scanAt, results, demoReconciliation,
-    mode: executionEnv.TRADING_MODE === 'demo' ? 'demo' : 'live-or-paper',
-    note: executionEnv.TRADING_MODE === 'demo' ? 'Gold scheduler executed in isolated Demo using live Bitget market data; no private exchange order endpoints were called.' : 'Live execution remains subject to explicit server-side Live, UID, sizing, risk, exchange and D1 ledger gates.',
+    phase: weekend ? 'weekend_research' : 'weekday_trading',
+    mode: isDemo ? 'demo' : 'live-or-paper',
+    note: isDemo ? (weekend ? 'Weekend forward test: executed in isolated Demo using live Bitget market data; live entries are closed until Monday 00:00 UTC.' : 'Gold scheduler executed in isolated Demo using live Bitget market data; no private exchange order endpoints were called.') : 'Live execution remains subject to explicit server-side Live, UID, sizing, risk, exchange and D1 ledger gates, and to the latest weekend strategy ranking.',
   }, ok ? 200 : 502);
 }

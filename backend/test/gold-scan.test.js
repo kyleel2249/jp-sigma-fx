@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequestPost } from '../functions/api/strategy/gold-scan.js';
 
+// A Wednesday (UTC): the weekday path is exercised regardless of the day the suite runs.
+const WEEKDAY = Date.UTC(2026, 11, 2, 10);
+
 test('scheduled Gold scan rejects a missing or invalid scheduler secret', async () => {
   const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST' });
   const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: 'x'.repeat(32) } });
@@ -31,12 +34,29 @@ test('authorised scan covers only the XAUTUSDT contract and reports the failure 
   try {
     const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}) }) }) };
     const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
-    const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db } });
+    const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
     const body = await response.json();
     assert.equal(response.status, 502);
+    assert.equal(body.phase, 'weekday_trading');
     assert.deepEqual(body.results.map((r) => [r.symbol, r.error]), [['XAUTUSDT', 'contract_not_verified']]);
     assert.ok(urls.some((u) => u.includes('symbol=XAUTUSDT')));
     assert.ok(urls.every((u) => !u.includes('symbol=XAUUSDT')), 'the removed XAUUSDT contract is never queried');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('live weekday scan benches a strategy that is not in the latest weekend ranking', async () => {
+  const token = 'scheduler-token-'.padEnd(40, 'x');
+  const ranking = { generatedAt: WEEKDAY - 86_400_000, eligible: [{ strategyId: 'gold-breakout-retest', symbol: 'SOLUSDT', score: 1 }], benched: [] };
+  const db = { prepare: () => ({ bind: () => ({ first: async () => ({ state_json: JSON.stringify(ranking) }), run: async () => ({}) }) }) };
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('no network expected for a benched strategy'); };
+  try {
+    const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
+    const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
+    const body = await response.json();
+    assert.deepEqual(body.results.map((r) => [r.symbol, r.execution, r.executionReason]), [['XAUTUSDT', 'benched', 'strategy_not_among_best_ranked']]);
   } finally {
     globalThis.fetch = original;
   }
