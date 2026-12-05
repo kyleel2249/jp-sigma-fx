@@ -7,15 +7,21 @@ import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.TradingUniverse
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Demo orders are simulated locally on live market data. Live orders go through [ExecutionRouter]: backend first, with a
- * safe direct Bitget fallback when the backend is unavailable. Live remains server-gated on the backend route.
+ * Demo orders are simulated on live market data: the backend records them when it can, and when it cannot (not configured,
+ * not signed in, unreachable, erroring or rate limiting) the paper fill is made on this phone so Demo never stops trading.
+ * Live orders go through [ExecutionRouter]: backend first, with a safe direct Bitget fallback when the backend is
+ * unavailable. Live remains server-gated on the backend route.
  * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
  */
 object ExecutionRepository {
+    /** Backend answers that mean "the service cannot take this order right now" rather than "the order is invalid". */
+    private val BACKEND_UNAVAILABLE_CODES = setOf(401, 403, 404, 408, 429)
+
     /**
      * [clientOrderId] is kept for source compatibility; the durable order ledger issues the idempotency key that is
      * actually sent on live orders so the backend and the direct route always share one id.
@@ -29,38 +35,59 @@ object ExecutionRepository {
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
-        if (requestedMode == TradingModeStore.DEMO) {
-            if (!BackendConfig.isConfigured) return OrderResult(false, "demo", "Demo backend is not configured; no simulated order was created.", null)
-            val token = AuthRepository.idToken()
-                ?: return OrderResult(false, "demo", "Sign in to create a server-recorded Demo order.", null)
-            val payload = JSONObject().apply {
-                put("requestedMode", "demo")
-                put("clientOrderId", clientOrderId)
-                put("symbol", intent.symbol)
-                put("exchange", "bitget")
-                put("side", intent.side.uppercase())
-                put("capitalUsd", intent.capitalUsd)
-                put("leverage", intent.leverage)
-                put("tpPercent", intent.tpPercent)
-                put("slPercent", intent.slPercent)
-                put("agentExecution", strategyId != null)
-                if (strategyId != null) put("strategyId", strategyId)
-                put("strategyApproval", "observed_not_required")
-                put("strategyValidation", "observational_only")
-                put("botName", botName)
-            }.toString()
-            return try {
-                val response = ApiClient.postJson("/api/orders", payload, token)
+        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)
+        if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
+        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
+    }
+
+    /** Why a Demo order is malformed, or null when it can be simulated. The same basics the server checks. */
+    internal fun demoRefusal(intent: OrderIntent): String? = when {
+        !intent.capitalUsd.isFinite() || intent.capitalUsd <= 0.0 -> "Demo order refused: capital must be a positive number."
+        intent.leverage < 1 -> "Demo order refused: leverage must be at least 1."
+        !intent.tpPercent.isFinite() || intent.tpPercent <= 0.0 -> "Demo order refused: take-profit must be a positive percentage."
+        !intent.slPercent.isFinite() || intent.slPercent <= 0.0 -> "Demo order refused: a structural stop-loss is required."
+        else -> null
+    }
+
+    /** A paper fill made on this phone. The entry price is left empty so the caller uses the fresh live quote it already holds. */
+    private fun localDemo(clientOrderId: String, why: String): OrderResult =
+        OrderResult(true, "demo", "Demo order simulated on this phone at the live Bitget price ($why). No exchange order was sent.", "local-demo-$clientOrderId", null)
+
+    private suspend fun placeDemo(intent: OrderIntent, clientOrderId: String, botName: String, strategyId: String?): OrderResult {
+        demoRefusal(intent)?.let { return OrderResult(false, "demo", it, null) }
+        if (!BackendConfig.isConfigured) return localDemo(clientOrderId, "the Demo backend is not configured")
+        val token = AuthRepository.idToken() ?: return localDemo(clientOrderId, "not signed in, so the server could not record it")
+        val payload = JSONObject().apply {
+            put("requestedMode", "demo")
+            put("clientOrderId", clientOrderId)
+            put("symbol", intent.symbol)
+            put("exchange", "bitget")
+            put("side", intent.side.uppercase())
+            put("capitalUsd", intent.capitalUsd)
+            put("leverage", intent.leverage)
+            put("tpPercent", intent.tpPercent)
+            put("slPercent", intent.slPercent)
+            put("agentExecution", strategyId != null)
+            if (strategyId != null) put("strategyId", strategyId)
+            put("strategyApproval", "observed_not_required")
+            put("strategyValidation", "observational_only")
+            put("botName", botName)
+        }.toString()
+        return try {
+            val response = ApiClient.postJson("/api/orders", payload, token)
+            if (response.code >= 500 || response.code in BACKEND_UNAVAILABLE_CODES) {
+                localDemo(clientOrderId, "the Demo backend answered HTTP ${response.code}")
+            } else {
                 val body = JSONObject(response.body)
                 val accepted = response.code in 200..299 && body.optBoolean("ok", false)
                 val message = body.optString("message", body.optString("error", "Demo execution failed."))
                 OrderResult(accepted, "demo", message, body.optString("simulatedOrderId").takeIf { it.isNotBlank() && it != "null" }, body.optDouble("entryPrice").takeIf { it.isFinite() && it > 0.0 })
-            } catch (e: Exception) {
-                OrderResult(false, "demo", "Demo backend unavailable; no local-only fill was fabricated.", null)
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            localDemo(clientOrderId, "the Demo backend is unreachable")
         }
-        if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
-        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
     }
 
     /**

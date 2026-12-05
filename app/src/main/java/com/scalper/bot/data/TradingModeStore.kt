@@ -1,12 +1,14 @@
 package com.scalper.bot.data
 
 import android.content.Context
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Per-device execution preference. DEMO is the safe default and never submits an exchange order. */
 object TradingModeStore {
     const val DEMO = "demo"
     const val LIVE = "live"
     @Volatile private var prefs: android.content.SharedPreferences? = null
+    private val listeners = CopyOnWriteArrayList<(String, String) -> Unit>()
 
     fun init(context: Context) {
         if (prefs == null) synchronized(this) {
@@ -15,6 +17,14 @@ object TradingModeStore {
     }
 
     fun current(): String = prefs?.getString("mode", DEMO)?.takeIf { it == DEMO || it == LIVE } ?: DEMO
+
+    /**
+     * Called with (previous, new) whenever the account is switched between Demo and Live, so the trading loop and every
+     * record can move to the new account at once instead of waiting for their next pass.
+     */
+    fun addModeListener(listener: (from: String, to: String) -> Unit) {
+        listeners.add(listener)
+    }
 
     /** Isolated paper-account equity; Live broker equity is never read or modified here. */
     fun demoBalanceUsd(): Double = (prefs?.getFloat("demo_balance_usd", 1000f) ?: 1000f).toDouble()
@@ -46,6 +56,12 @@ object TradingModeStore {
 
     fun set(mode: String) {
         require(mode == DEMO || mode == LIVE) { "Unsupported execution mode" }
+        val previous = current()
         prefs?.edit()?.putString("mode", mode)?.apply()
+        if (previous != mode) {
+            for (listener in listeners) {
+                try { listener(previous, mode) } catch (_: Exception) { /* one failing listener must not block the switch or the others */ }
+            }
+        }
     }
 }
