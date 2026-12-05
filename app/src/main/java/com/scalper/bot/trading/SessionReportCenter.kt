@@ -14,12 +14,19 @@ import androidx.core.app.NotificationCompat
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.MainActivity
+import com.scalper.bot.desk.DeskRuntime
+import com.scalper.bot.history.BundleSources
+import com.scalper.bot.history.DeskLine
 import com.scalper.bot.history.ExportRange
+import com.scalper.bot.history.OrderLine
 import com.scalper.bot.history.PdfTextWriter
+import com.scalper.bot.history.ReportFormat
+import com.scalper.bot.history.SessionBundle
 import com.scalper.bot.history.SessionReportNames
 import com.scalper.bot.history.SessionReport
 import com.scalper.bot.history.SessionWindow
 import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.ui.screens.deskLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,13 +43,15 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Writes a PDF report after every trading session, keeps it on the phone, and announces it with a notification and an
- * in-app pop-up. If Android stopped the app, missed sessions are reported the next time it runs.
+ * Writes ONE combined PDF after every trading session ([SessionBundle]: session report, trade journal, order records,
+ * hypothesis ledger, desk and department records, activity timeline and the complete log, Demo and Live kept apart),
+ * keeps it on the phone, and announces it with a notification and an in-app pop-up. If Android stopped the app, missed
+ * sessions are packaged the next time it runs.
  */
 object SessionReportCenter {
     private const val CHECK_MS = 30_000L
     /** Time for Live closes and Demo exits at the bell to be recorded before the report is written. */
-    private const val GRACE_MS = 2 * 60_000L
+    private const val GRACE_MS = SessionBundle.GRACE_MS
     private const val LOOKBACK_MS = 30L * 24 * 3600 * 1000
     private const val CHANNEL_ID = "session_reports"
     private const val KEEP_REPORTS = 90
@@ -108,12 +117,25 @@ object SessionReportCenter {
                 withContext(Dispatchers.Main.immediate) {
                     refresh()
                     updatePending((pending - name) + name)
-                    AutoTradeController.log("[SESSION REPORT] ${window.session.label} session report is ready to download.")
+                    AutoTradeController.log("[SESSION REPORT] ${window.session.label} complete session package (one PDF: report, journal, orders, desk, departments, logs) is ready to download.")
                 }
                 notify(app, name)
             }
             p.edit().putLong("checked", window.endMs).apply()
         }
+    }
+
+    /**
+     * A source that cannot be read must not stop the package: it is logged and replaced by one visible placeholder
+     * record, so the PDF itself says which part is incomplete.
+     */
+    private fun <T> source(label: String, placeholder: (String) -> T, read: () -> List<T>): List<T> = try {
+        read()
+    } catch (c: CancellationException) {
+        throw c
+    } catch (e: Exception) {
+        Log.w("SessionReport", "$label could not be read for the session package", e)
+        listOf(placeholder("[$label could not be read completely: ${e.message ?: e.javaClass.simpleName}]"))
     }
 
     /** Returns the stored PDF filename, or null only when report storage is unavailable. */
@@ -124,18 +146,54 @@ object SessionReportCenter {
             AutoTradeController.openPositions.map { it.position }.map { "DEMO ${it.symbol} ${it.side} entry ${it.entryPrice} unrealised ${it.unrealizedPnlUsd} USDT" } +
                 OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { "LIVE ${it.symbol} ${it.side} state ${it.state} capital ${it.capitalUsd} x${it.leverage} strategy ${it.strategyId ?: "none"} protection verified=${it.protectionVerified}" }
         }
+        val modeNow = TradingModeStore.current().uppercase(Locale.US)
+        val demoBalance = TradingModeStore.demoBalanceUsd()
         return withContext(Dispatchers.IO) {
-            val events = TradeHistory.eventsBetween(window.startMs - SessionSchedule.STUDY_LEAD_MS, window.endMs + GRACE_MS)
             val zone = ZoneId.systemDefault()
-            // Emit a report for every completed market session, even when it had zero trades or decisions.
+            val from = window.startMs - SessionSchedule.STUDY_LEAD_MS
+            val to = window.endMs + GRACE_MS
+            val orders = source("Order records", { OrderLine(window.endMs, "", it) }) {
+                OrderLedger.history().map {
+                    OrderLine(it.createdAt, it.mode.uppercase(Locale.US),
+                        "${ReportFormat.time(it.createdAt, zone)}  ${it.mode.uppercase(Locale.US)} ${it.exchange} ${it.symbol} ${it.side} " +
+                            "capital=${it.capitalUsd} leverage=${it.leverage} state=${it.state} id=${it.exchangeOrderId ?: it.clientOrderId} ${it.note}")
+                }
+            }
+            val desk = source("Desk paper journal", { DeskLine(window.endMs, it) }) {
+                DeskRuntime.view.journal.map { DeskLine(it.atMs, deskLine(it, zone)) }
+            }
+            val departments = source("Department trade records", { DeskLine(window.endMs, it) }) {
+                DeptRecords.trades.map { t ->
+                    DeskLine(t.atMs, String.format(Locale.US, "%s  %s  %s  %s  %+.2f%%  session=%s  inputs=%s",
+                        ReportFormat.time(t.atMs, zone), t.dept.label, t.symbol, if (t.live) "LIVE" else "DEMO", t.netPct, t.session, t.tags.joinToString("+")))
+                }
+            }
+            val sources = BundleSources(
+                journal = journal,
+                events = TradeHistory.eventsBetween(from, to),
+                modeSwitches = TradeHistory.modeSwitches(),
+                orders = orders,
+                desk = desk,
+                departments = departments,
+                openPositions = open,
+                // Read lazily while the PDF is streamed, so a full session of logs never has to fit in memory.
+                logs = { TradeHistory.logsBetween(from, to) },
+                modeNow = modeNow,
+                demoBalanceUsd = demoBalance
+            )
+            // Emit a package for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
             val name = "jp-sigma-session-${window.session.label.replace(' ', '-')}_$day.pdf"
             val tmp = File(folder, "$name.tmp")
-            tmp.outputStream().use { out ->
-                PdfTextWriter.write(out, "JP SIGMA FX ${window.session.label} session",
-                    SessionReport.lines(window, journal, events, open, previousEndMs.coerceAtMost(window.startMs), zone))
+            try {
+                tmp.outputStream().use { out ->
+                    PdfTextWriter.write(out, "JP SIGMA FX ${window.session.label} session package",
+                        SessionBundle.lines(window, previousEndMs, zone, sources), compress = true)
+                }
+                check(tmp.renameTo(File(folder, name))) { "could not store $name" }
+            } finally {
+                if (tmp.exists()) tmp.delete()
             }
-            check(tmp.renameTo(File(folder, name))) { "could not store $name" }
             (folder.listFiles() ?: emptyArray()).filter { it.name.endsWith(".pdf") }.sortedByDescending { it.lastModified() }
                 .drop(KEEP_REPORTS).forEach { it.delete() }
             name
@@ -153,8 +211,8 @@ object SessionReportCenter {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(name.hashCode(), NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("Session report ready")
-                .setContentText("Tap to download the PDF: ${title(name)}")
+                .setContentTitle("Session package ready")
+                .setContentText("Tap to download the combined PDF: ${title(name)}")
                 .setAutoCancel(true)
                 .setContentIntent(open)
                 .build())
