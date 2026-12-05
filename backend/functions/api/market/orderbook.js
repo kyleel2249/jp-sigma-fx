@@ -1,7 +1,7 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
-  bitgetOrderbookUrl, bybitOrderbookUrl, isValidSymbol, normalizeBitgetOrderbook, normalizeBybitOrderbook,
+  bitgetOrderbookUrl, isValidSymbol, normalizeBitgetOrderbook,
 } from '../../_lib/exchanges.js';
 
 // Public, read-only depth snapshot used by the Trade screen. Never calls a signed endpoint.
@@ -12,16 +12,16 @@ export async function onRequestGet({ request, env }) {
   const exchange = (p.get('exchange') || '').toLowerCase();
   const symbol = p.get('symbol') || '';
   const limit = Math.min(Math.max(parseInt(p.get('limit') || '10', 10) || 10, 1), 50);
-  if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
+  if (exchange !== 'bitget') return error(400, 'exchange must be bitget');
   if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
 
   try {
     const args = { symbol, limit };
-    const upstreamUrl = exchange === 'bybit' ? bybitOrderbookUrl(args, env.BYBIT_PUBLIC_BASE_URL || undefined) : bitgetOrderbookUrl(args);
+    const upstreamUrl = bitgetOrderbookUrl(args);
     const res = await bitgetFetch(env)(upstreamUrl, { cf: { cacheTtl: 1, cacheEverything: true } });
     if (!res.ok) return error(502, 'upstream_error');
     const body = await res.json();
-    const book = exchange === 'bybit' ? normalizeBybitOrderbook(body) : normalizeBitgetOrderbook(body);
+    const book = normalizeBitgetOrderbook(body);
     if (!book) return error(502, 'upstream_unexpected_response');
     return new Response(JSON.stringify({ ok: true, exchange, symbol, bids: book.bids.slice(0, limit), asks: book.asks.slice(0, limit) }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=1', ...cors },

@@ -344,7 +344,7 @@ fun TradeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("USDT Perpetual Pair", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
-                                "${instrumentStatus.bybitCount} Bybit • ${instrumentStatus.bitgetCount} Bitget • ${instrumentStatus.source.uppercase(Locale.US)}",
+                                "${instrumentStatus.bitgetCount} Bitget • ${instrumentStatus.source.uppercase(Locale.US)}",
                                 color = TextSecondary, fontSize = 10.sp
                             )
                         }

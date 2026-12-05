@@ -11,7 +11,7 @@ import org.junit.Test
 
 class AutoTradeSnapshotTest {
     private val position = ActiveScalpPosition(
-        id = "SCALP-1", symbol = "BTCUSDT", broker = "Bybit", side = "SHORT", botName = "Cipher",
+        id = "SCALP-1", symbol = "BTCUSDT", broker = "Bitget", side = "SHORT", botName = "Cipher",
         allocatedCapitalUsd = 25.0, entryPrice = 94357.5, currentPrice = 94300.0,
         stopLossPrice = 94546.2, takeProfitPrice = 93932.9, unrealizedPnlUsd = 0.3, capitalProtected = false
     )
@@ -57,7 +57,7 @@ class AutoTradeSnapshotTest {
 
     @Test
     fun positionWithNoEntryPriceIsDroppedRatherThanRestored() {
-        val bad = """{"wasRunning":true,"position":{"id":"x","symbol":"BTCUSDT","broker":"Bybit","side":"LONG","allocatedCapitalUsd":1,"entryPrice":0,"currentPrice":1,"stopLossPrice":1,"takeProfitPrice":1,"unrealizedPnlUsd":0}}"""
+        val bad = """{"wasRunning":true,"position":{"id":"x","symbol":"BTCUSDT","broker":"Bitget","side":"LONG","allocatedCapitalUsd":1,"entryPrice":0,"currentPrice":1,"stopLossPrice":1,"takeProfitPrice":1,"unrealizedPnlUsd":0}}"""
         assertNull(AutoTradeSnapshot.fromJson(bad)!!.position)
     }
 

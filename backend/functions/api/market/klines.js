@@ -1,7 +1,7 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
-  bitgetKlinesUrl, bybitKlinesUrl, isValidSymbol, normalizeBitgetKlines, normalizeBybitKlines, supportedIntervals,
+  bitgetKlinesUrl, isValidSymbol, normalizeBitgetKlines, supportedIntervals,
 } from '../../_lib/exchanges.js';
 
 export async function onRequestGet({ request, env }) {
@@ -12,17 +12,17 @@ export async function onRequestGet({ request, env }) {
   const symbol = p.get('symbol') || '';
   const interval = p.get('interval') || '1m';
   const limit = Math.min(Math.max(parseInt(p.get('limit') || '200', 10) || 200, 1), 1000);
-  if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
+  if (exchange !== 'bitget') return error(400, 'exchange must be bitget');
   if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
   if (!supportedIntervals.includes(interval)) return error(400, `interval must be one of ${supportedIntervals.join(',')}`);
 
   try {
     const args = { symbol, interval, limit };
-    const upstreamUrl = exchange === 'bybit' ? bybitKlinesUrl(args, env.BYBIT_PUBLIC_BASE_URL || undefined) : bitgetKlinesUrl(args);
+    const upstreamUrl = bitgetKlinesUrl(args);
     const res = await bitgetFetch(env)(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
     if (!res.ok) return error(502, 'upstream_error');
     const body = await res.json();
-    const candles = exchange === 'bybit' ? normalizeBybitKlines(body) : normalizeBitgetKlines(body);
+    const candles = normalizeBitgetKlines(body);
     if (!candles) return error(502, 'upstream_unexpected_response');
     return new Response(JSON.stringify({ ok: true, exchange, symbol, interval, candles }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=2', ...cors },

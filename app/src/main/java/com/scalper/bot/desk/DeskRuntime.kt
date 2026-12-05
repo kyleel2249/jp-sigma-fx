@@ -243,7 +243,7 @@ object DeskRuntime {
         if (due && (needsResearch || hasTrading)) {
             researchRequested = false
             lastResearchMs = now
-            val primarySymbol = fetched.keys.firstOrNull { it == "BTCUSDT" } ?: fetched.keys.first()
+            val primarySymbol = fetched.keys.firstOrNull { it == "SOLUSDT" } ?: fetched.keys.first()
             val primary = fetched.getValue(primarySymbol).let { it.slice(0, it.size - 1) }
             // Other symbols confirm a promotion: an edge that loses money elsewhere on the same market is treated as overfit.
             val confirm = fetched.filterKeys { it != primarySymbol }.values.take(3).map { it.slice(0, it.size - 1) }

@@ -9,7 +9,7 @@ import org.junit.Test
 class ProfitFirstScalpingPolicyTest {
     private fun candidate(confidence: Int) = TradableCandidate(
         symbol = "BTCUSDT",
-        broker = "Bybit",
+        broker = "Bitget",
         marketType = "USDT-PERP",
         price = 50000.0,
         spreadScoreOk = true,

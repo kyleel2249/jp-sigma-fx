@@ -27,12 +27,12 @@ test('prices respect priceEndStep', () => {
 test('Bitget entry carries tick-aligned exits and exact size', async () => {
   let sent;
   const fake = async (url, init) => {
-    if (url.includes('/contracts')) return reply({ code: '00000', data: [{ symbol: 'BTCUSDT', symbolStatus: 'normal', sizeMultiplier: '0.1', volumePlace: '1', pricePlace: '1', priceEndStep: '5' }] });
+    if (url.includes('/contracts')) return reply({ code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', sizeMultiplier: '0.1', volumePlace: '1', pricePlace: '1', priceEndStep: '5' }] });
     if (url.includes('set-leverage')) return reply({ code: '00000' });
     sent = JSON.parse(init.body);
     return reply({ code: '00000', data: { orderId: '1' } });
   };
-  const result = await placeBitgetLiveOrder({ clientOrderId: 'abcdefgh', symbol: 'BTCUSDT', side: 'LONG', leverage: 2, positionNotionalUsd: 820, tpPercent: 1.0007, slPercent: 0.5003 }, creds, fake, 100);
+  const result = await placeBitgetLiveOrder({ clientOrderId: 'abcdefgh', symbol: 'SOLUSDT', side: 'LONG', leverage: 2, positionNotionalUsd: 820, tpPercent: 1.0007, slPercent: 0.5003 }, creds, fake, 100);
   assert.equal(result.ok, true);
   assert.equal(sent.size, '8.2');
   for (const price of [sent.presetStopSurplusPrice, sent.presetStopLossPrice]) assert.equal(Math.round(Number(price) * 10) % 5, 0);
@@ -41,9 +41,9 @@ test('Bitget entry carries tick-aligned exits and exact size', async () => {
 test('relay carries Bitget traffic with its token and leaves other hosts alone', async () => {
   const seen = [];
   const f = bitgetFetch(relayEnv, async (url, init) => { seen.push([url, init.headers?.['x-relay-token']]); return reply({}); });
-  await f('https://api.bitget.com/api/v2/mix/market/ticker?symbol=BTCUSDT', { cf: { cacheTtl: 1 } });
+  await f('https://api.bitget.com/api/v2/mix/market/ticker?symbol=SOLUSDT', { cf: { cacheTtl: 1 } });
   await f('https://api.bybit.com/v5/market/tickers');
-  assert.deepEqual(seen, [['https://relay.example.com/bg/api/v2/mix/market/ticker?symbol=BTCUSDT', TOKEN], ['https://api.bybit.com/v5/market/tickers', undefined]]);
+  assert.deepEqual(seen, [['https://relay.example.com/bg/api/v2/mix/market/ticker?symbol=SOLUSDT', TOKEN], ['https://api.bybit.com/v5/market/tickers', undefined]]);
 });
 
 test('a misconfigured relay sends nothing', async () => {

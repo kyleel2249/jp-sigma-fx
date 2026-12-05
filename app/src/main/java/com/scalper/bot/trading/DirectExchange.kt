@@ -58,29 +58,23 @@ data class ExchangePosition(
     val isProtected: Boolean get() = stopLoss != null
 }
 
+data class FuturesBalance(val equityUsdt: Double, val availableUsdt: Double) {
+    companion object {
+        fun fromBitget(body: String): FuturesBalance? {
+            val root = try { JSONObject(body) } catch (_: Exception) { return null }
+            if (root.optString("code") != "00000") return null
+            val rows = root.optJSONArray("data") ?: return null
+            val row = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+                .firstOrNull { it.optString("marginCoin").equals("USDT", true) } ?: return null
+            fun number(key: String) = row.optString(key).toDoubleOrNull()?.takeIf { it.isFinite() }
+            return FuturesBalance(number("accountEquity") ?: return null, number("available") ?: return null)
+        }
+    }
+}
+
 /** Pure normalisers for open-position payloads (mirrors backend/functions/_lib/positions.js). */
 object ExchangePositions {
     private fun pos(v: String?): Double? = v?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
-
-    fun fromBybit(body: String): List<ExchangePosition>? {
-        val root = try { JSONObject(body) } catch (_: Exception) { return null }
-        if (root.optInt("retCode", -1) != 0) return null
-        val list = root.optJSONObject("result")?.optJSONArray("list") ?: return null
-        val out = ArrayList<ExchangePosition>()
-        for (i in 0 until list.length()) {
-            val p = list.optJSONObject(i) ?: continue
-            val size = pos(p.optString("size")) ?: continue
-            val side = when (p.optString("side")) { "Buy" -> "LONG"; "Sell" -> "SHORT"; else -> continue }
-            val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
-            val mark = pos(p.optString("markPrice")) ?: 0.0
-            out += ExchangePosition(
-                symbol, side, size, pos(p.optString("avgPrice")) ?: 0.0,
-                pos(p.optString("stopLoss")), pos(p.optString("takeProfit")),
-                pos(p.optString("positionValue")) ?: (size * mark)
-            )
-        }
-        return out
-    }
 
     fun fromBitget(body: String): List<ExchangePosition>? {
         val root = try { JSONObject(body) } catch (_: Exception) { return null }
@@ -117,7 +111,7 @@ object ExchangePositions {
 }
 
 /**
- * Signed, direct-to-exchange execution for Bybit v5 and Bitget v2 USDT perpetuals, used only when the backend cannot
+ * Signed, direct-to-exchange execution for Bitget v2 USDT perpetuals, used only when the backend cannot
  * carry an order. It mirrors backend/functions/api/orders.js: explicit leverage first, then a market order with
  * exchange-side take-profit and structural stop-loss (see [EntryStopPolicy]), using the client order id as the exchange-side
  * idempotency key.
@@ -129,7 +123,6 @@ class DirectExchange(
     private val makerWaitMs: (() -> Long)? = null
 ) {
     companion object {
-        const val BYBIT = "https://api.bybit.com"
         const val BITGET = "https://api.bitget.com"
         const val MARKET_SUFFIX = "m"
         private val SYMBOL = Regex("^[A-Z0-9]{3,20}$")
@@ -157,47 +150,8 @@ class DirectExchange(
     private fun json(s: String): JSONObject? = try { JSONObject(s) } catch (_: Exception) { null }
 
     suspend fun place(exchange: String, c: VenueCredentials, o: DirectOrder, inst: Instrument, price: Double): DirectOutcome = when (exchange.lowercase()) {
-        "bybit" -> placeBybit(c, o, inst, price)
         "bitget" -> placeBitget(c, o, inst, price)
         else -> DirectOutcome(DirectStatus.REJECTED, null, "Unsupported exchange for direct execution.")
-    }
-
-    suspend fun placeBybit(c: VenueCredentials, o: DirectOrder, inst: Instrument, price: Double): DirectOutcome {
-        if (!SYMBOL.matches(o.symbol) || !CLIENT_ID.matches(o.clientOrderId)) return DirectOutcome(DirectStatus.REJECTED, null, "Invalid symbol or client order id.")
-        val sized = OrderMath.size(inst, o.side, o.capitalUsd, o.leverage, o.tpPercent, o.slPercent, price, o.maxNotionalUsd)
-        val s = sized.order ?: return DirectOutcome(DirectStatus.REJECTED, null, sized.error ?: "Order sizing failed.")
-
-        val levBody = JSONObject().put("category", "linear").put("symbol", o.symbol)
-            .put("buyLeverage", o.leverage.toString()).put("sellLeverage", o.leverage.toString()).toString()
-        when (val lev = call("POST", "$BYBIT/v5/position/set-leverage", DirectSigner.bybitHeaders(c.apiKey, c.secret, levBody, clock()), levBody)) {
-            is Reply.Failed -> return DirectOutcome(DirectStatus.NOT_SENT, null, "Bybit unreachable while setting leverage: ${describe(lev.e)}")
-            is Reply.Got -> {
-                val code = json(lev.r.body)?.optInt("retCode", -1) ?: -1
-                // 110043 means the leverage already has the requested value.
-                if (code != 0 && code != 110043) return DirectOutcome(DirectStatus.REJECTED, null, "bybit_leverage_rejected:$code")
-            }
-        }
-
-        val long = o.side == "LONG"
-        val body = JSONObject().put("category", "linear").put("symbol", o.symbol).put("side", if (long) "Buy" else "Sell")
-            .put("orderType", "Market").put("qty", s.qty).put("takeProfit", s.takeProfit).put("stopLoss", s.stopLoss)
-            .put("orderLinkId", o.clientOrderId).toString()
-        return when (val reply = call("POST", "$BYBIT/v5/order/create", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
-            is Reply.Failed ->
-                if (definitelyNotSent(reply.e)) DirectOutcome(DirectStatus.NOT_SENT, null, "Bybit unreachable: ${describe(reply.e)}")
-                else DirectOutcome(DirectStatus.AMBIGUOUS, null, "Bybit order outcome unknown (${describe(reply.e)}); it will be reconciled by client order id.")
-            is Reply.Got -> {
-                val j = json(reply.r.body)
-                when {
-                    j == null ->
-                        if (reply.r.code >= 500) DirectOutcome(DirectStatus.AMBIGUOUS, null, "Bybit answered HTTP ${reply.r.code}; outcome unknown.")
-                        else DirectOutcome(DirectStatus.REJECTED, null, "Bybit answered HTTP ${reply.r.code}.")
-                    j.optInt("retCode", -1) == 0 ->
-                        DirectOutcome(DirectStatus.ACCEPTED, j.optJSONObject("result")?.optString("orderId")?.takeIf { it.isNotEmpty() }, "Bybit order accepted via direct route.")
-                    else -> DirectOutcome(DirectStatus.REJECTED, null, "bybit_rejected:${j.optInt("retCode", -1)} ${j.optString("retMsg")}".trim())
-                }
-            }
-        }
     }
 
     suspend fun placeBitget(c: VenueCredentials, o: DirectOrder, inst: Instrument, price: Double): DirectOutcome {
@@ -353,20 +307,7 @@ class DirectExchange(
 
     private suspend fun lookupOne(exchange: String, c: VenueCredentials, symbol: String, clientOrderId: String): OrderLookup {
         if (!SYMBOL.matches(symbol) || !CLIENT_ID.matches(clientOrderId)) return OrderLookup.Unknown
-        if (exchange.equals("bybit", true)) {
-            for (path in listOf("/v5/order/realtime", "/v5/order/history")) {
-                val query = "category=linear&symbol=$symbol&orderLinkId=$clientOrderId"
-                val reply = call("GET", "$BYBIT$path?$query", DirectSigner.bybitHeaders(c.apiKey, c.secret, query, clock()), null)
-                if (reply !is Reply.Got) return OrderLookup.Unknown
-                val j = json(reply.r.body)
-                if (j == null || j.optInt("retCode", -1) != 0) return OrderLookup.Unknown
-                val item = j.optJSONObject("result")?.optJSONArray("list")?.optJSONObject(0)
-                if (item != null) {
-                    return OrderLookup.Found(item.optString("orderStatus"), item.optString("orderId").ifEmpty { null }, item.optString("avgPrice").toDoubleOrNull()?.takeIf { it > 0.0 })
-                }
-            }
-            return OrderLookup.NotFound
-        }
+        if (!exchange.equals("bitget", true)) return OrderLookup.Unknown
         val path = "/api/v2/mix/order/detail?symbol=$symbol&productType=USDT-FUTURES&clientOid=$clientOrderId"
         val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
         if (reply !is Reply.Got) return OrderLookup.Unknown
@@ -380,13 +321,16 @@ class DirectExchange(
         return if (NOT_FOUND.containsMatchIn(j.optString("msg"))) OrderLookup.NotFound else OrderLookup.Unknown
     }
 
+    /** The USDT-futures account as Bitget reports it, or null when it could not be read. Read-only. */
+    suspend fun futuresBalance(c: VenueCredentials): FuturesBalance? {
+        val path = "/api/v2/mix/account/accounts?productType=USDT-FUTURES"
+        val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
+        return if (reply is Reply.Got && reply.r.code == 200) FuturesBalance.fromBitget(reply.r.body) else null
+    }
+
     /** The account's open USDT perpetual positions, or null when the exchange could not be read. */
     suspend fun positions(exchange: String, c: VenueCredentials): List<ExchangePosition>? {
-        if (exchange.equals("bybit", true)) {
-            val query = "category=linear&settleCoin=USDT&limit=200"
-            val reply = call("GET", "$BYBIT/v5/position/list?$query", DirectSigner.bybitHeaders(c.apiKey, c.secret, query, clock()), null)
-            return if (reply is Reply.Got && reply.r.code == 200) ExchangePositions.fromBybit(reply.r.body) else null
-        }
+        if (!exchange.equals("bitget", true)) return null
         val path = "/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT"
         val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
         return if (reply is Reply.Got && reply.r.code == 200) ExchangePositions.fromBitget(reply.r.body) else null
@@ -399,15 +343,6 @@ class DirectExchange(
     suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
         if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
         val long = position.side == "LONG"
-        if (exchange.equals("bybit", true)) {
-            val body = JSONObject().put("category", "linear").put("symbol", position.symbol)
-                .put("tpslMode", "Full").put("positionIdx", 0).put("stopLoss", stopPrice.toString())
-                .put("slTriggerBy", "MarkPrice").toString()
-            return when (val r = call("POST", "$BYBIT/v5/position/trading-stop", DirectSigner.bybitHeaders(c.apiKey, c.secret, body, clock()), body)) {
-                is Reply.Got -> json(r.r.body)?.optInt("retCode", -1) == 0
-                is Reply.Failed -> false
-            }
-        }
         if (!exchange.equals("bitget", true) || c.extra.isBlank()) return false
         val path = "/api/v2/mix/order/place-tpsl-order"
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", position.symbol)

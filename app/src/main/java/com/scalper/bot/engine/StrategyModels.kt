@@ -38,7 +38,7 @@ enum class StrategyModule(
     RELATIVE_VOLUME(12, "Relative Volume (RVOL)", StrategyCategory.QUANT_FLOW, false),
     ORDERBOOK_IMBALANCE(13, "Order-Book Imbalance", StrategyCategory.QUANT_FLOW, false),
     FUNDING_RATE(14, "Funding-Rate Analysis", StrategyCategory.QUANT_FLOW, false),
-    CROSS_EXCHANGE_PRESSURE(15, "Cross-Exchange Market Pressure", StrategyCategory.QUANT_FLOW, false),
+    CROSS_EXCHANGE_PRESSURE(15, "Perpetual Basis Pressure", StrategyCategory.QUANT_FLOW, false),
 
     // 16–23: Trend, Momentum & Volatility
     VWAP(16, "VWAP Analysis", StrategyCategory.TREND_MOMENTUM, true),

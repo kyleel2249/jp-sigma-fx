@@ -28,7 +28,6 @@ import java.util.Locale
 @Composable
 fun HomeScreen(onConnectClick: () -> Unit = {}) {
     var hideBalance by remember { mutableStateOf(false) }
-    var bybit by remember { mutableStateOf<Map<String, Ticker>>(emptyMap()) }
     var bitget by remember { mutableStateOf<Map<String, Ticker>>(emptyMap()) }
     var updatedAt by remember { mutableStateOf<Long?>(null) }
     var feedFailing by remember { mutableStateOf(false) }
@@ -36,11 +35,9 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
     // Live market data: both Demo and Live read the same public feeds (backend first, direct exchange fallback).
     LaunchedEffect(Unit) {
         while (true) {
-            val b = MarketRepository.tickers("Bitget")
-            val g = MarketRepository.tickers("Bitget")
-            if (b.isNotEmpty()) bybit = b.associateBy { it.symbol }
-            if (g.isNotEmpty()) bitget = g.associateBy { it.symbol }
-            feedFailing = b.isEmpty() && g.isEmpty()
+            val latest = MarketRepository.tickers("Bitget")
+            if (latest.isNotEmpty()) bitget = latest.associateBy { it.symbol }
+            feedFailing = latest.isEmpty()
             if (!feedFailing) updatedAt = System.currentTimeMillis()
             delay(4000)
         }
@@ -71,7 +68,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                     ) {
                         Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Bybit • Bitget perpetuals", color = TextSecondary, fontSize = 13.sp)
+                        Text("Bitget perpetuals", color = TextSecondary, fontSize = 13.sp)
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -129,12 +126,12 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiveTickerCard("BTC", bybit["BTCUSDT"], Modifier.weight(1f))
-                    LiveTickerCard("ETH", bybit["ETHUSDT"], Modifier.weight(1f))
+                    LiveTickerCard("XAUT", bitget["XAUTUSDT"], Modifier.weight(1f))
+                    LiveTickerCard("SOL", bitget["SOLUSDT"], Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiveTickerCard("SOL", bybit["SOLUSDT"], Modifier.weight(1f))
-                    LiveTickerCard("XAU", bybit["XAUTUSDT"] ?: bybit["XAUUSDT"], Modifier.weight(1f))
+                    LiveTickerCard("SOPH", bitget["SOPHUSDT"], Modifier.weight(1f))
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -145,9 +142,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LiveWatchRow("BTCUSDT", "Bybit Perp", bybit["BTCUSDT"])
-                LiveWatchRow("ETHUSDT", "Bitget Perp", bitget["ETHUSDT"])
-                LiveWatchRow("SOLUSDT", "Bybit Perp", bybit["SOLUSDT"])
+                com.scalper.bot.trading.TradingUniverse.symbols.forEach { LiveWatchRow(it, "Bitget Perp", bitget[it]) }
                 if (feedFailing) Text("No market feed reachable. Check your connection; the app keeps retrying.", color = BearRed, fontSize = 11.sp)
             }
         }

@@ -29,7 +29,7 @@ class QuantitativeEngineTest {
     private val intel = LiquidityIntelSnapshot(
         orderBookImbalancePct = 25f,
         fundingRatePct = 0.01f,
-        crossExchangeDelta = "Bybit/Bitget +0.1%",
+        crossExchangeDelta = "Basis +0.100% vs index",
         smtDivergenceStatus = "BULLISH",
         mtfAlignment = "BULLISH",
         sessionBandForecast = "ATR band",

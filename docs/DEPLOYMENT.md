@@ -32,20 +32,20 @@ A Live order is placed only when **all** of these are true; anything else is sim
 
 **Who may place Live orders:** `LIVE_TRADING_UIDS` must explicitly contain the Firebase UID(s) authorized to use the server-held exchange keys. An empty value authorizes nobody. Setting `*` is an explicit opt-in to every signed-in account and is not recommended for a funded account. Find a UID in Firebase console → Authentication → Users; everyone not listed receives `live_not_authorized_for_user`.
 
-Use exchange keys with **position/account read + futures trade permission, no withdrawals**, and an IP allow-list where supported. The backend must read open positions before a Live order; keys without read permission will be refused. Bybit defaults to testnet (`https://api-testnet.bybit.com`); set `BYBIT_BASE_URL=https://api.bybit.com` to use mainnet.
+Use exchange keys with **position/account read + futures trade permission, no withdrawals**, and an IP allow-list where supported. The backend must read open positions before a Live order; keys without read permission will be refused.
 
 ## 4. GitHub Actions configuration
 | Kind | Names |
 |---|---|
-| Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit and Account → D1 → Edit), `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
-| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (required to authorize any Live user), `BYBIT_BASE_URL`, `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
+| Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit and Account → D1 → Edit), `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
+| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (required to authorize any Live user), `BITGET_EGRESS_REGIONS` (optional, see BITGET_CONNECTIVITY.md), `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
 
 ## 5. Android
 The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots` Pages project that CI deploys). A blank `BACKEND_BASE_URL` repository variable no longer produces a backend-less build. `https://*.workers.dev` hosts are not produced by anything in this repository (it deploys Pages Functions, not a Worker script), so do not point the app at one unless you have separately deployed an API that serves the same `/api/*` routes.
 `./gradlew assembleDebug -PBACKEND_BASE_URL=https://<domain>`. CI builds debug and release APKs on every run. A release is published for the in-app **Update App** button only when all four signing secrets are valid; otherwise the APK is signed with a throw-away key and is not published, because it could not update an installed app.
 
 ## Known limitations
-- Live execution exists for Bybit and Bitget only and is tested against mocked exchange responses, not a real exchange. MT5 live execution is not implemented in this repository.
+- Live execution exists for Bitget only and is tested against mocked exchange responses, not a real exchange.
 - Rate limiting is best-effort per isolate; bind Cloudflare rate-limiting rules or a Durable Object for hard limits.
 - Exchange response normalisers are tested against hand-written fixtures, not live responses.
 - `backend/` has no lockfile, so `npm install` resolves `wrangler` at deploy time; commit a `package-lock.json` (and use `npm ci`) for reproducible deploys.

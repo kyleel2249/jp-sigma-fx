@@ -15,16 +15,6 @@ class PerpetualInstrumentCatalogTest {
         assertEquals(listOf("BTCUSDT", "ETHUSDT"), DirectMarketData.parseInstruments("bitget", body))
     }
 
-    @Test fun bybitCatalogKeepsOnlyTradingUsdtSettledLinearContracts() {
-        val body = """{"retCode":0,"result":{"list":[
-            {"symbol":"BTCUSDT","status":"Trading","quoteCoin":"USDT","settleCoin":"USDT"},
-            {"symbol":"ETHUSDT","status":"Trading","quoteCoin":"USDT","settleCoin":"USDT"},
-            {"symbol":"BTCUSDC","status":"Trading","quoteCoin":"USDC","settleCoin":"USDC"},
-            {"symbol":"OLDUSDT","status":"Settling","quoteCoin":"USDT","settleCoin":"USDT"}
-        ]}}"""
-        assertEquals(listOf("BTCUSDT", "ETHUSDT"), DirectMarketData.parseInstruments("bybit", body))
-    }
-
     @Test fun invalidExchangeReturnsNoContracts() {
         assertEquals(emptyList<String>(), DirectMarketData.parseInstruments("mt5", """{}"""))
     }

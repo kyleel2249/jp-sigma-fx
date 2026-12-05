@@ -219,7 +219,7 @@ fun DeskScreen() {
                 Text("REPLAY", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Text("Re-run the desk over the last 1000 candles on a copy, faster than real time. The live desk is not touched.", color = TextSecondary, fontSize = 10.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("BTCUSDT", "ETHUSDT", "SOLUSDT").forEach { s -> DeskChip(s, BullCyan) { DeskRuntime.replay(s) } }
+                    com.scalper.bot.trading.TradingUniverse.symbols.forEach { s -> DeskChip(s, BullCyan) { DeskRuntime.replay(s) } }
                 }
                 if (v.replay.running) Text("Replaying...", color = Amber, fontSize = 10.sp)
                 v.replay.error?.let { Text(it, color = BearRed, fontSize = 10.sp) }

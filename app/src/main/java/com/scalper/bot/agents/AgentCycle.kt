@@ -36,7 +36,7 @@ enum class AgentRole(val label: String) {
     FUNDAMENTALS("Fundamentals Analyst"),
     MACRO("Macro Analyst"),
     ORACLE("Macro Market Intelligence"),
-    MERIDIAN("Correlated Market Analyst"),
+    MERIDIAN("Traded Asset Analyst"),
     SKEPTIC("Skeptic Analyst"),
     TRADER("Execution Agent"),
     REVIEWER("Review Agent"),

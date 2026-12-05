@@ -14,7 +14,7 @@ class RiskGuardTest {
     private val saturday = LocalDate.of(2026, 12, 5)
 
     private fun intent(capital: Double = 10.0, lev: Int = 10, tp: Double = 0.45, sl: Double = 0.2, side: String = "LONG") =
-        OrderIntent("BTCUSDT", "Bybit", side, capital, lev, tp, sl)
+        OrderIntent("BTCUSDT", "Bitget", side, capital, lev, tp, sl)
 
     @Test fun allowsValidIntentOnWeekday() {
         assertTrue(RiskGuard(today = { weekday }).evaluate(intent()).allowed)

@@ -1,12 +1,12 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
-import { bitgetHeaders, bybitHeaders } from '../_lib/sign.js';
-import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
-import { resolveBitgetBaseUrl, resolveBybitBaseUrl } from './orders.js';
+import { bitgetHeaders } from '../_lib/sign.js';
+import { normalizeBitgetPositions } from '../_lib/positions.js';
+import { resolveBitgetBaseUrl } from './orders.js';
 import { bitgetFetch } from '../_lib/bitget.js';
 
 /**
- * GET /api/positions?exchange=bybit|bitget : the server account's open USDT perpetual positions, including whether an
+ * GET /api/positions?exchange=bitget : the server account's open USDT perpetual positions, including whether an
  * exchange-side stop-loss and take-profit are attached. Used by the app to reconcile after a backend reconnect.
  */
 export async function onRequestGet({ request, env }) {
@@ -16,20 +16,9 @@ export async function onRequestGet({ request, env }) {
   if (auth.error) return error(401, auth.error);
   if (!rateLimit(`pu:${auth.uid}`, 20, 60_000)) return error(429, 'rate_limited');
   const exchange = (new URL(request.url).searchParams.get('exchange') || '').toLowerCase();
-  if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
+  if (exchange !== 'bitget') return error(400, 'exchange must be bitget');
 
   try {
-    if (exchange === 'bybit') {
-      if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return error(503, 'bybit_credentials_not_configured');
-      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
-      if (!endpoint.ok) return error(503, endpoint.error);
-      const query = 'category=linear&settleCoin=USDT&limit=200';
-      const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: query });
-      const res = await fetch(`${endpoint.base}/v5/position/list?${query}`, { headers });
-      const positions = normalizeBybitPositions(await res.json().catch(() => null));
-      if (!res.ok || !positions) return error(502, 'bybit_positions_unavailable');
-      return json({ ok: true, exchange, positions }, 200, cors);
-    }
     if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return error(503, 'bitget_credentials_not_configured');
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return error(503, endpoint.error);
@@ -98,29 +87,9 @@ export async function onRequestPost({ request, env }) {
     const side = String(body.side || '');
     const stopLoss = Number(body.stopLoss);
     const allowed = body.protective === true ? protectiveStopAllowed : trailingProfitStopLossAllowed;
-    if (!['bybit', 'bitget'].includes(exchange) || !/^[A-Z0-9]{3,20}$/.test(symbol) ||
+    if (exchange !== 'bitget' || !/^[A-Z0-9]{3,20}$/.test(symbol) ||
         !['LONG', 'SHORT'].includes(side) || !(stopLoss > 0) || !Number.isFinite(stopLoss)) {
       return error(400, 'invalid_tpsl_request');
-    }
-    if (exchange === 'bybit') {
-      if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return error(503, 'bybit_credentials_not_configured');
-      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
-      if (!endpoint.ok) return error(503, endpoint.error);
-      const query = `category=linear&symbol=${encodeURIComponent(symbol)}&settleCoin=USDT`;
-      const readHeaders = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: query });
-      const currentRes = await fetch(`${endpoint.base}/v5/position/list?${query}`, { headers: readHeaders });
-      const current = normalizeBybitPositions(await currentRes.json().catch(() => null));
-      const p = current?.find(x => x.symbol === symbol && x.side === side);
-      if (!currentRes.ok || !p || !(p.markPrice > 0)) return error(409, 'position_not_found_or_unverified');
-      if (!allowed(side, stopLoss, p)) return error(409, 'tpsl_must_lock_net_profit_tighten_and_remain_behind_mark');
-      const payload = JSON.stringify({ category: 'linear', symbol, tpslMode: 'Full', positionIdx: 0,
-        stopLoss: String(stopLoss), slTriggerBy: 'MarkPrice',
-        takeProfit: p.takeProfit ? String(p.takeProfit) : '' });
-      const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: payload });
-      const res = await fetch(`${endpoint.base}/v5/position/trading-stop`, { method: 'POST', headers, body: payload });
-      const result = await res.json().catch(() => null);
-      if (!res.ok || result?.retCode !== 0) return error(502, 'bybit_tpsl_update_failed');
-      return json({ ok: true, exchange, symbol, side, stopLoss }, 200, cors);
     }
     if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return error(503, 'bitget_credentials_not_configured');
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);

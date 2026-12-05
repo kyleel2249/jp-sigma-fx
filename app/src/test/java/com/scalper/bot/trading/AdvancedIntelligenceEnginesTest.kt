@@ -42,7 +42,7 @@ class AdvancedIntelligenceEnginesTest {
     @Test fun evaluatePublishesSnapshotEvenWhenMarketFeedsAreMissing() {
         val result = AdvancedIntelligenceEngines.evaluate(
             symbol = "BTCUSDT",
-            exchange = "Bybit",
+            exchange = "Bitget",
             candles = emptyList(),
             book = null,
             peers = emptyMap(),
@@ -50,7 +50,7 @@ class AdvancedIntelligenceEnginesTest {
             closedTradeReturnsPct = emptyList()
         )
         assertEquals("BTCUSDT", result.symbol)
-        assertEquals("Bybit", result.exchange)
+        assertEquals("Bitget", result.exchange)
         assertTrue(result.updatedAt > 0L)
         assertNotNull(result.portfolio)
         assertNotNull(result.execution)

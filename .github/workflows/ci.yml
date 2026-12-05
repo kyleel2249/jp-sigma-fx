@@ -244,8 +244,6 @@ jobs:
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED || 'true' }}
       LIVE_TRADING_UIDS: ${{ vars.LIVE_TRADING_UIDS }}
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
-      BYBIT_BASE_URL: ${{ vars.BYBIT_BASE_URL }}
-      BYBIT_PUBLIC_BASE_URL: ${{ vars.BYBIT_PUBLIC_BASE_URL }}
       MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
       MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
@@ -263,10 +261,9 @@ jobs:
       BITGET_RELAY_URL: ${{ vars.BITGET_RELAY_URL }}
       BITGET_RELAY_TOKEN: ${{ secrets.BITGET_RELAY_TOKEN }}
       BITGET_API_KEY: ${{ secrets.BITGET_API_KEY }}
+      BITGET_EGRESS_REGIONS: ${{ vars.BITGET_EGRESS_REGIONS || 'aws:af-south-1 aws:eu-west-2 aws:sa-east-1' }}
       BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
       BITGET_SECRET_KEY: ${{ secrets.BITGET_SECRET_KEY }}
-      BYBIT_API_KEY: ${{ secrets.BYBIT_API_KEY }}
-      BYBIT_API_SECRET: ${{ secrets.BYBIT_API_SECRET }}
       FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
       FINNHUB_WEBHOOK_SECRET: ${{ secrets.FINNHUB_WEBHOOK_SECRET }}
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
@@ -276,7 +273,6 @@ jobs:
       INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
       INFURA_API_SECRET: ${{ secrets.INFURA_API_SECRET }}
       LIQUID_API_KEY: ${{ secrets.LIQUID_API_KEY }}
-      MT5_API_TOKEN: ${{ secrets.MT5_API_TOKEN }}
       NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
       QUIVER_API_KEY: ${{ secrets.QUIVER_API_KEY }}
       ALPACA_BASE_URL: ${{ vars.ALPACA_BASE_URL }}
@@ -332,10 +328,8 @@ jobs:
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
             LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
-            BYBIT_BASE_URL: process.env.BYBIT_BASE_URL || 'https://api-testnet.bybit.com',
             BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
             BITGET_RELAY_URL: process.env.BITGET_RELAY_URL || '',
-            BYBIT_PUBLIC_BASE_URL: process.env.BYBIT_PUBLIC_BASE_URL || '',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '50',
             MAX_SL_PERCENT: process.env.MAX_SL_PERCENT || '2.5',
@@ -424,7 +418,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in BITGET_RELAY_TOKEN ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY BYBIT_API_KEY BYBIT_API_SECRET FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY TRADING_ECONOMICS_API_KEY TWELVE_DATA_API_KEY CBOE_VIX_BEARER_TOKEN INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY MT5_API_TOKEN NEWS_API_KEY QUIVER_API_KEY; do
+          for name in BITGET_RELAY_TOKEN ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY TRADING_ECONOMICS_API_KEY TWELVE_DATA_API_KEY CBOE_VIX_BEARER_TOKEN INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY NEWS_API_KEY QUIVER_API_KEY; do
             value="${!name:-}"
             if [ -n "$value" ]; then
               uploaded=false
@@ -442,6 +436,10 @@ jobs:
               fi
             fi
           done
+      - name: Remove retired Bybit and MT5 settings from Cloudflare Pages
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        working-directory: backend
+        run: node scripts/remove-retired-settings.mjs
       - name: Apply D1 order-ledger migrations
         if: steps.cloudflare-pages-access.outcome == 'success'
         working-directory: backend
@@ -513,25 +511,12 @@ jobs:
             echo "::add-mask::$LIVE_TRADING_UIDS"
           fi
 
-      - name: Deploy backend to Cloudflare Pages
+      - name: Deploy backend to Cloudflare Pages in a region Bitget accepts
         if: steps.cloudflare-pages-access.outcome == 'success'
         id: deploy-pages
         working-directory: backend
         shell: bash
-        run: |
-          set -euo pipefail
-          deploy_log="$(npx wrangler pages deploy ./public --project-name=jp-bots --branch=main 2>&1)" || {
-            printf '%s\n' "$deploy_log"
-            exit 1
-          }
-          printf '%s\n' "$deploy_log"
-          deployment_url="$(printf '%s\n' "$deploy_log" | grep -Eo 'https://[a-z0-9-]+\.jp-bots\.pages\.dev' | tail -n 1)"
-          if [ -z "$deployment_url" ]; then
-            echo "::error::Wrangler did not return a deployment URL; refusing to claim the production deployment was verified."
-            exit 1
-          fi
-          echo "deployment_url=$deployment_url" >> "$GITHUB_OUTPUT"
-          echo "Deployed immutable Pages deployment: $deployment_url"
+        run: bash scripts/deploy-region.sh
 
       - name: Verify immutable deployment and production runtime
         if: steps.cloudflare-pages-access.outcome == 'success'
@@ -580,7 +565,7 @@ jobs:
             done
             echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and TPSL."
             if [ -n "$body" ]; then
-              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,egress:j.egress,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
             fi
             return 1
           }

@@ -1,14 +1,15 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
-import { normalizeBitgetPositions, normalizeBybitPositions } from '../_lib/positions.js';
-import { bybitHeaders, bitgetHeaders } from '../_lib/sign.js';
+import { normalizeBitgetPositions } from '../_lib/positions.js';
+import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
-import { evaluateSessionSetup, marketIntelligence, currentTradingSession, isDayTraderSymbol } from '../_lib/session-intelligence.js';
+import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
+import { isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -60,48 +61,25 @@ export function resolveExecution(env, requestedMode, uid) {
 /** Fetches the authenticated server account's current open USDT-perpetual positions for portfolio risk checks. */
 export async function fetchLivePositions(exchange, env, fetchImpl = fetch) {
   try {
-    if (exchange === 'bybit') {
-      if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return { ok: false, error: 'bybit_credentials_not_configured' };
-      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
-      if (!endpoint.ok) return { ok: false, error: endpoint.error };
-      const query = 'category=linear&settleCoin=USDT&limit=200';
-      const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: query });
-      const response = await fetchImpl(`${endpoint.base}/v5/position/list?${query}`, { headers });
-      const payload = await response.json().catch(() => null);
-      const positions = normalizeBybitPositions(payload);
-      return response.ok && positions ? { ok: true, positions } : { ok: false, error: 'bybit_positions_unavailable' };
+    if (exchange !== 'bitget') return { ok: false, error: 'unsupported_exchange' };
+    if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
+      return { ok: false, error: 'bitget_credentials_not_configured' };
     }
-    if (exchange === 'bitget') {
-      if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
-        return { ok: false, error: 'bitget_credentials_not_configured' };
-      }
-      const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
-      if (!endpoint.ok) return { ok: false, error: endpoint.error };
-      const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
-      const headers = await bitgetHeaders({
-        apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
-        passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
-      });
-      const response = await bitgetFetch(env, fetchImpl)(`${endpoint.base}${requestPath}`, { headers });
-      const payload = await response.json().catch(() => null);
-      if (isEgressBlock(response.status, payload)) return { ok: false, error: 'bitget_egress_blocked' };
-      const positions = normalizeBitgetPositions(payload);
-      return response.ok && positions ? { ok: true, positions } : { ok: false, error: 'bitget_positions_unavailable' };
-    }
-    return { ok: false, error: 'unsupported_exchange' };
+    const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+    if (!endpoint.ok) return { ok: false, error: endpoint.error };
+    const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+    const headers = await bitgetHeaders({
+      apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
+      passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
+    });
+    const response = await bitgetFetch(env, fetchImpl)(`${endpoint.base}${requestPath}`, { headers });
+    const payload = await response.json().catch(() => null);
+    if (isEgressBlock(response.status, payload)) return { ok: false, error: 'bitget_egress_blocked' };
+    const positions = normalizeBitgetPositions(payload);
+    return response.ok && positions ? { ok: true, positions } : { ok: false, error: 'bitget_positions_unavailable' };
   } catch {
     return { ok: false, error: 'portfolio_positions_unavailable' };
   }
-}
-
-export function resolveBybitBaseUrl(value) {
-  if (!value) return { ok: false, error: 'bybit_base_url_not_configured' };
-  let parsed;
-  try { parsed = new URL(value); } catch { return { ok: false, error: 'invalid_bybit_base_url' }; }
-  if (parsed.protocol !== 'https:' || !['api.bybit.com', 'api-testnet.bybit.com'].includes(parsed.hostname)) {
-    return { ok: false, error: 'untrusted_bybit_base_url' };
-  }
-  return { ok: true, base: parsed.origin };
 }
 
 function decimalsOf(step) {
@@ -123,87 +101,6 @@ export function roundToTick(value, tick) {
   if (!(value > 0) || !(tick > 0)) return 0;
   return Number((Math.round(value / tick) * tick).toFixed(decimalsOf(tick)));
 }
-
-/** Reads Bybit v5 linear contract rules (tick size, quantity step, limits). Returns null unless the contract is trading. */
-export async function fetchBybitInstrument(base, symbol, fetchImpl = fetch) {
-  const res = await fetchImpl(`${base}/v5/market/instruments-info?category=linear&symbol=${encodeURIComponent(symbol)}`);
-  const data = await res.json().catch(() => null);
-  const item = data?.retCode === 0 && Array.isArray(data.result?.list)
-    ? data.result.list.find((i) => i.symbol === symbol) : null;
-  if (!res.ok || !item || item.status !== 'Trading') return null;
-  return item;
-}
-
-export async function placeBybitLiveOrder(order, env, fetchImpl = fetch, price) {
-  if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return { ok: false, status: 503, error: 'bybit_credentials_not_configured' };
-  const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
-  if (!endpoint.ok) return { ok: false, status: 503, error: endpoint.error };
-  const base = endpoint.base;
-  if (!(price > 0) || !Number.isFinite(price)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
-
-  // Size and price from the exchange's own contract rules; a fixed 4-decimal format is rejected by the exchange
-  // for most symbols and collapses to 0 for low-priced ones.
-  const instrument = await fetchBybitInstrument(base, order.symbol, fetchImpl);
-  if (!instrument) return { ok: false, status: 422, error: 'bybit_contract_unavailable_or_not_trading' };
-  const tick = Number(instrument.priceFilter?.tickSize);
-  const step = Number(instrument.lotSizeFilter?.qtyStep);
-  const minQty = Number(instrument.lotSizeFilter?.minOrderQty);
-  const maxMarketQty = Number(instrument.lotSizeFilter?.maxMktOrderQty);
-  const minNotional = Number(instrument.lotSizeFilter?.minNotionalValue);
-  const maxLeverage = Number(instrument.leverageFilter?.maxLeverage);
-  if (!(tick > 0) || !(step > 0)) return { ok: false, status: 422, error: 'bybit_contract_size_rules_invalid' };
-  if (Number.isFinite(maxLeverage) && maxLeverage > 0 && order.leverage > maxLeverage) {
-    return { ok: false, status: 422, error: 'bybit_contract_leverage_limit_exceeded' };
-  }
-  const qtyValue = floorToStep((order.positionNotionalUsd * 1) / price, step);
-  if (!(qtyValue > 0) || (Number.isFinite(minQty) && minQty > 0 && qtyValue < minQty) ||
-      (Number.isFinite(maxMarketQty) && maxMarketQty > 0 && qtyValue > maxMarketQty) ||
-      (Number.isFinite(minNotional) && minNotional > 0 && qtyValue * price < minNotional)) {
-    return { ok: false, status: 422, error: 'bybit_order_size_outside_contract_limits' };
-  }
-  const isLong = order.side === 'LONG';
-  const tpValue = roundToTick(price * (1 + (isLong ? 1 : -1) * (order.tpPercent / 100)), tick);
-  const stopValue = roundToTick(price * (1 - (isLong ? 1 : -1) * (order.slPercent / 100)), tick);
-  const exitsOnCorrectSide = isLong
-    ? tpValue > price && stopValue > 0 && stopValue < price
-    : tpValue > 0 && tpValue < price && stopValue > price;
-  if (!exitsOnCorrectSide) return { ok: false, status: 422, error: 'bybit_tp_or_structural_sl_invalid_at_tick_resolution' };
-
-  // Set the requested leverage explicitly; never silently submit at an unknown account leverage.
-  // retCode 110043 means the leverage already has the requested value.
-  const leverageBody = JSON.stringify({
-    category: 'linear', symbol: order.symbol,
-    buyLeverage: String(order.leverage), sellLeverage: String(order.leverage),
-  });
-  const leverageHeaders = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: leverageBody });
-  const leverageResponse = await fetchImpl(`${base}/v5/position/set-leverage`, { method: 'POST', headers: leverageHeaders, body: leverageBody });
-  const leverageData = await leverageResponse.json().catch(() => null);
-  if (!leverageData || (leverageData.retCode !== 0 && leverageData.retCode !== 110043)) {
-    return { ok: false, status: 502, error: `bybit_leverage_rejected:${leverageData?.retCode ?? leverageResponse.status}` };
-  }
-
-  const body = JSON.stringify({
-    category: 'linear',
-    symbol: order.symbol,
-    side: isLong ? 'Buy' : 'Sell',
-    orderType: 'Market',
-    qty: qtyValue.toFixed(decimalsOf(step)),
-    tpslMode: 'Full',
-    takeProfit: tpValue.toFixed(decimalsOf(tick)),
-    stopLoss: stopValue.toFixed(decimalsOf(tick)),
-    tpTriggerBy: 'MarkPrice',
-    slTriggerBy: 'MarkPrice',
-    orderLinkId: order.clientOrderId, // exchange-side idempotency key
-  });
-  const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body });
-  const res = await fetchImpl(`${base}/v5/order/create`, { method: 'POST', headers, body });
-  const data = await res.json().catch(() => null);
-  if (!res.ok || !data || data.retCode !== 0) {
-    return { ok: false, status: 502, error: `bybit_rejected:${data ? data.retCode : res.status}` };
-  }
-  return { ok: true, exchangeOrderId: data.result && data.result.orderId, stopLossPrice: stopValue, protectionAccepted: true };
-}
-
 
 export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
   let parsed;
@@ -339,6 +236,13 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  // Bitget is the only exchange, and only the traded contracts may be opened in any mode.
+  if (String(body.exchange || '').toLowerCase() !== 'bitget') {
+    return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
+  }
+  if (!isTradableSymbol(body.symbol)) {
+    return json({ ...symbolRejection(body.symbol), mode }, 422, cors);
+  }
   const limits = limitsFromEnv(env);
   const policy = riskPolicyFromEnv(env);
   // Demo removes strategy-quality and aggregate portfolio caps as hard blockers. Basic finite values,
@@ -362,10 +266,6 @@ export async function onRequestPost({ request, env }) {
   }
 
   const automated = body.agentExecution === true || Boolean(body.strategyId);
-  const isDayTrader = [body.agentId, body.botId, body.botName].some(value => String(value || "").trim().toLowerCase().replace(/[ -]+/g, "_").startsWith("day_"));
-  if (isDayTrader && !isDayTraderSymbol(v.order.symbol)) {
-    return json({ ok:false, mode, error:"day_trader_symbol_not_allowed", allowedSymbols:["BTCUSDT","SOLUSDT","SOPHUSDT","XRPUSDT","XAUTUSDT"], message:"Day Traders may trade BTC, SOL, SOPH, XRP and XAUT only." }, 422, cors);
-  }
   if (automated && mode !== 'demo') {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
@@ -413,7 +313,6 @@ export async function onRequestPost({ request, env }) {
     }
   }
   if (mode === 'demo') {
-    if (v.order.exchange !== 'bitget') return json({ ok:false, mode, error:'unsupported_exchange', message:'Demo currently mirrors the Bitget USDT-futures market.' },400,cors);
     try {
       const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
       const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
@@ -441,11 +340,6 @@ export async function onRequestPost({ request, env }) {
       message: 'Paper mode: order validated and simulated; nothing was sent to an exchange.' }, 200, cors);
   }
 
-  // Trading is restricted to Bitget. The Bybit adapter is kept but no live order can reach it.
-  if (v.order.exchange !== 'bitget') {
-    return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Live trading is restricted to Bitget.' }, 400, cors);
-  }
-
   // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.
   // Advisory mode tolerates an unavailable position list for exposure purposes, but Gold orders still need it
   // so that a second position on the same contract is never opened.
@@ -468,20 +362,6 @@ export async function onRequestPost({ request, env }) {
 
   try {
     let price;
-    if (v.order.exchange === 'bybit') {
-      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
-      if (!endpoint.ok) return json({ ok: false, mode, error: endpoint.error, message: 'Live execution requires a trusted HTTPS Bybit endpoint.' }, 503, cors);
-      const tRes = await fetch(`${endpoint.base}/v5/market/tickers?category=linear&symbol=${encodeURIComponent(v.order.symbol)}`);
-      const tBody = await tRes.json().catch(() => null);
-      price = Number(tBody?.result?.list?.[0]?.lastPrice);
-      if (!tRes.ok || !(price > 0)) return json({ ok: false, mode, error: 'bybit_ticker_unavailable', message: 'Unable to obtain a valid Bybit futures price.' }, 502, cors);
-      const r = await placeBybitLiveOrder(v.order, env, fetch, price);
-      log('order_live', { uid: auth.uid, exchange: 'bybit', symbol: v.order.symbol, ok: r.ok });
-      if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error }, r.status, cors);
-      return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
-        message: 'Bybit entry accepted with exchange-attached structural stop-loss and take-profit.' }, 200, cors);
-    }
-
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return json({ ok: false, mode, error: endpoint.error, message: endpoint.error }, 503, cors);
     const tickerUrl = `${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;

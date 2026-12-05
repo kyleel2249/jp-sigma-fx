@@ -1,0 +1,44 @@
+// Deletes Bybit, MT5 and correlated-symbol settings left on the Cloudflare Pages project (both environments),
+// then reads the project back and fails if any remain. Values are never printed.
+export const RETIRED = [
+  'BYBIT_API_KEY', 'BYBIT_API_SECRET', 'BYBIT_BASE_URL', 'BYBIT_PUBLIC_BASE_URL',
+  'MT5_API_TOKEN', 'CORRELATED_SYMBOLS',
+];
+const ENVIRONMENTS = ['production', 'preview'];
+
+export function retiredPresent(project) {
+  return ENVIRONMENTS.flatMap((name) => Object.keys(project?.deployment_configs?.[name]?.env_vars || {})
+    .filter((key) => RETIRED.includes(key)).map((key) => ({ environment: name, key })));
+}
+
+export function removalPatch(found) {
+  const deployment_configs = {};
+  for (const { environment, key } of found) {
+    deployment_configs[environment] ??= { env_vars: {} };
+    deployment_configs[environment].env_vars[key] = null;
+  }
+  return { deployment_configs };
+}
+
+export async function removeRetiredSettings(env, fetchImpl = fetch, project = 'jp-bots') {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/pages/projects/${project}`;
+  const call = async (init = {}) => {
+    const response = await fetchImpl(url, {
+      ...init, headers: { authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, 'content-type': 'application/json' },
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok || body?.success !== true) throw new Error(`cloudflare_api_${response.status}`);
+    return body.result;
+  };
+  const found = retiredPresent(await call());
+  if (!found.length) return { removed: [] };
+  await call({ method: 'PATCH', body: JSON.stringify(removalPatch(found)) });
+  const left = retiredPresent(await call());
+  if (left.length) throw new Error(`retired_settings_still_present: ${left.map((x) => `${x.environment}/${x.key}`).join(', ')}`);
+  return { removed: found.map((x) => `${x.environment}/${x.key}`) };
+}
+
+if (process.argv[1]?.endsWith('remove-retired-settings.mjs')) {
+  const result = await removeRetiredSettings(process.env);
+  console.log(result.removed.length ? `Removed from Cloudflare: ${result.removed.join(', ')}` : 'No retired settings on Cloudflare.');
+}

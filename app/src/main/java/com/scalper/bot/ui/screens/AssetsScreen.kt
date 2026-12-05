@@ -20,21 +20,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.AppGraph
 import com.scalper.bot.data.AppUpdateManager
+import com.scalper.bot.trading.DirectExchange
+import com.scalper.bot.trading.ExchangePosition
+import com.scalper.bot.trading.FuturesBalance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import com.scalper.bot.ui.theme.*
-
-private data class AssetHolding(
-    val symbol: String,
-    val name: String,
-    val venueTag: String,
-    val balance: Double,
-    val usdValue: Double,
-    val pnlPct: String,
-    val isPositive: Boolean
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,23 +44,38 @@ fun AssetsScreen(
     var activeSection by remember { mutableStateOf("Assets") }
     var showApiSheet by remember { mutableStateOf(false) }
     val vaultDrafts = remember { VaultDrafts() }
-    var activeModalAction by remember { mutableStateOf<String?>(null) }
-    var amountInput by remember { mutableStateOf("10.00") }
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var updateInProgress by remember { mutableStateOf(false) }
     val appContext = LocalContext.current
     val updateScope = rememberCoroutineScope()
 
-    val holdings = remember {
-        mutableStateListOf(
-            AssetHolding("USDT", "Tether • Bybit & Bitget", "Perps/Spot", 9670.50, 9670.50, "+1.84%", true),
-            AssetHolding("USD", "MT5 Margin Account", "MT5 CFD", 5150.00, 5150.00, "+0.62%", true),
-            AssetHolding("BTC", "Bitcoin • Bybit", "Perp/Spot", 0.025, 2358.92, "+2.15%", true),
-            AssetHolding("XAU", "Gold Bullion • MT5", "Metal", 1.20, 3188.24, "-0.10%", false)
-        )
+    // Read from Bitget with the keys saved on this phone. Nothing is shown that Bitget did not report.
+    var balance by remember { mutableStateOf<FuturesBalance?>(null) }
+    var positions by remember { mutableStateOf<List<ExchangePosition>>(emptyList()) }
+    var accountNote by remember { mutableStateOf("Checking the Bitget account…") }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var activeModalAction by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(refreshTick, showApiSheet) {
+        if (showApiSheet) return@LaunchedEffect
+        val credentials = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials("Bitget") }
+        if (credentials == null) {
+            balance = null; positions = emptyList(); accountNote = "Save your Bitget API key in the vault to see your balance."
+            return@LaunchedEffect
+        }
+        accountNote = "Reading Bitget…"
+        val exchange = DirectExchange()
+        balance = exchange.futuresBalance(credentials)
+        positions = exchange.positions("bitget", credentials).orEmpty()
+        accountNote = if (balance == null) "Bitget did not return the account. Check the key permissions, IP allowlist and connection."
+            else "Bitget USDT futures, read from this phone."
     }
 
-    val totalUsd = remember(holdings.size) { holdings.sumOf { it.usdValue } }
+    fun money(value: Double?): String = when {
+        hideBalances -> "****"
+        value == null -> "—"
+        else -> String.format(Locale.US, "%,.2f", value)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -128,7 +138,7 @@ fun AssetsScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Sync Bitget, Bybit & MT5 balances for one-click scalping from $1.",
+                                text = "Balances and positions come straight from your Bitget account.",
                                 color = TextPrimary,
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp
@@ -186,7 +196,7 @@ fun AssetsScreen(
 
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        text = if (hideBalances) "****" else String.format("%,.2f", totalUsd),
+                        text = money(balance?.equityUsdt),
                         color = TextPrimary,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Bold
@@ -202,7 +212,7 @@ fun AssetsScreen(
                 }
 
                 Text(
-                    text = if (hideBalances) "****" else "≈ $${String.format("%,.2f", totalUsd)} USD (Bitget • Bybit • MT5)",
+                    text = accountNote,
                     color = TextSecondary,
                     fontSize = 12.sp
                 )
@@ -225,9 +235,8 @@ fun AssetsScreen(
                 if (expandBreakdown) {
                     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            VenueRow("Bitget Futures & Spot", if (hideBalances) "****" else "4,820.50 USDT", true)
-                            VenueRow("Bybit Unified Trading", if (hideBalances) "****" else "7,208.16 USDT", true)
-                            VenueRow("MT5 Broker Terminal", if (hideBalances) "****" else "8,338.24 USD", true)
+                            VenueRow("Equity", "${money(balance?.equityUsdt)} USDT", balance != null)
+                            VenueRow("Available", "${money(balance?.availableUsdt)} USDT", balance != null)
                         }
                     }
                 }
@@ -308,48 +317,22 @@ fun AssetsScreen(
         }
 
         if (activeSection == "Assets") {
-            items(holdings) { asset ->
+            if (positions.isEmpty()) {
+                item { Text(if (balance == null) accountNote else "No open Bitget futures positions.", color = TextSecondary, fontSize = 12.sp) }
+            }
+            items(positions) { position ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenTradeTab() }
-                        .padding(vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenTradeTab() }.padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(SurfacePill, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = asset.symbol.take(1),
-                                color = BullCyan,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(asset.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(asset.name, color = TextSecondary, fontSize = 12.sp)
-                        }
+                    Column {
+                        Text(position.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("${position.side} • ${if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
                     }
-
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = if (hideBalances) "****" else String.format("%.4f", asset.balance),
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            text = if (hideBalances) "****" else "${asset.pnlPct} (${asset.venueTag})",
-                            color = if (hideBalances) TextSecondary else if (asset.isPositive) BullCyan else BearRed,
-                            fontSize = 11.sp
-                        )
+                        Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("${money(position.notionalUsd)} USDT", color = TextSecondary, fontSize = 11.sp)
                     }
                 }
             }
@@ -357,9 +340,8 @@ fun AssetsScreen(
             item {
                 Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        VenueRow("Bitget Futures", if (hideBalances) "****" else "4,820.50 USDT", true)
-                        VenueRow("Bybit Unified", if (hideBalances) "****" else "7,208.16 USDT", true)
-                        VenueRow("MT5 Terminal", if (hideBalances) "****" else "8,338.24 USD", true)
+                        VenueRow("Bitget Futures equity", "${money(balance?.equityUsdt)} USDT", balance != null)
+                        VenueRow("Available margin", "${money(balance?.availableUsdt)} USDT", balance != null)
                     }
                 }
             }
@@ -488,45 +470,15 @@ fun AssetsScreen(
             containerColor = CardDark,
             title = { Text(activeModalAction!!, color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Allocate or transfer capital (minimum $1.00 for bot scalping):", color = TextSecondary, fontSize = 12.sp)
-                    OutlinedTextField(
-                        value = amountInput,
-                        onValueChange = { amountInput = it },
-                        label = { Text("Amount (USDT / USD)", color = TextSecondary, fontSize = 11.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = BgBlack,
-                            unfocusedContainerColor = BgBlack,
-                            focusedBorderColor = BullCyan,
-                            unfocusedBorderColor = SurfacePill,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        )
-                    )
-                }
+                Text("This app never moves funds, and its API key should not allow withdrawals. Do this in the official Bitget app or website, then refresh.", color = TextSecondary, fontSize = 12.sp)
             },
             confirmButton = {
                 Button(
-                    onClick = {
-                        val amt = (amountInput.toDoubleOrNull() ?: 0.0).coerceAtLeast(1.0)
-                        val existing = holdings.first()
-                        holdings[0] = existing.copy(
-                            balance = existing.balance + if (activeModalAction == "Withdraw") -amt else amt,
-                            usdValue = (existing.usdValue + if (activeModalAction == "Withdraw") -amt else amt).coerceAtLeast(1.0)
-                        )
-                        activeModalAction = null
-                    },
+                    onClick = { activeModalAction = null; refreshTick++ },
                     colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack)
-                ) {
-                    Text("Confirm", fontWeight = FontWeight.Bold)
-                }
+                ) { Text("Refresh balance", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = {
-                TextButton(onClick = { activeModalAction = null }) {
-                    Text("Cancel", color = TextSecondary)
-                }
-            }
+            dismissButton = { TextButton(onClick = { activeModalAction = null }) { Text("Close", color = TextSecondary) } }
         )
     }
 

@@ -8,6 +8,11 @@ import kotlin.math.sqrt
 
 /** Pure helpers that derive the Liquidity-Intelligence HUD values from real klines / quotes. */
 object MarketIntel {
+    /** The perpetual's premium or discount to Bitget's own index price; "n/a" when either side is missing. */
+    fun perpBasis(last: Double?, index: Double?): String =
+        if (last == null || index == null || last <= 0.0 || index <= 0.0) "n/a"
+        else String.format(java.util.Locale.US, "Basis %+.3f%% vs index", (last / index - 1.0) * 100.0)
+
     /** Pearson correlation of simple returns over the overlapping tail; null when there is too little data. */
     fun returnCorrelation(a: List<Kline>, b: List<Kline>): Double? {
         val n = min(a.size, b.size)

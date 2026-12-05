@@ -1,9 +1,9 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../../_lib/http.js';
 import { requireUser } from '../../_lib/auth.js';
-import { bitgetHeaders, bybitHeaders } from '../../_lib/sign.js';
+import { bitgetHeaders } from '../../_lib/sign.js';
 import { makerWaitMs, MARKET_SUFFIX } from '../../_lib/maker.js';
 import { isValidSymbol } from '../../_lib/exchanges.js';
-import { resolveBitgetBaseUrl, resolveBybitBaseUrl } from '../orders.js';
+import { resolveBitgetBaseUrl } from '../orders.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,50}$/;
@@ -21,29 +21,11 @@ export async function onRequestGet({ request, env }) {
   const exchange = (q.get('exchange') || '').toLowerCase();
   const symbol = q.get('symbol') || '';
   const clientOrderId = q.get('clientOrderId') || '';
-  if (!['bybit', 'bitget'].includes(exchange)) return error(400, 'exchange must be bybit or bitget');
+  if (exchange !== 'bitget') return error(400, 'exchange must be bitget');
   if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
   if (!CLIENT_ID.test(clientOrderId)) return error(400, 'invalid clientOrderId');
 
   try {
-    if (exchange === 'bybit') {
-      if (!env.BYBIT_API_KEY || !env.BYBIT_API_SECRET) return error(503, 'bybit_credentials_not_configured');
-      const endpoint = resolveBybitBaseUrl(env.BYBIT_BASE_URL);
-      if (!endpoint.ok) return error(503, endpoint.error);
-      for (const path of ['/v5/order/realtime', '/v5/order/history']) {
-        const query = `category=linear&symbol=${symbol}&orderLinkId=${clientOrderId}`;
-        const headers = await bybitHeaders({ apiKey: env.BYBIT_API_KEY, apiSecret: env.BYBIT_API_SECRET, body: query });
-        const res = await fetch(`${endpoint.base}${path}?${query}`, { headers });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data || data.retCode !== 0) return error(502, 'bybit_order_lookup_failed');
-        const item = Array.isArray(data.result?.list) ? data.result.list[0] : null;
-        if (item) {
-          return json({ ok: true, found: true, status: String(item.orderStatus || ''), exchangeOrderId: item.orderId || null, avgPrice: Number(item.avgPrice) || null }, 200, cors);
-        }
-      }
-      return json({ ok: true, found: false }, 200, cors);
-    }
-
     if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return error(503, 'bitget_credentials_not_configured');
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return error(503, endpoint.error);

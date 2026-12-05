@@ -3,7 +3,7 @@ package com.scalper.bot.data
 import org.json.JSONObject
 
 data class Kline(val t: Long, val o: Double, val h: Double, val l: Double, val c: Double, val v: Double)
-data class Ticker(val symbol: String, val last: Double, val change24hPct: Double?, val fundingRate: Double?)
+data class Ticker(val symbol: String, val last: Double, val change24hPct: Double?, val fundingRate: Double?, val indexPrice: Double? = null)
 
 /** Pure parsers for the backend's normalised JSON so they can be unit tested on the JVM. */
 object MarketParsers {
@@ -42,7 +42,8 @@ object MarketParsers {
                 symbol = o.getString("symbol"),
                 last = last,
                 change24hPct = if (o.isNull("change24hPct")) null else o.optDouble("change24hPct"),
-                fundingRate = if (o.isNull("fundingRate")) null else o.optDouble("fundingRate")
+                fundingRate = if (o.isNull("fundingRate")) null else o.optDouble("fundingRate"),
+                indexPrice = o.optDouble("indexPrice").takeIf { it.isFinite() && it > 0.0 }
             )
         }
         return out

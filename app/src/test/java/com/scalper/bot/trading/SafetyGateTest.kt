@@ -24,8 +24,8 @@ class SafetyGateTest {
     )
 
     @Test fun rejectsNonFiniteTakeProfitAndStopLoss() {
-        val nanTp = OrderIntent("BTCUSDT", "bybit", "LONG", 1.0, 5, Double.NaN, 0.2)
-        val infiniteSl = OrderIntent("BTCUSDT", "bybit", "LONG", 1.0, 5, 0.5, Double.POSITIVE_INFINITY)
+        val nanTp = OrderIntent("BTCUSDT", "bitget", "LONG", 1.0, 5, Double.NaN, 0.2)
+        val infiniteSl = OrderIntent("BTCUSDT", "bitget", "LONG", 1.0, 5, 0.5, Double.POSITIVE_INFINITY)
         val first = SafetyGate.evaluate(context(nanTp), apply = false)
         val second = SafetyGate.evaluate(context(infiniteSl), apply = false)
         assertFalse(first.allowed)
@@ -35,7 +35,7 @@ class SafetyGateTest {
     }
 
     @Test fun rejectsRewardToRiskBelowOne() {
-        val intent = OrderIntent("BTCUSDT", "bybit", "LONG", 1.0, 5, 0.1, 0.2)
+        val intent = OrderIntent("BTCUSDT", "bitget", "LONG", 1.0, 5, 0.1, 0.2)
         val result = SafetyGate.evaluate(context(intent), apply = false)
         assertFalse(result.allowed)
         assertTrue(result.reasons.any { it.contains("Order parameters") })

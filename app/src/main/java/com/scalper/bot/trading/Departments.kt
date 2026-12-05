@@ -23,7 +23,7 @@ enum class TradingDept(
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        listOf("BTCUSDT", "SOLUSDT", "XRPUSDT").filter(TradingUniverse::allows)
+        TradingUniverse.symbols
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,

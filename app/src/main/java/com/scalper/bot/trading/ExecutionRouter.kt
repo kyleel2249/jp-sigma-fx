@@ -53,16 +53,12 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
         val error = j.optString("error")
         // These responses are generated before the order-create request is sent, so a direct retry is safe.
         val definitelyNotSent = setOf(
-            "bybit_credentials_not_configured", "bitget_credentials_not_configured",
-            "bybit_base_url_not_configured", "invalid_bybit_base_url", "untrusted_bybit_base_url",
-            "no_price_for_sizing", "bybit_ticker_unavailable", "bitget_ticker_unavailable",
-            "bybit_contract_unavailable_or_not_trading", "bybit_contract_size_rules_invalid",
-            "bybit_contract_leverage_limit_exceeded", "bybit_order_size_outside_contract_limits",
-            "bybit_tp_sl_below_tick_resolution", "bitget_contract_unavailable_or_not_trading",
+            "bitget_credentials_not_configured", "no_price_for_sizing", "bitget_ticker_unavailable",
+            "bitget_contract_unavailable_or_not_trading",
             "bitget_contract_leverage_limit_exceeded", "bitget_contract_size_rules_invalid",
             "bitget_order_size_outside_contract_limits", "bitget_contract_price_rules_invalid"
         )
-        if (error in definitelyNotSent || error.startsWith("bybit_leverage_rejected:") ||
+        if (error in definitelyNotSent ||
             error.startsWith("bitget_leverage_rejected:")) {
             return BackendAttempt.NotSent("Backend confirmed the order was not submitted: $error")
         }
@@ -72,7 +68,7 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
                 serverFailure = false
             )
         }
-        if (error == "bybit_positions_unavailable" || error == "bitget_positions_unavailable" ||
+        if (error == "bitget_positions_unavailable" ||
             error == "portfolio_positions_unavailable") {
             return BackendAttempt.Done(
                 OrderResult(false, "none", "The backend could not verify current exchange exposure; no live order was sent.", null),
@@ -119,7 +115,7 @@ data class RouteStatus(
 )
 
 /**
- * Sends live orders through the backend while it is healthy and switches to signed direct Bybit/Bitget execution when it
+ * Sends live orders through the backend while it is healthy and switches to signed direct Bitget execution when it
  * is not. The same client order id travels on both routes. Every order passes the independent [SafetyGate] and a durable
  * [OrderLedger] first. A request whose outcome is unknown is never resubmitted; it is reconciled by client order id.
  * A background loop reconciles positions and orders, re-checks safety and syncs direct trades back after a reconnect.
@@ -221,8 +217,8 @@ object ExecutionRouter {
     @Suppress("UNUSED_PARAMETER")
     suspend fun executeLive(intent: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
         val ex = intent.broker.trim().lowercase()
-        if (ex != "bybit" && ex != "bitget") {
-            return fail("${intent.broker} live execution is not available: only Bybit and Bitget can be traded live.")
+        if (ex != "bitget") {
+            return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
         var approvedReport: CycleReport? = null
@@ -450,7 +446,7 @@ object ExecutionRouter {
             reconcile()
             syncDirectOrders()
         }
-        anyDirectReady = directReady("bybit") || directReady("bitget")
+        anyDirectReady = directReady("bitget")
         val usable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
         SafetyGate.evaluate(context(null, usable, anyDirectReady))
         publish()

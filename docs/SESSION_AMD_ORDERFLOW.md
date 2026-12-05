@@ -23,7 +23,7 @@ A snapshot imbalance is not proof of executed absorption, spoofing, hidden liqui
 - The Market HUD displays session, AMD phase, book bias, quality and warnings.
 - The fast bot timeframe receives the session AMD and live order-book votes through the shared strategy library.
 - The bot still requires candle-based SMC/structure confirmation, 5m/15m alignment, 1h non-contradiction, fresh executable price and existing risk/execution approvals.
-- Existing Bitget/Bybit execution routes and safety gates are unchanged.
+- Existing Bitget execution routes and safety gates are unchanged.
 
 ## Limitations
 

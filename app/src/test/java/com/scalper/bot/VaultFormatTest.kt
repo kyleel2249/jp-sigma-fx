@@ -5,7 +5,6 @@ import com.scalper.bot.data.VaultFormat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VaultFormatTest {
@@ -14,18 +13,13 @@ class VaultFormatTest {
 
     @Test fun normalizesVenueNames() {
         assertEquals("bitget", VaultFormat.normalizeVenue(" Bitget "))
-        assertEquals("mt5", VaultFormat.normalizeVenue("MT5"))
-        assertEquals("MT5", VaultFormat.displayName("mt5"))
+        assertEquals("Bitget", VaultFormat.displayName("bitget"))
     }
 
     @Test fun masksAllButLastFour() {
         assertEquals("••••7890", VaultFormat.mask(goodKey))
         assertEquals("••••", VaultFormat.mask("abcd"))
         assertEquals("••••", VaultFormat.mask(""))
-    }
-
-    @Test fun bybitNeedsOnlyKeyAndSecret() {
-        assertNull(VaultFormat.validate("Bybit", goodKey, goodSecret, ""))
     }
 
     @Test fun bitgetRequiresPassphrase() {
@@ -36,31 +30,17 @@ class VaultFormatTest {
     }
 
     @Test fun blankKeyAndSecretAreRejectedWithTheirField() {
-        assertEquals(VaultField.KEY, VaultFormat.validate("Bybit", " ", goodSecret, "")!!.field)
-        assertEquals(VaultField.SECRET, VaultFormat.validate("Bybit", goodKey, "\n", "")!!.field)
+        assertEquals(VaultField.KEY, VaultFormat.validate("Bitget", " ", goodSecret, "pass1")!!.field)
+        assertEquals(VaultField.SECRET, VaultFormat.validate("Bitget", goodKey, "\n", "pass1")!!.field)
     }
 
     @Test fun exchangeKeysWithInnerWhitespaceAreRejected() {
-        assertEquals(VaultField.KEY, VaultFormat.validate("Bybit", "abc def", goodSecret, "")!!.field)
-        assertEquals(VaultField.SECRET, VaultFormat.validate("Bybit", goodKey, "abc\ndef", "")!!.field)
+        assertEquals(VaultField.KEY, VaultFormat.validate("Bitget", "abc def", goodSecret, "pass1")!!.field)
+        assertEquals(VaultField.SECRET, VaultFormat.validate("Bitget", goodKey, "abc\ndef", "pass1")!!.field)
     }
 
     @Test fun surroundingWhitespaceFromPastingIsTolerated() {
-        assertNull(VaultFormat.validate("Bybit", "  $goodKey\n", "\t$goodSecret ", ""))
-    }
-
-    @Test fun mt5PasswordMayContainSpaces() {
-        assertNull(VaultFormat.validate("MT5", "12345678", "pass word 1", "wss://bridge.example.com/mt5"))
-    }
-
-    @Test fun mt5BridgeMustBeSecureAndComplete() {
-        assertEquals(VaultField.EXTRA, VaultFormat.validate("MT5", "12345678", goodSecret, "")!!.field)
-        assertEquals(VaultField.EXTRA, VaultFormat.validate("MT5", "12345678", goodSecret, "ws://bridge.example.com")!!.field)
-        assertEquals(VaultField.EXTRA, VaultFormat.validate("MT5", "12345678", goodSecret, "http://bridge.example.com")!!.field)
-        assertEquals(VaultField.EXTRA, VaultFormat.validate("MT5", "12345678", goodSecret, "wss://")!!.field)
-        assertEquals(VaultField.EXTRA, VaultFormat.validate("MT5", "12345678", goodSecret, "bridge.example.com")!!.field)
-        assertNull(VaultFormat.validate("MT5", "12345678", goodSecret, "WSS://bridge.example.com/mt5"))
-        assertNull(VaultFormat.validate("MT5", "12345678", goodSecret, "https://bridge.example.com"))
+        assertNull(VaultFormat.validate("Bitget", "  $goodKey\n", "\t$goodSecret ", "pass1"))
     }
 
     @Test fun unknownVenueIsRejected() {
@@ -68,14 +48,14 @@ class VaultFormatTest {
     }
 
     @Test fun oversizedInputIsRejected() {
-        assertNotNull(VaultFormat.validate("Bybit", "a".repeat(300), goodSecret, ""))
-        assertNotNull(VaultFormat.validate("Bybit", goodKey, "a".repeat(600), ""))
+        assertNotNull(VaultFormat.validate("Bitget", "a".repeat(300), goodSecret, "pass1"))
+        assertNotNull(VaultFormat.validate("Bitget", goodKey, "a".repeat(600), "pass1"))
     }
 
-    @Test fun labelsMatchVenue() {
-        assertEquals("MT5 Login ID", VaultFormat.labels("MT5").first)
+    @Test fun bitgetIsTheOnlyVenue() {
+        assertEquals(listOf("Bitget"), VaultFormat.VENUES)
         assertEquals("Bitget Passphrase", VaultFormat.labels("Bitget").third)
-        assertNull(VaultFormat.labels("Bybit").third)
-        assertTrue(VaultFormat.VENUES.containsAll(listOf("Bitget", "Bybit", "MT5")))
+        assertNotNull(VaultFormat.validate("Bybit", goodKey, goodSecret, ""))
+        assertNotNull(VaultFormat.validate("MT5", "12345678", goodSecret, "wss://bridge.example.com"))
     }
 }

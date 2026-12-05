@@ -44,25 +44,11 @@ class ExecutionRouterTest {
         assertTrue(classifyBackendResponse(401, "") is BackendAttempt.Done)
     }
 
-    @Test fun bybitPositionsParseProtection() {
-        val body = "{\"retCode\":0,\"result\":{\"list\":[" +
-            "{\"symbol\":\"BTCUSDT\",\"side\":\"Buy\",\"size\":\"0.002\",\"avgPrice\":\"50000\",\"markPrice\":\"50010\",\"stopLoss\":\"49900\",\"takeProfit\":\"50225\",\"positionValue\":\"100\"}," +
-            "{\"symbol\":\"ETHUSDT\",\"side\":\"Sell\",\"size\":\"1\",\"avgPrice\":\"3000\",\"markPrice\":\"3001\",\"stopLoss\":\"\",\"takeProfit\":\"0\",\"positionValue\":\"3000\"}," +
-            "{\"symbol\":\"XRPUSDT\",\"side\":\"\",\"size\":\"0\"}]}}"
-        val list = ExchangePositions.fromBybit(body)
-        assertNotNull(list)
-        assertEquals(2, list!!.size)
-        assertTrue(list[0].isProtected)
-        assertEquals("LONG", list[0].side)
-        assertFalse(list[1].isProtected)
-        assertEquals("SHORT", list[1].side)
-    }
-
     @Test fun bitgetPositionsParseAndRejectErrors() {
         val body = "{\"code\":\"00000\",\"data\":[{\"symbol\":\"BTCUSDT\",\"holdSide\":\"long\",\"total\":\"0.002\",\"openPriceAvg\":\"50000\",\"markPrice\":\"50010\",\"stopLoss\":\"49900\",\"takeProfit\":\"50225\"}]}"
         assertEquals(1, ExchangePositions.fromBitget(body)!!.size)
         assertNull(ExchangePositions.fromBitget("{\"code\":\"40009\"}"))
-        assertNull(ExchangePositions.fromBybit("not json"))
+        assertNull(ExchangePositions.fromBitget("not json"))
     }
 
     @Test fun takeProfitAloneIsNotProtection() {

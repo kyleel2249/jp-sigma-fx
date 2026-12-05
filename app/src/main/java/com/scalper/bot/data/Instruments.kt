@@ -10,12 +10,11 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.URLEncoder
 
 /** One tradable USDT-margined perpetual contract on a venue, with the rules needed to size an order for it. */
 data class Instrument(
     val symbol: String,
-    val exchange: String, // "bybit" | "bitget"
+    val exchange: String, // "bitget"
     val base: String,
     val quote: String,
     val tickSize: Double,
@@ -27,7 +26,7 @@ data class Instrument(
     val contractSize: Double
 ) {
     val key: String get() = "$exchange:$symbol"
-    val brokerLabel: String get() = if (exchange == "bybit") "Bybit" else "Bitget"
+    val brokerLabel: String get() = "Bitget"
 }
 
 /** Pure parsers (no Android, no network) so they can be unit tested on the JVM. */
@@ -35,30 +34,6 @@ object InstrumentParsers {
     data class Page(val instruments: List<Instrument>, val nextCursor: String?)
 
     private fun d(v: Any?): Double? = v?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() }
-
-    fun parseBybit(body: String): Page? {
-        val root = JSONObject(body)
-        if (root.optInt("retCode", -1) != 0) return null
-        val result = root.optJSONObject("result") ?: return null
-        val list = result.optJSONArray("list") ?: return null
-        val out = ArrayList<Instrument>(list.length())
-        for (i in 0 until list.length()) {
-            val o = list.optJSONObject(i) ?: continue
-            if (o.optString("status") != "Trading" || o.optString("contractType") != "LinearPerpetual" || o.optString("quoteCoin") != "USDT") continue
-            val symbol = o.optString("symbol")
-            val tick = d(o.optJSONObject("priceFilter")?.opt("tickSize")) ?: continue
-            val lot = o.optJSONObject("lotSizeFilter")
-            val step = d(lot?.opt("qtyStep")) ?: continue
-            if (symbol.isEmpty() || o.optString("quoteCoin") != "USDT" || o.optString("settleCoin") != "USDT" || !symbol.endsWith("USDT") || tick <= 0.0 || step <= 0.0) continue
-            out += Instrument(
-                symbol, "bybit", o.optString("baseCoin"), "USDT", tick, step,
-                d(lot?.opt("minOrderQty")) ?: 0.0, d(lot?.opt("maxMktOrderQty")) ?: 0.0, d(lot?.opt("minNotionalValue")) ?: 0.0,
-                d(o.optJSONObject("leverageFilter")?.opt("maxLeverage")) ?: 0.0, 1.0
-            )
-        }
-        val cursor = result.optString("nextPageCursor")
-        return Page(out, cursor.takeIf { it.isNotEmpty() })
-    }
 
     fun parseBitget(body: String): Page? {
         val root = JSONObject(body)
@@ -137,7 +112,6 @@ object InstrumentParsers {
 
 data class InstrumentSyncStatus(
     val lastSyncAt: Long? = null,
-    val bybitCount: Int = 0,
     val bitgetCount: Int = 0,
     val syncing: Boolean = false,
     val source: String = "none",
@@ -145,12 +119,11 @@ data class InstrumentSyncStatus(
 )
 
 /**
- * Every perpetual pair on Bybit and Bitget, synced from the exchanges (backend first, public endpoints as fallback),
+ * Every Bitget perpetual pair, synced from the exchange (backend first, public endpoints as fallback),
  * cached on disk so the picker works offline, and refreshed periodically by the trading runtime.
  */
 object InstrumentRepository {
     private const val REFRESH_MS = 30 * 60_000L
-    private const val BYBIT = "https://api.bybit.com"
     private const val BITGET = "https://api.bitget.com"
 
     private val _all = MutableStateFlow<List<Instrument>>(emptyList())
@@ -166,9 +139,10 @@ object InstrumentRepository {
         cacheFile = f
         try {
             if (f.isFile) {
-                InstrumentParsers.fromJson(f.readText())?.let { (list, savedAt) ->
+                InstrumentParsers.fromJson(f.readText())?.let { (cached, savedAt) ->
+                    val list = cached.filter { it.exchange == "bitget" } // drops entries cached by older versions
                     _all.value = list
-                    _status.value = InstrumentSyncStatus(savedAt.takeIf { it > 0 }, list.count { it.exchange == "bybit" }, list.count { it.exchange == "bitget" }, false, "cache", null)
+                    _status.value = InstrumentSyncStatus(savedAt.takeIf { it > 0 }, list.size, false, "cache", null)
                 }
             }
         } catch (_: Exception) { /* a corrupt cache is simply re-synced */ }
@@ -192,21 +166,14 @@ object InstrumentRepository {
         if (!force && fresh && _all.value.isNotEmpty()) return@withLock true
         _status.value = before.copy(syncing = true, error = null)
         val current = _all.value
-        val bybit = fetchExchange("bybit")
         val bitget = fetchExchange("bitget")
-        if (bybit == null && bitget == null) {
-            _status.value = _status.value.copy(syncing = false, error = if (current.isEmpty()) "No exchange answered; no pairs available yet." else "Exchanges unreachable; showing the last synced list.")
+        if (bitget == null) {
+            _status.value = _status.value.copy(syncing = false, error = if (current.isEmpty()) "Bitget did not answer; no pairs available yet." else "Bitget unreachable; showing the last synced list.")
             return@withLock false
         }
-        val merged = (bybit?.first ?: current.filter { it.exchange == "bybit" }) + (bitget?.first ?: current.filter { it.exchange == "bitget" })
         val now = System.currentTimeMillis()
-        _all.value = merged.sortedWith(compareBy({ it.symbol }, { it.exchange }))
-        val partial = bybit == null || bitget == null
-        _status.value = InstrumentSyncStatus(
-            now, merged.count { it.exchange == "bybit" }, merged.count { it.exchange == "bitget" }, false,
-            listOfNotNull(bybit?.second, bitget?.second).distinct().joinToString("+"),
-            if (partial) "One exchange did not answer; its previous list was kept." else null
-        )
+        _all.value = bitget.first.sortedBy { it.symbol }
+        _status.value = InstrumentSyncStatus(now, _all.value.size, false, bitget.second, null)
         try { cacheFile?.writeText(InstrumentParsers.toJson(_all.value, now)) } catch (_: Exception) { }
         true
     }
@@ -226,21 +193,8 @@ object InstrumentRepository {
     }
 
     private suspend fun direct(ex: String): List<Instrument>? {
-        if (ex == "bitget") {
-            val r = ApiClient.getUrl("$BITGET/api/v2/mix/market/contracts?productType=USDT-FUTURES")
-            return if (r.code == 200) InstrumentParsers.parseBitget(r.body)?.instruments else null
-        }
-        val out = ArrayList<Instrument>()
-        var cursor: String? = null
-        for (page in 0 until 6) {
-            val url = "$BYBIT/v5/market/instruments-info?category=linear&limit=1000" + (cursor?.let { "&cursor=" + URLEncoder.encode(it, "UTF-8") } ?: "")
-            val r = ApiClient.getUrl(url)
-            if (r.code != 200) return null
-            val p = InstrumentParsers.parseBybit(r.body) ?: return null
-            out += p.instruments
-            cursor = p.nextCursor
-            if (cursor == null) break
-        }
-        return out
+        if (ex != "bitget") return null
+        val r = ApiClient.getUrl("$BITGET/api/v2/mix/market/contracts?productType=USDT-FUTURES")
+        return if (r.code == 200) InstrumentParsers.parseBitget(r.body)?.instruments else null
     }
 }
