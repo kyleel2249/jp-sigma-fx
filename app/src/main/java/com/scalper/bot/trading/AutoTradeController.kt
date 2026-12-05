@@ -294,6 +294,40 @@ object AutoTradeController {
         if (isRunning || openPositions.isNotEmpty()) persist()
     }
 
+    // ---- Demo wallet ---------------------------------------------------------------------------------------------
+
+    /** Margin held by open Demo positions. Live positions live on the exchange and are never counted here. */
+    val demoLockedUsd: Double
+        get() = if (TradingModeStore.current() == TradingModeStore.DEMO) openPositions.sumOf { it.position.allocatedCapitalUsd } else 0.0
+
+    /** Tops the Demo wallet up ahead of an entry of [requiredUsd] margin when auto refill is on. */
+    fun fundDemoEntry(requiredUsd: Double) {
+        if (TradingModeStore.current() != TradingModeStore.DEMO) return
+        val added = TradingModeStore.autoRefillDemo(requiredUsd, demoLockedUsd) ?: return
+        log("[DEMO WALLET] Auto refill added ${String.format(Locale.US, "%.2f", added)} USDT; balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
+    }
+
+    fun refillDemo(amountUsd: Double): String? {
+        TradingModeStore.refillDemo(amountUsd)?.let { return it }
+        log("[DEMO WALLET] Refilled ${String.format(Locale.US, "%.2f", amountUsd)} USDT; balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
+        return null
+    }
+
+    fun withdrawDemo(amountUsd: Double): String? {
+        // In Live mode the Demo positions are parked in storage; their margin cannot be seen, so nothing is withdrawn.
+        if (TradingModeStore.current() != TradingModeStore.DEMO) return "Switch to Demo to withdraw Demo funds"
+        TradingModeStore.withdrawDemo(amountUsd, demoLockedUsd)?.let { return it }
+        log("[DEMO WALLET] Withdrew ${String.format(Locale.US, "%.2f", amountUsd)} USDT; balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
+        return null
+    }
+
+    fun resetDemoWallet(): String? {
+        if (openPositions.isNotEmpty()) return "Close open positions before resetting the Demo wallet"
+        TradingModeStore.resetDemoBalance()
+        log("[DEMO WALLET] Reset to ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
+        return null
+    }
+
     // ---- Manual-order hooks used by the Trade screen -----------------------------------------------------------------
 
     /** Why a manual Demo order on [symbol] cannot be opened now, or null when it can. */
@@ -970,6 +1004,7 @@ object AutoTradeController {
     }
 
     private fun openDemo(cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, tp: Double, sl: Double): ActiveScalpPosition {
+        fundDemoEntry(capital)
         val state = AutonomousTradeState(
             isAutoExecutionEnabled = true,
             selectedCapitalUsd = capital,
@@ -1369,9 +1404,10 @@ object AutoTradeController {
             if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
 
         if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
+            fundDemoEntry(cfg.capitalUsd)
             val capital = PureStrategy.capital(cfg.capitalUsd, TradingModeStore.demoBalanceUsd() - openPositions.sumOf { it.position.allocatedCapitalUsd })
             if (capital == null) {
-                if (openPositions.isEmpty()) halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Reset the test to run again.")
+                if (openPositions.isEmpty()) halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Refill the Demo wallet (Assets tab) and start again.")
                 return
             }
             val pureDailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
@@ -1470,10 +1506,11 @@ object AutoTradeController {
      * gates, session/order-flow vetoes, multi-timeframe gate or target planner. Never reachable in Live.
      */
     private suspend fun scanAndEnterPure(cfg: AutoConfig, scanned: List<TradableCandidate>) {
+        fundDemoEntry(cfg.capitalUsd)
         val capital = PureStrategy.capital(cfg.capitalUsd, TradingModeStore.demoBalanceUsd() - openPositions.sumOf { it.position.allocatedCapitalUsd })
         if (capital == null) {
             if (openPositions.isNotEmpty()) return
-            halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Reset the test to run again.")
+            halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Refill the Demo wallet (Assets tab) and start again.")
             return
         }
         if (enterLearned(cfg, scanned, capital)) return

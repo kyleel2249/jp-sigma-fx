@@ -92,7 +92,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (isDemo) "Demo equity" else "Live balance", color = TextSecondary, fontSize = 13.sp)
+                        Text(if (isDemo) "Demo balance" else "Live balance", color = TextSecondary, fontSize = 13.sp)
                         IconButton(onClick = { hideBalance = !hideBalance }, modifier = Modifier.size(24.dp)) {
                             Icon(
                                 if (hideBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -112,6 +112,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                         Spacer(Modifier.width(6.dp))
                         Text("USDT", color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                     }
+                    if (isDemo) DemoRefillLink()
                 }
                 Button(
                     onClick = onConnectClick,
