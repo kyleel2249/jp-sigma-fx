@@ -4,7 +4,9 @@
 //  2. For POST /api/orders only: refuse any symbol the user has not selected (default XAUT, SOL, SOPH) before anything else runs.
 //  3. For POST /api/orders only: refuse live entries at weekends (Saturday/Sunday UTC are for review, backtesting and
 //     Demo forward testing). Demo and paper orders are unaffected.
-//  4. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
+//  4. For POST /api/orders only: refuse live Gold orders unless the Gold strategy is in the latest weekend ranking
+//     (best strategies only). No ranking yet = not blocked; a ranking older than 14 days blocks.
+//  5. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
 //     afterwards. Ledger problems are swallowed; order handling itself is never changed by this file.
 import { corsHeaders } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
@@ -12,6 +14,8 @@ import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
+import { loadRankings, strategyEligibility } from '../_lib/strategy-rankings.js';
+import { isGoldAgentOrder } from './orders.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 
@@ -44,6 +48,16 @@ export async function onRequest(context) {
     const now = new Date(typeof context.nowMs === 'number' ? context.nowMs : Date.now());
     if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
       return withHeaders(refusal(weekendRejection(now), 423), extra);
+    }
+    if (body && typeof body === 'object' && body.requestedMode === 'live' && isGoldAgentOrder(body) && ledgerBound(env)) {
+      const rankings = await loadRankings(env.LEDGER_DB).catch(() => null);
+      const eligibility = strategyEligibility(rankings, 'gold-breakout-retest', String(body.symbol || '').toUpperCase(), now.getTime());
+      if (!eligibility.allowed) {
+        return withHeaders(refusal({
+          ok: false, error: 'strategy_not_among_best_ranked', reason: eligibility.reason,
+          message: 'Only the strategies ranked best in the latest weekend research may trade live.',
+        }, 403), extra);
+      }
     }
   }
 
