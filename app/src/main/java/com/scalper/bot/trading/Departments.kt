@@ -28,7 +28,7 @@ enum class TradingDept(
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
         "Higher-timeframe liquidity, session ranges, BOS/CHoCH, FVG, volume profile, VWAP",
-        (listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs).filter(TradingUniverse::allows)
+        (listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs).filter(TradingUniverse::allows).distinct()
     );
 
     companion object {
