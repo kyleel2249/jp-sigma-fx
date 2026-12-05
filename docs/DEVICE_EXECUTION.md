@@ -2,7 +2,7 @@
 
 ## Why
 Bitget answers the Cloudflare backend with `403 {"cloudflare":"block"}`, so the server cannot trade. Device execution sends
-Live orders from the Android app straight to Bitget instead. No relay or extra server is needed.
+Live orders from the Android app straight to Bitget instead. No VPS, relay or extra server is needed.
 
 ## Turn it on
 1. Save the Bitget API key, secret and passphrase in the app (Assets > API vault). Enable futures read and trade; keep withdrawals off.
@@ -35,4 +35,3 @@ Does not: server-side validation, the backend's live UID allowlist, and the serv
 
 Because size is limited by risk, small capital can fall below Bitget's minimum order and be rejected.
 
-The relay in [BITGET_RELAY.md](BITGET_RELAY.md) remains an optional alternative.

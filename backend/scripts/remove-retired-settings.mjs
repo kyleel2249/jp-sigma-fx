@@ -1,8 +1,8 @@
-// Deletes Bybit, MT5 and correlated-symbol settings left on the Cloudflare Pages project (both environments),
+// Deletes Bybit, MT5, VPS-relay and correlated-symbol settings left on the Cloudflare Pages project (both environments),
 // then reads the project back and fails if any remain. Values are never printed.
 export const RETIRED = [
   'BYBIT_API_KEY', 'BYBIT_API_SECRET', 'BYBIT_BASE_URL', 'BYBIT_PUBLIC_BASE_URL',
-  'MT5_API_TOKEN', 'CORRELATED_SYMBOLS',
+  'MT5_API_TOKEN', 'CORRELATED_SYMBOLS', 'BITGET_RELAY_URL', 'BITGET_RELAY_TOKEN',
 ];
 const ENVIRONMENTS = ['production', 'preview'];
 

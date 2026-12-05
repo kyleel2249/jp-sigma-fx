@@ -2,12 +2,10 @@
 // Bitget's edge can refuse requests coming from Cloudflare (HTTP 403 {"cloudflare":"block"}), and not consistently: the
 // same deployment can be accepted on one request and refused on the next. A direct call refused that way is repeated, first
 // on Bitget's other documented REST host. The edge refuses before the trading API, so nothing was executed and repeating
-// it (including a POST) cannot duplicate an order. When BITGET_RELAY_URL and BITGET_RELAY_TOKEN are configured, every
-// Bitget request is carried by the relay in /relay instead.
+// it (including a POST) cannot duplicate an order.
 // Signatures cover only timestamp, method, path and body, so changing the host does not invalidate them.
 
 const BITGET_HOSTS = new Set(['api.bitget.com', 'capi.bitget.com']);
-export const RELAY_TOKEN_HEADER = 'x-relay-token';
 export const BITGET_TIMEOUT_MS = 12_000;
 /** Total direct attempts while the edge keeps refusing. */
 export const EDGE_ATTEMPTS = 3;
@@ -50,35 +48,13 @@ async function directFetch(url, input, init, fetchImpl) {
   return last;
 }
 
-/** Returns { base, token } for a usable relay, null when none is configured, or { error } when it is misconfigured. */
-export function relayConfig(env) {
-  const raw = String(env?.BITGET_RELAY_URL || '').trim();
-  if (!raw) return null;
-  const token = String(env?.BITGET_RELAY_TOKEN || '').trim();
-  let url;
-  try { url = new URL(raw); } catch { return { error: 'invalid_bitget_relay_url' }; }
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return { error: 'invalid_bitget_relay_url' };
-  if (token.length < 32) return { error: 'bitget_relay_token_missing_or_short' };
-  return { base: `${url.origin}${url.pathname.replace(/\/+$/, '')}`, token };
-}
-
-/**
- * Wraps fetch for Bitget URLs: adds a timeout and routes through the relay when configured. Other URLs pass through.
- * A misconfigured relay throws before anything is sent, rather than silently using the blocked direct path.
- */
+/** Wraps fetch for Bitget URLs: adds a timeout and repeats edge refusals. Other URLs pass through untouched. */
 export function bitgetFetch(env, fetchImpl = fetch) {
   return async (input, init = {}) => {
     let url;
     try { url = new URL(String(input)); } catch { return fetchImpl(input, init); }
     if (!BITGET_HOSTS.has(url.hostname)) return fetchImpl(input, init);
-    const relay = relayConfig(env);
-    if (!relay) return directFetch(url, input, init, fetchImpl);
-    if (relay.error) throw new Error(relay.error);
-    const options = { ...init, signal: init.signal || AbortSignal.timeout(BITGET_TIMEOUT_MS) };
-    delete options.cf; // edge caching options do not apply to the relay
-    options.headers = { ...(init.headers || {}), [RELAY_TOKEN_HEADER]: relay.token };
-    options.redirect = 'error';
-    return fetchImpl(`${relay.base}${url.pathname}${url.search}`, options);
+    return directFetch(url, input, init, fetchImpl);
   };
 }
 

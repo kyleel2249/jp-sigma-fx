@@ -12,9 +12,9 @@ class LiveRouteReadinessTest {
     private val btc = Instrument("BTCUSDT", "bitget", "BTC", "USDT", 0.1, 0.001, 0.001, 100.0, 5.0, 125.0, 0.001)
 
     @Test fun healthSurfacesTheFirstLiveBlocker() {
-        val outcome = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":false,"blockers":["Deploy the relay."]}""")
+        val outcome = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":false,"blockers":["Bitget refused the server location."]}""")
         assertTrue(outcome.ok)
-        assertEquals("Deploy the relay.", outcome.liveBlocker)
+        assertEquals("Bitget refused the server location.", outcome.liveBlocker)
     }
 
     @Test fun readyAndPaperBackendsHaveNoBlocker() {

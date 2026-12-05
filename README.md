@@ -86,9 +86,9 @@ Trading, Demo and Live, is restricted to Bitget. The app uses backend-first exec
 
 These controls reduce execution and risk errors; they do not guarantee profitable trades. CI uses mocked exchange responses and does not submit real orders.
 
-## Bitget relay
+## Bitget connectivity
 
-If `/api/health` reports `bitgetEgressBlocked: true`, Bitget is refusing the Cloudflare backend and backend Live orders are refused. Deploy the relay in `relay/`: see [docs/BITGET_RELAY.md](docs/BITGET_RELAY.md).
+If `/api/health` reports `bitgetEgressBlocked: true`, Bitget is refusing the Cloudflare backend and backend Live orders are refused. See [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). The former VPS relay was removed.
 
 ## Background trading
 

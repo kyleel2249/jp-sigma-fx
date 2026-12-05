@@ -44,7 +44,7 @@ route is still intermittent. No live order was placed to confirm execution.
 ## If no region is accepted
 The deploy log says so, the first region is kept, and `/api/health` keeps reporting `bitgetEgressBlocked: true`. The
 server then cannot trade. Live orders can still be sent from the signed-in app with Bitget keys saved on the phone:
-see [DEVICE_EXECUTION.md](DEVICE_EXECUTION.md). The relay in [BITGET_RELAY.md](BITGET_RELAY.md) stays optional.
+see [DEVICE_EXECUTION.md](DEVICE_EXECUTION.md).
 
 ## Reading the health output
 `egress.traceCountry` read `US` from all three data centres, including the refused ones. It is not evidence of where the

@@ -2,7 +2,7 @@ import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { probeBitget } from '../_lib/bitget-net.js';
-import { bitgetFetch, isEgressBlock, relayConfig } from '../_lib/bitget.js';
+import { bitgetFetch, isEgressBlock } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
 import { ACCOUNT_COUNTRY, egressLocation } from '../_lib/regions.js';
 import { TRADING_SYMBOLS } from '../_lib/trading-universe.js';
@@ -32,7 +32,6 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   let bitgetApiHttpStatus = null;
   let bitgetApiContentType = '';
   let bitgetEgressBlocked = false;
-  const relay = relayConfig(env);
   if (liveMode && exchangeCredentialsConfigured) {
     try {
       const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
@@ -55,7 +54,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
       bitgetApiErrorMessage = String(payload?.msg || payload?.message || responseText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 180);
     } catch (error) {
       bitgetApiAuthenticated = false;
-      bitgetApiErrorCode = relay?.error || (['AbortError', 'TimeoutError'].includes(error?.name) ? 'request_timeout' : 'network_or_signing_error');
+      bitgetApiErrorCode = ['AbortError', 'TimeoutError'].includes(error?.name) ? 'request_timeout' : 'network_or_signing_error';
       bitgetApiErrorMessage = String(error?.name || 'request_failed').slice(0, 80);
     }
   }
@@ -64,15 +63,12 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS has no explicit Firebase UID.');
   if (!bitgetCredentialsConfigured) blockers.push('Bitget API key, secret or passphrase is missing.');
   if (!bitgetProductionEndpoint) blockers.push('BITGET_BASE_URL is not a Bitget production endpoint.');
-  if (relay?.error) blockers.push(`Bitget relay is misconfigured: ${relay.error}.`);
-  else if (bitgetEgressBlocked) blockers.push(relay
-    ? 'Bitget is refusing the relay network; host the relay on a different provider or region.'
-    : 'Bitget is refusing requests from Cloudflare; turn on Device execution in the app, or deploy the relay and set BITGET_RELAY_URL and BITGET_RELAY_TOKEN.');
+  if (bitgetEgressBlocked) blockers.push('Bitget is refusing requests from Cloudflare; turn on Device execution in the app; the Worker region is set in wrangler.toml (see docs/BITGET_CONNECTIVITY.md).');
   else if (liveMode && exchangeCredentialsConfigured && !bitgetApiAuthenticated) blockers.push(`Bitget authentication failed (${bitgetApiErrorCode}).`);
 
   return {
     blockers,
-    bitgetRoute: relay && !relay.error ? 'relay' : 'direct',
+    bitgetRoute: 'direct',
     bitgetEgressBlocked,
     // The server's policy gates work, only its path to Bitget does not: the app may submit approved orders itself.
     liveExecutionReady: liveMode && allowlistConfigured && exchangeCredentialsConfigured && bitgetApiAuthenticated,
