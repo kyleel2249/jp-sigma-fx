@@ -68,7 +68,7 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
         }
         if (error == "bitget_egress_blocked") {
             return BackendAttempt.Done(
-                OrderResult(false, "none", "Bitget is refusing the backend's network, so no live order was sent. The server needs the Bitget relay (docs/BITGET_RELAY.md).", null),
+                OrderResult(false, "none", "Bitget is refusing the backend's network, so no live order was sent. Turn on Device execution (status bar) to send orders from this phone.", null),
                 serverFailure = false
             )
         }
@@ -98,6 +98,13 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
         else -> BackendAttempt.Done(OrderResult(false, "none", "Unexpected backend response (HTTP $code).", null), false)
     }
 }
+
+/**
+ * The device route replaces the backend only when the user opted in and the backend itself says Bitget is refusing it.
+ * A backend that is merely unreachable from this phone does not qualify: it could still be trading.
+ */
+internal fun useDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, egressBlocked: Boolean): Boolean =
+    enabled && exchange == "bitget" && hasKeys && egressBlocked
 
 data class RouteStatus(
     val lastRoute: String = "none",
@@ -244,8 +251,13 @@ object ExecutionRouter {
             AppGraph.hub.lastReport = report
             approvedReport = report
         }
-        val backendUsable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
-        val verdict = SafetyGate.evaluate(context(intent, backendUsable, directReady(ex)))
+        val health = BackendHealthMonitor.health.value
+        val device = useDeviceRoute(
+            TradingSettings.deviceExecution, ex,
+            withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }, health.egressBlocked
+        )
+        val backendUsable = !device && BackendConfig.isConfigured && health.usable
+        val verdict = SafetyGate.evaluate(context(intent, backendUsable, device || directReady(ex)))
         if (!verdict.allowed) return fail("Blocked by the safety gate: ${verdict.reasons.joinToString("; ")}")
 
         val entry = when (val begin = OrderLedger.begin(
@@ -260,7 +272,9 @@ object ExecutionRouter {
         }
 
         var backendNote = ""
-        if (backendUsable) {
+        if (device) {
+            backendNote = "Bitget is refusing the server; device execution is on."
+        } else if (backendUsable) {
             when (val attempt = tryBackend(entry, intent, ex, strategyId, goldApproval)) {
                 is BackendAttempt.Done -> return finishBackend(entry, attempt, price, ex)
                 is BackendAttempt.Ambiguous -> {
@@ -278,12 +292,12 @@ object ExecutionRouter {
         } else {
             backendNote = if (!BackendConfig.isConfigured) "Backend is not configured." else "Backend is offline (${BackendHealthMonitor.health.value.detail})."
         }
-        if (strategyId != null) {
+        if (strategyId != null && !device) {
             val msg = "Automated live orders require the backend online for server-side session validation; direct fallback is blocked."
             resolve(entry, OrderState.REJECTED, "backend", null, msg, null)
             return fail(msg)
         }
-        return runDirect(entry, intent, ex, price, backendNote)
+        return runDirect(entry, intent, ex, price, backendNote, device)
     }
 
     private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, goldApproval: GoldSessionApproval? = null): BackendAttempt {
@@ -354,9 +368,9 @@ object ExecutionRouter {
         return a.result
     }
 
-    private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, backendNote: String): OrderResult {
+    private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, backendNote: String, device: Boolean = false): OrderResult {
         val venue = VaultFormat.displayName(ex)
-        if (entry.strategyId != null) {
+        if (entry.strategyId != null && !device) {
             val message = "Automated live orders require backend session, strategy and risk validation; direct-exchange fallback is not permitted for agent orders."
             resolve(entry, OrderState.REJECTED, "direct-$ex", null, message, null)
             note("direct-$ex", message)
@@ -368,7 +382,7 @@ object ExecutionRouter {
             note("direct-$ex", msg)
             return fail(msg)
         }
-        if (!TradingSettings.directFallback) return reject("$backendNote Direct fallback is switched off, so the order was not sent.")
+        if (!device && !TradingSettings.directFallback) return reject("$backendNote Direct fallback is switched off, so the order was not sent.")
         val creds = credentialsFor(ex)
             ?: return reject("$backendNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
         val inst = InstrumentRepository.resolve(ex, intent.symbol)
@@ -377,15 +391,18 @@ object ExecutionRouter {
         if (!verdict.allowed) return reject("Direct route blocked by the risk guard: ${verdict.reasons.joinToString(" ")}")
 
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "direct-$ex") }
-        val order = DirectOrder(entry.clientOrderId, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent)
+        // On the device route the server's per-trade risk sizing is applied here instead.
+        val cap = if (device) OrderMath.riskCappedNotional(intent.capitalUsd, intent.leverage, intent.slPercent, TradingSettings.risk.maxSingleOrderNotionalUsd) else null
+        val order = DirectOrder(entry.clientOrderId, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent, cap)
         val out = direct.place(ex, creds, order, inst, price)
         return when (out.status) {
             DirectStatus.ACCEPTED -> {
                 orderFailures = 0
                 resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price)
+                if (cap != null) OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) }
                 note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($backendNote)")
                 scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
-                OrderResult(true, "live", "$venue order accepted through the direct route because the backend was unavailable.", out.exchangeOrderId)
+                OrderResult(true, "live", if (device) "$venue order accepted from this device." else "$venue order accepted through the direct route because the backend was unavailable.", out.exchangeOrderId)
             }
             DirectStatus.AMBIGUOUS -> {
                 orderFailures++

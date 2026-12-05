@@ -38,6 +38,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          health="$(curl --silent --max-time 30 "${BACKEND_BASE_URL%/}/api/health" || true)"
+          if printf '%s' "$health" | grep -q '"bitgetEgressBlocked":true'; then
+            echo "::warning::Server Gold scan skipped: Bitget is refusing the server's network. Use Device execution in the app."
+            exit 0
+          fi
           response="$(curl --silent --show-error --fail-with-body --max-time 90 \
             -X POST "${BACKEND_BASE_URL%/}/api/strategy/gold-scan" \
             -H "x-gold-scheduler-token: ${GOLD_SCHEDULER_TOKEN}" \

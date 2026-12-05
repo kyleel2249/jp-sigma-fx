@@ -39,7 +39,9 @@ data class DirectOutcome(val status: DirectStatus, val exchangeOrderId: String?,
 
 data class DirectOrder(
     val clientOrderId: String, val symbol: String, val side: String,
-    val capitalUsd: Double, val leverage: Int, val tpPercent: Double, val slPercent: Double
+    val capitalUsd: Double, val leverage: Int, val tpPercent: Double, val slPercent: Double,
+    /** Optional ceiling on position size, below capital x leverage. */
+    val maxNotionalUsd: Double? = null
 )
 
 sealed interface OrderLookup {
@@ -162,7 +164,7 @@ class DirectExchange(
 
     suspend fun placeBybit(c: VenueCredentials, o: DirectOrder, inst: Instrument, price: Double): DirectOutcome {
         if (!SYMBOL.matches(o.symbol) || !CLIENT_ID.matches(o.clientOrderId)) return DirectOutcome(DirectStatus.REJECTED, null, "Invalid symbol or client order id.")
-        val sized = OrderMath.size(inst, o.side, o.capitalUsd, o.leverage, o.tpPercent, o.slPercent, price)
+        val sized = OrderMath.size(inst, o.side, o.capitalUsd, o.leverage, o.tpPercent, o.slPercent, price, o.maxNotionalUsd)
         val s = sized.order ?: return DirectOutcome(DirectStatus.REJECTED, null, sized.error ?: "Order sizing failed.")
 
         val levBody = JSONObject().put("category", "linear").put("symbol", o.symbol)
@@ -201,7 +203,7 @@ class DirectExchange(
     suspend fun placeBitget(c: VenueCredentials, o: DirectOrder, inst: Instrument, price: Double): DirectOutcome {
         if (!SYMBOL.matches(o.symbol) || !CLIENT_ID.matches(o.clientOrderId)) return DirectOutcome(DirectStatus.REJECTED, null, "Invalid symbol or client order id.")
         if (c.extra.isBlank()) return DirectOutcome(DirectStatus.REJECTED, null, "Bitget passphrase is missing from the vault.")
-        val sized = OrderMath.size(inst, o.side, o.capitalUsd, o.leverage, o.tpPercent, o.slPercent, price)
+        val sized = OrderMath.size(inst, o.side, o.capitalUsd, o.leverage, o.tpPercent, o.slPercent, price, o.maxNotionalUsd)
         val s = sized.order ?: return DirectOutcome(DirectStatus.REJECTED, null, sized.error ?: "Order sizing failed.")
 
         val levPath = "/api/v2/mix/account/set-leverage"

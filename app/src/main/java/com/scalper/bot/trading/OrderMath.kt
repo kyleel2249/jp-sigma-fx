@@ -40,11 +40,18 @@ object OrderMath {
     fun format(value: Double, step: Double): String =
         BigDecimal(value).setScale(decimalsOf(step), RoundingMode.HALF_UP).toPlainString()
 
-    fun size(inst: Instrument, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double, price: Double): SizingResult {
+    /** Server-equivalent sizing (backend/functions/_lib/risk.js): notional limited by the share of capital lost at the stop. */
+    fun riskCappedNotional(capitalUsd: Double, leverage: Int, slPercent: Double, maxOrderNotionalUsd: Double, riskPercent: Double = 1.0): Double {
+        if (!(slPercent > 0.0)) return 0.0
+        val riskSized = capitalUsd * (riskPercent / 100.0) / (slPercent / 100.0)
+        return minOf(capitalUsd * leverage, riskSized, maxOrderNotionalUsd)
+    }
+
+    fun size(inst: Instrument, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double, price: Double, maxNotionalUsd: Double? = null): SizingResult {
         if (!(price > 0.0) || !price.isFinite()) return SizingResult(null, "No valid price to size the order.")
         if (side != "LONG" && side != "SHORT") return SizingResult(null, "Side must be LONG or SHORT.")
         if (inst.maxLeverage > 0.0 && leverage > inst.maxLeverage) return SizingResult(null, "${inst.symbol} allows at most ${inst.maxLeverage.toInt()}x leverage.")
-        val qty = floorToStep(capitalUsd * leverage / price, inst.qtyStep)
+        val qty = floorToStep(minOf(capitalUsd * leverage, maxNotionalUsd ?: Double.MAX_VALUE) / price, inst.qtyStep)
         val notional = qty * price
         if (!(qty > 0.0)) return SizingResult(null, "Capital is too small for one ${inst.symbol} contract step.")
         if (inst.minQty > 0.0 && qty < inst.minQty) return SizingResult(null, "Order size is below the ${inst.symbol} minimum quantity.")

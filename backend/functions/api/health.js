@@ -66,7 +66,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   if (relay?.error) blockers.push(`Bitget relay is misconfigured: ${relay.error}.`);
   else if (bitgetEgressBlocked) blockers.push(relay
     ? 'Bitget is refusing the relay network; host the relay on a different provider or region.'
-    : 'Bitget is refusing requests from Cloudflare; deploy the relay and set BITGET_RELAY_URL and BITGET_RELAY_TOKEN.');
+    : 'Bitget is refusing requests from Cloudflare; turn on Device execution in the app, or deploy the relay and set BITGET_RELAY_URL and BITGET_RELAY_TOKEN.');
   else if (liveMode && exchangeCredentialsConfigured && !bitgetApiAuthenticated) blockers.push(`Bitget authentication failed (${bitgetApiErrorCode}).`);
 
   return {

@@ -35,6 +35,14 @@ object TradingSettings {
         get() = prefs?.getBoolean("direct_fallback", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("direct_fallback", v)?.apply() }
 
+    /**
+     * Opt-in: while Bitget refuses the server's network, send Live orders (agent orders included) from this device with the
+     * keys in its vault. Off until the user turns it on, because server-side validation is not involved on this route.
+     */
+    var deviceExecution: Boolean
+        get() = prefs?.getBoolean("device_execution", false) ?: false
+        set(v) { prefs?.edit()?.putBoolean("device_execution", v)?.apply() }
+
     /** Rest a post-only entry briefly before paying the taker fee. */
     var makerFirst: Boolean
         get() = prefs?.getBoolean("maker_first", true) ?: true

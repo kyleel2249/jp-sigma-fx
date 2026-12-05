@@ -12,23 +12,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.AppGraph
 import com.scalper.bot.trading.BackendHealthMonitor
 import com.scalper.bot.trading.BackendState
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.SafetyGate
 import com.scalper.bot.trading.SuspendKind
+import com.scalper.bot.trading.TradingSettings
+
+private fun hasBitgetKeys(): Boolean = AppGraph.secureStore?.has("bitget") == true
 
 /** Slim always-visible strip: backend health, which route orders will take, and any trading suspension. */
 @Composable
@@ -73,6 +81,36 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         val blocker = health.liveBlocker
         if (blocker != null && health.state != BackendState.OFFLINE) {
             Text("Live orders via backend are blocked: $blocker", color = amber, fontSize = 11.sp, maxLines = 3)
+        }
+        var deviceOn by remember { mutableStateOf(TradingSettings.deviceExecution) }
+        var confirm by remember { mutableStateOf(false) }
+        // Shown whenever it can act, and whenever it is on so it can always be switched off.
+        if (health.egressBlocked || deviceOn) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val state = when {
+                    !deviceOn -> "Device execution is off"
+                    !route.directReady && !hasBitgetKeys() -> "Device execution on · save Bitget keys in the API vault"
+                    health.egressBlocked -> "Device execution on · orders go from this phone to Bitget"
+                    else -> "Device execution on standby · the backend route is in use"
+                }
+                Text(state, color = if (deviceOn) green else text, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    if (deviceOn) { TradingSettings.deviceExecution = false; deviceOn = false } else confirm = true
+                }) { Text(if (deviceOn) "Turn off" else "Turn on", fontSize = 11.sp) }
+            }
+        }
+        if (confirm) {
+            AlertDialog(
+                onDismissRequest = { confirm = false },
+                title = { Text("Trade from this phone?") },
+                text = { Text(
+                    "Live orders, including automatic agent orders, will go from this phone to Bitget with your saved keys. " +
+                        "The server does not validate them. Stop-loss and take-profit are attached on the exchange, but " +
+                        "partial exits, trailing stops and new entries need this app to keep running."
+                ) },
+                confirmButton = { TextButton(onClick = { TradingSettings.deviceExecution = true; deviceOn = true; confirm = false }) { Text("Turn on") } },
+                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+            )
         }
         if (suspension.active) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -60,6 +60,8 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 
 ## Live execution and risk controls
 
+If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTION.md).
+
 ### Entry stop-loss policy
 
 - **Every Live entry carries an exchange-attached structural stop-loss and take-profit at submission.** Bitget uses `presetStopLossPrice` and `presetStopSurplusPrice`; the retained Bybit adapter uses `stopLoss`, `takeProfit` and full-position TP/SL mode.

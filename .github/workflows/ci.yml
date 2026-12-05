@@ -554,13 +554,17 @@ jobs:
                 process.stdin.on("data",d=>s+=d).on("end",()=>{
                   try {
                     const j=JSON.parse(s);
-                    const valid=j.ok===true && j.tradingMode==="live" && j.liveExecutionReady===true &&
+                    // An exchange-side network block cannot be fixed by redeploying: live orders then go from the app (docs/DEVICE_EXECUTION.md).
+                    const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===1 &&
+                      j.allowlistConfigured===true && j.exchangeCredentialsConfigured===true;
+                    const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly) &&
                       j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
                       j.trailingProtection==="trailing_profit_stop_loss_only" && j.tpslGuardianEnabled===true &&
             j.tpslArmPct===0.4 && j.tpslTrailPct===0.25;
                     if(!valid) process.exit(1);
+                    if(deviceOnly) console.log("::warning::Server live route is blocked by Bitget. The deployment is healthy, but the server cannot trade; use Device execution in the app.");
                     console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
                       " liveExecutionReady="+j.liveExecutionReady+" exchangeCredentialsConfigured="+
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+

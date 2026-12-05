@@ -2,6 +2,7 @@ package com.scalper.bot.trading
 
 import com.scalper.bot.data.Instrument
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,7 +25,7 @@ class LiveRouteReadinessTest {
     @Test fun egressBlockIsARefusalThatIsNeitherAmbiguousNorRetriedDirect() {
         val attempt = classifyBackendResponse(503, """{"ok":false,"error":"bitget_egress_blocked"}""")
         assertTrue(attempt is BackendAttempt.Done)
-        assertTrue((attempt as BackendAttempt.Done).result.message.contains("relay"))
+        assertTrue((attempt as BackendAttempt.Done).result.message.contains("Device execution"))
     }
 
     @Test fun directOrderWithoutAUsableStopIsNeverSized() {
@@ -35,5 +36,26 @@ class LiveRouteReadinessTest {
 
     @Test fun directOrderWithBothExitsIsSized() {
         assertNotNull(OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0).order)
+    }
+
+    @Test fun deviceRouteNeedsOptInKeysAndABlockedServer() {
+        assertTrue(useDeviceRoute(true, "bitget", true, true))
+        assertFalse(useDeviceRoute(false, "bitget", true, true))
+        assertFalse(useDeviceRoute(true, "bitget", false, true))
+        assertFalse(useDeviceRoute(true, "bitget", true, false))
+        assertFalse(useDeviceRoute(true, "bybit", true, true))
+    }
+
+    @Test fun healthReportsTheEgressBlock() {
+        assertTrue(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":false,"bitgetEgressBlocked":true}""").egressBlocked)
+        assertFalse(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true}""").egressBlocked)
+    }
+
+    @Test fun deviceSizingMatchesTheServerRiskBudget() {
+        assertEquals(20.0, OrderMath.riskCappedNotional(10.0, 20, 0.5, 500.0), 1e-9)
+        assertEquals(10.0, OrderMath.riskCappedNotional(10.0, 1, 0.5, 500.0), 1e-9)
+        assertEquals(500.0, OrderMath.riskCappedNotional(1000.0, 20, 0.5, 500.0), 1e-9)
+        val sized = OrderMath.size(btc, "LONG", 10.0, 20, 1.0, 0.5, 100.0, 20.0)
+        assertEquals(20.0, sized.order!!.notionalUsd, 1e-9)
     }
 }
