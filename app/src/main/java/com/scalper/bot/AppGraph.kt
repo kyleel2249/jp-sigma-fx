@@ -104,6 +104,8 @@ object AppGraph {
         IntelligenceRefreshWorker.start(context)
         // Live results (including positions closed outside the app) and the report after each trading session.
         LiveCloseRecorder.start(context)
+        // The council must be ready before the report centre, which convenes it after each session.
+        com.scalper.bot.council.CouncilStore.init(context)
         SessionReportCenter.start(context)
         // Trading desk: regime detection, forward paper trading of the day-trading and scalping agents, research and lifecycle.
         DeskRuntime.start(context)

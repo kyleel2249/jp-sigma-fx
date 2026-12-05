@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import com.scalper.bot.AppGraph
+import com.scalper.bot.council.CouncilStore
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.MainActivity
 import com.scalper.bot.desk.DeskRuntime
@@ -148,6 +149,15 @@ object SessionReportCenter {
         }
         val modeNow = TradingModeStore.current().uppercase(Locale.US)
         val demoBalance = TradingModeStore.demoBalanceUsd()
+        // The council sits before the package is written, so its minutes are part of it. A failure never blocks the report.
+        val council = try {
+            CouncilStore.conveneFor(window)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            Log.w("SessionReport", "the trade council could not sit", e)
+            listOf("[The trade council could not sit: ${e.message ?: e.javaClass.simpleName}]")
+        }
         return withContext(Dispatchers.IO) {
             val zone = ZoneId.systemDefault()
             val from = window.startMs - SessionSchedule.STUDY_LEAD_MS
@@ -179,7 +189,8 @@ object SessionReportCenter {
                 // Read lazily while the PDF is streamed, so a full session of logs never has to fit in memory.
                 logs = { TradeHistory.logsBetween(from, to) },
                 modeNow = modeNow,
-                demoBalanceUsd = demoBalance
+                demoBalanceUsd = demoBalance,
+                council = council
             )
             // Emit a package for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
