@@ -23,6 +23,7 @@ import java.util.UUID
  * unavailable. Live remains server-gated on the backend route.
  * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
  * Live Gold orders must also be ranked best by the latest weekend research ([RankingPolicy]).
+ * An order is only ever sent for the account that is selected when it is sent: one prepared for the other account is refused.
  */
 object ExecutionRepository {
     /** Backend answers that mean "the service cannot take this order right now" rather than "the order is invalid". */
@@ -49,10 +50,20 @@ object ExecutionRepository {
         return result
     }
 
+    /**
+     * Why an order prepared for [requestedMode] must not be sent now, or null. Every pass of every agent and bot analyses for
+     * seconds before it orders; if the account was switched meanwhile, the order belongs to the old account and sends nothing.
+     */
+    internal fun accountMismatch(requestedMode: String, selected: String): String? =
+        if ((requestedMode == TradingModeStore.DEMO || requestedMode == TradingModeStore.LIVE) && requestedMode != selected)
+            "Order refused: it was prepared for the ${requestedMode.uppercase()} account but ${selected.uppercase()} is selected now. Nothing was sent."
+        else null
+
     private suspend fun dispatch(
         intent: OrderIntent, clientOrderId: String, requestedMode: String, botName: String, strategyId: String?
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
+        accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true
         if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)

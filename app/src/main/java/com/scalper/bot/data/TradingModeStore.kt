@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.scalper.bot.history.EventType
+import com.scalper.bot.history.JournalEvent
+import com.scalper.bot.history.ModeTimeline
+import com.scalper.bot.history.TradeHistory
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Per-device execution preference. DEMO is the safe default and never submits an exchange order. */
@@ -111,6 +115,9 @@ object TradingModeStore {
         val previous = current()
         prefs?.edit()?.putString("mode", mode)?.commit()
         if (previous != mode) {
+            // The complete session package tags every log line and event with the account that was selected at that
+            // moment. It rebuilds that from these switch records, so each switch is written to the journal here.
+            TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.ACTIVITY, "MARKET", ModeTimeline.summary(previous, mode)))
             for (listener in listeners) {
                 try { listener(previous, mode) } catch (_: Exception) { /* one failing listener must not block the switch or the others */ }
             }
