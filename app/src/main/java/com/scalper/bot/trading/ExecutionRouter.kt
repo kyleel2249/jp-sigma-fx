@@ -585,7 +585,12 @@ object ExecutionRouter {
         OrderLedger.update(e.clientOrderId) {
             it.copy(entryPrice = p.entryPrice.takeIf { px -> px > 0.0 } ?: it.entryPrice, initialSize = it.initialSize ?: p.size.takeIf { s -> s > 0.0 })
         }
-        if (p.stopLoss != null) {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) {
+            // Take-profit only by design: nothing to place or repair, and no position is closed for lacking a stop.
+            if (!e.protectionVerified || e.stopFailures > 0) {
+                OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Take-profit only: no stop-loss by design") }
+            }
+        } else if (p.stopLoss != null) {
             if (!e.protectionVerified || e.stopFailures > 0) {
                 OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Protected: exchange holds a stop-loss at ${p.stopLoss}") }
             }
@@ -600,6 +605,7 @@ object ExecutionRouter {
 
     /** Places the missing structural stop. If the exchange refuses it repeatedly, the unprotected position is closed. */
     private suspend fun ensureStop(entry: LedgerEntry, position: ExchangePosition, isDirect: Boolean, creds: VenueCredentials?, token: String?) {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return
         val entryPx = position.entryPrice.takeIf { it > 0.0 } ?: entry.entryPrice ?: return
         val raw = EntryStopPolicy.referenceStop(entry.side, entryPx, entry.slPercent) ?: return
@@ -618,7 +624,8 @@ object ExecutionRouter {
     /** Invalidation (closed 15m candle back through the setup level) and maximum holding time (only when in profit). */
     private suspend fun exitIfDue(entry: LedgerEntry, position: ExchangePosition, now: Long, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
         if (entry.partialState == "pending" || entry.partialState == "closing") return false
-        val level = entry.invalidationPrice
+        // A close through the setup level is a discretionary stop-loss, so it is off together with the exchange stop.
+        val level = if (EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) entry.invalidationPrice else null
         if (level != null) {
             val bar = MarketRepository.klines(entry.symbol, entry.exchange, "15m", 4)
                 .lastOrNull { it.t + 15 * 60_000L <= now && it.t >= entry.createdAt }
@@ -691,6 +698,7 @@ object ExecutionRouter {
         creds: VenueCredentials?,
         token: String?
     ) {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return
         val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return
         val bars = MarketRepository.klines(entry.symbol, entry.exchange, "5m", 32)
             .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
@@ -703,7 +711,7 @@ object ExecutionRouter {
         if (initialRisk <= 0.0) return
         val oldBest = entry.trailingBestPrice ?: mark
         val entryPx = entry.entryPrice ?: position.entryPrice
-        // The structural stop is the R reference; the trailing engine only ever moves it once the new level is in profit.
+        // The entry stop is the trailing profit stop-loss: it starts at the structural distance and only ever tightens.
         val referenceStop = EntryStopPolicy.referenceStop(entry.side, entryPx, entry.slPercent) ?: return
         val oldStop = entry.trailingStopPrice ?: position.stopLoss ?: referenceStop
         val previous = TrailingStopState(
@@ -724,15 +732,16 @@ object ExecutionRouter {
         val tickUnits = next.stopPrice / instrument.tickSize
         val roundedStop = (if (long) kotlin.math.ceil(tickUnits) else kotlin.math.floor(tickUnits)) * instrument.tickSize
         if (!roundedStop.isFinite() || roundedStop <= 0.0 || (long && roundedStop >= mark) || (!long && roundedStop <= mark)) return
-        // Only a profit-locking stop is ever placed; anything at or behind the entry stays unplaced.
-        val placeable = EntryStopPolicy.isProfitLock(entry.side, entryPx, roundedStop)
+        // Without an exchange stop the first one placed must already lock profit (the protective path restores a missing
+        // structural stop separately); an existing stop may be tightened anywhere behind the mark.
+        val placeable = position.stopLoss != null || entry.trailingStopPrice != null || EntryStopPolicy.isProfitLock(entry.side, entryPx, roundedStop)
         val effectiveExchangeStop = if (long) maxOf(position.stopLoss ?: 0.0, entry.trailingStopPrice ?: 0.0)
             else minOf(position.stopLoss ?: Double.POSITIVE_INFINITY, entry.trailingStopPrice ?: Double.POSITIVE_INFINITY)
         val tightensExchangeStop = if (long) roundedStop > effectiveExchangeStop else roundedStop < effectiveExchangeStop
         val bestImproved = if (long) next.bestPrice > oldBest else next.bestPrice < oldBest
         if (!tightensExchangeStop || !placeable) {
             if (bestImproved || next.breakEvenLocked != entry.trailingBreakEvenLocked || next.activated != entry.trailingActivated) {
-                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = effectiveExchangeStop.takeIf { v -> EntryStopPolicy.isProfitLock(entry.side, entryPx, v) }, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
+                OrderLedger.update(entry.clientOrderId) { it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = entry.trailingStopPrice, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked) }
             }
             return
         }
@@ -740,7 +749,7 @@ object ExecutionRouter {
         if (updated) {
             OrderLedger.update(entry.clientOrderId) {
                 it.copy(trailingBestPrice = next.bestPrice, trailingStopPrice = roundedStop, trailingActivated = next.activated, trailingBreakEvenLocked = next.breakEvenLocked,
-                    note = (if (entry.trailingStopPrice == null) "Profit-lock trailing SL placed at " else "Profit-lock trailing SL tightened to ") + roundedStop)
+                    note = (if (EntryStopPolicy.isProfitLock(entry.side, entryPx, roundedStop)) "Trailing profit SL locked profit at " else "Trailing SL tightened (risk reduced) to ") + roundedStop)
             }
             AgentActivityBus.operation(entry.symbol, "LIVE TRAILING STOP", next.stage + "; exchange-side stop tightened to " + next.stopPrice +
                 "; favorable excursion=" + String.format(java.util.Locale.US, "%.2f", next.favorableR) + "R.", entry.side)
@@ -755,6 +764,7 @@ object ExecutionRouter {
         entry: LedgerEntry, position: ExchangePosition, stopPrice: Double, isDirect: Boolean, creds: VenueCredentials?, token: String?,
         protective: Boolean = false
     ): Boolean {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return false
         if (isDirect) return creds != null && direct.amendStopLoss(entry.exchange, creds, position, stopPrice)
         if (token == null) return false
         return try {
@@ -781,6 +791,10 @@ object ExecutionRouter {
         val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return false
         val levels = TradingSettings.takeProfitLevels
         if (entry.partialState == "stop") {
+            if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) {
+                setPartial(entry, "done", "TP${entry.tpLevel}: take-profit level booked; no stop is placed (stop-losses are off).")
+                return true
+            }
             val raw = TakeProfitLadder.lockStop(entry.side, position.entryPrice, entry.tpPercent, levels.coerceAtLeast(2), entry.tpLevel)
             val stop = OrderMath.roundToTick(raw, instrument.tickSize)
             val held = position.stopLoss

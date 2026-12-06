@@ -1,3 +1,4 @@
+import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
@@ -159,10 +160,15 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     return { ok: false, status: 422, error: 'bitget_contract_price_rules_invalid' };
   }
   const takeProfit = priceToTick(price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100), pricePlace, contract.priceEndStep);
-  const stopLoss = priceToTick(price * (1 - (isLong ? 1 : -1) * order.slPercent / 100), pricePlace, contract.priceEndStep);
-  const stopLossNumber = Number(stopLoss);
-  if (!(stopLossNumber > 0) || (isLong ? stopLossNumber >= price : stopLossNumber <= price)) {
-    return { ok: false, status: 422, error: 'bitget_structural_sl_invalid_at_price_precision' };
+  const slOn = stopLossEnabled(env);
+  let stopLoss = null;
+  let stopLossNumber = null;
+  if (slOn) {
+    stopLoss = priceToTick(price * (1 - (isLong ? 1 : -1) * order.slPercent / 100), pricePlace, contract.priceEndStep);
+    stopLossNumber = Number(stopLoss);
+    if (!(stopLossNumber > 0) || (isLong ? stopLossNumber >= price : stopLossNumber <= price)) {
+      return { ok: false, status: 422, error: 'bitget_structural_sl_invalid_at_price_precision' };
+    }
   }
   const credentials = { apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY, passphrase: env.BITGET_API_PASSPHRASE };
 
@@ -191,9 +197,9 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     force: 'GTC',
     clientOid: order.clientOrderId,
     presetStopSurplusPrice: takeProfit,
-    presetStopLossPrice: stopLoss,
+    ...(slOn ? { presetStopLossPrice: stopLoss } : {}),
   };
-  const protection = { stopLossPrice: stopLossNumber, protectionAccepted: true };
+  const protection = { stopLossPrice: slOn ? stopLossNumber : null, takeProfitPrice: Number(takeProfit), protectionAccepted: true };
   const waitMs = makerWaitMs(env);
   if (waitMs > 0) {
     // The post-only order carries the same exchange-attached SL and TP as the market order.
@@ -291,6 +297,11 @@ export async function onRequestPost({ request, env }) {
     }
     const intelligence = await marketIntelligence(env);
     if (intelligence.oracleMarketContext?.status !== 'ok') return json({ ok: false, mode, error: 'twelve_data_market_context_unavailable' }, 503, cors);
+    if (intelligence.highImpactEventBlocked) {
+      const next = intelligence.blockingEvents[0];
+      return json({ ok: false, mode, error: 'high_impact_event_window', events: intelligence.blockingEvents,
+        message: `Automated entry held: ${next.title} at ${next.time} is within ${intelligence.eventBlockMinutes} minutes.` }, 423, cors);
+    }
     if (mode === 'live' && selfApprove) {
       log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
     } else if (mode === 'live') {

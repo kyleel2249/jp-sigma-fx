@@ -29,13 +29,14 @@ data class TrailingStopInput(
 )
 
 /**
- * Stop policy: every trade is opened WITH a structural stop-loss (slPercent from the strategy), attached to the entry
- * order on the exchange. A trailing stop is a profit stop only: it is placed or moved solely when it sits far enough
- * beyond the entry to cover fees, and it can only tighten. No trailing stop ever sits in loss.
+ * Stop policy: stop-losses are OFF. Trades carry a take-profit only; slPercent remains the risk distance used for sizing
+ * and strategy reward-to-risk, and is never sent to the exchange. When [ATTACH_STOP_LOSS_AT_ENTRY] is true again, every
+ * trade is opened WITH one stop-loss at that structural distance, which trails behind the best price (break-even + costs
+ * at 0.5R, ATR/structure trailing from 1R) and only ever tightens. The backend has the matching STOP_LOSS_ENABLED switch.
  */
 object EntryStopPolicy {
-    /** The structural stop-loss is attached when a trade is placed. */
-    const val ATTACH_STOP_LOSS_AT_ENTRY = true
+    /** Master stop-loss switch. False: no stop is attached, repaired, trailed or enforced; take-profit only. */
+    const val ATTACH_STOP_LOSS_AT_ENTRY = false
 
     // Shared trailing parameters: the live/Demo engine and the strategy Backtester (Critic, gates, Breaker) use the same ones.
     const val FEE_BUFFER_PCT = TakeProfitLadder.BREAKEVEN_PCT
@@ -101,6 +102,13 @@ object IntelligentTrailingStop {
         val trailReady = r >= input.trailAtR || previous?.activated == true
         var next = input.currentStop
         var stage = "INITIAL"
+        // Trailing from entry: the stop follows the best price at the initial risk distance, so every favourable move
+        // reduces the risk until the stop crosses into profit.
+        val ratchet = if (long) best - risk else best + risk
+        if (if (long) ratchet > next else ratchet < next) {
+            next = ratchet
+            stage = "TRAILING_FROM_ENTRY"
+        }
         if (beReached) {
             next = if (long) max(next, breakEven) else min(next, breakEven)
             stage = "BREAK_EVEN_PROTECTED"

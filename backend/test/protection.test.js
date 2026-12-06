@@ -5,11 +5,16 @@ import { validatePartialClose } from '../functions/api/positions/partial-close.j
 
 const long = { entryPrice: 100, markPrice: 103, stopLoss: 99 };
 
-test('a trailing stop is never placed in loss, even when it would tighten the structural stop', () => {
-  assert.equal(trailingStopAllowed('LONG', 99.5, long), false);
-  assert.equal(trailingStopAllowed('LONG', 100.05, long), false, 'inside the fee band');
+test('the entry stop is a trailing profit stop-loss: it tightens from the structural level into profit, never loosens', () => {
+  assert.equal(trailingStopAllowed('LONG', 99.5, long), true, 'risk shrinks before profit');
+  assert.equal(trailingStopAllowed('LONG', 100.05, long), true);
   assert.equal(trailingStopAllowed('LONG', 100.2, long), true);
-  assert.equal(trailingStopAllowed('SHORT', 100.5, { entryPrice: 100, markPrice: 97, stopLoss: 101 }), false);
+  assert.equal(trailingStopAllowed('SHORT', 100.5, { entryPrice: 100, markPrice: 97, stopLoss: 101 }), true);
+  assert.equal(trailingStopAllowed('SHORT', 101.5, { entryPrice: 100, markPrice: 97, stopLoss: 101 }), false, 'never loosens');
+  const bare = { ...long, stopLoss: null };
+  assert.equal(trailingStopAllowed('LONG', 99.5, bare), false, 'with no stop at all, a new trailing stop must lock profit');
+  assert.equal(trailingStopAllowed('LONG', 100.05, bare), false, 'inside the fee band');
+  assert.equal(trailingStopAllowed('LONG', 100.2, bare), true);
 });
 
 test('a protective stop is only accepted for a position without one, on the loss side', () => {

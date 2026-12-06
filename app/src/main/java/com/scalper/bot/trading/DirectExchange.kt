@@ -154,6 +154,10 @@ class DirectExchange(
         else -> DirectOutcome(DirectStatus.REJECTED, null, "Unsupported exchange for direct execution.")
     }
 
+    /** Adds the exchange-side stop-loss to an entry body only while stops are switched on; take-profit is always sent. */
+    private fun JSONObject.withEntryStop(s: SizedOrder): JSONObject =
+        if (EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) put("presetStopLossPrice", s.stopLoss) else this
+
     suspend fun placeBitget(c: VenueCredentials, o: DirectOrder, inst: Instrument, price: Double): DirectOutcome {
         if (!SYMBOL.matches(o.symbol) || !CLIENT_ID.matches(o.clientOrderId)) return DirectOutcome(DirectStatus.REJECTED, null, "Invalid symbol or client order id.")
         if (c.extra.isBlank()) return DirectOutcome(DirectStatus.REJECTED, null, "Bitget passphrase is missing from the vault.")
@@ -184,7 +188,7 @@ class DirectExchange(
         }
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
             .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "market").put("force", "GTC")
-            .put("clientOid", marketId).put("presetStopSurplusPrice", s.takeProfit).put("presetStopLossPrice", s.stopLoss).toString()
+            .put("clientOid", marketId).put("presetStopSurplusPrice", s.takeProfit).withEntryStop(s).toString()
         return when (val reply = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
             is Reply.Failed ->
                 if (definitelyNotSent(reply.e)) DirectOutcome(DirectStatus.NOT_SENT, null, "Bitget unreachable: ${describe(reply.e)}")
@@ -239,7 +243,7 @@ class DirectExchange(
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
             .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "limit").put("force", "post_only")
             .put("price", OrderMath.format(OrderMath.roundToTick(touch, inst.tickSize), inst.tickSize))
-            .put("clientOid", o.clientOrderId).put("presetStopSurplusPrice", s.takeProfit).put("presetStopLossPrice", s.stopLoss).toString()
+            .put("clientOid", o.clientOrderId).put("presetStopSurplusPrice", s.takeProfit).withEntryStop(s).toString()
         fun unknown(why: String) = Maker.Done(DirectOutcome(DirectStatus.AMBIGUOUS, null, "Bitget post-only order outcome unknown ($why); it will be reconciled by client order id."))
         when (val reply = signedPost(c, "/api/v2/mix/order/place-order", body)) {
             is Reply.Failed ->
@@ -341,6 +345,7 @@ class DirectExchange(
      * Caller must verify the stop locks profit and only tightens.
      */
     suspend fun amendStopLoss(exchange: String, c: VenueCredentials, position: ExchangePosition, stopPrice: Double): Boolean {
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) return false
         if (!stopPrice.isFinite() || stopPrice <= 0.0 || position.entryPrice <= 0.0) return false
         val long = position.side == "LONG"
         if (!exchange.equals("bitget", true) || c.extra.isBlank()) return false

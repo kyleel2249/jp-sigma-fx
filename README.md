@@ -27,15 +27,16 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 | Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
 | Scalping | XAUT, SOL, SOPH | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
-| Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP |
+| Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP; dedicated setups: break-and-retest (Vector), 1h Magic Lines (Vega), Asia → London → New York session cycle (Lyra, [docs](docs/SESSION_CYCLE.md)) |
 
 **Choosing pairs:** Trade > Pairs to trade lists every Bitget USDT perpetual with separate Scalp and Day ticks (up to 20 each). The default is XAUT, SOL and SOPH in both departments. The selection is saved on the server (`POST /api/settings/pairs`), which refuses orders outside it. New entries only; open positions stay managed. The scheduled department runner scans the default pairs, and the server Gold scheduler trades a gold contract Live only while it is selected. In Demo, the Gold agents paper trade XAUUSDT and XAUTUSDT whether or not they are ticked.
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Demo owns its own assets: a separate paper wallet with refill, withdraw, optional auto refill and funding history. See [Demo wallet](docs/DEMO_WALLET.md).
+- Strategy validation: costs-included history, unseen-data and market-regime tests, forward Demo results compared with expectation, and promotion only on repeatable profit. See [Strategy validation](docs/STRATEGY_VALIDATION.md).
 - Automated entries are restricted to London and New York. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
 - **Live:** department strategies remain subject to their existing promotion and strategy-governance gates. Solana ecosystem contracts (SOL) require promotion evidence even when the general Day squad promotion option is off. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
-- Aggression and CVD use Bitget's public recent trades when available, otherwise candle-derived proxies. Absorption and CVD divergence are always candle-derived proxies.
+- Aggression, rolling CVD, depth changes and absorption are measured from Bitget trade prints and the live book when they are available, and fall back to candle-derived proxies (labelled as such) otherwise. See [Order flow engine](docs/ORDER_FLOW_ENGINE.md).
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
 
 ## Gold agent
@@ -53,7 +54,7 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 - **Wyckoff / AMD:** spring, upthrust, sweep/reclaim and distribution proxies.
 - **Institutional target planning:** auto entries target the nearest opposing POC/value-area/HVN/LVN or prior-day liquidity level that provides at least 1.5R; stops sit beyond the 20-bar swing with an ATR buffer. Entries are blocked if no valid target exists or structural stop distance exceeds 2%.
 - **Order blocks and structure:** confirmation proxies integrated into multi-timeframe confluence.
-- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters (Solstice holds the independent emergency veto). Oracle and Meridian abstain because no calendar or correlated-market feed is configured. Every role is listed in [agent responsibilities](docs/AGENT_RESPONSIBILITIES.md).
+- **Scalper bots and alpha agents:** all 16 are listed in the vote. Nyx, Vega, Cipher, Pulse, Wraith, Vector, Shade, Atlas, Lyra, Kestrel and Morpheus vote on direction. Razor, Titan and Solstice are filters (Solstice holds the independent emergency veto). Oracle and Meridian vote from live backend data (Twelve Data, plus the event calendar) and abstain without it; they can confirm or contest a chart signal but never start one. Every role is listed in [agent responsibilities](docs/AGENT_RESPONSIBILITIES.md).
 
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
 
@@ -69,7 +70,7 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 - **Fail closed:** no valid structural stop means no live entry. If the exchange rejects the entry request (including its attached protection parameters), the backend reports failure and does not retry an unprotected order.
 - **Confirmed protection:** an accepted order is not yet "protected". The app reads the position from the exchange; only a reported or newly accepted stop marks it protected. A missing stop is placed again, and after three refusals the position is closed. Unconfirmed positions older than 45 seconds suspend new entries.
 - **TP1 to TP4** (configurable 1 to 5): equal parts are closed at equal steps of the target distance; the last level is the exchange take-profit. After TP1 the stop moves to net break-even, then to the previous TP. Levels other than the last are managed by the app, so they need it running; the stop-loss and final take-profit rest on the exchange.
-- **Trailing stop = profit stop only.** It is placed or moved only when it is beyond the entry by the round-trip cost (0.12%).
+- **The entry stop is a trailing profit stop-loss.** The one stop attached at entry ratchets behind the best price at the initial risk distance from the first favourable move, locks break-even + round-trip cost (0.12%) at 0.5R, then trails by ATR/structure from 1R. It only ever tightens and never loosens; the backend refuses any amendment that would widen it or cross the mark. The same model runs in Live (exchange amendments), Demo and every backtester/shadow book (`ProfitLockExit`).
 - **Other exits:** invalidation (Gold: a closed 15m candle back inside the broken zone) and maximum holding time (Scalping 20 minutes, Day and Gold 24 hours), which closes **only a trade in profit**. A losing trade is left to its stop-loss. Both need the app running.
 - Paper/Demo validation shares the same server-side risk sizing and structural stop validation, but does not submit exchange orders.
 
@@ -154,3 +155,9 @@ A rule-based council reviews every trading session and can halve or refuse autom
 ## Bot style (Demo only)
 
 Each scalping bot or agent can also run a 15m day version in Demo ("Bot style" card on the Trade screen). It is off by default, never trades Live and keeps its own results.
+## Live accounting
+Bitget fill/bill import, trade ledger, equity engine and reconciliation: see [docs/LIVE_ACCOUNTING.md](docs/LIVE_ACCOUNTING.md).
+
+## One-PDF history export
+History and downloads has **Download ONE PDF** / **Share ONE PDF** for the chosen period (Yesterday, Today, 7 days, All). The single PDF has a contents list, then trade logs, trade journal, Hypothesis Ledger, desk paper journal, decision audit and every stored session report, each section starting on its own page. The ZIP and per-record downloads are unchanged.
+

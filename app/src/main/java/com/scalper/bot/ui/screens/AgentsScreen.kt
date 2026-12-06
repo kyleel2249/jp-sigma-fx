@@ -1,5 +1,8 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.accounting.JournalLine
+import com.scalper.bot.accounting.JournalTotals
+import com.scalper.bot.accounting.LiveAccounting
 import java.time.ZoneId
 import com.scalper.bot.history.ExportRange
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -242,6 +245,17 @@ fun AgentsScreen() {
         item {
             Card("Trade reports (${reportsInPeriod.size} of ${journal.size})") {
                 PeriodChips(reportPeriod) { reportPeriod = it }
+                JournalTotals.of(reportsInPeriod.map { JournalLine(it.executionMode, it.pnlUsd) }).forEach { t ->
+                    Text(
+                        "${t.mode} totals • ${t.trades} trades • wins ${t.wins}/${t.trades} • net ${String.format(Locale.US, "%+.4f", t.net)} USDT • profit ${String.format(Locale.US, "%.4f", t.grossProfit)} / loss ${String.format(Locale.US, "%.4f", t.grossLoss)} • PF ${t.profitFactor?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a"}",
+                        color = if (t.net >= 0.0) BullCyan else BearRed, fontSize = 11.sp, fontWeight = FontWeight.Bold
+                    )
+                }
+                val liveBooks = LiveAccounting.snapshot()
+                if (liveBooks.lastSyncAtMs > 0L) Text(
+                    "LIVE Bitget ledger since import • ${liveBooks.closedTrades} closed trades net ${String.format(Locale.US, "%+.4f", liveBooks.closedTradesNet)} USDT • open-position fees/funding ${String.format(Locale.US, "%+.4f", liveBooks.openPositionNet)} • realised profit ${String.format(Locale.US, "%+.4f", liveBooks.allTime?.netRealized ?: 0.0)} USDT",
+                    color = TextSecondary, fontSize = 10.sp
+                )
                 if (journal.isEmpty()) Text("A report is written after every closed trade.", color = TextSecondary, fontSize = 12.sp)
                 else if (reportsInPeriod.isEmpty()) Text("No trade reports for ${reportPeriod.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 12.sp)
                 else if (reportsInPeriod.size > 30) Text("Showing the newest 30. Use History and downloads for the rest.", color = TextSecondary, fontSize = 10.sp)

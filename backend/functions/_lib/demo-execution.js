@@ -1,3 +1,4 @@
+import { stopLossEnabled } from './stop-policy.js';
 const jsonSafe = (value) => JSON.stringify(value ?? {});
 const round = (n, places = 8) => Number(Number(n).toFixed(places));
 
@@ -24,10 +25,12 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
   const entryPrice = referencePrice * (1 + (side === 'LONG' ? 1 : -1) * adverseBps / 10000);
   const quantity = Number(order.positionNotionalUsd) / referencePrice;
   if (!(quantity > 0) || !Number.isFinite(quantity)) return { ok: false, status: 422, error: 'demo_quantity_invalid' };
-  const stopLoss = entryPrice * (1 + (side === 'LONG' ? -1 : 1) * Number(order.slPercent) / 100);
+  const slOn = stopLossEnabled(env);
+  // stop_loss is NOT NULL in the schema: 0 means "no stop" and is never evaluated.
+  const stopLoss = slOn ? entryPrice * (1 + (side === 'LONG' ? -1 : 1) * Number(order.slPercent) / 100) : 0;
   const takeProfit = entryPrice * (1 + (side === 'LONG' ? 1 : -1) * Number(order.tpPercent) / 100);
-  if (!(stopLoss > 0) || !(takeProfit > 0) ||
-      (side === 'LONG' ? !(stopLoss < entryPrice && takeProfit > entryPrice) : !(stopLoss > entryPrice && takeProfit < entryPrice))) {
+  if (!(takeProfit > 0) || (side === 'LONG' ? !(takeProfit > entryPrice) : !(takeProfit < entryPrice)) ||
+      (slOn && (!(stopLoss > 0) || (side === 'LONG' ? !(stopLoss < entryPrice) : !(stopLoss > entryPrice))))) {
     return { ok: false, status: 422, error: 'demo_protective_prices_invalid' };
   }
   const notional = quantity * entryPrice;
@@ -55,10 +58,10 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
       const prior = await db.prepare('SELECT id,status,entry_price,stop_loss,take_profit FROM demo_orders WHERE client_order_id=?1')
         .bind(order.clientOrderId).first();
       if (!prior) return { ok:false,status:409,error:'demo_order_idempotency_conflict' };
-      return { ok:true,mode:'demo',duplicate:true,orderId:prior.id,status:prior.status,entryPrice:prior.entry_price,stopLossPrice:prior.stop_loss,takeProfitPrice:prior.take_profit };
+      return { ok:true,mode:'demo',duplicate:true,orderId:prior.id,status:prior.status,entryPrice:prior.entry_price,stopLossPrice:prior.stop_loss > 0 ? prior.stop_loss : null,takeProfitPrice:prior.take_profit };
     }
     return { ok:true,mode:'demo',orderId:inserted.meta?.last_row_id || null,status:'open',fillType:'market',fillRatio:1,
-      referencePrice:round(referencePrice),entryPrice:round(entryPrice),quantity:round(quantity),stopLossPrice:round(stopLoss),
+      referencePrice:round(referencePrice),entryPrice:round(entryPrice),quantity:round(quantity),stopLossPrice:slOn ? round(stopLoss) : null,
       takeProfitPrice:round(takeProfit),entryFeeUsd:round(entryFee,6),estimatedSlippageUsd:round(slippageUsd,6),
       message:'Demo market order filled against live market data; no exchange order was sent.' };
   } catch {
@@ -72,9 +75,10 @@ export async function markDemoPositions(env, symbol, markPrice, now = Date.now()
   if (!db?.prepare || !(markPrice > 0)) return { ok:false, error:'demo_mark_unavailable' };
   const { results = [] } = await db.prepare("SELECT * FROM demo_orders WHERE status='open' AND symbol=?1").bind(symbol).all();
   let updated = 0;
+  const slOn = stopLossEnabled(env);
   for (const p of results) {
     const long = p.side === 'LONG';
-    const stopHit = long ? markPrice <= p.stop_loss : markPrice >= p.stop_loss;
+    const stopHit = slOn && p.stop_loss > 0 && (long ? markPrice <= p.stop_loss : markPrice >= p.stop_loss);
     const targetHit = long ? markPrice >= p.take_profit : markPrice <= p.take_profit;
     const exitReason = stopHit ? 'stop_loss' : targetHit ? 'take_profit' : null;
     if (!exitReason) {

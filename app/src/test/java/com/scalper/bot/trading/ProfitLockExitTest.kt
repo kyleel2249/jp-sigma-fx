@@ -52,6 +52,26 @@ class ProfitLockExitTest {
         assertEquals(ProfitLockExit.REASON_TP, t.check(99.0, 99.1, 97.9)!!.reason)
     }
 
+    @Test fun entryStopTrailsBehindTheBestCloseBeforeTheProfitLockArms() {
+        val t = long()
+        assertEquals(99.0, t.trailingEntryStop, 1e-9)
+        t.advance(100.3, 0.3)
+        assertFalse("0.3R: the profit lock is not armed yet", t.armed)
+        assertEquals(99.3, t.trailingEntryStop, 1e-9)
+        t.advance(99.8, 0.3)
+        assertEquals("a lower close never loosens it", 99.3, t.trailingEntryStop, 1e-9)
+        val hit = t.check(99.8, 99.9, 99.2)!!
+        assertEquals(ProfitLockExit.REASON_STOP, hit.reason)
+        assertEquals(99.3, hit.price, 1e-9)
+    }
+
+    @Test fun shortEntryStopTrailsDown() {
+        val t = short()
+        t.advance(99.8, 0.3)
+        assertEquals(100.8, t.trailingEntryStop, 1e-9)
+        assertEquals(100.8, t.check(100.2, 100.9, 100.1)!!.price, 1e-9)
+    }
+
     @Test fun liquidationIsTheHardFloorAndBeatsTargetInTheSameBar() {
         // A structural stop beyond the liquidation price can never trigger first.
         val t = ProfitLockExit.Trade(1, 100.0, 8.0, 102.0, 20)

@@ -1,3 +1,4 @@
+import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
 import { bitgetHeaders } from '../_lib/sign.js';
@@ -100,12 +101,15 @@ export async function onRequestGet({ env, request }) {
     goldStrategyState: await goldStateStatus(env),
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
     marketContextConfigured: Boolean(env.TWELVE_DATA_API_KEY),
+    finnhubConfigured: Boolean(env.FINNHUB_API_KEY),
+    coinMarketCalConfigured: Boolean(env.COINMARKETCAL_API_KEY),
     liveGoldOwner: riskPolicyFromEnv(env).goldOwner,
     goldAutoExecute: String(env.GOLD_AUTO_EXECUTE ?? 'true').trim().toLowerCase() !== 'false',
     executionPolicy: riskPolicyFromEnv(env),
     automatedSessions: ['LONDON', 'NEW_YORK'],
-    trailingProtection: 'trailing_profit_stop_loss_only',
-    tpslGuardianEnabled: env.DEPT_GUARD_ENABLED === 'true' && readiness.liveMode,
+    stopLossEnabled: stopLossEnabled(env),
+    trailingProtection: stopLossEnabled(env) ? 'trailing_profit_stop_loss_only' : 'take_profit_only',
+    tpslGuardianEnabled: stopLossEnabled(env) && env.DEPT_GUARD_ENABLED === 'true' && readiness.liveMode,
     tpslArmPct: Number(env.DEPT_GUARD_ARM_PCT || 0.4),
     tpslTrailPct: Number(env.DEPT_GUARD_TRAIL_PCT || 0.25),
   };

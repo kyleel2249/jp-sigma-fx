@@ -65,6 +65,22 @@ class AgentsHub(
 
     fun fullJournal(): List<TradeReport> = journal?.all() ?: tradeReports.toList()
 
+    /**
+     * Puts an exact net P&L on a stored report (Bitget's fills, after fees and funding). The report keeps its id, so it is
+     * still one report and one count in every total. Returns true when something changed. Call on the main thread.
+     */
+    fun amendReportPnl(id: String, pnlUsd: Double, note: String): Boolean {
+        if (!pnlUsd.isFinite()) return false
+        val current = tradeReports.firstOrNull { it.id == id } ?: journal?.all()?.firstOrNull { it.id == id } ?: return false
+        if (kotlin.math.abs(current.pnlUsd - pnlUsd) < 1e-9) return false
+        val updated = current.copy(pnlUsd = pnlUsd, notes = current.notes + note)
+        val index = tradeReports.indexOfFirst { it.id == id }
+        if (index >= 0) tradeReports[index] = updated
+        try { journal?.amend(updated) } catch (e: Exception) { status = "Could not save trade journal: ${e.message}" }
+        persist()
+        return true
+    }
+
     fun attachStore(s: AgentStore) {
         store = s
         val saved = s.load(book, ledger)
@@ -83,6 +99,7 @@ class AgentsHub(
         val t = all.firstOrNull { it.symbol == symbol }
         val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
         var blocked = false
+        var calendarStatus = "unknown"
         var eventStatus = "unavailable"
         var cryptoEventStatus = "unknown"
         var financialNewsStatus = "unknown"
@@ -91,10 +108,11 @@ class AgentsHub(
         val financialHeadlines = mutableListOf<String>()
         val correlated = linkedMapOf<String,Double>()
         if (BackendConfig.isConfigured) try {
-            val response = ApiClient.get("/api/intelligence", AuthRepository.idToken())
+            val response = IntelligenceFeed.get(symbol)
             if (response.code == 200) {
                 val root = JSONObject(response.body)
                 blocked = root.optBoolean("highImpactEventBlocked", false)
+                calendarStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
                 eventStatus = root.optJSONObject("oracleMarketContext")?.optString("status", "unavailable") ?: "unavailable"
                 val macroRows = root.optJSONObject("economicEvents")?.optJSONArray("events")
                 if (macroRows != null) for (i in 0 until minOf(macroRows.length(), 40)) {
@@ -146,7 +164,7 @@ class AgentsHub(
                 }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
-        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, economicEventSummaries, financialHeadlines, cryptoEventStatus, financialNewsStatus)
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, economicEventSummaries, financialHeadlines, cryptoEventStatus, financialNewsStatus, calendarStatus)
     }
 
     /**
@@ -216,7 +234,7 @@ class AgentsHub(
                 fvgLower = fvgGap?.lower, fvgUpper = fvgGap?.upper
             )
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
-            val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime)
+            val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime, market = market.toContextInputs())
             val ctx = CycleContext(
                 symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
                 if (requireProven) liveRisk else risk, requireProven, market, label,

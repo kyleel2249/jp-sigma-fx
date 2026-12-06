@@ -95,8 +95,10 @@ object SessionBundle {
         yield(RULE)
         yield("PART $n - ${title.uppercase(Locale.US)}")
         yield(RULE)
+        // Iterate here rather than with yieldAll: yieldAll hands the inner iterator to the caller, so an exception thrown
+        // while reading a source would escape this try and abort the whole package.
         try {
-            yieldAll(body())
+            for (line in body()) yield(line)
         } catch (e: Exception) {
             yield("[This part could not be read completely: ${e.message ?: e.javaClass.simpleName}]")
         }

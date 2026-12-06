@@ -30,3 +30,13 @@ test('TPSL may only tighten an existing stop, never loosen it', () => {
     entryPrice: 100, markPrice: 98, stopLoss: 99.2,
   }), false);
 });
+
+test('the entry stop trails: an existing stop may tighten inside the loss zone, never loosen', () => {
+  const p = { entryPrice: 100, markPrice: 100.5, stopLoss: 99 };
+  assert.equal(trailingProfitStopLossAllowed('LONG', 99.5, p), true, 'risk shrinks before profit');
+  assert.equal(trailingProfitStopLossAllowed('LONG', 98.5, p), false, 'never loosens');
+  assert.equal(trailingProfitStopLossAllowed('LONG', 100.6, p), false, 'stays behind the mark');
+  const s = { entryPrice: 100, markPrice: 99.5, stopLoss: 101 };
+  assert.equal(trailingProfitStopLossAllowed('SHORT', 100.5, s), true);
+  assert.equal(trailingProfitStopLossAllowed('SHORT', 101.5, s), false);
+});

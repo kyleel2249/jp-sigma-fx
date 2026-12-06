@@ -42,6 +42,7 @@ import com.scalper.bot.trading.PromotionGate
 import com.scalper.bot.trading.TagScorecard
 import com.scalper.bot.trading.TradeStats
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.ValidationRegistry
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
@@ -135,6 +136,7 @@ fun DeptDashboard() {
                     val verdict = PromotionGate.judge(trades, dept, symbol)
                     Text("${symbol.removeSuffix("USDT")}: ${if (PromotionGate.liveRefusal(trades, dept, symbol, dept == TradingDept.SCALPING || DepartmentStore.config.dayRequiresPromotion) == null) "LIVE ELIGIBLE" else "Demo"} • ${verdict.reason}",
                         color = if (verdict.promoted) BullCyan else TextSecondary, fontSize = 10.sp)
+                    Text(ValidationRegistry.describe(trades, dept, symbol), color = TextSecondary, fontSize = 9.sp)
                 }
                 mine.groupBy { it.session }.forEach { (session, list) ->
                     Text("$session: " + TradeStats.of(list.map { it.netPct }).describe(), color = TextSecondary, fontSize = 10.sp)

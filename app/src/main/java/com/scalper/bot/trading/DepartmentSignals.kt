@@ -40,7 +40,14 @@ data class DeptDecision(
     val note: String,
     val personaVotes: List<StrategySignal> = emptyList(),
     val botAssessments: List<DayBotAssessment> = emptyList()
-)
+) {
+    /** Replaces the context agents' placeholder votes with ones read from live data. Advisory, like all persona votes. */
+    fun withContextVotes(votes: List<StrategySignal>): DeptDecision {
+        if (personaVotes.isEmpty()) return this
+        val ids = votes.map { it.strategyId }.toSet()
+        return copy(personaVotes = personaVotes.filterNot { it.strategyId in ids } + votes)
+    }
+}
 
 private class Tally(private val paused: Set<String> = emptySet()) {
     var score = 0
@@ -260,9 +267,9 @@ enum class DayTradingBotPersona(
     val maxDailyLossR: Double
 ) {
     ATLAS("day_atlas", "Atlas", "Higher-timeframe and 15m market structure", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
-    VEGA("day_vega", "Vega", "Liquidity levels and sweep/reclaim confirmation", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
+    VEGA("day_vega", "Vega", "Liquidity levels, sweep/reclaim confirmation and the 1h Magic Lines", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
     VECTOR("day_vector", "Vector", "Breakout, displacement and retest validation", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2, 3.0),
-    LYRA("day_lyra", "Lyra", "UTC day-open range and opening-range behaviour", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
+    LYRA("day_lyra", "Lyra", "Session cycle: Asia range, London sweep, New York distribution; day-open range", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
     SAGE("day_sage", "Sage", "Day-trading signal quality and strategy coordination", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2, 2.5)
 }
 
@@ -284,41 +291,53 @@ object DayBotRiskPolicy {
 /** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
 object DayTradingSquad {
     /**
-     * Runs the SMC confluence squad and the break-and-retest setup on the same closed 15m candles. Break-and-retest signals
-     * belong to Vector, obey Vector's score, stop and reward/risk policy, and compete with a confluence signal on score.
+     * Runs the SMC confluence squad and three dedicated setups on the same closed candles. Break-and-retest signals belong
+     * to Vector, the 1h Magic Lines setup belongs to Vega and the Asia → London → New York session cycle belongs to Lyra. Each obeys its bot's score, stop and reward/risk policy and
+     * competes with the signals already found on score.
      */
     fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision {
         val confluence = evaluateConfluence(s, paused)
-        val retest = BreakRetestStrategy.evaluate(s, paused)
-        val raw = retest.signal ?: return if (confluence.signal == null && s.size >= DayTradingStrategy.MIN_BARS)
-            confluence.copy(note = confluence.note + "; break-retest: " + retest.note) else confluence
-        val vector = DayTradingBotPersona.VECTOR
+        val withRetest = compete(s, confluence, BreakRetestStrategy.evaluate(s, paused), DayTradingBotPersona.VECTOR,
+            "break-retest", "Break-retest", "15m break-and-retest")
+        val withLines = compete(s, withRetest, MagicLinesStrategy.evaluate(s, paused), DayTradingBotPersona.VEGA,
+            "magic-lines", "Magic Lines", "1h Magic Lines")
+        return compete(s, withLines, SessionCycleStrategy.evaluate(s, paused), DayTradingBotPersona.LYRA,
+            "session-cycle", "Session cycle", "Asia/London/New York session cycle")
+    }
+
+    /** Applies [bot]'s risk policy to a dedicated setup and lets it compete with the signal already chosen in [current]. */
+    private fun compete(
+        s: Series, current: DeptDecision, found: DeptDecision, bot: DayTradingBotPersona,
+        noteLabel: String, label: String, qualifiedText: String
+    ): DeptDecision {
+        val raw = found.signal ?: return if (current.signal == null && s.size >= DayTradingStrategy.MIN_BARS)
+            current.copy(note = current.note + "; " + noteLabel + ": " + found.note) else current
         val rr = raw.tpPercent / raw.slPercent
         val blocked = when {
-            raw.score < vector.minScore -> "Break-retest score ${raw.score} is below bot threshold ${vector.minScore}"
-            raw.slPercent > vector.maxStopPct -> "Break-retest stop ${f(raw.slPercent)}% exceeds bot ceiling ${f(vector.maxStopPct)}%"
-            rr < vector.minRewardRisk -> "Break-retest reward/risk ${f(rr)}R is below bot floor ${f(vector.minRewardRisk)}R"
+            raw.score < bot.minScore -> "$label score ${raw.score} is below bot threshold ${bot.minScore}"
+            raw.slPercent > bot.maxStopPct -> "$label stop ${f(raw.slPercent)}% exceeds bot ceiling ${f(bot.maxStopPct)}%"
+            rr < bot.minRewardRisk -> "$label reward/risk ${f(rr)}R is below bot floor ${f(bot.minRewardRisk)}R"
             else -> null
         }
         if (blocked != null) {
-            val assessments = confluence.botAssessments.map {
-                if (it.botId == vector.botId && confluence.signal == null) DayBotAssessment(it.botId, it.displayName, "RISK_BLOCKED", blocked) else it
+            val assessments = current.botAssessments.map {
+                if (it.botId == bot.botId && current.signal == null) DayBotAssessment(it.botId, it.displayName, "RISK_BLOCKED", blocked) else it
             }
-            return confluence.copy(note = if (confluence.signal == null) confluence.note + "; " + blocked else confluence.note, botAssessments = assessments)
+            return current.copy(note = if (current.signal == null) current.note + "; " + blocked else current.note, botAssessments = assessments)
         }
         val qualified = raw.copy(
-            reasons = raw.reasons + "Bot: ${vector.displayName} — ${vector.strategy}; bot risk policy: stop ≤ ${f(vector.maxStopPct)}%, reward/risk ≥ ${f(vector.minRewardRisk)}R",
-            botId = vector.botId,
-            botName = vector.displayName
+            reasons = raw.reasons + "Bot: ${bot.displayName} — ${bot.strategy}; bot risk policy: stop ≤ ${f(bot.maxStopPct)}%, reward/risk ≥ ${f(bot.minRewardRisk)}R",
+            botId = bot.botId,
+            botName = bot.displayName
         )
-        val other = confluence.signal
+        val other = current.signal
         val pick = if (other == null || qualified.score >= other.score) qualified else other
-        val assessments = confluence.botAssessments.map {
-            if (it.botId == vector.botId && pick === qualified)
-                DayBotAssessment(it.botId, it.displayName, "QUALIFIED", "15m break-and-retest qualified at score ${qualified.score}; shared risk, exposure and execution gates still decide whether an order is sent")
+        val assessments = current.botAssessments.map {
+            if (it.botId == bot.botId && pick === qualified)
+                DayBotAssessment(it.botId, it.displayName, "QUALIFIED", "$qualifiedText qualified at score ${qualified.score}; shared risk, exposure and execution gates still decide whether an order is sent")
             else it
         }
-        return DeptDecision(pick, "Day Trading squad: ${pick.botName} selected", confluence.personaVotes, assessments)
+        return DeptDecision(pick, "Day Trading squad: ${pick.botName} selected", current.personaVotes, assessments)
     }
 
     private fun evaluateConfluence(s: Series, paused: Set<String> = emptySet()): DeptDecision {

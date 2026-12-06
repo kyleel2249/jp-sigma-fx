@@ -1,48 +1,38 @@
-# External market intelligence provider setup
+# External market intelligence
 
-JP SIGMA FX uses **Twelve Data as its only configured external market-intelligence provider** for Oracle and Meridian.
+Served by authenticated `GET /api/intelligence?symbol=<contract>`. Provider keys stay on the server.
 
-- **Twelve Data** supplies daily XAU/USD, FX, crypto and token time series used for timestamp-aligned returns, risk-asset breadth, and rolling correlations to XAU/USD and BTC/USD.
-- **Oracle** consumes the shared market snapshot to assess broad risk appetite and gold/FX proxies.
-- **Meridian** consumes the same snapshot for cross-asset correlation analysis.
-- The Twelve Data API does **not** provide a scheduled economic-event calendar. Oracle must report scheduled event risk as unverified; it must not claim that there are no high-impact events.
+| Provider | Supplies | Key |
+|---|---|---|
+| Twelve Data | Daily series for XAUT, SOL, SOPH and the requested contract | `TWELVE_DATA_API_KEY` (required) |
+| Forex Factory | Weekly economic calendar | none |
+| Finnhub | Economic calendar (depends on your plan) | `FINNHUB_API_KEY` |
+| CoinMarketCal | Crypto catalysts | `COINMARKETCAL_API_KEY` |
+| FinancialJuice | Headlines | none |
 
-## Configure the Cloudflare secret
+## Configuration
 
-The `jp-bots` Cloudflare Pages backend reads the server-only secret:
+Add keys as GitHub repository secrets (Settings > Secrets and variables > Actions). The deploy job copies them to Cloudflare
+and prints, by name only, which market-data keys it received. Environment and Dependabot secrets are not visible to it.
+Never put a key in `wrangler.toml` or source code.
 
-- `TWELVE_DATA_API_KEY`
-- `FRED_API_KEY`
+## Who uses it
 
-Set it as an encrypted Pages secret for Production and Preview environments as required:
+- **Oracle**: macro proxies and the calendar. **Meridian**: the traded asset's daily move, catalysts and headlines.
+- Both vote in the strategy library only with live data; backtests never receive it. Chart votes must reach the threshold
+  on their own.
 
-**Workers & Pages → jp-bots → Settings → Variables and Secrets → Add → Secret**
+## Event window
 
-Never put the key in `wrangler.toml`, Android configuration, source code, GitHub commits, or chat messages. The Android app calls the authenticated backend endpoint and never receives the provider key.
+Within `EVENT_BLOCK_MINUTES` (default 30, `0` disables) of a high-impact USD release, new entries wait and the server
+refuses automated Live orders with `high_impact_event_window`. If both calendars are unreachable the status is `error`;
+nothing is blocked and nothing is reported as clear. Orders the phone sends directly to Bitget do not pass the server check.
 
-The local development template is `backend/.dev.vars.example`. Copy it to `.dev.vars` and provide the key locally; never commit the real `.dev.vars` file.
+## Quota
+
+XAUT, SOL and SOPH refresh every 15 minutes, other contracts hourly, failures after one minute. Caches are per server
+instance. Long pair lists can exceed a free Twelve Data plan; affected pairs show an error and the agents abstain.
 
 ## Verification
 
-Call authenticated `GET /api/intelligence` and inspect:
-
-- `economicEvents.status`, `economicEvents.sources`, and `economicEvents.freshness`
-- `cryptoEvents.status` and `cryptoEvents.events`
-- `financialNews.status` and `financialNews.items`
-- `providerHealth.forexFactory`, `providerHealth.finnhub`, `providerHealth.coinMarketCal`, and `providerHealth.financialJuice`
-- `correlatedMarkets.configuredProviders` and each instrument's `source`, `status`, `timestamp`, and `correlationToGold`
-
-A provider is **configured** only when its required secret exists. It is **working** only when the corresponding feed reports `status: ok`. The FinancialJuice RSS feed is cached to limit request frequency. CoinMarketCal is cached to respect plan quotas. Twelve Data daily bars are macro/cross-asset context, not tick-level CVD or order-flow data; exchange trades and order books remain the source for those execution signals.
-
-- `oracleMarketContext.provider` and `oracleMarketContext.status`
-- `correlatedMarkets.configuredProviders.twelveData`
-- Each instrument's `source`, `status`, `timestamp`, `changePercent`, `correlationToGold`, and `correlationToBtc`
-- `dataQuality.oracleMarket` and `dataQuality.marketInstruments`
-
-A configured key is not proof that the feed is working. Oracle and Meridian should only use instruments with `status: ok` and fresh timestamps. Insufficient or stale observations remain unavailable and produce an abstention, not a fabricated neutral signal.
-
-Twelve Data daily bars are macro/cross-asset context, not tick-level CVD, order-book or trade-tape data. Exchange order-book and trade feeds remain the source for those execution signals.
-
-## Request caching
-
-The backend caches the shared Twelve Data snapshot for 15 minutes to avoid repeatedly consuming API quota during rapid agent scans. The cache is keyed by the provider secret and configured symbol list; the secret itself is never returned or logged.
+Check `providerHealth`, `dataQuality` and each instrument's `status` and `timestamp`. A configured key is not proof a feed works.

@@ -44,7 +44,7 @@ class IntelligentTrailingStopTest {
     }
 
     @Test fun entryStopPolicyOnlyArmsProfitLockingStops() {
-        assertTrue(EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY)
+        assertFalse("stop-losses are switched off; take-profit only", EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY)
         assertFalse("inside the fee band is not profit", EntryStopPolicy.isProfitLock("LONG", 100.0, 100.05))
         assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, 99.0))
         assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, 100.0))
@@ -63,6 +63,28 @@ class IntelligentTrailingStopTest {
         assertFalse(EntryStopPolicy.isProfitLock("LONG", 100.0, losing.stopPrice))
         val winning = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 100.8, ref, 0.3, candles()), losing)!!
         assertTrue(EntryStopPolicy.isProfitLock("LONG", 100.0, winning.stopPrice))
+    }
+
+    @Test fun entryStopTrailsFromTheFirstFavourableMoveAndNeverLoosens() {
+        // Entry 100, stop 99 (1R = 1.0). Below 0.5R the stop already follows the best price at the initial risk distance.
+        val first = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 100.3, 99.0, 0.3, candles()))!!
+        assertEquals("TRAILING_FROM_ENTRY", first.stage)
+        assertEquals(99.3, first.stopPrice, 1e-9)
+        assertFalse(first.breakEvenLocked)
+        val retrace = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 99.6, first.stopPrice, 0.3, candles()), first)!!
+        assertEquals("a pullback never loosens the trailing stop", 99.3, retrace.stopPrice, 1e-9)
+        val more = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 100.45, retrace.stopPrice, 0.3, candles()), retrace)!!
+        assertEquals(99.45, more.stopPrice, 1e-9)
+        val locked = IntelligentTrailingStop.update(TrailingStopInput("LONG", 100.0, 100.7, more.stopPrice, 0.3, candles()), more)!!
+        assertTrue("0.5R locks break-even plus costs", EntryStopPolicy.isProfitLock("LONG", 100.0, locked.stopPrice))
+    }
+
+    @Test fun shortEntryStopTrailsDownFromTheFirstFavourableMove() {
+        val first = IntelligentTrailingStop.update(TrailingStopInput("SHORT", 100.0, 99.8, 101.0, 0.3, candles()))!!
+        assertEquals("TRAILING_FROM_ENTRY", first.stage)
+        assertEquals(100.8, first.stopPrice, 1e-9)
+        val retrace = IntelligentTrailingStop.update(TrailingStopInput("SHORT", 100.0, 100.4, first.stopPrice, 0.3, candles()), first)!!
+        assertEquals(100.8, retrace.stopPrice, 1e-9)
     }
 
     @Test fun invalidRiskAndSideFailClosed() {

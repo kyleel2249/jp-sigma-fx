@@ -43,6 +43,7 @@ private const val PAGE = 20
 private const val DOC = "doc"
 private const val ITEMS = "items"
 private const val EVERYTHING = "everything"
+private const val COMBINED = "combined"
 
 /** Logs, trade journal, Hypothesis Ledger, desk journal and session reports, split by period, singly or in batch. */
 @Composable
@@ -67,6 +68,7 @@ fun TradeHistoryCard() {
                     TradeHistory.writeDocument(out, format, "JP SIGMA FX ${item.title}", item.lines())
                 } else writeZip(out, itemParts(kind, format, period, ids.ifEmpty { null }, appExportData()))
             }
+            COMBINED -> writeCombinedPdf(out, period, appExportData())
             else -> writeZip(out, everythingParts(period, appExportData()))
         }
     }
@@ -76,6 +78,19 @@ fun TradeHistoryCard() {
             Text("History and downloads", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Text(String.format(Locale.US, "Logs are kept on this phone (%.2f MB so far).", TradeHistory.sizeBytes() / 1_048_576.0), color = TextSecondary, fontSize = 10.sp)
             PeriodChips(range) { range = it; status = "" }
+            Text("Everything in one PDF: trade logs, trade journal, Hypothesis Ledger, desk journal, decision audit and every session report.", color = TextSecondary, fontSize = 10.sp)
+            Row {
+                LinkButton("Download ONE PDF") { save(combinedPdfName(range), ExportFormat.PDF.mime, listOf(COMBINED, range.name)) }
+                LinkButton("Share ONE PDF") {
+                    status = "Preparing..."
+                    val period = range
+                    scope.launch {
+                        status = shareBuilt(context, combinedPdfName(period), ExportFormat.PDF.mime, "JP SIGMA FX complete history") {
+                            writeCombinedPdf(it, period, appExportData())
+                        }
+                    }
+                }
+            }
             Row {
                 LinkButton("Download all (ZIP)") { save("jp-sigma-all-${range.name.lowercase(Locale.US)}.zip", ZIP_MIME, listOf(EVERYTHING, range.name)) }
                 LinkButton("Share all") {

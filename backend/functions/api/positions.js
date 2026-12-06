@@ -1,3 +1,4 @@
+import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { bitgetHeaders } from '../_lib/sign.js';
@@ -41,20 +42,20 @@ export async function onRequestGet({ request, env }) {
 const ROUND_TRIP_PCT = 0.20;
 
 /**
- * TPSL is a profit-only trailing stop: it must lock net profit after estimated round-trip costs, remain behind mark,
- * and only tighten an existing stop. It can never trail into the loss zone or loosen protection.
+ * Trailing profit stop-loss. The stop attached at entry trails: once it exists, any move that TIGHTENS it and stays behind
+ * the mark is allowed (risk shrinks first, then profit is locked). It can never loosen. When the position has no stop at
+ * all, a new trailing stop must already lock net profit after round-trip costs (a missing structural stop is restored
+ * through the separate protective path).
  */
 export function trailingProfitStopLossAllowed(side, stopLoss, position) {
   if (!position || !(position.markPrice > 0) || !(stopLoss > 0)) return false;
   const long = side === 'LONG';
   const behindMark = long ? stopLoss < position.markPrice : stopLoss > position.markPrice;
   if (!behindMark) return false;
-  // TPSL is a profit stop only: it must sit beyond the entry by the round-trip cost.
+  if (position.stopLoss > 0) return long ? stopLoss > position.stopLoss : stopLoss < position.stopLoss;
   if (!(position.entryPrice > 0)) return false;
   const needed = position.entryPrice * (ROUND_TRIP_PCT / 100) - position.entryPrice * 1e-9;
-  if (!(long ? stopLoss - position.entryPrice >= needed : position.entryPrice - stopLoss >= needed)) return false;
-  if (position.stopLoss > 0) return long ? stopLoss > position.stopLoss : stopLoss < position.stopLoss;
-  return true;
+  return long ? stopLoss - position.entryPrice >= needed : position.entryPrice - stopLoss >= needed;
 }
 
 // Backward-compatible export for existing clients/tests; behavior remains TPSL profit-only.
@@ -71,11 +72,14 @@ export function protectiveStopAllowed(side, stopLoss, position) {
 }
 
 /**
- * POST /api/positions/tpsl : profit-only trailing protection. Structural entry stops remain a separate mandatory entry control.
+ * POST /api/positions/tpsl : moves the trailing profit stop-loss (the stop attached at entry), tightening only.
  * Requires an authenticated user and a position that already exists on the configured server account.
  */
 export async function onRequestPost({ request, env }) {
   const cors = corsHeaders(request, env);
+  // Older app builds still repair a missing stop through this route and market-close the position after three refusals.
+  // A harmless success keeps them from closing take-profit-only positions; nothing is sent to the exchange.
+  if (!stopLossEnabled(env)) return json({ ok: true, placed: false, reason: 'stop_losses_disabled' }, 200, cors);
   if (!rateLimit(`pt:${clientKey(request)}`, 20, 60_000)) return error(429, 'rate_limited');
   const auth = await requireUser(request, env);
   if (auth.error) return error(401, auth.error);
@@ -101,7 +105,7 @@ export async function onRequestPost({ request, env }) {
     const current = normalizeBitgetPositions(await currentRes.json().catch(() => null));
     const p = current?.find(x => x.symbol === symbol && x.side === side);
     if (!currentRes.ok || !p) return error(409, 'position_not_found_or_unverified');
-    if (!allowed(side, stopLoss, p)) return error(409, 'tpsl_must_lock_net_profit_tighten_and_remain_behind_mark');
+    if (!allowed(side, stopLoss, p)) return error(409, 'trailing_stop_must_tighten_and_remain_behind_mark');
     const path = '/api/v2/mix/order/place-tpsl-order';
     const payload = JSON.stringify({ productType: 'USDT-FUTURES', symbol, marginCoin: 'USDT',
       planType: 'pos_loss', holdSide: side.toLowerCase(), triggerPrice: String(stopLoss),

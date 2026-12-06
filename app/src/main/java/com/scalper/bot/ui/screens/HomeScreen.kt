@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.accounting.LiveAccounting
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.Ticker
 import com.scalper.bot.data.TradingModeStore
@@ -31,6 +32,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
     var bitget by remember { mutableStateOf<Map<String, Ticker>>(emptyMap()) }
     var updatedAt by remember { mutableStateOf<Long?>(null) }
     var feedFailing by remember { mutableStateOf(false) }
+    var live by remember { mutableStateOf(LiveAccounting.snapshot()) }
 
     // Live market data: both Demo and Live read the same public feeds (backend first, direct exchange fallback).
     LaunchedEffect(Unit) {
@@ -38,6 +40,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             val latest = MarketRepository.tickers("Bitget")
             if (latest.isNotEmpty()) bitget = latest.associateBy { it.symbol }
             feedFailing = latest.isEmpty()
+            live = LiveAccounting.snapshot()
             if (!feedFailing) updatedAt = System.currentTimeMillis()
             delay(4000)
         }
@@ -92,7 +95,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (isDemo) "Demo balance" else "Live balance", color = TextSecondary, fontSize = 13.sp)
+                        Text(if (isDemo) "Demo equity" else "Live equity", color = TextSecondary, fontSize = 13.sp)
                         IconButton(onClick = { hideBalance = !hideBalance }, modifier = Modifier.size(24.dp)) {
                             Icon(
                                 if (hideBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -104,7 +107,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = if (hideBalance) "****" else if (isDemo) String.format(Locale.US, "%,.2f", TradingModeStore.demoBalanceUsd()) else "—",
+                            text = if (hideBalance) "****" else if (isDemo) String.format(Locale.US, "%,.2f", TradingModeStore.demoBalanceUsd()) else live.equity?.equityUsd?.let { String.format(Locale.US, "%,.2f", it) } ?: "—",
                             color = TextPrimary,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold
@@ -123,6 +126,8 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                 }
             }
         }
+
+        if (!isDemo) item { LiveAccountCard() }
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

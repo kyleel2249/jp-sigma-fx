@@ -265,11 +265,12 @@ jobs:
       BITGET_EGRESS_REGIONS: ${{ vars.BITGET_EGRESS_REGIONS || 'aws:sa-east-1 aws:af-south-1 aws:eu-west-2' }}
       BITGET_API_PASSPHRASE: ${{ secrets.BITGET_API_PASSPHRASE }}
       BITGET_SECRET_KEY: ${{ secrets.BITGET_SECRET_KEY }}
-      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+      FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY || vars.FINNHUB_API_KEY }}
       FINNHUB_WEBHOOK_SECRET: ${{ secrets.FINNHUB_WEBHOOK_SECRET }}
       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
       TRADING_ECONOMICS_API_KEY: ${{ secrets.TRADING_ECONOMICS_API_KEY }}
-      TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+      TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY || vars.TWELVE_DATA_API_KEY || secrets.TWELVEDATA_API_KEY || vars.TWELVEDATA_API_KEY || secrets.TWELVE_DATA_KEY || vars.TWELVE_DATA_KEY || secrets.TWELVE_API_KEY || vars.TWELVE_API_KEY || secrets.TWELVE_DATA_API || vars.TWELVE_DATA_API }}
+      COINMARKETCAL_API_KEY: ${{ secrets.COINMARKETCAL_API_KEY || vars.COINMARKETCAL_API_KEY || secrets.COINMARKETCAL_KEY || vars.COINMARKETCAL_KEY }}
       CBOE_VIX_BEARER_TOKEN: ${{ secrets.CBOE_VIX_BEARER_TOKEN }}
       INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
       INFURA_API_SECRET: ${{ secrets.INFURA_API_SECRET }}
@@ -346,7 +347,8 @@ jobs:
             GOLD_AUTO_CAPITAL_USD: process.env.GOLD_AUTO_CAPITAL_USD || '10',
             GOLD_AUTO_LEVERAGE: process.env.GOLD_AUTO_LEVERAGE || '1',
             GOLD_AUTO_MAX_RISK_USD: process.env.GOLD_AUTO_MAX_RISK_USD || '1',
-            GOLD_MAX_ENTRY_DRIFT_ATR: process.env.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25'
+            GOLD_MAX_ENTRY_DRIFT_ATR: process.env.GOLD_MAX_ENTRY_DRIFT_ATR || '0.25',
+            EVENT_BLOCK_MINUTES: process.env.EVENT_BLOCK_MINUTES || '30'
           };
           for (const [key, value] of Object.entries(values)) {
             const line = new RegExp('^' + key + '\\s*=.*$', 'm');
@@ -412,13 +414,20 @@ jobs:
               } catch { process.exit(1); }
             });'
 
+      - name: Report market-data keys (names only)
+        shell: bash
+        run: |
+          for name in TWELVE_DATA_API_KEY FINNHUB_API_KEY COINMARKETCAL_API_KEY; do
+            if [ -n "${!name:-}" ]; then echo "Market-data key $name: received";
+            else echo "::warning::Market-data key $name: EMPTY. This job reads repository secrets and variables only (not environment or Dependabot secrets)."; fi
+          done
       - name: Configure backend secrets in Cloudflare Pages
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         shell: bash
         run: |
           set -euo pipefail
-          for name in ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN DEPT_RUNNER_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY TRADING_ECONOMICS_API_KEY TWELVE_DATA_API_KEY CBOE_VIX_BEARER_TOKEN INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY NEWS_API_KEY QUIVER_API_KEY; do
+          for name in ALPACA_API_KEY ALPACA_SECRET_KEY ALPHAVANTAGE_API_KEY ANTHROPIC_API_KEY GOLD_SCHEDULER_TOKEN DEPT_RUNNER_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID BITGET_API_KEY BITGET_API_PASSPHRASE BITGET_SECRET_KEY FINNHUB_API_KEY FINNHUB_WEBHOOK_SECRET FRED_API_KEY TRADING_ECONOMICS_API_KEY TWELVE_DATA_API_KEY COINMARKETCAL_API_KEY CBOE_VIX_BEARER_TOKEN INFURA_API_KEY INFURA_API_SECRET LIQUID_API_KEY NEWS_API_KEY QUIVER_API_KEY; do
             value="${!name:-}"
             if [ -n "$value" ]; then
               uploaded=false
@@ -546,17 +555,17 @@ jobs:
                       j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
-                      j.trailingProtection==="trailing_profit_stop_loss_only" && j.tpslGuardianEnabled===true &&
-            j.tpslArmPct===0.4 && j.tpslTrailPct===0.25;
+                      j.stopLossEnabled===false && j.trailingProtection==="take_profit_only" && j.tpslGuardianEnabled===false;
                     if(!valid) process.exit(1);
                     if(deviceOnly) console.log("::warning::Server live route is blocked by Bitget. The deployment is healthy, but the server cannot trade; use Device execution in the app.");
                     console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
                       " liveExecutionReady="+j.liveExecutionReady+" exchangeCredentialsConfigured="+
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+
                       " sessions="+j.automatedSessions.join(",")+" protection="+j.trailingProtection+
-            " guardian="+j.tpslGuardianEnabled+" armPct="+j.tpslArmPct+" trailPct="+j.tpslTrailPct+
+            " stopLoss="+j.stopLossEnabled+" guardian="+j.tpslGuardianEnabled+
                       " ledger="+j.ledger+" strategyState="+j.goldStrategyState+
-                      " liveGoldOwner="+j.liveGoldOwner+" marketContextConfigured="+j.marketContextConfigured);
+                      " liveGoldOwner="+j.liveGoldOwner+" marketContextConfigured="+j.marketContextConfigured+
+                      " finnhubConfigured="+j.finnhubConfigured+" coinMarketCalConfigured="+j.coinMarketCalConfigured);
                     if(j.marketContextConfigured!==true) console.log("::warning::TWELVE_DATA_API_KEY is not set: automated Live strategy and Gold orders are vetoed.");
                   } catch { process.exit(1); }
                 });'; then
@@ -565,7 +574,7 @@ jobs:
               echo "Health verification attempt $attempt failed for $url; retrying in 10s"
               sleep 10
             done
-            echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and TPSL."
+            echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and take-profit-only protection."
             if [ -n "$body" ]; then
               printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,egress:j.egress,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
             fi

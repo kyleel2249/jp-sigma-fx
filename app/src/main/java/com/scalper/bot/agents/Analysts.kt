@@ -4,6 +4,8 @@ import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.StrategySpec
+import com.scalper.bot.trading.ContextInputs
+import com.scalper.bot.trading.marketBase
 import java.util.Locale
 import kotlin.math.abs
 
@@ -31,10 +33,14 @@ data class MarketContext(
     val economicEvents: List<String> = emptyList(),
     val financialHeadlines: List<String> = emptyList(),
     val cryptoEventStatus: String = "unknown",
-    val financialNewsStatus: String = "unknown"
+    val financialNewsStatus: String = "unknown",
+    val calendarStatus: String = "unknown"
 )
 
 /** Everything an analyst may look at. Deliberately contains NO other analyst's output. */
+/** The backend market data as the shared strategy vote reads it. */
+fun MarketContext.toContextInputs() = ContextInputs(instrumentSymbol, oracleMarketStatus == "ok", economicEventBlocked, correlatedMarkets)
+
 data class AnalystInput(
     val series: Series,
     val spec: StrategySpec,
@@ -127,27 +133,38 @@ object MacroAnalyst : Analyst {
     }
 }
 
+private class Facts(val market: MarketContext, val symbol: String, val side: Int)
+
 /** Oracle interprets the shared Twelve Data market snapshot; it never claims a calendar event feed exists. */
 object OracleAnalyst : Analyst {
     override val name = "Oracle"
-    override fun assess(i: AnalystInput): AnalystNote {
-        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact event block supplied by an independently configured calendar."))
+    private fun isGold(symbol: String) = symbol.uppercase(Locale.US).contains("XAU")
+
+    private fun calendarNote(m: MarketContext) =
+        if (m.calendarStatus == "ok") "Calendar checked: no high-impact USD release inside the block window."
+        else "Scheduled event risk remains unverified."
+
+    override fun assess(i: AnalystInput): AnalystNote = assess(i.market, i.symbol, i.side)
+
+    private fun assess(market: MarketContext, symbol: String, side: Int): AnalystNote {
+        val i = Facts(market, symbol, side)
+        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact USD release inside the block window: new entries wait."))
         if (i.market.oracleMarketStatus != "ok") return AnalystNote(name, Stance.ABSTAIN, false,
             listOf("Twelve Data market context is unavailable or stale; macro direction is unknown. Scheduled economic events are not supplied by Twelve Data."))
         val m=i.market.correlatedMarkets
-        val isGold=i.symbol.uppercase().contains("XAUT") || i.symbol.uppercase().contains("XAU")
+        val isGold=isGold(i.symbol)
         val proxy=if(isGold) m["XAUT/USD_CHANGE_PCT"] else m["RISK_ASSET_AVERAGE_CHANGE_PCT"]
         val breadth=if(isGold) null else m["RISK_ASSET_BREADTH_UP"]
         if(proxy==null && breadth==null) return AnalystNote(name,Stance.ABSTAIN,false,
-            listOf("Twelve Data is reachable, but no usable macro proxy was returned; scheduled event risk remains unverified."))
+            listOf("Twelve Data is reachable, but no usable macro proxy was returned. ${calendarNote(i.market)}"))
         val bullish=(proxy!=null && proxy>=0.20) || (breadth!=null && breadth>=0.75)
         val bearish=(proxy!=null && proxy<=-0.20) || (breadth!=null && breadth<=0.25)
         val aligned=if(i.side>0) bullish else bearish
         val opposed=if(i.side>0) bearish else bullish
         return when {
-            aligned -> AnalystNote(name,Stance.SUPPORT,false,listOf("Twelve Data market proxies align with this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). Scheduled event risk remains unverified."))
-            opposed -> AnalystNote(name,Stance.OPPOSE,false,listOf("Twelve Data market proxies oppose this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). Scheduled event risk remains unverified."))
-            else -> AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data market proxies are mixed; no directional macro conclusion. Scheduled event risk remains unverified."))
+            aligned -> AnalystNote(name,Stance.SUPPORT,false,listOf("Twelve Data market proxies align with this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). ${calendarNote(i.market)}"))
+            opposed -> AnalystNote(name,Stance.OPPOSE,false,listOf("Twelve Data market proxies oppose this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). ${calendarNote(i.market)}"))
+            else -> AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data market proxies are mixed; no directional macro conclusion. ${calendarNote(i.market)}"))
         }
     }
 }
@@ -157,19 +174,24 @@ object MeridianAnalyst : Analyst {
     private const val GOLD_MOVE_PCT = 0.5
     private const val CRYPTO_MOVE_PCT = 2.0
 
-    override fun assess(i: AnalystInput): AnalystNote {
+    override fun assess(i: AnalystInput): AnalystNote = assess(i.market, i.symbol, i.side)
+
+    private fun assess(market: MarketContext, requested: String, side: Int): AnalystNote {
+        val i = Facts(market, requested, side)
         val symbol = i.market.instrumentSymbol.ifBlank { i.symbol }.uppercase(Locale.US)
-        val base = symbol.removeSuffix("USDT")
-        val gold = base == "XAUT"
+        val base = marketBase(symbol)
+        val gold = base == "XAUT" || base == "XAU"
         val change = i.market.correlatedMarkets["$base/USD_CHANGE_PCT"]
         val catalysts = i.market.cryptoCatalysts.filter { it.substringBefore("|").uppercase(Locale.US).split("/").any { coin -> coin.trim() == base } }
         val words = when (base) {
             "SOL" -> listOf("SOLANA", "SOL", "CRYPTO")
             "SOPH" -> listOf("SOPHON", "SOPH", "CRYPTO")
-            "XAUT" -> listOf("GOLD", "XAU", "TREASURY", "FED", "DOLLAR", "YIELD")
-            else -> emptyList()
+            "BTC" -> listOf("BITCOIN", "BTC", "CRYPTO")
+            "ETH" -> listOf("ETHEREUM", "ETH", "CRYPTO")
+            "XAUT", "XAU" -> listOf("GOLD", "XAU", "TREASURY", "FED", "DOLLAR", "YIELD")
+            else -> listOf(base, "CRYPTO")
         }
-        val headlines = i.market.financialHeadlines.filter { line -> line.uppercase(Locale.US).let { t -> words.any(t::contains) } }
+        val headlines = i.market.financialHeadlines.filter { line -> line.uppercase(Locale.US).split(Regex("[^A-Z0-9]+")).any { it in words } }
         val context = mutableListOf<String>()
         if (i.market.economicEvents.isNotEmpty()) context += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
         if (catalysts.isNotEmpty()) context += "Relevant CoinMarketCal catalyst(s): " + catalysts.take(3).joinToString("; ")

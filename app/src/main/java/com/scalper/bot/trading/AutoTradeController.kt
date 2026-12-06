@@ -16,6 +16,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.AgentCycle
+import com.scalper.bot.agents.toContextInputs
 import com.scalper.bot.agents.Gates
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
@@ -774,7 +775,8 @@ object AutoTradeController {
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
-        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow)
+        val intel = AppGraph.hub.marketContext(picked.symbol, picked.broker).toContextInputs()
+        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel)
         val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
         val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
         if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
@@ -1399,7 +1401,9 @@ object AutoTradeController {
         }
     }
 
-    private class Evaluated(val symbol: String, val decision: DeptDecision)
+    private var validationTriedMs = 0L
+
+    private class Evaluated(val symbol: String, val decision: DeptDecision, val regime: com.scalper.bot.desk.MarketRegime? = null)
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
@@ -1439,6 +1443,11 @@ object AutoTradeController {
                     (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
                     else -> Audit.refused(symbol, "Position rules", "${dept.label}: the pair already has a position or the position limit is reached", mode, null)
                 }
+            }
+            // Fresh history tests every day, so promotion never rests on an old result.
+            if (live && now - ValidationRegistry.newestMs() > 20L * 3_600_000L && now - validationTriedMs > 3_600_000L) {
+                validationTriedMs = now
+                DeptRecords.runBacktests()
             }
             if (targets.isEmpty()) continue
             val paused = TagScorecard.paused(DeptRecords.trades, dept, now)
@@ -1487,6 +1496,11 @@ object AutoTradeController {
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
+                val regimeRefusal = if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime) else null
+                if (regimeRefusal != null) {
+                    Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
+                    continue
+                }
                 enterDepartment(cfg, mode, r.symbol, signal)
             }
         }
@@ -1522,6 +1536,7 @@ object AutoTradeController {
         } else {
             unavailableLogged.remove(symbol)
             val closed = Series.from(klines).let { it.slice(0, it.size - 1) }
+            val regime = com.scalper.bot.desk.RegimeDetector.detect(closed).regime
             returns[symbol] = CorrelationGuard.returns(closed.c.copyOfRange(maxOf(0, closed.size - 120), closed.size))
             val barMs = if (dept == TradingDept.SCALPING) 60_000L else 15 * 60_000L
             if (System.currentTimeMillis() - klines.last().t > 2 * barMs) {
@@ -1536,9 +1551,9 @@ object AutoTradeController {
                 val flow = OrderFlowHub.tapeReading(symbol, now)
                 val measured = OrderFlowHub.snapshot(symbol, now)
                 val bars = OrderFlowHub.barFlow(symbol, closed.t, 60_000L)
-                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) })
+                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) }, regime)
             } else {
-                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) })
+                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) }, regime)
             }
         }
     } catch (e: CancellationException) {
@@ -1721,9 +1736,10 @@ object AutoTradeController {
                 .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
             if (candles.size < 55) continue
             val book = MarketRepository.orderBook(candidate.symbol, candidate.broker, 20)
+            val intel = AppGraph.hub.marketContext(candidate.symbol, candidate.broker).toContextInputs()
             val result = withContext(Dispatchers.Default) {
                 val regime = InstitutionalCandleIntelligence.analyze(candles).regime
-                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close))
+                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close), intel)
             }
             val side = PureStrategy.side(result) ?: continue
             val price = MarketRepository.lastPrice(candidate.symbol, candidate.broker)
@@ -1865,7 +1881,7 @@ object AutoTradeController {
 
         // Preserve the original risk so R does not shrink as the stop tightens.
         var trailing = m.trailing
-        val nextTrail = IntelligentTrailingStop.update(
+        val nextTrail = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) null else IntelligentTrailingStop.update(
             TrailingStopInput(pos.side, pos.entryPrice, live, pos.stopLossPrice, averageTrueRange(quote.bars), quote.bars),
             trailing
         )
@@ -1876,15 +1892,16 @@ object AutoTradeController {
                 AgentActivityBus.operation(pos.symbol, "TRAILING STOP", nextTrail.stage + "; stop=" + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R; stop only tightens.", pos.side)
             }
         }
-        // The trailing level replaces the structural stop only once it is in profit.
-        val currentStop = trailing?.stopPrice?.takeIf { EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, it) } ?: pos.stopLossPrice
+        // One stop: the entry stop-loss trails (tightens only) and becomes a profit lock as price moves in favour.
+        val currentStop = trailing?.stopPrice?.takeIf { t -> if (pos.side == "SHORT") t <= pos.stopLossPrice else t >= pos.stopLossPrice } ?: pos.stopLossPrice
         val hitTp = deltaPct >= m.tpPercent
-        val hitSl = currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
+        val hitSl = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
         val hitTrailingSl = hitSl && EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
+        val hitTightenedSl = hitSl && !hitTrailingSl && (trailing?.stage ?: "INITIAL") != "INITIAL"
         val liquidated = !hitSl && PureStrategy.isLiquidated(deltaPct, m.leverage)
         // Only candles that opened after the entry can invalidate it.
-        val invalid = quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
-            ?.let { TakeProfitLadder.invalidated(pos.side, it.close, m.invalidationPrice) } ?: false
+        val invalid = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && (quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
+            ?.let { TakeProfitLadder.invalidated(pos.side, it.close, m.invalidationPrice) } ?: false)
         val maxHold = m.dept?.maxHoldMs ?: TakeProfitLadder.maxHoldMs(m.strategyId)
         val expired = maxHold != null && TakeProfitLadder.timeExitDue(m.openedAtMs, System.currentTimeMillis(), maxHold, deltaPct)
 
@@ -1893,6 +1910,7 @@ object AutoTradeController {
                 liquidated -> "LIQUIDATED"
                 hitTp -> "TP HIT"
                 hitTrailingSl -> "TRAILING PROFIT SL HIT"
+                hitTightenedSl -> "TRAILING SL HIT (reduced loss)"
                 hitSl -> "STOP LOSS HIT"
                 invalid -> "SETUP INVALIDATED"
                 else -> "TIME EXIT IN PROFIT"

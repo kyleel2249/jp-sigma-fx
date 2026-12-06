@@ -127,6 +127,15 @@ class DepartmentsTest {
             assertEquals(16, decision.personaVotes.size)
             assertTrue(decision.personaVotes.all { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") })
             val signal = decision.signal ?: continue
+            // The 1h Magic Lines setup is its own confirmed-entry method (Vega); every other signal is SMC-confirmed.
+            if (MagicLinesStrategy.TAG in signal.tags) {
+                assertEquals("day_vega", signal.botId)
+                continue
+            }
+            if (SessionCycleStrategy.TAG in signal.tags) {
+                assertEquals("day_lyra", signal.botId)
+                continue
+            }
             assertTrue("institutional_15m" in signal.tags)
             assertTrue(signal.tags.any { it == "bos" || it == "choch" })
             assertTrue(signal.tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" })
