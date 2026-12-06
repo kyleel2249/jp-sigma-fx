@@ -18,7 +18,7 @@ class StrategyValidationTest {
         return BacktestReport(day, "BTCUSDT", 1000, trades, nets.indices.map { regimes[it % regimes.size] }, 0L, span)
     }
 
-    private val steady = List(30) { if (it % 4 == 3) -0.2 else 0.3 }
+    private val steady = List(30) { if (it % 4 == 3) -0.2 else 0.6 }
 
     @Test fun steadyProfitOnAllPeriodsPasses() {
         val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
@@ -58,7 +58,7 @@ class StrategyValidationTest {
     @Test fun promotionNeedsFreshPassedValidationAndForwardAgreement() {
         ValidationRegistry.attach(null) { }
         val now = 10_000_000_000L
-        val demo = List(30) { DeptTrade(now - 1000L * (30 - it), day, "BTCUSDT", false, 0.3, listOf("bos"), "LONDON") }
+        val demo = List(30) { DeptTrade(now - 1000L * (30 - it), day, "BTCUSDT", false, 0.4, listOf("bos"), "LONDON") }
         assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
         val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 1000L)
         ValidationRegistry.record(good)

@@ -3,12 +3,12 @@ package com.scalper.bot.trading
 import com.scalper.bot.desk.intel.MultiTimeframeEngine
 import com.scalper.bot.engine.AlphaAgentPersona
 import com.scalper.bot.engine.ScalperBotPersona
-import com.scalper.bot.strategy.Ind
+import com.scalper.bot.desk.Ind
 import com.scalper.bot.strategy.Series
 import java.util.Locale
 
 /** The day-trading version of one scalping bot or agent. [signal] is null when it does not trade, with [reason] saying why. */
-data class DayStyleSignal(val direction: Int, val score: Int, val tpPercent: Double, val slPercent: Double, val barT: Long)
+data class DayStyleSignal(val direction: Int, val score: Int, val tpPercent: Double, val slPercent: Double, val barT: Long, val tags: List<String> = emptyList())
 
 data class DayStyleCheck(
     val botId: String,
@@ -34,6 +34,15 @@ object DayStyle {
     val bots: List<Pair<String, String>> =
         ScalperBotPersona.values().map { "bot_" + it.name.lowercase(Locale.US) to "Bot " + it.name.lowercase(Locale.US).replaceFirstChar(Char::uppercase) } +
             AlphaAgentPersona.values().map { "agent_" + it.name.lowercase(Locale.US) to "Agent " + it.name.lowercase(Locale.US).replaceFirstChar(Char::uppercase) }
+
+    /** The evidence family a persona's own vote belongs to. */
+    private fun familyTag(f: StrategyFamily): String = when (f) {
+        StrategyFamily.TREND_FOLLOWING -> "trend_vote"
+        StrategyFamily.MOMENTUM, StrategyFamily.VOLATILITY_FILTER -> "momentum_vote"
+        StrategyFamily.BREAKOUT -> "breakout_vote"
+        StrategyFamily.MEAN_REVERSION -> "value_rejection_vote"
+        StrategyFamily.SMART_MONEY_CONCEPTS -> "liquidity_sweep_vote"
+    }
 
     fun owns(strategyId: String?): Boolean = strategyId?.startsWith(PREFIX) == true
 
@@ -68,7 +77,7 @@ object DayStyle {
                 DayStyleCheck(id, null, "day rules refused: " + failed.joinToString("; ") { it.first }, true, conditions)
             } else {
                 val sl = maxOf(stop, DayTradingStrategy.MIN_SL)
-                DayStyleCheck(id, DayStyleSignal(dir, vote.score, sl * REWARD, sl, s.t[last]), vote.explanation, false, conditions)
+                DayStyleCheck(id, DayStyleSignal(dir, vote.score, sl * REWARD, sl, s.t[last], listOf("htf_bias_1h_4h_agree", familyTag(vote.family))), vote.explanation, false, conditions)
             }
         }
     }

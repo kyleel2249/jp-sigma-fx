@@ -76,6 +76,13 @@ object StrategyValidation {
             if (historical.averagePct > 0.0 && unseen.averagePct < historical.averagePct * MIN_UNSEEN_KEEP) reasons += "unseen average ${fmt(unseen.averagePct)}% fades from ${fmt(historical.averagePct)}%"
         }
 
+        // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
+        CostStress.failure("out-of-sample trades", fitFree)?.let { reasons += it }
+        if (unseen.trades >= MIN_SEGMENT_TRADES) {
+            CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })?.let { reasons += it }
+        }
+        lines += "Cost stress at ${ApprovalStandard.COST_STRESS.toInt()}x costs: " + (CostStress.failure("out-of-sample trades", fitFree) ?: "still profitable")
+
         // Market regimes: a pair is only allowed to trade in the conditions where it demonstrably earns.
         val regimes = if (report.regimes.size == trades.size) trades.indices.groupBy { report.regimes[it] }.mapValues { (_, idx) -> TradeStats.of(idx.map { trades[it].netPct }) } else emptyMap()
         val allowed = HashSet<MarketRegime>()
@@ -137,7 +144,14 @@ object ValidationRegistry {
         reports = saved?.let { decode(it) } ?: emptyMap()
     }
 
+    /** Reasons that mean the evidence is poor, as opposed to too thin to judge yet. */
+    private val SUBSTANTIVE = listOf("not profitable", "lost money", "fades", "fails at", "no market regime")
+
     @Synchronized fun record(r: ValidationReport) {
+        // A pair that fails on real evidence stays rejected for Live even if a later test passes, until the user releases it.
+        if (!r.passed && r.reasons.any { why -> SUBSTANTIVE.any { why.contains(it) } }) {
+            RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), r.reasons.first(), "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
+        }
         reports = reports + (key(r.dept, r.symbol) to r)
         store?.invoke(encode(reports.values))
     }

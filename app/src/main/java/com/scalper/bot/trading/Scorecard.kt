@@ -62,11 +62,14 @@ object PromotionGate {
     }
 
     /** Why [symbol] may not place Live orders in [dept], or null when it may. */
-    fun liveRefusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, requirePromotion: Boolean): String? {
+    @Suppress("UNUSED_PARAMETER")
+    fun liveRefusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, requirePromotion: Boolean = true): String? {
+        // One standard for every department and pair: [requirePromotion] is kept for old callers and no longer relaxes it.
+        RejectedRegistry.blocked(RejectedRegistry.pairKey(dept, symbol), live = true)?.let { return "rejected: ${it.reason}; release it on the Trade screen to re-review" }
         val verdict = judge(trades, dept, symbol)
-        if (!verdict.promoted && (requirePromotion || verdict.reason.startsWith("demoted"))) return verdict.reason
-        // Repeatable profit means more than Demo luck: history, unseen data, market regimes and forward results must agree.
-        return if (verdict.promoted && requirePromotion) ValidationRegistry.refusal(trades, dept, symbol, System.currentTimeMillis()) else null
+        if (!verdict.promoted) return verdict.reason
+        // Repeatable profit means more than Demo luck: history, unseen data, cost stress, market regimes and forward results must agree.
+        return ValidationRegistry.refusal(trades, dept, symbol, System.currentTimeMillis())
     }
 
     private fun judgeDemo(demo: List<DeptTrade>): GateVerdict {

@@ -956,6 +956,11 @@ object AutoTradeController {
         // The order and the bookkeeping that records it must not be torn apart by a stop request: a Live order whose
         // outcome was never recorded would be an unreconciled position.
         withContext(NonCancellable) {
+            val ev = cycle.sessionGate?.evidence
+            OrderBallots.put(picked.symbol, EvidenceFamilies.fromSession("Agent cycle ${cycle.chosen?.spec?.id ?: "(no strategy)"}",
+                structure = ev != null && (ev.bias != null || ev.bosConfirmed), liquidity = ev != null && ((ev.sweep && ev.reclaim) || ev.liquidityRejection),
+                momentum = ev != null && ev.displacement && ev.fvg, orderFlow = ev != null && ev.cvdConfirmed && ev.tapeAggressionConfirmed,
+                executionOk = ev?.spreadBps != null && ev.expectedSlippageBps != null, riskOk = cycle.sessionGate?.allowed == true))
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = cycle.chosen?.spec?.id)
             when {
                 !exec.accepted -> {
@@ -1162,6 +1167,7 @@ object AutoTradeController {
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         withContext(NonCancellable) {
             DayStyleStore.markBar(key, signal.barT)
+            OrderBallots.put(symbol, EvidenceFamilies.fromTags(agent, signal.tags, true, true))
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId)
             if (!exec.accepted) {
                 log("[ORDER REJECTED] $symbol $agent: ${exec.message}")
@@ -1380,6 +1386,7 @@ object AutoTradeController {
             usedSignals[key] = signal.barT
             persist()
             val sharedGoldOrderId = "gold-${symbol}-${signal.barT}-${if (dir > 0) "BUY" else "SELL"}"
+            OrderBallots.put(symbol, EvidenceFamilies.fromTags("Gold agent ${agent.id}", listOf("htf_bias_1h_trend", "close_outside_breakout", "shallow_retest"), true, true))
             val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedGoldOrderId, requestedMode = mode, strategyId = strategyId)
             if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
             if (!exec.accepted) {
@@ -1675,6 +1682,7 @@ object AutoTradeController {
             if (live) SessionRuntime.current()?.let { session ->
                 DeptApprovals.put(symbol, DeptApproval(DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), side, session, System.currentTimeMillis()))
             }
+            OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = DeptTradeCodec.strategyId(dept, signal.botId, signal.tags))
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)

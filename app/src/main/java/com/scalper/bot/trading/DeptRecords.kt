@@ -53,6 +53,7 @@ object DeptRecords {
         trades = try { if (f.isFile) f.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else emptyList() } catch (_: Exception) { emptyList() }
         val p = app.getSharedPreferences("jp_sigma_news", Context.MODE_PRIVATE)
         prefs = p
+        RejectedRegistry.attach(p.getString("rejected_v1", null)) { text -> p.edit().putString("rejected_v1", text).apply() }
         ValidationRegistry.attach(p.getString("validation_v1", null)) { text -> p.edit().putString("validation_v1", text).apply() }
         newsText = p.getString("events", "").orEmpty()
         pausedUntilMs = p.getLong("until", 0L)

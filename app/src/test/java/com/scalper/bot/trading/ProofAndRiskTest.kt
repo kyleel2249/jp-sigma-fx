@@ -31,8 +31,9 @@ class ProofAndRiskTest {
     }
 
     @Test
-    fun daySquadKeepsTradingLiveUntilItLoses() {
-        assertNull(PromotionGate.liveRefusal(emptyList(), TradingDept.DAY, "BTCUSDT", false))
+    fun noDepartmentSkipsPromotion() {
+        // One standard: no department or pair may skip promotion.
+        assertNotNull(PromotionGate.liveRefusal(emptyList(), TradingDept.DAY, "BTCUSDT", false))
         assertNotNull(PromotionGate.liveRefusal(emptyList(), TradingDept.DAY, "BTCUSDT", true))
         assertNotNull(PromotionGate.liveRefusal(List(8) { trade(it, -0.3, live = true) }, TradingDept.DAY, "BTCUSDT", false))
     }

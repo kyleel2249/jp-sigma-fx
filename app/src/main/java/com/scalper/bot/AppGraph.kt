@@ -81,7 +81,8 @@ object AppGraph {
             hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
             // Keep ledger entries saved by earlier versions, then record every new discard as it happens.
             if (firstRun) ledger.entries().forEach { recorder.discarded(it, it.fingerprint) }
-            ledger.listener = { entry, spec -> recorder.discarded(entry, RuleText.describe(spec)) }
+            ledger.permanentRejections = true
+        ledger.listener = { entry, spec -> recorder.discarded(entry, RuleText.describe(spec)) }
             hub.observer = recorder
             LossQueue.init(File(context.applicationContext.filesDir, "history/loss_queue.tsv"))
             TradeContexts.init(File(context.applicationContext.filesDir, "history/trade_contexts.tsv"))

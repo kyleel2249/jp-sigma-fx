@@ -27,6 +27,7 @@ sourceSets {
             "com/scalper/bot/trading/DepartmentSignals.kt",
             "com/scalper/bot/trading/ContextAgentVotes.kt",
             "com/scalper/bot/trading/StrategyValidation.kt",
+            "com/scalper/bot/trading/StrategyGovernance.kt",
             "com/scalper/bot/trading/Departments.kt",
             "com/scalper/bot/trading/TradingUniverse.kt",
             "com/scalper/bot/trading/DeptBacktester.kt",

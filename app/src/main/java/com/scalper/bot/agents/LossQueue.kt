@@ -24,6 +24,9 @@ object LossQueue {
 
     @Synchronized fun size(): Int = items.size
 
+    /** True while a loss of [strategyId] is still waiting for the Critic. */
+    @Synchronized fun hasPending(strategyId: String?): Boolean = strategyId != null && items.any { it.strategyId == strategyId }
+
     @Synchronized
     fun add(loss: PendingLoss) {
         if (items.none { it.symbol == loss.symbol && it.broker == loss.broker && it.strategyId == loss.strategyId && it.entrySession == loss.entrySession }) items += loss

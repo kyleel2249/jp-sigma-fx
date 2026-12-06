@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.strategy.StrategyCodec
+import com.scalper.bot.trading.RejectedRegistry
 import com.scalper.bot.strategy.StrategySpec
 
 data class LedgerEntry(
@@ -29,6 +30,9 @@ class HypothesisLedger(
     /** Receives every newly discarded idea with its full rules, for the permanent record. */
     @Volatile var listener: ((LedgerEntry, StrategySpec) -> Unit)? = null
 
+    /** On in the app: Breaker failures and demotions become permanent rejections in the [RejectedRegistry]. */
+    @Volatile var permanentRejections = false
+
     private fun sessionOf(spec: StrategySpec): String = spec.id.substringBefore(":").takeIf { it in setOf("NEW_YORK","LONDON","ASIA") } ?: "UNKNOWN"
 
     @Synchronized
@@ -37,6 +41,8 @@ class HypothesisLedger(
         val session = sessionOf(spec).takeIf { it != "UNKNOWN" } ?: sessionOverride?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") } ?: "UNKNOWN"
         if (items.any { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && it.session == session && nowMs >= it.atMs }) return
         val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId, session)
+        // Failing the Breaker, or being demoted on real results, is final: the idea may not return under another symbol or regime.
+        if (permanentRejections && (stage == "BREAKER" || stage == "DEMOTED")) RejectedRegistry.reject(RejectedRegistry.specKey(fp), "$stage: ${reason.take(200)}", spec.id, liveOnly = false, nowMs = nowMs)
         items += entry
         listener?.invoke(entry, spec)
         while (items.size > cap) items.removeAt(0)
@@ -46,6 +52,9 @@ class HypothesisLedger(
     fun isKnownBad(spec: StrategySpec, symbol: String, regime: String, nowMs: Long, sessionOverride: String? = null): LedgerEntry? {
         val fp = StrategyCodec.fingerprint(spec)
         val session = sessionOf(spec).takeIf { it != "UNKNOWN" } ?: sessionOverride?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") } ?: "UNKNOWN"
+        RejectedRegistry.get(RejectedRegistry.specKey(fp))?.let {
+            return LedgerEntry(fp, spec.id, symbol, regime, "REJECTED", it.reason, it.atMs, null, session)
+        }
         return items.lastOrNull { it.fingerprint == fp && it.symbol == symbol && it.regime == regime && it.session == session && nowMs - it.atMs < ttlMs }
     }
 

@@ -161,3 +161,12 @@ Bitget fill/bill import, trade ledger, equity engine and reconciliation: see [do
 ## One-PDF history export
 History and downloads has **Download ONE PDF** / **Share ONE PDF** for the chosen period (Yesterday, Today, 7 days, All). The single PDF has a contents list, then trade logs, trade journal, Hypothesis Ledger, desk paper journal, decision audit and every stored session report, each section starting on its own page. The ZIP and per-record downloads are unchanged.
 
+
+## Strategy governance
+
+One gate (`Governance`) sits in front of every strategy order from every bot and agent, in Demo and Live:
+
+* **Rejected registry:** a strategy that fails the Breaker or is demoted on real results is rejected for good, on every symbol and regime. A pair that fails validation on real evidence is rejected for Live. Nothing lifts a rejection except **Release** on the Trade screen.
+* **Critic check:** demoted strategies, and strategies on a losing streak the Critic has not yet diagnosed, are held.
+* **Evidence-family vote:** at least two independent directional families (structure, liquidity, momentum/volume, order flow) plus the execution and risk gates. Candle-only proxies do not count. Each vote is written to the decision audit.
+* **Live only:** promotion for every department and pair, out-of-sample profit that survives 2x costs, a passing forward test; agent strategies need a passing Breaker on a sealed holdout.

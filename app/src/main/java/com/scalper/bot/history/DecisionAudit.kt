@@ -190,7 +190,7 @@ object AuditClassifier {
         if (technical.containsMatchIn(message)) AuditOutcome.TECHNICAL_FAILURE else AuditOutcome.REJECTED
 
     private val agents = listOf(
-        "council" to "Trade council", "safety gate" to "Safety gate", "Department order" to "Department approval",
+        "Governance refused" to "Governance (Critic, rejected registry, evidence vote)", "council" to "Trade council", "safety gate" to "Safety gate", "Department order" to "Department approval",
         "Gold agent order" to "Gold session approval", "risk guard" to "Risk guard", "ranking" to "Weekend strategy ranking",
         "weekend" to "Weekend rule", "Saturday" to "Weekend rule", "Duplicate" to "Duplicate-order guard",
         "session strategy cycle" to "Central session strategy cycle", "strategy version" to "Central session strategy cycle",

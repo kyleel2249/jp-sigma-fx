@@ -4,6 +4,7 @@ import com.scalper.bot.history.DecisionAudit
 import com.scalper.bot.history.AuditStage
 import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.trading.Audit
+import com.scalper.bot.trading.Governance
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
@@ -64,6 +65,11 @@ object ExecutionRepository {
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
+        // Every strategy order passes the same approval gate: rejected registry, Critic check and evidence-family vote.
+        Governance.review(intent, strategyId, requestedMode)?.let { verdict ->
+            Governance.audit(intent, strategyId, requestedMode, verdict)
+            if (!verdict.passed) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
+        }
         val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true
         if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)
