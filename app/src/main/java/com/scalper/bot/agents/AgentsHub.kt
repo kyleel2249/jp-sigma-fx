@@ -234,7 +234,7 @@ class AgentsHub(
                 fvgLower = fvgGap?.lower, fvgUpper = fvgGap?.upper
             )
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
-            val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime, market = market)
+            val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime, market = market.toContextInputs())
             val ctx = CycleContext(
                 symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
                 if (requireProven) liveRisk else risk, requireProven, market, label,

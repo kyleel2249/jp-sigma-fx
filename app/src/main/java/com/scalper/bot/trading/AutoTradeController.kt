@@ -16,6 +16,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.AgentCycle
+import com.scalper.bot.agents.toContextInputs
 import com.scalper.bot.agents.Gates
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
@@ -772,7 +773,7 @@ object AutoTradeController {
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
-        val intel = AppGraph.hub.marketContext(picked.symbol, picked.broker)
+        val intel = AppGraph.hub.marketContext(picked.symbol, picked.broker).toContextInputs()
         val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel)
         val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
         val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
@@ -1649,7 +1650,7 @@ object AutoTradeController {
                 .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
             if (candles.size < 55) continue
             val book = MarketRepository.orderBook(candidate.symbol, candidate.broker, 20)
-            val intel = AppGraph.hub.marketContext(candidate.symbol, candidate.broker)
+            val intel = AppGraph.hub.marketContext(candidate.symbol, candidate.broker).toContextInputs()
             val result = withContext(Dispatchers.Default) {
                 val regime = InstitutionalCandleIntelligence.analyze(candles).regime
                 StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close), intel)

@@ -1,8 +1,5 @@
 package com.scalper.bot.trading
 
-import com.scalper.bot.agents.MarketContext
-import com.scalper.bot.agents.MeridianAnalyst
-import com.scalper.bot.agents.OracleAnalyst
 import com.scalper.bot.data.Kline
 import com.scalper.bot.engine.AlphaAgentEngine
 import com.scalper.bot.engine.AlphaAgentPersona
@@ -46,17 +43,12 @@ object PersonaStrategies {
     private const val CONTEXT_SCORE = 60
 
     /** Oracle's and Meridian's votes from live backend data; neutral, with the reason, when there is none. */
-    fun contextVotes(market: MarketContext?): List<StrategySignal> = CONTEXT_AGENT_IDS.map { id ->
+    fun contextVotes(market: ContextInputs?): List<StrategySignal> = CONTEXT_AGENT_IDS.map { id ->
         val oracle = id == "agent_oracle"
-        val symbol = market?.instrumentSymbol.orEmpty()
-        val lean = when {
-            market == null || symbol.isBlank() || market.economicEventBlocked -> 0
-            oracle -> OracleAnalyst.lean(market, symbol)
-            else -> MeridianAnalyst.lean(market, symbol)
-        }
+        val lean = when { market == null || market.symbol.isBlank() -> 0; oracle -> ContextLean.oracle(market); else -> ContextLean.meridian(market) }
         val why = when {
-            market == null || symbol.isBlank() -> "Abstains: no live market data supplied (backtests never use today's data)"
-            market.economicEventBlocked -> "Abstains: a high-impact USD release is inside the block window"
+            market == null || market.symbol.isBlank() -> "Abstains: no live market data supplied (backtests never use today's data)"
+            market.eventBlocked -> "Abstains: a high-impact USD release is inside the block window"
             lean == 0 -> "Abstains: the live data does not lean either way"
             oracle -> "Macro proxies from Twelve Data favour this side"
             else -> "The traded asset's daily move from Twelve Data supports this side"
@@ -92,7 +84,7 @@ object PersonaStrategies {
         return SessionOpeningRange("UTC day open", high, low, last > high || last < low)
     }
 
-    fun evaluate(candles: List<MarketCandle>, orderFlow: OrderBookStrategyAssessment? = null, market: MarketContext? = null): List<StrategySignal> {
+    fun evaluate(candles: List<MarketCandle>, orderFlow: OrderBookStrategyAssessment? = null, market: ContextInputs? = null): List<StrategySignal> {
         val rows = LiveCandleAnalyzer.analyze(candles.map { Kline(it.openTime, it.open, it.high, it.low, it.close, it.volume) })
         if (rows.size < 4) return emptyList()
         val imbalance = orderFlow?.takeIf { it.executable }?.imbalancePct?.toFloat() ?: 0f

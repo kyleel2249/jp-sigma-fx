@@ -4,6 +4,8 @@ import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.StrategySpec
+import com.scalper.bot.trading.ContextInputs
+import com.scalper.bot.trading.marketBase
 import java.util.Locale
 import kotlin.math.abs
 
@@ -36,6 +38,9 @@ data class MarketContext(
 )
 
 /** Everything an analyst may look at. Deliberately contains NO other analyst's output. */
+/** The backend market data as the shared strategy vote reads it. */
+fun MarketContext.toContextInputs() = ContextInputs(instrumentSymbol, oracleMarketStatus == "ok", economicEventBlocked, correlatedMarkets)
+
 data class AnalystInput(
     val series: Series,
     val spec: StrategySpec,
@@ -130,16 +135,6 @@ object MacroAnalyst : Analyst {
 
 private class Facts(val market: MarketContext, val symbol: String, val side: Int)
 
-private fun leanOf(note: (Int) -> AnalystNote): Int = when {
-    note(1).stance == Stance.SUPPORT -> 1
-    note(-1).stance == Stance.SUPPORT -> -1
-    else -> 0
-}
-
-/** Base asset of a contract as the market-data provider names it: "1000PEPEUSDT" is "PEPE". */
-fun marketBase(symbol: String): String =
-    symbol.uppercase(Locale.US).removeSuffix("USDT").replace(Regex("^1(000)+(?=[A-Z])"), "")
-
 /** Oracle interprets the shared Twelve Data market snapshot; it never claims a calendar event feed exists. */
 object OracleAnalyst : Analyst {
     override val name = "Oracle"
@@ -148,9 +143,6 @@ object OracleAnalyst : Analyst {
     private fun calendarNote(m: MarketContext) =
         if (m.calendarStatus == "ok") "Calendar checked: no high-impact USD release inside the block window."
         else "Scheduled event risk remains unverified."
-
-    /** +1 when the macro proxies favour a long, -1 a short, 0 when Oracle has no view. */
-    fun lean(market: MarketContext, symbol: String): Int = leanOf { side -> assess(market, symbol, side) }
 
     override fun assess(i: AnalystInput): AnalystNote = assess(i.market, i.symbol, i.side)
 
@@ -181,8 +173,6 @@ object MeridianAnalyst : Analyst {
     override val name = "Meridian"
     private const val GOLD_MOVE_PCT = 0.5
     private const val CRYPTO_MOVE_PCT = 2.0
-
-    fun lean(market: MarketContext, symbol: String): Int = leanOf { side -> assess(market, symbol, side) }
 
     override fun assess(i: AnalystInput): AnalystNote = assess(i.market, i.symbol, i.side)
 

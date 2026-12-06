@@ -48,7 +48,7 @@ object StrategyIndicatorLibrary {
     val availableIndicators = IndicatorId.values().toList()
     val availableFamilies = StrategyFamily.values().toList()
 
-    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null, orderFlow: OrderBookStrategyAssessment? = null, market: com.scalper.bot.agents.MarketContext? = null): StrategyLibraryResult {
+    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null, orderFlow: OrderBookStrategyAssessment? = null, market: ContextInputs? = null): StrategyLibraryResult {
         val c = candles.takeLast(250)
         if (c.size < 55 || c.any { !it.isValid() }) {
             return StrategyLibraryResult(
