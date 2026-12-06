@@ -8,6 +8,14 @@ export const CONTEXT_SYMBOLS = Object.freeze(['XAUT/USD', 'SOL/USD', 'SOPH/USD']
 
 const FORMAT = /^[A-Z0-9]{2,16}USDT$/;
 
+/** Twelve Data pair for a USDT perpetual ("1000PEPEUSDT" is "PEPE/USD"); null when the text is not a contract. */
+export function toMarketSymbol(contract) {
+  const text = String(contract ?? '').trim().toUpperCase();
+  if (!FORMAT.test(text)) return null;
+  const base = text.slice(0, -4).replace(/^1(000)+(?=[A-Z])/, '');
+  return base ? `${base}/USD` : null;
+}
+
 /** The cleaned list, or null when the input is not a valid selection. An empty list is valid and means "trade nothing". */
 export function normalizeSymbols(list) {
   if (!Array.isArray(list) || list.length > MAX_SELECTED_SYMBOLS) return null;

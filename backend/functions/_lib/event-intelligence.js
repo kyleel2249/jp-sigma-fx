@@ -71,6 +71,7 @@ async function fetchFinancialJuice() {
   return {status:"ok",items:parseFinancialJuice(await r.text()),fetchedAt:new Date().toISOString(),freshness:"current",source:"financial_juice"};
 }
 const cache=new Map(), TTL=5*60_000;
+export function resetEventCache() { cache.clear(); }
 export async function fetchEventIntelligence(env,now=new Date()) {
   const key=[Boolean(env.FINNHUB_API_KEY),Boolean(env.COINMARKETCAL_API_KEY),iso(now)].join(":");
   const old=cache.get(key); if(old&&Date.now()-old.at<TTL) return {...old.value,cached:true};

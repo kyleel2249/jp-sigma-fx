@@ -1,0 +1,80 @@
+package com.scalper.bot.trading
+
+import com.scalper.bot.desk.MarketRegime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StrategyValidationTest {
+    private val day = TradingDept.DAY
+    private val span = 1_000_000L
+
+    /** Spreads [nets] evenly across the span; regimes cycle through [regimes]. */
+    private fun report(nets: List<Double>, regimes: List<MarketRegime>): BacktestReport {
+        val trades = nets.mapIndexed { i, n -> DeptTrade(span * (i + 1) / (nets.size + 1), day, "BTCUSDT", false, n, listOf("bos"), "LONDON") }
+        return BacktestReport(day, "BTCUSDT", 1000, trades, nets.indices.map { regimes[it % regimes.size] }, 0L, span)
+    }
+
+    private val steady = List(30) { if (it % 4 == 3) -0.2 else 0.3 }
+
+    @Test fun steadyProfitOnAllPeriodsPasses() {
+        val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
+        assertTrue(v.reasons.toString(), v.passed)
+        assertEquals(setOf(MarketRegime.TRENDING, MarketRegime.RANGING), v.allowedRegimes)
+        assertNotNull(v.expectation)
+    }
+
+    @Test fun profitThatFadesOnUnseenDataIsRefused() {
+        val nets = List(18) { 0.4 } + List(12) { -0.3 }
+        val v = StrategyValidation.assess(report(nets, listOf(MarketRegime.TRENDING)), 1L)
+        assertFalse(v.passed)
+        assertTrue(v.allowedRegimes.isEmpty())
+    }
+
+    @Test fun tooFewTradesIsNotProof() {
+        assertFalse(StrategyValidation.assess(report(List(8) { 0.5 }, listOf(MarketRegime.TRENDING)), 1L).passed)
+    }
+
+    @Test fun losingRegimeIsExcluded() {
+        val nets = List(30) { if (it % 2 == 0) 0.5 else -0.1 }
+        val v = StrategyValidation.assess(report(nets, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
+        // Even indices (trending) earn; odd indices (ranging) lose slightly.
+        assertTrue(MarketRegime.TRENDING in v.allowedRegimes)
+        assertFalse(MarketRegime.RANGING in v.allowedRegimes)
+    }
+
+    @Test fun forwardResultsAreComparedWithExpectation() {
+        val exp = Expectation(12, 0.30, 70.0, 0.2)
+        assertEquals(ForwardState.PENDING, ForwardCheck.compare(exp, List(5) { 0.3 }).state)
+        assertEquals(ForwardState.ON_TRACK, ForwardCheck.compare(exp, List(20) { 0.28 + (it % 2) * 0.04 }).state)
+        assertEquals(ForwardState.DIVERGING, ForwardCheck.compare(exp, List(20) { 0.05 + (it % 2) * 0.02 }).state)
+        assertEquals(ForwardState.DIVERGING, ForwardCheck.compare(exp, List(20) { -0.1 }).state)
+        assertEquals(ForwardState.PENDING, ForwardCheck.compare(null, List(30) { 0.3 }).state)
+    }
+
+    @Test fun promotionNeedsFreshPassedValidationAndForwardAgreement() {
+        ValidationRegistry.attach(null) { }
+        val now = 10_000_000_000L
+        val demo = List(30) { DeptTrade(now - 1000L * (30 - it), day, "BTCUSDT", false, 0.3, listOf("bos"), "LONDON") }
+        assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
+        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 1000L)
+        ValidationRegistry.record(good)
+        assertNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
+        val bad = demo.map { it.copy(netPct = -0.05) }
+        assertNotNull(ValidationRegistry.refusal(bad, day, "BTCUSDT", now))
+        assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now + ValidationRegistry.MAX_AGE_MS + 5000L))
+        assertNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.TRENDING))
+        assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.VOLATILE))
+        ValidationRegistry.clear()
+    }
+
+    @Test fun savedValidationReadsBack() {
+        val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), 5L)
+        val back = ValidationRegistry.decode(ValidationRegistry.encode(listOf(v)))!!.values.single()
+        assertEquals(v, back)
+        assertNull(ValidationRegistry.decode("not json"))
+    }
+}

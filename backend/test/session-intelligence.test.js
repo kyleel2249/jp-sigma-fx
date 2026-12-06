@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
+import {resetEventCache} from "../functions/_lib/event-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 import {validateSignal} from "../functions/api/strategy/dept-run.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
@@ -105,20 +106,23 @@ test("Twelve Data daily series provide fresh prices and aligned XAUT correlation
 });
 
 
-test("Twelve Data is the sole shared Oracle and Meridian source and is cached",async()=>{
+test("market context is cached and carries the event feeds",async()=>{
  const original=globalThis.fetch;
  const now=new Date("2026-12-04T12:00:00Z");
  const dates=Array.from({length:12},(_,i)=>new Date(now.getTime()-(11-i)*86400000).toISOString().slice(0,10));
  let calls=0;
  globalThis.fetch=async url=>{
-   calls++;
    const u=new URL(String(url));
+   if(u.hostname==="nfs.faireconomy.media") return new Response(JSON.stringify([{title:"Non-Farm Payrolls",country:"USD",impact:"High",date:"2026-12-04T12:10:00Z"}]),{status:200});
+   if(u.hostname==="www.financialjuice.com") return new Response("<rss><channel></channel></rss>",{status:200});
+   calls++;
    assert.equal(u.hostname,"api.twelvedata.com");
    const symbol=u.searchParams.get("symbol");
    const base=symbol==="XAUT/USD"?2000:1;
    return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i*(symbol==="XAUT/USD"?2:1))}))}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
+   resetEventCache();
    const env={TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"};
    const first=await marketIntelligence(env,now);
    const initialCalls=calls;
@@ -126,17 +130,29 @@ test("Twelve Data is the sole shared Oracle and Meridian source and is cached",a
    assert.equal(first.cached,false);
    assert.equal(second.cached,true);
    assert.equal(calls,initialCalls);
-   assert.equal(first.economicEvents.status,"not_supported");
-   assert.equal(first.highImpactEventBlocked,false);
+   assert.equal(first.economicEvents.status,"ok");
+   assert.equal(first.highImpactEventBlocked,true);
+   assert.equal(first.blockingEvents[0].title,"Non-Farm Payrolls");
+   assert.equal(second.highImpactEventBlocked,true);
+   assert.equal((await marketIntelligence({...env,EVENT_BLOCK_MINUTES:"0"},now)).highImpactEventBlocked,false);
+   const later=await marketIntelligence(env,new Date(now.getTime()+3*3600000));
+   assert.equal(later.highImpactEventBlocked,false);
+   const extra=await correlatedMarkets(env,["BTCUSDT","1000PEPEUSDT","not a symbol"]);
+   assert.deepEqual(extra.instruments.map(x=>x.symbol),["XAUT/USD","SOL/USD","SOPH/USD","BTC/USD","PEPE/USD"]);
    assert.equal(first.oracleMarketContext.status,"ok");
    assert.equal(first.correlatedMarkets.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
 });
 
-test("Twelve Data absence is explicit and never treated as a clear event calendar",async()=>{
- const result=await economicEvents({});
- assert.equal(result.status,"not_supported");
- assert.match(result.note,/not a scheduled economic-event calendar/);
+test("an unreachable calendar is reported as an error and never as a clear one",async()=>{
+ const original=globalThis.fetch;
+ globalThis.fetch=async()=>{throw new Error("offline");};
+ try {
+   resetEventCache();
+   const result=await economicEvents({},new Date("2026-11-01T12:00:00Z"));
+   assert.equal(result.status,"error");
+   assert.equal(result.freshness,"unknown");
+ } finally { globalThis.fetch=original; resetEventCache(); }
 });
 
 test("Day Trader universe is exactly XAUT, SOL and SOPH",()=>{

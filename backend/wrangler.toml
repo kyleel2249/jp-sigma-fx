@@ -28,7 +28,8 @@ MAX_OPEN_POSITIONS = "8"
 MAX_TOTAL_EXPOSURE_USD = "2500"
 MAX_SYMBOL_EXPOSURE_USD = "1000"
 ALLOWED_ORIGINS = ""
-# Economic-event feed and VIX source; blank disables each. Overridden by repository variables at deploy.
+# Minutes either side of a high-impact USD release in which automated Live entries wait. "0" disables.
+EVENT_BLOCK_MINUTES = "30"
 # Post-only entry wait before a market fallback, in milliseconds. "0" disables.
 MAKER_FIRST_MS = "4000"
 # Server position guardian: only adds or tightens a profit-locking stop.
@@ -61,7 +62,6 @@ ALPACA_PAPER = "true"
 # DATA_MAX_AGE_SECONDS = "60"
 DEFAULT_TIMEZONE = "UTC"
 # EVENT_FEED_URL = ""
-# EVENT_BLOCK_MINUTES = "30"
 # CBOE_VIX_URL = ""
 # EXPO_PUBLIC_FIREBASE_API_KEY = ""
 # EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN = ""

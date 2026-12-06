@@ -101,6 +101,8 @@ export async function onRequestGet({ env, request }) {
     goldStrategyState: await goldStateStatus(env),
     goldSchedulerConfigured: Boolean(env.GOLD_SCHEDULER_TOKEN && env.GOLD_SCHEDULER_TOKEN.length >= 32),
     marketContextConfigured: Boolean(env.TWELVE_DATA_API_KEY),
+    finnhubConfigured: Boolean(env.FINNHUB_API_KEY),
+    coinMarketCalConfigured: Boolean(env.COINMARKETCAL_API_KEY),
     liveGoldOwner: riskPolicyFromEnv(env).goldOwner,
     goldAutoExecute: String(env.GOLD_AUTO_EXECUTE ?? 'true').trim().toLowerCase() !== 'false',
     executionPolicy: riskPolicyFromEnv(env),
