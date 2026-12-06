@@ -1,17 +1,17 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.data.ApiClient
-import com.scalper.bot.data.ApiResponse
+import com.scalper.bot.data.HttpResult
 import com.scalper.bot.data.AuthRepository
 import java.util.concurrent.ConcurrentHashMap
 
 /** The backend's market intelligence for one contract, reused for a minute so a long pair scan stays within limits. */
 object IntelligenceFeed {
     private const val TTL_MS = 60_000L
-    private class Held(val atMs: Long, val response: ApiResponse)
+    private class Held(val atMs: Long, val response: HttpResult)
     private val held = ConcurrentHashMap<String, Held>()
 
-    suspend fun get(symbol: String): ApiResponse {
+    suspend fun get(symbol: String): HttpResult {
         val key = symbol.uppercase().filter { it.isLetterOrDigit() }
         val now = System.currentTimeMillis()
         held[key]?.takeIf { now - it.atMs < TTL_MS }?.let { return it.response }

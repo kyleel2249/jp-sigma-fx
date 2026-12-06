@@ -1409,8 +1409,9 @@ object AutoTradeController {
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
-                if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime)?.let {
-                    Audit.refused(r.symbol, "Regime gate", "${dept.label}: $it", mode, null)
+                val regimeRefusal = if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime) else null
+                if (regimeRefusal != null) {
+                    Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
                     continue
                 }
                 enterDepartment(cfg, mode, r.symbol, signal)
