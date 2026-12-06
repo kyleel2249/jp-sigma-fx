@@ -53,6 +53,7 @@ object DeptRecords {
         trades = try { if (f.isFile) f.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else emptyList() } catch (_: Exception) { emptyList() }
         val p = app.getSharedPreferences("jp_sigma_news", Context.MODE_PRIVATE)
         prefs = p
+        ValidationRegistry.attach(p.getString("validation_v1", null)) { text -> p.edit().putString("validation_v1", text).apply() }
         newsText = p.getString("events", "").orEmpty()
         pausedUntilMs = p.getLong("until", 0L)
         calendarEnabled = p.getBoolean("calendar", true)
@@ -133,10 +134,11 @@ object DeptRecords {
                             val s = Series.from(klines)
                             DeptBacktester.run(dept, symbol, s.slice(0, s.size - 1), sessionsOnly)
                         }
+                        ValidationRegistry.record(StrategyValidation.assess(out.last(), System.currentTimeMillis()))
                         backtests = out.toList()
                     }
                 }
-                backtestStatus = "Done: ${out.size} pair run(s). Fees and slippage included."
+                backtestStatus = "Done: ${out.size} pair run(s). Fees, spread and slippage included; unseen-data and regime validation recorded."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

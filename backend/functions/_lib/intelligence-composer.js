@@ -16,10 +16,10 @@ export function highImpactUsdEventNear(events, nowMs, blockMinutes) {
   });
 }
 
-export async function composeIntelligence(env, now = new Date()) {
+export async function composeIntelligence(env, now = new Date(), requested = []) {
   const settings = dataSettings(env);
   const results = await Promise.allSettled([
-    marketIntelligence(env, now), fetchEventIntelligence(env, now), fetchFredMacro(env), fetchNewsApi(env, now),
+    marketIntelligence(env, now, requested), fetchEventIntelligence(env, now), fetchFredMacro(env), fetchNewsApi(env, now),
   ]);
   const base = settledValue(results[0]) || {
     ok: true, asOf: now.toISOString(), economicEvents: { status: 'error', events: [] },

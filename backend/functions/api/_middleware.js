@@ -9,6 +9,7 @@
 //  5. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
 //     afterwards. Ledger problems are swallowed; order handling itself is never changed by this file.
 import { corsHeaders } from '../_lib/http.js';
+import { normalizeEnv } from '../_lib/provider-config.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
@@ -31,6 +32,7 @@ const refusal = (payload, status) => new Response(JSON.stringify(payload), {
 
 export async function onRequest(context) {
   const { request, env, next } = context;
+  normalizeEnv(env); // a key saved under an alias name is read under its canonical name
   const extra = { ...SECURITY_HEADERS, ...corsHeaders(request, env) };
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
 

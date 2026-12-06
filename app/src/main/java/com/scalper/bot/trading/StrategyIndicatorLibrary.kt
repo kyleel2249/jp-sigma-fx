@@ -48,7 +48,7 @@ object StrategyIndicatorLibrary {
     val availableIndicators = IndicatorId.values().toList()
     val availableFamilies = StrategyFamily.values().toList()
 
-    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null, orderFlow: OrderBookStrategyAssessment? = null): StrategyLibraryResult {
+    fun evaluate(candles: List<MarketCandle>, regime: MarketRegime, sessionAmd: SessionAmdAssessment? = null, orderFlow: OrderBookStrategyAssessment? = null, market: ContextInputs? = null): StrategyLibraryResult {
         val c = candles.takeLast(250)
         if (c.size < 55 || c.any { !it.isValid() }) {
             return StrategyLibraryResult(
@@ -195,16 +195,20 @@ object StrategyIndicatorLibrary {
         // Auction/ICT/Wyckoff confluence is a separate vote layer, not an order command.
         val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles)
         signals += auctionSnapshot.signals
-        signals += PersonaStrategies.evaluate(c, orderFlow)
+        signals += PersonaStrategies.evaluate(c, orderFlow, market)
 
         val eligible = signals.filter { it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
             if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
         val longScore = eligible.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
         val shortScore = eligible.filter { it.direction == SetupDirection.SHORT }.sumOf { it.score }
+        // Chart-based votes alone must reach the threshold; context agents only tip or contest it.
+        val technical = eligible.filter { it.strategyId !in PersonaStrategies.CONTEXT_AGENT_IDS }
+        val technicalLong = technical.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
+        val technicalShort = technical.filter { it.direction == SetupDirection.SHORT }.sumOf { it.score }
         val direction = when {
-            longScore >= 100 && longScore > shortScore * 1.15 -> SetupDirection.LONG
-            shortScore >= 100 && shortScore > longScore * 1.15 -> SetupDirection.SHORT
+            technicalLong >= 100 && longScore > shortScore * 1.15 -> SetupDirection.LONG
+            technicalShort >= 100 && shortScore > longScore * 1.15 -> SetupDirection.SHORT
             else -> SetupDirection.NEUTRAL
         }
         val maxScore = max(longScore, shortScore)
