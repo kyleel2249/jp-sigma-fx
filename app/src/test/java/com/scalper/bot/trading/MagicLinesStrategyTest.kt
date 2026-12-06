@@ -24,7 +24,8 @@ class MagicLinesStrategyTest {
 
     /**
      * 1h swing structure (older high 112 and low 98, latest high 110 and low 100), then price falls back to the lower line,
-     * pokes it, prints a first green candle and a next candle that closes above that candle's high.
+     * pokes it, prints a first green candle that closes 0.35 above the line (well inside the 1.5 ATR limit, so the test does
+     * not depend on the exact ATR smoothing) and a next candle that closes above that candle's high.
      * Lines: upper 110 / 112, lower 100 / 98.
      */
     private fun setup(trigger: Boolean = true): List<Bar> {
@@ -42,8 +43,8 @@ class MagicLinesStrategyTest {
         listOf(106.0, 104.0, 106.0, 104.0, 98.0, 112.0, 100.0, 110.0).forEachIndexed { k, p -> go(p, if (k > 3) 48 else 24) }
         go(100.15, 40)
         bars += Bar(100.15, 100.2, 99.95, 100.05)
-        bars += Bar(100.1, 100.5, 99.95, 100.45)
-        bars += if (trigger) Bar(100.45, 100.9, 100.4, 100.85) else Bar(100.45, 100.48, 100.3, 100.4)
+        bars += Bar(100.1, 100.5, 99.95, 100.3)
+        bars += if (trigger) Bar(100.3, 100.9, 100.25, 100.85) else Bar(100.3, 100.48, 100.25, 100.4)
         return bars
     }
 
