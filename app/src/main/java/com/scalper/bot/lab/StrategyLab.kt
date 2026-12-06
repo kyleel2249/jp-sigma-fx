@@ -1,0 +1,409 @@
+package com.scalper.bot.lab
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.scalper.bot.AppGraph
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.strategy.Indicators
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.DeptBacktester
+import com.scalper.bot.trading.DepartmentStore
+import com.scalper.bot.trading.ExchangePolicy
+import com.scalper.bot.trading.Expectation
+import com.scalper.bot.trading.ForwardCheck
+import com.scalper.bot.trading.GoldAgent
+import com.scalper.bot.trading.SessionStore
+import com.scalper.bot.trading.StrategyValidation
+import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.TradingUniverse
+import com.scalper.bot.trading.ValidationRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Backtesting and forward testing, run at will.
+ *
+ * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
+ * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
+ * resampling, cost stress and market-regime / session breakdowns ([LabJudge]).
+ *
+ * FORWARD TESTING watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
+ * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
+ * ([ForwardCheck]): on track, still pending, or diverging.
+ *
+ * Department pairs also feed the existing validation gate ([ValidationRegistry]) exactly as the Department backtest does.
+ * Nothing here places an order.
+ */
+object StrategyLab {
+    private const val FORWARD_CAP = 500
+    private const val AUTO_MS = 10L * 60_000L
+    private const val PREFS = "jp_sigma_lab"
+    private const val KEY_FORWARD = "forward_v1"
+    private const val KEY_AUTO = "auto"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val forwardMutex = Mutex()
+    private var prefs: SharedPreferences? = null
+    private var runJob: Job? = null
+    private var autoJob: Job? = null
+    private val forwardEntries = LinkedHashMap<String, ForwardEntry>()
+
+    var status by mutableStateOf("Ready. Run a backtest to test every strategy on the latest market data.")
+        private set
+    var running by mutableStateOf(false)
+        private set
+    var progress by mutableStateOf(0f)
+        private set
+    var results by mutableStateOf<List<LabResult>>(emptyList())
+        private set
+    var markets by mutableStateOf<List<MarketView>>(emptyList())
+        private set
+    var lastRunMs by mutableStateOf(0L)
+        private set
+    var forward by mutableStateOf<List<ForwardView>>(emptyList())
+        private set
+    var forwardStatus by mutableStateOf("")
+        private set
+    var forwardAuto by mutableStateOf(false)
+        private set
+    var depth by mutableStateOf(LabDepth.QUICK)
+
+    @Synchronized
+    fun init(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = p
+        p.getString(KEY_FORWARD, null)?.let { decode(it) }?.forEach { forwardEntries[it.target.key] = it }
+        publishForward()
+        forwardAuto = p.getBoolean(KEY_AUTO, false)
+        if (forwardAuto) startAutoLoop()
+    }
+
+    // ---- Backtesting -------------------------------------------------------------------------------------------------
+
+    fun runBacktest() {
+        if (running) return
+        running = true
+        progress = 0f
+        status = "Starting backtest..."
+        runJob = scope.launch {
+            try {
+                execute()
+            } catch (c: CancellationException) {
+                status = "Backtest cancelled."
+                throw c
+            } catch (e: Exception) {
+                status = "Backtest failed: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                running = false
+            }
+        }
+    }
+
+    fun cancel() { runJob?.cancel() }
+
+    private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: Int)
+
+    private suspend fun execute() {
+        val chosen = depth
+        val symbols = TradingUniverse.symbols.toList()
+        val config = DepartmentStore.config
+        val departments = TradingDept.values().filter { config.enabled(it) }
+        val golds = GoldAgent.values().filter { !it.isCross }
+        val specs = AppGraph.strategyBook.reusable().map { it.spec }
+        val total = (symbols.size * chosen.intervals.size + departments.sumOf { it.pairs.size } + golds.size).coerceAtLeast(1)
+        var done = 0
+        fun step(text: String) { done++; progress = done.toFloat() / total; status = text }
+        val out = ArrayList<LabResult>()
+        val views = ArrayList<MarketView>()
+        var silent = 0
+        val sessionsOnly = SessionStore.sessionsOnly
+
+        for (symbol in symbols) {
+            for (interval in chosen.intervals) {
+                status = "Fetching $symbol $interval candles..."
+                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, chosen.bars)
+                if (klines.size < 250) { step("$symbol $interval: only ${klines.size} candles, skipped"); continue }
+                status = "Testing the strategy library on $symbol $interval..."
+                val batch = withContext(Dispatchers.Default) {
+                    val whole = Series.from(klines)
+                    val s = whole.slice(0, whole.size - 1)
+                    val atr = Indicators.atr(s.h, s.l, s.c, 14)
+                    val found = ArrayList<LabResult>()
+                    var quiet = 0
+                    val votes = LabRunner.librarySignals(s, 0) { ensureActive() }
+                    for ((id, arr) in votes) {
+                        ensureActive()
+                        val trades = LabRunner.libraryTrades(s, arr, atr, 0) { ensureActive() }
+                        if (trades.isEmpty()) { quiet++; continue }
+                        found += LabAnalyzer.analyze(LabTarget(LabKind.LIBRARY, id, LabRunner.libraryName(id), symbol, interval), trades, s.size, s.t.first(), s.t.last())
+                    }
+                    for (spec in specs) {
+                        ensureActive()
+                        val trades = LabRunner.bookTrades(s, spec)
+                        if (trades.isEmpty()) { quiet++; continue }
+                        found += LabAnalyzer.analyze(LabTarget(LabKind.BOOK, spec.id, "Learned ${spec.id}", symbol, interval), trades, s.size, s.t.first(), s.t.last())
+                    }
+                    Batch(found, if (interval == "15m") LabRunner.marketView(symbol, s) else null, quiet)
+                }
+                out += batch.results
+                silent += batch.silent
+                batch.market?.let { views += it }
+                step("$symbol $interval: ${batch.results.size} strategy tests")
+            }
+        }
+
+        for (dept in departments) {
+            for (symbol in dept.pairs) {
+                status = "Testing ${dept.label} on $symbol..."
+                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, 1000)
+                if (klines.size < 500) { step("${dept.label} $symbol: only ${klines.size} candles, skipped"); continue }
+                val report = withContext(Dispatchers.Default) {
+                    val whole = Series.from(klines)
+                    DeptBacktester.run(dept, symbol, whole.slice(0, whole.size - 1), sessionsOnly)
+                }
+                // The same record the Department backtest keeps: it feeds the Live gate with unseen-data and regime validation.
+                ValidationRegistry.record(StrategyValidation.assess(report, System.currentTimeMillis()))
+                val trades = LabRunner.deptTrades(report, dept)
+                if (trades.isNotEmpty()) {
+                    out += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, dept.name, "${dept.label} department", symbol, dept.interval), trades, report.bars, report.firstMs, report.lastMs)
+                } else silent++
+                step("${dept.label} $symbol: ${trades.size} trades")
+            }
+        }
+
+        for (agent in golds) {
+            status = "Testing Gold agent ${agent.symbol}..."
+            val m15 = MarketRepository.klines(agent.contract, ExchangePolicy.LABEL, "15m", 1000)
+            val h1 = MarketRepository.klines(agent.contract, ExchangePolicy.LABEL, "1h", 500)
+            if (m15.size < 250 || h1.size < 210) { step("Gold ${agent.symbol}: not enough candles (${m15.size} 15m, ${h1.size} 1h)"); continue }
+            val result = withContext(Dispatchers.Default) {
+                val whole = Series.from(m15)
+                val s = whole.slice(0, whole.size - 1)
+                val trades = LabRunner.goldTrades(s, Series.from(h1)) { ensureActive() }
+                if (trades.isEmpty()) null
+                else LabAnalyzer.analyze(LabTarget(LabKind.GOLD, agent.id, "Gold ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())
+            }
+            if (result != null) out += result else silent++
+            step("Gold ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
+        }
+
+        val sorted = out.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
+        val withBest = views.map { v ->
+            val best = sorted.filter { it.target.symbol == v.symbol }.mapNotNull { r ->
+                val m = r.byRegime[v.regime]
+                if (m != null && m.trades >= 4 && m.expectancyPct > 0.0) r to m else null
+            }.sortedByDescending { it.second.tStat }.take(3).map { (r, m) -> "${r.target.label} ${r.target.interval} (exp ${String.format(java.util.Locale.US, "%+.3f", m.expectancyPct)}%)" }
+            v.copy(bestNow = best)
+        }
+        results = sorted
+        markets = withBest
+        lastRunMs = System.currentTimeMillis()
+        progress = 1f
+        val counts = LabVerdict.values().joinToString(", ") { v -> "${sorted.count { it.assessment.verdict == v }} ${v.label.lowercase(java.util.Locale.US)}" }
+        status = "Done: ${sorted.size} strategy tests ($counts). $silent produced no trades on this data. Costs, slippage and spread included."
+    }
+
+    // ---- Forward testing ---------------------------------------------------------------------------------------------
+
+    /** Starts forward tests for the strategies that passed (or, with [includePromising], also the promising ones). */
+    fun startForward(includePromising: Boolean) {
+        val wanted = results.filter { it.assessment.verdict == LabVerdict.PROFITABLE || (includePromising && it.assessment.verdict == LabVerdict.PROMISING) }
+        if (wanted.isEmpty()) {
+            forwardStatus = "Nothing to forward-test yet: run a backtest first, and a strategy must be profitable or promising."
+            return
+        }
+        val now = System.currentTimeMillis()
+        var added = 0
+        for (r in wanted) {
+            if (forwardEntries.containsKey(r.target.key)) continue
+            forwardEntries[r.target.key] = ForwardEntry(r.target, now, r.expectation, emptyList())
+            added++
+        }
+        save()
+        publishForward()
+        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; ${forwardEntries.size} in total. Only candles that arrive after this moment count."
+        refreshForward()
+    }
+
+    fun refreshForward() {
+        scope.launch {
+            try {
+                forwardMutex.withLock { refreshForwardNow() }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                forwardStatus = "Forward update failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    fun stopForward(key: String) {
+        forwardEntries.remove(key)
+        save()
+        publishForward()
+    }
+
+    fun clearForward() {
+        forwardEntries.clear()
+        save()
+        publishForward()
+        forwardStatus = "All forward tests stopped."
+    }
+
+    /** While on, forward tests refresh every ten minutes for as long as the app process is alive. */
+    fun setForwardAuto(on: Boolean) {
+        forwardAuto = on
+        prefs?.edit()?.putBoolean(KEY_AUTO, on)?.apply()
+        if (on) startAutoLoop() else autoJob?.cancel()
+    }
+
+    private fun startAutoLoop() {
+        autoJob?.cancel()
+        autoJob = scope.launch {
+            while (isActive) {
+                if (forwardEntries.isNotEmpty()) {
+                    try {
+                        forwardMutex.withLock { refreshForwardNow() }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (e: Exception) {
+                        forwardStatus = "Forward update failed: ${e.message ?: e.javaClass.simpleName}"
+                    }
+                }
+                delay(AUTO_MS)
+            }
+        }
+    }
+
+    private suspend fun refreshForwardNow() {
+        val entries = forwardEntries.values.toList()
+        if (entries.isEmpty()) { forwardStatus = "No forward tests are running."; return }
+        forwardStatus = "Updating ${entries.size} forward test(s) with the newest candles..."
+        var newTrades = 0
+        val groups = entries.groupBy { Triple(it.target.kind, it.target.symbol, it.target.interval) }
+        for ((group, list) in groups) {
+            val (kind, symbol, interval) = group
+            try {
+                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 1000)
+                if (klines.size < 250) continue
+                val h1 = if (kind == LabKind.GOLD) Series.from(MarketRepository.klines(symbol, ExchangePolicy.LABEL, "1h", 500)) else null
+                val minStart = list.minOf { it.startMs }
+                val sessionsOnly = SessionStore.sessionsOnly
+                val fresh = withContext(Dispatchers.Default) {
+                    val whole = Series.from(klines)
+                    freshTrades(kind, whole.slice(0, whole.size - 1), h1, list, minStart, sessionsOnly) { ensureActive() }
+                }
+                for (e in list) {
+                    val add = fresh[e.target.key].orEmpty().filter { it.entryMs >= e.startMs }
+                    val merged = (e.trades + add).distinctBy { it.entryMs }.sortedBy { it.entryMs }.takeLast(FORWARD_CAP)
+                    if (merged.size != e.trades.size) {
+                        newTrades += merged.size - e.trades.size
+                        forwardEntries[e.target.key] = e.copy(trades = merged)
+                    }
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                // One market failing must not stop the others; it is tried again on the next update.
+            }
+        }
+        save()
+        publishForward()
+        forwardStatus = "Updated ${entries.size} forward test(s) at ${LabReport.time(System.currentTimeMillis())}: $newTrades new closed trade(s)."
+    }
+
+    /** Trades each forward strategy would have made, recomputed from the newest candles. */
+    private fun freshTrades(
+        kind: LabKind, s: Series, h1: Series?, list: List<ForwardEntry>, minStart: Long, sessionsOnly: Boolean, check: () -> Unit
+    ): Map<String, List<LabTrade>> {
+        val out = HashMap<String, List<LabTrade>>()
+        when (kind) {
+            LabKind.LIBRARY -> {
+                val startIdx = s.t.indexOfFirst { it >= minStart }
+                if (startIdx < 0) return out
+                val from = maxOf(80, startIdx - 2)
+                val votes = LabRunner.librarySignals(s, from, check)
+                val atr = Indicators.atr(s.h, s.l, s.c, 14)
+                for (e in list) {
+                    val arr = votes[e.target.id] ?: continue
+                    out[e.target.key] = LabRunner.libraryTrades(s, arr, atr, from, check)
+                }
+            }
+            LabKind.DEPARTMENT -> for (e in list) {
+                val dept = TradingDept.values().firstOrNull { it.name == e.target.id } ?: continue
+                out[e.target.key] = LabRunner.deptTrades(DeptBacktester.run(dept, e.target.symbol, s, sessionsOnly), dept)
+            }
+            LabKind.GOLD -> if (h1 != null) {
+                val trades = LabRunner.goldTrades(s, h1, check)
+                for (e in list) out[e.target.key] = trades
+            }
+            LabKind.BOOK -> for (e in list) {
+                val spec = AppGraph.strategyBook.get(e.target.id)?.spec ?: continue
+                out[e.target.key] = LabRunner.bookTrades(s, spec)
+            }
+        }
+        return out
+    }
+
+    private fun publishForward() {
+        forward = forwardEntries.values.sortedBy { it.startMs }.map { ForwardView(it, ForwardCheck.compare(it.expectation, it.trades.map { t -> t.netPct })) }
+    }
+
+    /** The lab as text lines for the end-of-session PDF. */
+    fun reportLines(): List<String> = LabReport.full(results, markets, forward)
+
+    // ---- Persistence -------------------------------------------------------------------------------------------------
+
+    private fun save() {
+        prefs?.edit()?.putString(KEY_FORWARD, encode(forwardEntries.values))?.apply()
+    }
+
+    private fun encode(list: Collection<ForwardEntry>): String = JSONArray().also { array ->
+        list.forEach { e ->
+            array.put(JSONObject()
+                .put("kind", e.target.kind.name).put("id", e.target.id).put("label", e.target.label)
+                .put("symbol", e.target.symbol).put("interval", e.target.interval).put("start", e.startMs)
+                .put("exp", e.expectation?.let { JSONObject().put("n", it.trades).put("avg", it.averagePct).put("win", it.winRatePct).put("sd", it.stdevPct) })
+                .put("trades", JSONArray().also { rows ->
+                    e.trades.forEach { t -> rows.put(JSONArray().put(t.entryMs).put(t.exitMs).put(t.side).put(t.netPct).put(t.reason)) }
+                }))
+        }
+    }.toString()
+
+    private fun decode(text: String): List<ForwardEntry>? = try {
+        val array = JSONArray(text)
+        (0 until array.length()).mapNotNull { i ->
+            try {
+                val o = array.getJSONObject(i)
+                val target = LabTarget(LabKind.valueOf(o.getString("kind")), o.getString("id"), o.getString("label"), o.getString("symbol"), o.getString("interval"))
+                val exp = o.optJSONObject("exp")?.let { Expectation(it.getInt("n"), it.getDouble("avg"), it.getDouble("win"), it.getDouble("sd")) }
+                val rows = o.getJSONArray("trades")
+                val trades = (0 until rows.length()).map { k ->
+                    val r = rows.getJSONArray(k)
+                    LabTrade(r.getLong(0), r.getLong(1), r.getInt(2), r.getDouble(3), r.getString(4))
+                }
+                ForwardEntry(target, o.getLong("start"), exp, trades)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
