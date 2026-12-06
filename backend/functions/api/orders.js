@@ -297,6 +297,11 @@ export async function onRequestPost({ request, env }) {
     }
     const intelligence = await marketIntelligence(env);
     if (intelligence.oracleMarketContext?.status !== 'ok') return json({ ok: false, mode, error: 'twelve_data_market_context_unavailable' }, 503, cors);
+    if (intelligence.highImpactEventBlocked) {
+      const next = intelligence.blockingEvents[0];
+      return json({ ok: false, mode, error: 'high_impact_event_window', events: intelligence.blockingEvents,
+        message: `Automated entry held: ${next.title} at ${next.time} is within ${intelligence.eventBlockMinutes} minutes.` }, 423, cors);
+    }
     if (mode === 'live' && selfApprove) {
       log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
     } else if (mode === 'live') {

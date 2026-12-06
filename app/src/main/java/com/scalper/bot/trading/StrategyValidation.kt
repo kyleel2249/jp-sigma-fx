@@ -1,0 +1,197 @@
+package com.scalper.bot.trading
+
+import com.scalper.bot.desk.MarketRegime
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import kotlin.math.sqrt
+
+/** The three consecutive stretches of history every strategy is judged on, oldest first. */
+enum class Segment(val label: String) { HISTORICAL("Historical"), VALIDATION("Validation"), UNSEEN("Unseen") }
+
+/** What the strategy is expected to do on data it was not chosen on (validation plus unseen trades). */
+data class Expectation(val trades: Int, val averagePct: Double, val winRatePct: Double, val stdevPct: Double)
+
+/**
+ * Outcome of testing one department pair on history. [allowedRegimes] are the market conditions in which it earned money
+ * after costs; Live entries outside them are refused.
+ */
+data class ValidationReport(
+    val dept: TradingDept,
+    val symbol: String,
+    val atMs: Long,
+    val passed: Boolean,
+    val reasons: List<String>,
+    val allowedRegimes: Set<MarketRegime>,
+    val expectation: Expectation?,
+    val lines: List<String>
+)
+
+object StrategyValidation {
+    const val MIN_TOTAL_TRADES = 15
+    const val MIN_SEGMENT_TRADES = 3
+    const val MIN_FIT_FREE_TRADES = 8
+    const val MIN_PROFIT_FACTOR = 1.15
+    const val MIN_UNSEEN_PROFIT_FACTOR = 1.05
+    /** Share of the historical average the unseen average must keep, so a result that fades on new data is refused. */
+    const val MIN_UNSEEN_KEEP = 0.4
+    const val MIN_REGIME_TRADES = 3
+    const val REGIME_MIN_PROFIT_FACTOR = 1.1
+    const val SPLIT_FIRST = 0.6
+    const val SPLIT_SECOND = 0.8
+
+    private fun fmt(v: Double) = String.format(Locale.US, "%.2f", v)
+
+    private fun segmentOf(atMs: Long, first: Long, last: Long): Segment {
+        val at = (atMs - first).toDouble() / (last - first).coerceAtLeast(1L)
+        return when { at < SPLIT_FIRST -> Segment.HISTORICAL; at < SPLIT_SECOND -> Segment.VALIDATION; else -> Segment.UNSEEN }
+    }
+
+    /** Needs a report from [DeptBacktester], whose trades already carry fees, spread and slippage. */
+    fun assess(report: BacktestReport, nowMs: Long): ValidationReport {
+        val trades = report.trades
+        val reasons = ArrayList<String>()
+        val lines = ArrayList<String>()
+        val overall = TradeStats.of(trades.map { it.netPct })
+        val segments = Segment.values().associateWith { seg ->
+            TradeStats.of(trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == seg }.map { it.netPct })
+        }
+        segments.forEach { (seg, s) -> lines += "${seg.label}: ${s.describe()}" }
+
+        if (report.lastMs <= report.firstMs) reasons += "no candle history to test on"
+        if (overall.trades < MIN_TOTAL_TRADES) reasons += "only ${overall.trades} historical trades, ${MIN_TOTAL_TRADES} needed"
+        segments.forEach { (seg, s) -> if (s.trades < MIN_SEGMENT_TRADES) reasons += "${seg.label.lowercase(Locale.US)} period has ${s.trades} trades, $MIN_SEGMENT_TRADES needed" }
+        val pf = overall.profitFactor
+        if (overall.netPct <= 0.0 || (pf != null && pf < MIN_PROFIT_FACTOR)) reasons += "not profitable after costs (${overall.describe()})"
+        val fitFree = trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) != Segment.HISTORICAL }.map { it.netPct }
+        val fitFreeStats = TradeStats.of(fitFree)
+        if (fitFree.size < MIN_FIT_FREE_TRADES) reasons += "only ${fitFree.size} trades on data it was not chosen on, $MIN_FIT_FREE_TRADES needed"
+        val validation = segments.getValue(Segment.VALIDATION)
+        val unseen = segments.getValue(Segment.UNSEEN)
+        if (validation.trades >= MIN_SEGMENT_TRADES && validation.netPct <= 0.0) reasons += "validation period lost money"
+        if (unseen.trades >= MIN_SEGMENT_TRADES) {
+            val unseenPf = unseen.profitFactor
+            if (unseen.netPct <= 0.0 || (unseenPf != null && unseenPf < MIN_UNSEEN_PROFIT_FACTOR)) reasons += "unseen period is not profitable (${unseen.describe()})"
+            val historical = segments.getValue(Segment.HISTORICAL)
+            if (historical.averagePct > 0.0 && unseen.averagePct < historical.averagePct * MIN_UNSEEN_KEEP) reasons += "unseen average ${fmt(unseen.averagePct)}% fades from ${fmt(historical.averagePct)}%"
+        }
+
+        // Market regimes: a pair is only allowed to trade in the conditions where it demonstrably earns.
+        val regimes = if (report.regimes.size == trades.size) trades.indices.groupBy { report.regimes[it] }.mapValues { (_, idx) -> TradeStats.of(idx.map { trades[it].netPct }) } else emptyMap()
+        val allowed = HashSet<MarketRegime>()
+        regimes.toSortedMap().forEach { (regime, s) ->
+            lines += "${regime.name.lowercase(Locale.US).replace('_', ' ')}: ${s.describe()}"
+            val regimePf = s.profitFactor
+            if (s.trades >= MIN_REGIME_TRADES && s.netPct > 0.0 && (regimePf == null || regimePf >= REGIME_MIN_PROFIT_FACTOR)) allowed += regime
+        }
+        if (regimes.isEmpty()) reasons += "market regimes could not be classified"
+        else if (allowed.isEmpty()) reasons += "no market regime shows repeatable profit"
+
+        val expectation = if (fitFree.isEmpty()) null else {
+            val mean = fitFreeStats.averagePct
+            val variance = if (fitFree.size > 1) fitFree.sumOf { (it - mean) * (it - mean) } / (fitFree.size - 1) else 0.0
+            Expectation(fitFree.size, mean, fitFreeStats.winRatePct, sqrt(variance))
+        }
+        expectation?.let { lines += "Expected per trade: ${fmt(it.averagePct)}% at ${it.winRatePct.toInt()}% wins (${it.trades} fit-free trades)" }
+        return ValidationReport(report.dept, report.symbol, nowMs, reasons.isEmpty(), reasons, if (reasons.isEmpty()) allowed else emptySet(), expectation, lines)
+    }
+}
+
+enum class ForwardState { PENDING, ON_TRACK, DIVERGING }
+
+data class ForwardComparison(val state: ForwardState, val expectedPct: Double?, val actualPct: Double?, val trades: Int, val message: String)
+
+/** Compares what testing promised with what Demo trading on live prices delivered. */
+object ForwardCheck {
+    const val MIN_TRADES = 20
+    /** One-sided 95% limit: actual may sit this many standard errors under the expectation before it counts as a miss. */
+    const val Z_LIMIT = 1.64
+
+    fun compare(expectation: Expectation?, forwardNetPcts: List<Double>): ForwardComparison {
+        val n = forwardNetPcts.size
+        if (expectation == null) return ForwardComparison(ForwardState.PENDING, null, null, n, "no expectation: validation has not produced one")
+        if (n < MIN_TRADES) return ForwardComparison(ForwardState.PENDING, expectation.averagePct, null, n, "$n/$MIN_TRADES forward trades")
+        val actual = forwardNetPcts.average()
+        val sd = if (n > 1) sqrt(forwardNetPcts.sumOf { (it - actual) * (it - actual) } / (n - 1)) else 0.0
+        val se = (sd / sqrt(n.toDouble())).coerceAtLeast(1e-9)
+        val text = String.format(Locale.US, "forward %.3f%% vs expected %.3f%% per trade over %d trades", actual, expectation.averagePct, n)
+        return when {
+            actual <= 0.0 -> ForwardComparison(ForwardState.DIVERGING, expectation.averagePct, actual, n, "$text: forward trading is not profitable")
+            (expectation.averagePct - actual) / se > Z_LIMIT -> ForwardComparison(ForwardState.DIVERGING, expectation.averagePct, actual, n, "$text: significantly below expectation")
+            else -> ForwardComparison(ForwardState.ON_TRACK, expectation.averagePct, actual, n, text)
+        }
+    }
+}
+
+/** Latest validation of each department pair, kept across restarts. */
+object ValidationRegistry {
+    const val MAX_AGE_MS = 3L * 86_400_000L
+    private const val KEY = "validation_v1"
+    private var reports: Map<String, ValidationReport> = emptyMap()
+    private var store: ((String) -> Unit)? = null
+
+    private fun key(dept: TradingDept, symbol: String) = "${dept.name}:$symbol"
+
+    @Synchronized fun attach(saved: String?, save: (String) -> Unit) {
+        store = save
+        reports = saved?.let { decode(it) } ?: emptyMap()
+    }
+
+    @Synchronized fun record(r: ValidationReport) {
+        reports = reports + (key(r.dept, r.symbol) to r)
+        store?.invoke(encode(reports.values))
+    }
+
+    @Synchronized fun get(dept: TradingDept, symbol: String): ValidationReport? = reports[key(dept, symbol)]
+
+    @Synchronized fun newestMs(): Long = reports.values.maxOfOrNull { it.atMs } ?: 0L
+
+    @Synchronized fun clear() { reports = emptyMap() }
+
+    /** Why this pair is not validated for Live, or null when it is. */
+    fun refusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, nowMs: Long): String? {
+        val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
+        if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
+        if (!r.passed) return "validation failed: ${r.reasons.first()}"
+        val forward = trades.filter { it.dept == dept && it.symbol == symbol && !it.live && it.atMs >= r.atMs - MAX_AGE_MS }.sortedBy { it.atMs }.takeLast(60)
+        val check = ForwardCheck.compare(r.expectation, forward.map { it.netPct })
+        return if (check.state == ForwardState.DIVERGING) "forward test diverges from validation: ${check.message}" else null
+    }
+
+    /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
+    fun regimeRefusal(dept: TradingDept, symbol: String, regime: MarketRegime?): String? {
+        val r = get(dept, symbol) ?: return null
+        if (!r.passed || regime == null) return null
+        return if (regime in r.allowedRegimes) null
+            else "market is ${regime.name.lowercase(Locale.US).replace('_', ' ')}; this strategy earned only in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
+    }
+
+    fun describe(trades: List<DeptTrade>, dept: TradingDept, symbol: String): String {
+        val r = get(dept, symbol) ?: return "Validation: not run yet"
+        val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
+        val head = if (r.passed) "Validation: PASSED in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}" else "Validation: FAILED (${r.reasons.first()})"
+        return "$head • ${fwd.message}"
+    }
+
+    internal fun encode(list: Collection<ValidationReport>): String = JSONArray().also { a ->
+        list.forEach { r ->
+            a.put(JSONObject().put("dept", r.dept.name).put("symbol", r.symbol).put("at", r.atMs).put("passed", r.passed)
+                .put("reasons", JSONArray(r.reasons)).put("regimes", JSONArray(r.allowedRegimes.map { it.name })).put("lines", JSONArray(r.lines))
+                .put("exp", r.expectation?.let { JSONObject().put("n", it.trades).put("avg", it.averagePct).put("win", it.winRatePct).put("sd", it.stdevPct) }))
+        }
+    }.toString()
+
+    internal fun decode(text: String): Map<String, ValidationReport>? = runCatching {
+        val a = JSONArray(text)
+        (0 until a.length()).mapNotNull { i ->
+            runCatching {
+                val o = a.getJSONObject(i)
+                fun strings(name: String) = o.getJSONArray(name).let { j -> (0 until j.length()).map { j.getString(it) } }
+                val dept = TradingDept.valueOf(o.getString("dept"))
+                val exp = o.optJSONObject("exp")?.let { Expectation(it.getInt("n"), it.getDouble("avg"), it.getDouble("win"), it.getDouble("sd")) }
+                ValidationReport(dept, o.getString("symbol"), o.getLong("at"), o.getBoolean("passed"), strings("reasons"),
+                    strings("regimes").map { MarketRegime.valueOf(it) }.toSet(), exp, strings("lines"))
+            }.getOrNull()
+        }.associateBy { key(it.dept, it.symbol) }
+    }.getOrNull()
+}

@@ -40,7 +40,14 @@ data class DeptDecision(
     val note: String,
     val personaVotes: List<StrategySignal> = emptyList(),
     val botAssessments: List<DayBotAssessment> = emptyList()
-)
+) {
+    /** Replaces the context agents' placeholder votes with ones read from live data. Advisory, like all persona votes. */
+    fun withContextVotes(votes: List<StrategySignal>): DeptDecision {
+        if (personaVotes.isEmpty()) return this
+        val ids = votes.map { it.strategyId }.toSet()
+        return copy(personaVotes = personaVotes.filterNot { it.strategyId in ids } + votes)
+    }
+}
 
 private class Tally(private val paused: Set<String> = emptySet()) {
     var score = 0

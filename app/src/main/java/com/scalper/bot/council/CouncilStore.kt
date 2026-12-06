@@ -15,6 +15,8 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.DeptBacktester
+import com.scalper.bot.trading.StrategyValidation
+import com.scalper.bot.trading.ValidationRegistry
 import com.scalper.bot.trading.DeptRecords
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.OrderLedger
@@ -183,6 +185,7 @@ object CouncilStore {
                         val s = Series.from(klines)
                         DeptBacktester.run(dept, symbol, s.slice(0, s.size - 1), sessionsOnly)
                     }
+                    ValidationRegistry.record(StrategyValidation.assess(report, System.currentTimeMillis()))
                     out += CouncilBacktest(CouncilSubjects.department(dept, symbol), report.trades.map { it.netPct })
                 } catch (c: CancellationException) {
                     throw c

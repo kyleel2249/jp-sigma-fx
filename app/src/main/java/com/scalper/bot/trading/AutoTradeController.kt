@@ -772,7 +772,8 @@ object AutoTradeController {
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
-        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow)
+        val intel = AppGraph.hub.marketContext(picked.symbol, picked.broker)
+        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel)
         val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
         val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
         if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
@@ -1313,7 +1314,9 @@ object AutoTradeController {
         }
     }
 
-    private class Evaluated(val symbol: String, val decision: DeptDecision)
+    private var validationTriedMs = 0L
+
+    private class Evaluated(val symbol: String, val decision: DeptDecision, val regime: com.scalper.bot.desk.MarketRegime? = null)
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
@@ -1353,6 +1356,11 @@ object AutoTradeController {
                     (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
                     else -> Audit.refused(symbol, "Position rules", "${dept.label}: the pair already has a position or the position limit is reached", mode, null)
                 }
+            }
+            // Fresh history tests every day, so promotion never rests on an old result.
+            if (live && now - ValidationRegistry.newestMs() > 20L * 3_600_000L && now - validationTriedMs > 3_600_000L) {
+                validationTriedMs = now
+                DeptRecords.runBacktests()
             }
             if (targets.isEmpty()) continue
             val paused = TagScorecard.paused(DeptRecords.trades, dept, now)
@@ -1401,6 +1409,10 @@ object AutoTradeController {
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
+                if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime)?.let {
+                    Audit.refused(r.symbol, "Regime gate", "${dept.label}: $it", mode, null)
+                    continue
+                }
                 enterDepartment(cfg, mode, r.symbol, signal)
             }
         }
@@ -1436,6 +1448,7 @@ object AutoTradeController {
         } else {
             unavailableLogged.remove(symbol)
             val closed = Series.from(klines).let { it.slice(0, it.size - 1) }
+            val regime = com.scalper.bot.desk.RegimeDetector.detect(closed).regime
             returns[symbol] = CorrelationGuard.returns(closed.c.copyOfRange(maxOf(0, closed.size - 120), closed.size))
             val barMs = if (dept == TradingDept.SCALPING) 60_000L else 15 * 60_000L
             if (System.currentTimeMillis() - klines.last().t > 2 * barMs) {
@@ -1450,9 +1463,9 @@ object AutoTradeController {
                 val flow = OrderFlowHub.tapeReading(symbol, now)
                 val measured = OrderFlowHub.snapshot(symbol, now)
                 val bars = OrderFlowHub.barFlow(symbol, closed.t, 60_000L)
-                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) })
+                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) }, regime)
             } else {
-                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) })
+                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) }, regime)
             }
         }
     } catch (e: CancellationException) {
@@ -1635,9 +1648,10 @@ object AutoTradeController {
                 .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
             if (candles.size < 55) continue
             val book = MarketRepository.orderBook(candidate.symbol, candidate.broker, 20)
+            val intel = AppGraph.hub.marketContext(candidate.symbol, candidate.broker)
             val result = withContext(Dispatchers.Default) {
                 val regime = InstitutionalCandleIntelligence.analyze(candles).regime
-                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close))
+                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close), intel)
             }
             val side = PureStrategy.side(result) ?: continue
             val price = MarketRepository.lastPrice(candidate.symbol, candidate.broker)

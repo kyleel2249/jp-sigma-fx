@@ -1,5 +1,7 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.desk.MarketRegime
+import com.scalper.bot.desk.RegimeDetector
 import com.scalper.bot.desk.intel.DepthReading
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
@@ -8,7 +10,11 @@ data class BacktestReport(
     val dept: TradingDept,
     val symbol: String,
     val bars: Int,
-    val trades: List<DeptTrade>
+    val trades: List<DeptTrade>,
+    /** Market regime when each trade was entered, parallel to [trades]. */
+    val regimes: List<MarketRegime> = emptyList(),
+    val firstMs: Long = 0L,
+    val lastMs: Long = 0L
 ) {
     val stats: TradeStats get() = TradeStats.of(trades.map { it.netPct })
     val bySession: Map<String, TradeStats> get() = trades.groupBy { it.session }.mapValues { e -> TradeStats.of(e.value.map { it.netPct }) }
@@ -17,12 +23,14 @@ data class BacktestReport(
 /**
  * Replays a department strategy over closed candles. Entry is the next bar's open with slippage; exits follow the live
  * model ([ProfitLockExit]): a structural stop-loss, a profit-lock trailing stop, target, max hold or simulated liquidation;
- * fees apply to both sides; profit is taken at TP1..TP4 like the Demo book. History holds no order
+ * fees apply to both sides and half the spread is paid with slippage on every fill; profit is taken at TP1..TP4 like the Demo book. History holds no order
  * book or tape, so scalping is replayed with a neutral book and candle-derived flow: treat its figures as indicative.
  */
 object DeptBacktester {
     const val FEE_PCT_PER_SIDE = 0.06
     const val SLIPPAGE_PCT = 0.02
+    /** Half the quoted spread, paid on every fill on top of slippage. */
+    const val HALF_SPREAD_PCT = 0.01
 
     private val NEUTRAL_BOOK = DepthReading(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, false, 0, 50, "backtest")
 
@@ -34,10 +42,11 @@ object DeptBacktester {
 
     fun run(dept: TradingDept, symbol: String, s: Series, sessionsOnly: Boolean): BacktestReport {
         val trades = ArrayList<DeptTrade>()
+        val regimes = ArrayList<MarketRegime>()
         val size = window(dept)
         val barMs = if (dept == TradingDept.SCALPING) 60_000L else 900_000L
         val maxBars = (dept.maxHoldMs / barMs).toInt()
-        val slip = SLIPPAGE_PCT / 100.0
+        val slip = (SLIPPAGE_PCT + HALF_SPREAD_PCT) / 100.0
         val atr = Indicators.atr(s.h, s.l, s.c, 14)
         var i = minBars(dept)
         while (i < s.size - 1) {
@@ -79,8 +88,9 @@ object DeptBacktester {
             if (exit.isNaN()) break
             val gross = banked + remaining * dir * (exit * (1 - dir * slip) / entry - 1.0) * 100.0
             trades += DeptTrade(s.t[j], dept, symbol, false, gross - 2 * FEE_PCT_PER_SIDE, signal.tags, sessionLabel(s.t[entryBar]))
+            regimes += RegimeDetector.detect(s, entryBar).regime
             i = j + 1
         }
-        return BacktestReport(dept, symbol, s.size, trades)
+        return BacktestReport(dept, symbol, s.size, trades, regimes, if (s.size > 0) s.t[0] else 0L, if (s.size > 0) s.t[s.size - 1] else 0L)
     }
 }

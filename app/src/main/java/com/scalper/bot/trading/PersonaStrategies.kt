@@ -1,5 +1,8 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.agents.MarketContext
+import com.scalper.bot.agents.MeridianAnalyst
+import com.scalper.bot.agents.OracleAnalyst
 import com.scalper.bot.data.Kline
 import com.scalper.bot.engine.AlphaAgentEngine
 import com.scalper.bot.engine.AlphaAgentPersona
@@ -38,6 +41,30 @@ object PersonaStrategies {
         AlphaAgentPersona.MORPHEUS to StrategyFamily.MEAN_REVERSION
     )
 
+    /** Context agents read daily and calendar data, not the chart. They may confirm or contest a trade, never start one. */
+    val CONTEXT_AGENT_IDS = setOf("agent_oracle", "agent_meridian")
+    private const val CONTEXT_SCORE = 60
+
+    /** Oracle's and Meridian's votes from live backend data; neutral, with the reason, when there is none. */
+    fun contextVotes(market: MarketContext?): List<StrategySignal> = CONTEXT_AGENT_IDS.map { id ->
+        val oracle = id == "agent_oracle"
+        val symbol = market?.instrumentSymbol.orEmpty()
+        val lean = when {
+            market == null || symbol.isBlank() || market.economicEventBlocked -> 0
+            oracle -> OracleAnalyst.lean(market, symbol)
+            else -> MeridianAnalyst.lean(market, symbol)
+        }
+        val why = when {
+            market == null || symbol.isBlank() -> "Abstains: no live market data supplied (backtests never use today's data)"
+            market.economicEventBlocked -> "Abstains: a high-impact USD release is inside the block window"
+            lean == 0 -> "Abstains: the live data does not lean either way"
+            oracle -> "Macro proxies from Twelve Data favour this side"
+            else -> "The traded asset's daily move from Twelve Data supports this side"
+        }
+        val direction = when { lean > 0 -> SetupDirection.LONG; lean < 0 -> SetupDirection.SHORT; else -> SetupDirection.NEUTRAL }
+        StrategySignal(id, if (lean == 0) StrategyFamily.VOLATILITY_FILTER else StrategyFamily.TREND_FOLLOWING, direction, if (lean == 0) 0 else CONTEXT_SCORE, why)
+    }
+
     private fun direction(s: TradeSignalType) = when (s) {
         TradeSignalType.BUY, TradeSignalType.ALPHA_BUY, TradeSignalType.LIQ_SWEEP_LONG -> SetupDirection.LONG
         TradeSignalType.SELL, TradeSignalType.ALPHA_SELL, TradeSignalType.LIQ_SWEEP_SHORT -> SetupDirection.SHORT
@@ -65,7 +92,7 @@ object PersonaStrategies {
         return SessionOpeningRange("UTC day open", high, low, last > high || last < low)
     }
 
-    fun evaluate(candles: List<MarketCandle>, orderFlow: OrderBookStrategyAssessment? = null): List<StrategySignal> {
+    fun evaluate(candles: List<MarketCandle>, orderFlow: OrderBookStrategyAssessment? = null, market: MarketContext? = null): List<StrategySignal> {
         val rows = LiveCandleAnalyzer.analyze(candles.map { Kline(it.openTime, it.open, it.high, it.low, it.close, it.volume) })
         if (rows.size < 4) return emptyList()
         val imbalance = orderFlow?.takeIf { it.executable }?.imbalancePct?.toFloat() ?: 0f
@@ -88,20 +115,17 @@ object PersonaStrategies {
             if (family == null) neutral(id, "Execution-cost filter, not a directional strategy; enforced by spread and risk checks")
             else SpecializedBotEngine.evaluate(bot, rows, intel, costs).let { vote(id, family, it.signal, it.confidence, it.reason) }
         }
-        AlphaAgentPersona.values().forEach { agent ->
+        AlphaAgentPersona.values().filter { it != AlphaAgentPersona.ORACLE && it != AlphaAgentPersona.MERIDIAN }.forEach { agent ->
             val id = "agent_" + agent.name.lowercase(java.util.Locale.US)
             val family = agentFamily[agent]
             when {
-                family == null -> neutral(id, when (agent) {
-                    AlphaAgentPersona.ORACLE -> "Abstains: no economic calendar feed is configured"
-                    AlphaAgentPersona.MERIDIAN -> "Abstains: no correlated-market feed for this pair"
-                    else -> "Risk, regime and emergency-veto filter, not a directional strategy"
-                })
+                family == null -> neutral(id, "Risk, regime and emergency-veto filter, not a directional strategy")
                 agent == AlphaAgentPersona.LYRA && range == null -> neutral(id, "Abstains: the opening range is not complete")
                 else -> AlphaAgentEngine.evaluate(agent, rows, intel, range ?: SessionOpeningRange("none", 0f, 0f, false), calendar, risk)
                     .let { vote(id, family, it.signal, it.confidence, it.reason) }
             }
         }
+        out += contextVotes(market)
         return out
     }
 }
