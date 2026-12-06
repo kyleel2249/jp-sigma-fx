@@ -31,7 +31,8 @@ object PositionRules {
     /** Null when the position may be opened, otherwise why not. One position per symbol per department. */
     fun refusal(open: List<ManagedPosition>, symbol: String, dept: TradingDept?, cfg: DepartmentConfig): String? {
         if (open.any { it.dept == dept && it.position.symbol == symbol }) return "$symbol already has an open ${dept?.label ?: "scanner"} position"
-        val count = open.count { it.dept == dept }
+        // Day-style tests have their own limit and must not use up the scanner slots.
+        val count = open.count { it.dept == dept && !DayStyle.owns(it.strategyId) }
         val max = if (dept == null) cfg.maxScanner else cfg.maxFor(dept)
         if (count >= max) return "${dept?.label ?: "Scanner"} position limit reached ($count/$max)"
         return null

@@ -338,6 +338,7 @@ fun TradeScreen(
         item { SessionCard() }
 
         item { DepartmentCard() }
+        item { DayStyleCard() }
         item { PairPickerCard() }
 
         item { GoldCard() }

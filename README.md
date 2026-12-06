@@ -150,3 +150,7 @@ A rule-based council reviews every trading session and can halve or refuse autom
 
 * Only the Demo/Live buttons on the Trade screen change the account, after a confirmation. Nothing switches it automatically.
 * Every session package has part 10, **Decision audit**: each evaluation (repeats counted), the agent or rule that refused it, failed conditions, no-opportunity versus technical failure, and each order's lifecycle to exchange confirmation. It is also exportable on its own. Records are kept on the phone for 30 days. The server scheduler's decisions are not part of it.
+
+## Bot style (Demo only)
+
+Each scalping bot or agent can also run a 15m day version in Demo ("Bot style" card on the Trade screen). It is off by default, never trades Live and keeps its own results.

@@ -173,6 +173,7 @@ object AutoTradeController {
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
+        DayStyleStore.init(app)
         GoldStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
@@ -459,6 +460,7 @@ object AutoTradeController {
             val wanted = OrderFlowHub.tracked()
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
+        if (mode == TradingModeStore.DEMO) scanDayStyle(cfg)
         // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
         // so every agent and bot trades whichever account is selected (Live never waits on promotion).
         if (mode == TradingModeStore.LIVE || PositionRules.refusal(openPositions, "", null, departments) == null) {
@@ -1090,6 +1092,90 @@ object AutoTradeController {
         return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
     }
 
+    // ---- Day versions of the scalping bots (Demo only) --------------------------------------------------------------
+
+    private var dayStyleScanAt = 0L
+
+    /** Every order here is a paper order: the mode is fixed to Demo and the pass ends if another account is selected. */
+    private suspend fun scanDayStyle(cfg: AutoConfig) {
+        val enabled = DayStyleStore.enabled
+        val now = System.currentTimeMillis()
+        if (enabled.isEmpty() || now - dayStyleScanAt < TradingDept.DAY.scanEveryMs) return
+        dayStyleScanAt = now
+        val mode = TradingModeStore.DEMO
+        for (symbol in TradingDept.DAY.pairs) {
+            val checks = try {
+                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, TradingDept.DAY.interval, TradingDept.DAY.candles)
+                if (klines.size < 3 || System.currentTimeMillis() - klines.last().t > 30 * 60_000L) {
+                    Audit.broken(symbol, "Day-style market data", "No fresh 15m candles", mode, stage = AuditStage.EVALUATION)
+                    continue
+                }
+                val closed = Series.from(klines).let { it.slice(0, it.size - 1) }
+                withContext(Dispatchers.Default) { DayStyle.evaluate(closed, enabled) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Audit.broken(symbol, "Day-style market data", e.message ?: e.javaClass.simpleName, mode, stage = AuditStage.EVALUATION)
+                continue
+            }
+            for (check in checks) {
+                val outcome = when {
+                    check.signal != null -> AuditOutcome.PASSED
+                    check.refused -> AuditOutcome.REJECTED
+                    else -> AuditOutcome.NO_OPPORTUNITY
+                }
+                Audit.note(symbol, "Day style [${check.botId}]", outcome, check.reason, AuditStage.EVALUATION, mode,
+                    check.conditions.map { AuditCondition(it.first, it.second) })
+                enterDayStyle(cfg, symbol, check.botId, check.signal ?: continue)
+            }
+        }
+    }
+
+    private suspend fun enterDayStyle(cfg: AutoConfig, symbol: String, botId: String, signal: DayStyleSignal) {
+        val mode = TradingModeStore.DEMO
+        val agent = "Day style [$botId]"
+        val key = "$botId:$symbol"
+        if (DayStyleStore.usedBar(key) == signal.barT) return
+        val strategyId = DayStyle.PREFIX + botId
+        val side = if (signal.direction > 0) "LONG" else "SHORT"
+        val price = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)?.last
+        if (price == null || !price.isFinite() || price <= 0.0) {
+            Audit.broken(symbol, agent, "No fresh executable price", mode)
+            return
+        }
+        val open = openPositions.filter { DayStyle.owns(it.strategyId) }
+        val capital = cfg.capitalUsd
+        fundDemoEntry(capital)
+        val refusal = when {
+            open.any { it.strategyId == strategyId && it.position.symbol == symbol } -> "This bot already holds a day test on $symbol"
+            open.size >= DayStyle.MAX_OPEN -> "Day-test position limit reached (${open.size}/${DayStyle.MAX_OPEN})"
+            else -> PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
+        }
+        if (refusal != null) {
+            Audit.refused(symbol, "$agent position limits", refusal, mode, null)
+            return
+        }
+        if (!isRunning || TradingModeStore.current() != mode) return
+        Audit.signal(symbol, agent, "$side on closed 15m bars, score ${signal.score}", mode)
+        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
+        withContext(NonCancellable) {
+            DayStyleStore.markBar(key, signal.barT)
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId)
+            if (!exec.accepted) {
+                log("[ORDER REJECTED] $symbol $agent: ${exec.message}")
+                return@withContext
+            }
+            val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", exec.entryPrice ?: price, true, true,
+                if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, "Day style")
+            val name = DayStyle.bots.firstOrNull { it.first == botId }?.second ?: botId
+            val opened = openDemo(cfg, candidate, side, capital, signal.tpPercent, signal.slPercent).copy(botName = "$name (Day test)")
+            add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis()), null)
+            journalEntry(symbol, side, price, "$name day test, Demo", null,
+                listOf("15m day version", "score ${signal.score}", String.format(Locale.US, "TP %.3f%% SL %.3f%%", signal.tpPercent, signal.slPercent)), opened.id)
+            log("[DEMO OPEN] $name day test: $symbol $side @ $price")
+        }
+    }
+
     // ---- Gold break-and-retest agents ---------------------------------------------------------------------------------
 
     private var goldScanAt = 0L
@@ -1685,6 +1771,7 @@ object AutoTradeController {
         val realized = bookRealized(m, grossUsd, mode, liquidated)
         val total = realized + m.bankedUsd
         recordDepartment(m, total, mode)
+        recordDayStyle(m, total, mode)
         val closedCycle = cycles.remove(p.id)
         val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, exitPrice, movePct, total, reason,
             closedCycle, bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id)
@@ -1692,6 +1779,13 @@ object AutoTradeController {
         queueIfLost(p, total, m.strategyId, closedCycle?.session?.name ?: rep.entrySession)
         if (openPositions.isEmpty()) pickedPair = null
         persist()
+    }
+
+    private fun recordDayStyle(m: ManagedPosition, totalUsd: Double, mode: String) {
+        val id = m.strategyId?.takeIf { DayStyle.owns(it) } ?: return
+        val notional = m.initialCapitalUsd * m.leverage
+        if (mode != TradingModeStore.DEMO || notional <= 0.0) return
+        DayStyleStore.record(id.removePrefix(DayStyle.PREFIX), totalUsd / notional * 100.0 - 2 * DeptBacktester.FEE_PCT_PER_SIDE)
     }
 
     /** Net result as a percentage of the opening notional, after estimated fees on both sides. */
@@ -1735,7 +1829,7 @@ object AutoTradeController {
                     val p = m.position
                     val price = MarketRepository.lastPrice(p.symbol, p.broker)
                     // Refresh ATR/structure on the timeframe the position was opened from.
-                    val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("GOLD:") == true) "15m" else "5m"
+                    val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("GOLD:") == true || DayStyle.owns(m.strategyId)) "15m" else "5m"
                     val bars = if (price == null) emptyList() else MarketRepository.klines(p.symbol, p.broker, interval, 32)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                     Quote(p.id, price, bars)
