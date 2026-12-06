@@ -17,7 +17,11 @@ class StrategyGovernanceTest {
 
     @Test fun dayStructureLiquidityAndFvgWinTheVote() {
         val b = EvidenceFamilies.fromTags("Atlas", listOf("htf_bias", "bos", "session_sweep", "fvg_retest"), true, true)
-        assertTrue(b.check().all { it.passed })
+        val checks = b.check()
+        assertTrue(checks.first { it.name == "Directional family quorum" }.passed)
+        assertTrue(checks.filter { it.name.startsWith("Mandatory gate") }.all { it.passed })
+        // Order flow is not evidence here, and the ballot says so rather than hiding it.
+        assertFalse(checks.first { it.name == "Evidence family order_flow" }.passed)
     }
 
     @Test fun candleProxiesNeverCountAsEvidence() {
