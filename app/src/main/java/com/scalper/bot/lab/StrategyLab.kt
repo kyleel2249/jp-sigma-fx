@@ -267,6 +267,7 @@ object StrategyLab {
     }
 
     /** While on, forward tests refresh every ten minutes for as long as the app process is alive. */
+    @JvmName("applyForwardAuto")
     fun setForwardAuto(on: Boolean) {
         forwardAuto = on
         prefs?.edit()?.putBoolean(KEY_AUTO, on)?.apply()
