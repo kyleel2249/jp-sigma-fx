@@ -34,17 +34,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
- * Backtesting and forward testing, run at will.
+ * Backtesting and forward testing, run at will (or on a schedule).
  *
  * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
  * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
- * resampling, cost stress and market-regime / session breakdowns ([LabJudge]).
+ * resampling, cost stress, a parameter-robustness sweep, a buy-and-hold benchmark and market-regime / session breakdowns
+ * ([LabJudge], [LabOptimizer]). The last backtest is kept on the phone ([LabStore]).
  *
  * FORWARD TESTING watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
  * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
- * ([ForwardCheck]): on track, still pending, or diverging.
+ * ([ForwardCheck]): on track, still pending, or diverging. A strategy whose forward results keep up with its backtest is ESTABLISHED.
  *
  * Department pairs also feed the existing validation gate ([ValidationRegistry]) exactly as the Department backtest does.
  * Nothing here places an order.
@@ -52,15 +54,21 @@ import org.json.JSONObject
 object StrategyLab {
     private const val FORWARD_CAP = 500
     private const val AUTO_MS = 10L * 60_000L
+    private const val BACKTEST_EVERY_MS = 6L * 3_600_000L
+    private const val SCHEDULER_TICK_MS = 60_000L
     private const val PREFS = "jp_sigma_lab"
     private const val KEY_FORWARD = "forward_v1"
     private const val KEY_AUTO = "auto"
+    private const val KEY_AUTO_BACKTEST = "auto_backtest"
+    private const val KEY_AUTO_WINNERS = "auto_forward_winners"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val forwardMutex = Mutex()
     private var prefs: SharedPreferences? = null
+    private var resultsFile: File? = null
     private var runJob: Job? = null
     private var autoJob: Job? = null
+    private var schedulerJob: Job? = null
     private val forwardEntries = LinkedHashMap<String, ForwardEntry>()
 
     var status by mutableStateOf("Ready. Run a backtest to test every strategy on the latest market data.")
@@ -81,17 +89,41 @@ object StrategyLab {
         private set
     var forwardAuto by mutableStateOf(false)
         private set
+    /** Backtest again every six hours while the app is running. */
+    var autoBacktest by mutableStateOf(false)
+        private set
+    /** Start forward tests for every PROFITABLE strategy right after each backtest. */
+    var autoForwardWinners by mutableStateOf(false)
+        private set
     var depth by mutableStateOf(LabDepth.QUICK)
 
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
-        val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val app = context.applicationContext
+        val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
+        val file = File(app.filesDir, "lab/results_v1.json")
+        resultsFile = file
         p.getString(KEY_FORWARD, null)?.let { decode(it) }?.forEach { forwardEntries[it.target.key] = it }
         publishForward()
         forwardAuto = p.getBoolean(KEY_AUTO, false)
+        autoBacktest = p.getBoolean(KEY_AUTO_BACKTEST, false)
+        autoForwardWinners = p.getBoolean(KEY_AUTO_WINNERS, false)
         if (forwardAuto) startAutoLoop()
+        startScheduler()
+        // Bring back the last backtest without blocking start-up.
+        scope.launch {
+            val saved = withContext(Dispatchers.Default) {
+                try { if (file.isFile) LabStore.decode(file.readText()) else null } catch (_: Exception) { null }
+            }
+            if (saved != null && results.isEmpty() && !running) {
+                results = saved.results
+                markets = saved.markets
+                lastRunMs = saved.atMs
+                status = "Showing the saved backtest from ${LabReport.time(saved.atMs)}. Run a new one to refresh it."
+            }
+        }
     }
 
     // ---- Backtesting -------------------------------------------------------------------------------------------------
@@ -116,6 +148,28 @@ object StrategyLab {
     }
 
     fun cancel() { runJob?.cancel() }
+
+    /** Backtest automatically every six hours (when the app is running and no backtest is already going). */
+    fun enableAutoBacktest(on: Boolean) {
+        autoBacktest = on
+        prefs?.edit()?.putBoolean(KEY_AUTO_BACKTEST, on)?.apply()
+    }
+
+    /** After each backtest, forward-test every PROFITABLE strategy that is not already being forward-tested. */
+    fun enableAutoForwardWinners(on: Boolean) {
+        autoForwardWinners = on
+        prefs?.edit()?.putBoolean(KEY_AUTO_WINNERS, on)?.apply()
+    }
+
+    private fun startScheduler() {
+        schedulerJob?.cancel()
+        schedulerJob = scope.launch {
+            while (isActive) {
+                if (autoBacktest && !running && System.currentTimeMillis() - lastRunMs >= BACKTEST_EVERY_MS) runBacktest()
+                delay(SCHEDULER_TICK_MS)
+            }
+        }
+    }
 
     private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: Int)
 
@@ -144,6 +198,7 @@ object StrategyLab {
                     val whole = Series.from(klines)
                     val s = whole.slice(0, whole.size - 1)
                     val atr = Indicators.atr(s.h, s.l, s.c, 14)
+                    val hold = LabBenchmark.holdPct(s)
                     val found = ArrayList<LabResult>()
                     var quiet = 0
                     val votes = LabRunner.librarySignals(s, 0) { ensureActive() }
@@ -151,15 +206,22 @@ object StrategyLab {
                         ensureActive()
                         val trades = LabRunner.libraryTrades(s, arr, atr, 0) { ensureActive() }
                         if (trades.isEmpty()) { quiet++; continue }
-                        found += LabAnalyzer.analyze(LabTarget(LabKind.LIBRARY, id, LabRunner.libraryName(id), symbol, interval), trades, s.size, s.t.first(), s.t.last())
+                        var r = LabAnalyzer.analyze(LabTarget(LabKind.LIBRARY, id, LabRunner.libraryName(id), symbol, interval), trades, s.size, s.t.first(), s.t.last())
+                            .copy(benchmarkPct = hold)
+                        // A strategy with enough trades also has to earn across nearby stop and target settings, not only at one.
+                        if (r.assessment.verdict != LabVerdict.INSUFFICIENT) {
+                            r = LabOptimizer.withOptimization(r, LabOptimizer.optimize(s, arr, atr) { ensureActive() })
+                        }
+                        found += r
                     }
                     for (spec in specs) {
                         ensureActive()
                         val trades = LabRunner.bookTrades(s, spec)
                         if (trades.isEmpty()) { quiet++; continue }
                         found += LabAnalyzer.analyze(LabTarget(LabKind.BOOK, spec.id, "Learned ${spec.id}", symbol, interval), trades, s.size, s.t.first(), s.t.last())
+                            .copy(benchmarkPct = hold)
                     }
-                    Batch(found, if (interval == "15m") LabRunner.marketView(symbol, s) else null, quiet)
+                    Batch(found, if (interval == "15m") LabRunner.marketView(symbol, s).copy(holdPct = hold) else null, quiet)
                 }
                 out += batch.results
                 silent += batch.silent
@@ -173,15 +235,17 @@ object StrategyLab {
                 status = "Testing ${dept.label} on $symbol..."
                 val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, 1000)
                 if (klines.size < 500) { step("${dept.label} $symbol: only ${klines.size} candles, skipped"); continue }
-                val report = withContext(Dispatchers.Default) {
+                val (report, hold) = withContext(Dispatchers.Default) {
                     val whole = Series.from(klines)
-                    DeptBacktester.run(dept, symbol, whole.slice(0, whole.size - 1), sessionsOnly)
+                    val s = whole.slice(0, whole.size - 1)
+                    DeptBacktester.run(dept, symbol, s, sessionsOnly) to LabBenchmark.holdPct(s)
                 }
                 // The same record the Department backtest keeps: it feeds the Live gate with unseen-data and regime validation.
                 ValidationRegistry.record(StrategyValidation.assess(report, System.currentTimeMillis()))
                 val trades = LabRunner.deptTrades(report, dept)
                 if (trades.isNotEmpty()) {
                     out += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, dept.name, "${dept.label} department", symbol, dept.interval), trades, report.bars, report.firstMs, report.lastMs)
+                        .copy(benchmarkPct = hold)
                 } else silent++
                 step("${dept.label} $symbol: ${trades.size} trades")
             }
@@ -198,6 +262,7 @@ object StrategyLab {
                 val trades = LabRunner.goldTrades(s, Series.from(h1)) { ensureActive() }
                 if (trades.isEmpty()) null
                 else LabAnalyzer.analyze(LabTarget(LabKind.GOLD, agent.id, "Gold ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())
+                    .copy(benchmarkPct = LabBenchmark.holdPct(s))
             }
             if (result != null) out += result else silent++
             step("Gold ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
@@ -217,6 +282,24 @@ object StrategyLab {
         progress = 1f
         val counts = LabVerdict.values().joinToString(", ") { v -> "${sorted.count { it.assessment.verdict == v }} ${v.label.lowercase(java.util.Locale.US)}" }
         status = "Done: ${sorted.size} strategy tests ($counts). $silent produced no trades on this data. Costs, slippage and spread included."
+        saveResults(sorted, withBest, lastRunMs)
+        if (autoForwardWinners) startForward(false)
+    }
+
+    private suspend fun saveResults(list: List<LabResult>, views: List<MarketView>, atMs: Long) {
+        val file = resultsFile ?: return
+        try {
+            withContext(Dispatchers.IO) {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, file.name + ".tmp")
+                tmp.writeText(LabStore.encode(list, views, atMs))
+                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            // The results stay on screen for this run even if they cannot be saved.
+        }
     }
 
     // ---- Forward testing ---------------------------------------------------------------------------------------------
@@ -369,7 +452,7 @@ object StrategyLab {
     /** The lab as text lines for the end-of-session PDF. */
     fun reportLines(): List<String> = LabReport.full(results, markets, forward)
 
-    // ---- Persistence -------------------------------------------------------------------------------------------------
+    // ---- Persistence of forward tests --------------------------------------------------------------------------------
 
     private fun save() {
         prefs?.edit()?.putString(KEY_FORWARD, encode(forwardEntries.values))?.apply()

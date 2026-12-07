@@ -1,10 +1,12 @@
 package com.scalper.bot.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -21,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -35,10 +38,30 @@ import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 
+/** Cumulative net result of one backtest, trade by trade. The number under it carries the meaning; colour only reinforces it. */
+@Composable
+private fun LabEquityCurve(pcts: List<Double>) {
+    if (pcts.size < 2) return
+    val points = pcts.runningFold(0.0) { a, b -> a + b }
+    val low = points.minOrNull() ?: 0.0
+    val span = ((points.maxOrNull() ?: 0.0) - low).takeIf { it > 0.0 } ?: 1.0
+    val color = if (points.last() >= 0.0) BullCyan else BearRed
+    Canvas(Modifier.fillMaxWidth().height(56.dp)) {
+        val step = size.width / (points.size - 1)
+        for (i in 1 until points.size) {
+            drawLine(
+                color,
+                Offset((i - 1) * step, size.height - ((points[i - 1] - low) / span).toFloat() * size.height),
+                Offset(i * step, size.height - ((points[i] - low) / span).toFloat() * size.height), strokeWidth = 3f
+            )
+        }
+    }
+}
+
 /**
- * Backtesting and forward testing, run at will. Backtest replays every strategy on past candles with costs and judges it on
- * out-of-sample, walk-forward, Monte Carlo and cost-stress evidence; forward testing then follows the winners on new candles only.
- * Nothing here places an order.
+ * Backtesting and forward testing, run at will. Backtest replays every strategy on past candles with real costs and judges it on
+ * out-of-sample, walk-forward, Monte Carlo, cost-stress and parameter-robustness evidence; forward testing then follows the winners
+ * on new candles only, and a strategy whose forward results keep up with its backtest is ESTABLISHED. Nothing here places an order.
  */
 @Composable
 fun StrategyLabCard() {
@@ -52,7 +75,8 @@ fun StrategyLabCard() {
             Text("Backtesting and forward testing", color = TextPrimary, fontSize = 14.sp)
             Text(
                 "Backtest replays every strategy on past candles with real costs and judges it on unseen data, walk-forward stretches, " +
-                    "Monte Carlo and 1.5x/2x cost stress. Forward testing then follows the winners on new candles only. No orders are placed.",
+                    "Monte Carlo, 1.5x/2x cost stress and sensitivity to its own stop and target settings. Forward testing then follows the winners " +
+                    "on new candles only. No orders are placed.",
                 color = TextSecondary, fontSize = 10.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -68,6 +92,14 @@ fun StrategyLabCard() {
                 else Button(onClick = { StrategyLab.runBacktest() }) { Text("Run backtest") }
                 OutlinedButton(onClick = { StrategyLab.startForward(false) }, enabled = results.isNotEmpty()) { Text("Forward-test winners", fontSize = 11.sp) }
                 OutlinedButton(onClick = { StrategyLab.startForward(true) }, enabled = results.isNotEmpty()) { Text("+ promising", fontSize = 11.sp) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = StrategyLab.autoBacktest, onCheckedChange = { StrategyLab.enableAutoBacktest(it) })
+                Text("Backtest again every 6 hours", color = TextSecondary, fontSize = 10.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Switch(checked = StrategyLab.autoForwardWinners, onCheckedChange = { StrategyLab.enableAutoForwardWinners(it) })
+                Text("Forward-test every new winner automatically", color = TextSecondary, fontSize = 10.sp)
             }
             if (StrategyLab.running) LinearProgressIndicator(progress = { StrategyLab.progress }, modifier = Modifier.fillMaxWidth())
             Text(StrategyLab.status, color = TextSecondary, fontSize = 10.sp)
@@ -95,14 +127,18 @@ fun StrategyLabCard() {
                     Column(Modifier.fillMaxWidth().clickable { openKey = if (openKey == r.target.key) null else r.target.key }) {
                         Text("${r.assessment.verdict.label}  ${r.target.label} ${r.target.symbol} ${r.target.interval}", color = color, fontSize = 11.sp)
                         Text(LabReport.headline(r), color = TextSecondary, fontSize = 9.sp)
-                        if (openKey == r.target.key) LabReport.detail(r).forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
+                        if (openKey == r.target.key) {
+                            LabEquityCurve(r.trades.map { it.netPct })
+                            LabReport.detail(r).forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
+                            TextButton(onClick = { clipboard.setText(AnnotatedString(LabReport.tradesCsv(r))) }) { Text("Copy this strategy's trades (CSV)", fontSize = 10.sp) }
+                        }
                     }
                 }
                 if (results.count { filter == null || it.assessment.verdict == filter } > shown.size)
                     Text("Showing the first ${shown.size}. Copy the report for every result.", color = TextSecondary, fontSize = 9.sp)
             }
 
-            Text("Forward tests (${StrategyLab.forward.size})", color = TextPrimary, fontSize = 12.sp)
+            Text("Forward tests (${StrategyLab.forward.size}, ${StrategyLab.forward.count { it.established }} established)", color = TextPrimary, fontSize = 12.sp)
             if (StrategyLab.forwardStatus.isNotEmpty()) Text(StrategyLab.forwardStatus, color = TextSecondary, fontSize = 10.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = StrategyLab.forwardAuto, onCheckedChange = { StrategyLab.setForwardAuto(it) })
@@ -111,7 +147,7 @@ fun StrategyLabCard() {
             }
             StrategyLab.forward.forEach { v ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(LabReport.forwardLine(v), color = TextSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                    Text(LabReport.forwardLine(v), color = if (v.established) BullCyan else TextSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { StrategyLab.stopForward(v.entry.target.key) }) { Text("Stop", fontSize = 10.sp) }
                 }
             }
