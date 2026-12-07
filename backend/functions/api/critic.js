@@ -1,6 +1,7 @@
 import { corsHeaders, error, json, rateLimit, clientKey } from "../_lib/http.js";
 import { requireUser } from "../_lib/auth.js";
-import { scoreValidation, diagnoseTrade, makeTradeLifecycle } from "../_lib/critic-auditor.js";
+import { auditValidation, diagnoseTrade, makeTradeLifecycle } from "../_lib/critic-auditor.js";
+import { activeRejection, isOwner } from "../_lib/order-critic.js";
 const bodyOf=async r=>{try{return await r.json()}catch{return null}};
 export async function onRequestPost({request,env}) {
   const cors=corsHeaders(request,env);
@@ -32,8 +33,16 @@ export async function onRequestPost({request,env}) {
     try {
       const existing=await env.LEDGER_DB.prepare("SELECT stage FROM strategy_experiment_versions WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 LIMIT 1")
         .bind(auth.uid,session,strategyId,version,fingerprint).first();
-      if(existing && ["reject","quarantine"].includes(existing.stage) && !["reject","quarantine"].includes(stage))
-        return error(409,"strategy_permanently_rejected");
+      const rejected=await activeRejection(env.LEDGER_DB,{uid:auth.uid,session,strategyId,version});
+      if(rejected && !["reject","quarantine"].includes(stage)) return error(409,"strategy_permanently_rejected");
+      if(!existing && ["proposed","training","validation"].includes(stage)) {
+        // A rejected idea may not be recycled as a child version, nor retested on the holdout that already judged it.
+        const lineage=await env.LEDGER_DB.prepare("SELECT r.strategy_version AS v, r.holdout_fingerprint AS f FROM strategy_rejections r WHERE r.uid=?1 AND r.session=?2 AND r.strategy_id=?3 AND NOT EXISTS (SELECT 1 FROM strategy_reinstatements s WHERE s.uid=r.uid AND s.session=r.session AND s.strategy_id=r.strategy_id AND s.strategy_version=r.strategy_version AND s.created_at>=r.created_at)")
+          .bind(auth.uid,session,strategyId).all();
+        const rows=lineage?.results||[];
+        if(rows.some(r=>r.v===parentVersion)) return error(409,"rejected_lineage_requires_manual_reinstatement");
+        if(rows.some(r=>String(r.f).toLowerCase()===fingerprint.toLowerCase())) return error(409,"holdout_reuse_after_rejection");
+      }
       const active=await env.LEDGER_DB.prepare("SELECT COUNT(*) AS count FROM strategy_experiment_versions v WHERE v.uid=?1 AND v.session=?2 AND v.stage IN ('proposed','training','validation') AND v.created_at>?3 AND NOT EXISTS (SELECT 1 FROM strategy_experiments e WHERE e.uid=v.uid AND e.session=v.session AND e.strategy_id=v.strategy_id AND e.strategy_version=v.strategy_version AND e.holdout_fingerprint=v.holdout_fingerprint AND e.status='approve_paper') AND NOT EXISTS (SELECT 1 FROM strategy_rejections r WHERE r.uid=v.uid AND r.session=v.session AND r.strategy_id=v.strategy_id AND r.strategy_version=v.strategy_version AND r.holdout_fingerprint=v.holdout_fingerprint)")
         .bind(auth.uid,session,Date.now()-7*86400000).first();
       if(!existing && ["proposed","training","validation"].includes(stage) && Number(active?.count||0)>=3)
@@ -48,7 +57,7 @@ export async function onRequestPost({request,env}) {
     } catch(e) { return error(503,"experiment_persistence_unavailable"); }
   }
   if(body.action==="score") {
-    const result=scoreValidation(body.metrics||{});
+    const result=auditValidation({metrics:body.metrics||{},trades:Array.isArray(body.trades)?body.trades.slice(0,5000):[]});
     if(!env.LEDGER_DB?.prepare) return error(503,"critic_persistence_unavailable");
     {
       const strategyId=String(body.strategyId||"unassigned"), version=String(body.strategyVersion||strategyId);
@@ -64,6 +73,18 @@ export async function onRequestPost({request,env}) {
       } catch(e) { return error(503,"critic_persistence_unavailable"); }
     }
     return json({ok:true,session,strategyId:body.strategyId||"unassigned",...result},200,cors);
+  }
+  if(body.action==="reinstate") {
+    const strategyId=String(body.strategyId||""), version=String(body.strategyVersion||""), reason=String(body.reason||"").trim();
+    if(!isOwner(env,auth.uid)) return error(403,"reinstatement_requires_owner");
+    if(!strategyId||!version||reason.length<20) return error(400,"reinstatement_requires_version_and_reason_of_20_characters");
+    if(!env.LEDGER_DB?.prepare) return error(503,"critic_persistence_unavailable");
+    try {
+      const rejected=await activeRejection(env.LEDGER_DB,{uid:auth.uid,session,strategyId,version});
+      if(!rejected) return error(404,"no_active_rejection_for_version");
+      await env.LEDGER_DB.prepare("INSERT INTO strategy_reinstatements (uid,session,strategy_id,strategy_version,reason,reinstated_by,created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)").bind(auth.uid,session,strategyId,version,reason,auth.uid,Date.now()).run();
+      return json({ok:true,reinstated:true,session,strategyId,strategyVersion:version,note:"The version may be evolved or traded again, but it needs a fresh approval."},200,cors);
+    } catch(e) { return error(503,"critic_persistence_unavailable"); }
   }
   if(body.action==="lifecycle") {
     let lifecycle;
@@ -86,4 +107,24 @@ export async function onRequestPost({request,env}) {
   }
   return error(400,"unsupported_critic_action");
 }
+/** Audit trail: stored evidence-family ballots, active rejections and reinstatements for the signed-in user. */
+export async function onRequestGet({request,env}) {
+  const cors=corsHeaders(request,env);
+  if(!rateLimit("critic-audit:"+clientKey(request),30,60000)) return error(429,"rate_limited");
+  const auth=await requireUser(request,env); if(auth.error) return error(401,auth.error);
+  if(!env.LEDGER_DB?.prepare) return error(503,"critic_persistence_unavailable");
+  const url=new URL(request.url), strategyId=url.searchParams.get("strategyId");
+  const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||50));
+  try {
+    const q=strategyId?" AND strategy_id=?2":"";
+    const bind=(st)=>strategyId?st.bind(auth.uid,strategyId,limit):st.bind(auth.uid,limit);
+    const lim=strategyId?"?3":"?2";
+    const reviews=await bind(env.LEDGER_DB.prepare("SELECT client_order_id,mode,session,strategy_id,strategy_version,symbol,direction,decision,enforced,ballot_hash,ballot,checks,created_at FROM critic_order_reviews WHERE uid=?1"+q+" ORDER BY created_at DESC LIMIT "+lim)).all();
+    const rejections=await bind(env.LEDGER_DB.prepare("SELECT session,strategy_id,strategy_version,reason,created_at FROM strategy_rejections WHERE uid=?1"+q+" ORDER BY created_at DESC LIMIT "+lim)).all();
+    const reinstatements=await bind(env.LEDGER_DB.prepare("SELECT session,strategy_id,strategy_version,reason,created_at FROM strategy_reinstatements WHERE uid=?1"+q+" ORDER BY created_at DESC LIMIT "+lim)).all();
+    const parse=(r)=>({...r,ballot:safe(r.ballot),checks:safe(r.checks)});
+    return json({ok:true,reviews:(reviews.results||[]).map(parse),rejections:rejections.results||[],reinstatements:reinstatements.results||[]},200,cors);
+  } catch(e) { return error(503,"critic_persistence_unavailable"); }
+}
+const safe=(t)=>{try{return JSON.parse(t)}catch{return null}};
 export function onRequestOptions({request,env}) { return new Response(null,{status:204,headers:corsHeaders(request,env)}); }

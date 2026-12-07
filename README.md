@@ -170,3 +170,6 @@ One gate (`Governance`) sits in front of every strategy order from every bot and
 * **Critic check:** demoted strategies, and strategies on a losing streak the Critic has not yet diagnosed, are held.
 * **Evidence-family vote:** at least two independent directional families (structure, liquidity, momentum/volume, order flow) plus the execution and risk gates. Candle-only proxies do not count. Each vote is written to the decision audit.
 * **Live only:** promotion for every department and pair, out-of-sample profit that survives 2x costs, a passing forward test; agent strategies need a passing Breaker on a sealed holdout.
+
+
+Server-side Critic governance (order review, independent OOS and cost-stress audit, sticky rejections, stored evidence ballots): see [docs/CRITIC_GOVERNANCE.md](docs/CRITIC_GOVERNANCE.md).

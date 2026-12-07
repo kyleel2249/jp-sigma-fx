@@ -6,6 +6,7 @@ import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
+import { reviewOrderIntent, activeRejection } from '../_lib/order-critic.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
@@ -277,6 +278,15 @@ export async function onRequestPost({ request, env }) {
   }
 
   const automated = body.agentExecution === true || Boolean(body.strategyId);
+  if (automated) {
+    // The Critic reviews every strategy order from every bot, in Demo and Live; the evidence ballot is stored for audit.
+    const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
+    if (!review.allowed) {
+      log('order_rejected_critic', { uid: auth.uid, strategyId: body.strategyId, reasons: review.reasons });
+      return json({ ok: false, mode, error: review.error, reasons: review.reasons, ballotHash: review.ballotHash,
+        message: 'Critic review refused the order: ' + review.reasons.join(' | ') }, review.status, cors);
+    }
+  }
   if (automated && mode !== 'demo') {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
@@ -308,7 +318,7 @@ export async function onRequestPost({ request, env }) {
       if (!env.LEDGER_DB?.prepare) return json({ ok: false, mode, error: 'strategy_approval_store_unavailable' }, 503, cors);
       const validation = await env.LEDGER_DB.prepare("SELECT score FROM strategy_experiments WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND status='approve_paper' AND score>=80 ORDER BY created_at DESC LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();
       if (!validation) return json({ ok: false, mode, error: 'session_strategy_not_validated' }, 403, cors);
-      const rejected = await env.LEDGER_DB.prepare("SELECT 1 AS blocked FROM strategy_rejections WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();
+      const rejected = await activeRejection(env.LEDGER_DB, { uid: auth.uid, session, strategyId: body.strategyId, version: body.strategyVersion });
       if (rejected) return json({ ok:false, mode, error:'strategy_permanently_rejected' }, 403, cors);
       const approval = await env.LEDGER_DB.prepare("SELECT approved FROM live_strategy_approvals WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND approved=1 AND (expires_at IS NULL OR expires_at>?6) LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint,Date.now()).first();
       if (!approval) return json({ ok: false, mode, error: 'live_strategy_governance_approval_missing' }, 403, cors);
