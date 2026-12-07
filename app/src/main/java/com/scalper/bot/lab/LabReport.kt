@@ -1,6 +1,8 @@
 package com.scalper.bot.lab
 
+import com.scalper.bot.trading.ForwardCheck
 import com.scalper.bot.trading.ForwardComparison
+import com.scalper.bot.trading.ForwardState
 import java.time.Instant
 import java.util.Locale
 
@@ -12,7 +14,10 @@ data class ForwardEntry(
     val trades: List<LabTrade>
 )
 
-data class ForwardView(val entry: ForwardEntry, val comparison: ForwardComparison)
+data class ForwardView(val entry: ForwardEntry, val comparison: ForwardComparison) {
+    /** Backtest and forward test agree: enough forward trades, and they are keeping up with what testing promised. */
+    val established: Boolean get() = comparison.state == ForwardState.ON_TRACK && comparison.trades >= ForwardCheck.MIN_TRADES
+}
 
 /** Text for the screen and for the session PDF. Pure Kotlin. */
 object LabReport {
@@ -28,6 +33,9 @@ object LabReport {
         lines += "All trades: ${m.describe()}"
         lines += "Avg win ${String.format(Locale.US, "%+.3f", m.avgWinPct)}%, avg loss ${String.format(Locale.US, "%+.3f", m.avgLossPct)}%, payoff ${m.payoff?.let { f(it) } ?: "-"}, " +
             "Sharpe per trade ${f(m.sharpe)}, Sortino ${f(m.sortino)}, recovery ${m.recoveryFactor?.let { f(it) } ?: "-"}, worst loss streak ${m.maxLossStreak}"
+        r.benchmarkPct?.let {
+            lines += "Buy and hold over the same candles: ${String.format(Locale.US, "%+.2f", it)}% (the strategy is in the market only part of the time; its net is the sum of its trade results)."
+        }
         lines += "Out-of-sample (last 40% of the history, not used to choose it): ${r.outOfSample.describe()}"
         r.folds.forEach { lines += "Walk-forward stretch ${it.index}: ${it.metrics.describe()}" }
         r.monteCarlo?.let {
@@ -35,6 +43,7 @@ object LabReport {
                 "worst 5% net ${String.format(Locale.US, "%+.2f", it.p5NetPct)}%, 95th percentile drawdown ${f(it.p95DrawdownPct)}%, ruin risk ${(it.ruinProb * 100).toInt()}%"
         }
         lines += "Cost stress: net ${String.format(Locale.US, "%+.2f", r.stress15Net)}% at 1.5x costs, ${String.format(Locale.US, "%+.2f", r.stress2Net)}% at 2x costs"
+        r.optimization?.let { lines += it.lines() }
         r.byRegime.toSortedMap().forEach { (k, v) -> lines += "Market ${k.lowercase(Locale.US).replace('_', ' ')}: ${v.describe()}" }
         r.bySession.toSortedMap().forEach { (k, v) -> lines += "Session $k: ${v.describe()}" }
         r.assessment.passed.forEach { lines += "Passed: $it" }
@@ -42,18 +51,32 @@ object LabReport {
         return lines
     }
 
+    /** Every trade of one result as CSV, to analyse elsewhere. */
+    fun tradesCsv(r: LabResult): String {
+        val sb = StringBuilder("entry_utc,exit_utc,side,net_pct,exit_reason,market,session\n")
+        for (t in r.trades) {
+            sb.append(time(t.entryMs)).append(',').append(time(t.exitMs)).append(',')
+                .append(if (t.side > 0) "LONG" else if (t.side < 0) "SHORT" else "-").append(',')
+                .append(String.format(Locale.US, "%.4f", t.netPct)).append(',').append(t.reason).append(',')
+                .append(t.regime).append(',').append(t.session.replace(',', ' ')).append('\n')
+        }
+        return sb.toString()
+    }
+
     fun marketLine(v: MarketView): String =
-        "${v.symbol}: market ${v.regime.lowercase(Locale.US).replace('_', ' ')}, volatility (ATR) ${f(v.atrPct)}%, 24h move ${String.format(Locale.US, "%+.2f", v.moveDayPct)}%" +
+        "${v.symbol}: market ${v.regime.lowercase(Locale.US).replace('_', ' ')}, volatility (ATR) ${f(v.atrPct)}%, 24h move ${String.format(Locale.US, "%+.2f", v.moveDayPct)}%, " +
+            "buy and hold over the tested candles ${String.format(Locale.US, "%+.2f", v.holdPct)}%" +
             if (v.bestNow.isEmpty()) "; no strategy has proven itself in this kind of market yet" else "; earning in this market: ${v.bestNow.joinToString(", ")}"
 
     fun forwardLine(v: ForwardView): String =
-        "${v.entry.target.label} ${v.entry.target.symbol} ${v.entry.target.interval}, started ${time(v.entry.startMs)}: ${v.comparison.state.name.lowercase(Locale.US).replace('_', ' ')} - ${v.comparison.message}"
+        (if (v.established) "ESTABLISHED " else "") +
+            "${v.entry.target.label} ${v.entry.target.symbol} ${v.entry.target.interval}, started ${time(v.entry.startMs)}: ${v.comparison.state.name.lowercase(Locale.US).replace('_', ' ')} - ${v.comparison.message}"
 
     /** The whole lab as text lines, for the end-of-session PDF. */
     fun full(results: List<LabResult>, markets: List<MarketView>, forward: List<ForwardView>): List<String> {
         val lines = ArrayList<String>()
         if (results.isEmpty()) {
-            lines += "No backtest has been run since the app started. Open Backtesting and Forward Testing and run one."
+            lines += "No backtest has been run or saved. Open Backtesting and forward testing on the Trade screen and run one."
         } else {
             lines += "Backtest finished ${time(results.maxOf { it.atMs })}: ${results.size} strategy tests."
             LabVerdict.values().forEach { v ->
@@ -76,7 +99,7 @@ object LabReport {
             }
         }
         lines += ""
-        lines += "FORWARD TESTS (${forward.size})"
+        lines += "FORWARD TESTS (${forward.size}, ${forward.count { it.established }} established: backtest and forward results agree)"
         if (forward.isEmpty()) lines += "No forward test is running." else forward.forEach { lines += forwardLine(it) }
         return lines
     }

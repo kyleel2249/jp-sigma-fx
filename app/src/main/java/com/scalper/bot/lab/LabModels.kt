@@ -44,7 +44,11 @@ data class LabResult(
     val assessment: LabAssessment,
     /** What the out-of-sample trades promise, for the forward test to be compared with. */
     val expectation: Expectation?,
-    val atMs: Long
+    val atMs: Long,
+    /** How robust the strategy is to its own stop and target settings (library strategies). */
+    val optimization: OptimizationReport? = null,
+    /** Buy and hold over the same candles, in percent, for comparison. */
+    val benchmarkPct: Double? = null
 )
 
 /** The market as the lab sees it now, and which strategies have earned in that kind of market. */
@@ -53,7 +57,9 @@ data class MarketView(
     val regime: String,
     val atrPct: Double,
     val moveDayPct: Double,
-    val bestNow: List<String>
+    val bestNow: List<String>,
+    /** Buy and hold over the candles tested. */
+    val holdPct: Double = 0.0
 )
 
 /** How much history a run uses. */
