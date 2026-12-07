@@ -28,6 +28,7 @@ object BitgetStream {
     private const val MARKET_URL = "wss://ws.bitget.com/v2/ws/public"
     private const val LIQUIDATION_URL = "wss://ws.bitget.com/v3/ws/public"
     private const val PING_MS = 25_000L
+    private const val WATCH_MS = 1_000L
     private const val SILENT_MS = 70_000L
     private const val MAX_PRINTS = 600
 
@@ -94,9 +95,15 @@ object BitgetStream {
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { open = false }
             })
             try {
+                // Watch the link every second (a dropped socket is noticed within a second, not after a 25 s ping gap) and ping on schedule.
+                var lastPing = System.currentTimeMillis()
                 while (open && System.currentTimeMillis() - lastHeard < SILENT_MS) {
-                    delay(PING_MS)
-                    socket.send("ping")
+                    delay(WATCH_MS)
+                    val now = System.currentTimeMillis()
+                    if (now - lastPing >= PING_MS) {
+                        socket.send("ping")
+                        lastPing = now
+                    }
                 }
             } finally {
                 socket.cancel()
@@ -141,6 +148,11 @@ object BitgetStream {
 
     fun ticker(symbol: String, nowMs: Long = System.currentTimeMillis()): StreamTicker? = synchronized(lock) {
         tickers[symbol]?.takeIf { nowMs - it.atMs <= 15_000L }?.value
+    }
+
+    /** The streamed quote for [symbol] only if it arrived within [maxAgeMs]; used where a stale price must never drive a decision. */
+    fun freshTicker(symbol: String, maxAgeMs: Long, nowMs: Long = System.currentTimeMillis()): StreamTicker? = synchronized(lock) {
+        tickers[symbol]?.takeIf { nowMs - it.atMs <= maxAgeMs }?.value
     }
 
     fun status(nowMs: Long = System.currentTimeMillis()): String = when {
