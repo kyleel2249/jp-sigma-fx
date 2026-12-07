@@ -85,6 +85,13 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
+ * Two independent loops run here:
+ *  - the SCAN loop ([runLoop], every few seconds) looks for entries; one pass can take many seconds because it makes many network calls;
+ *  - the POSITION loop ([runPositionLoop], every second while the live feed is up) prices and manages open positions, so prices,
+ *    PnL, trailing stops and exits keep moving no matter how long a scan takes.
+ * State is only mutated on the main dispatcher; CPU-heavy analysis and disk reads are moved to Default/IO and the result is
+ * brought back, so the UI never waits on them.
+ *
  * Live and Demo run the same continuous loop, but new entries are restricted to London and New York.
  * Sydney and Asia remain research/observation periods; existing positions continue to be managed between sessions. Day Trading uses closed 15m institutional/SMC
  * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
@@ -100,6 +107,17 @@ object AutoTradeController {
     private const val MAX_LOG_LINES = 500
     private const val MIN_PART_CAPITAL_USD = 0.05
     private const val PURE_BATCH = 8
+
+    /** Position pricing cadence: every second while the websocket feeds every open symbol, every 3 s when it has to poll. */
+    private const val POSITION_TICK_MS = 1000L
+    private const val POSITION_REST_TICK_MS = 3000L
+    private const val POSITION_QUOTE_MAX_AGE_MS = 3000L
+    private const val POSITION_PERSIST_MS = 5_000L
+    private const val BARS_REFRESH_MS = 15_000L
+    private const val BARS_CACHE_MAX = 64
+
+    /** A scan pass that has not finished after this long is considered hung and the scan loop is restarted. */
+    private const val TICK_STALL_MS = 120_000L
 
     /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
@@ -157,11 +175,22 @@ object AutoTradeController {
     @Volatile var lastTickAtMs: Long = 0L
         private set
 
+    /** Wall-clock time of the last completed position-pricing pass (null-safe 0 when none yet). */
+    @Volatile var lastPositionPassAtMs: Long = 0L
+        private set
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val tickMutex = Mutex()
+    private val positionMutex = Mutex()
     private var job: Job? = null
+    private var positionJob: Job? = null
     @Volatile private var generation = 0
     private var consecutiveErrors = 0
+    private var positionErrors = 0
+    @Volatile private var tickStartedAtMs = 0L
+    private var lastPositionPersistMs = 0L
+    private var positionsDirty = false
+    private val barsCache = HashMap<String, Pair<Long, List<MarketCandle>>>()
     private val staleLogged = HashSet<String>()
     private val unavailableLogged = HashSet<String>()
 
@@ -272,6 +301,8 @@ object AutoTradeController {
 
     private fun begin() {
         consecutiveErrors = 0
+        positionErrors = 0
+        tickStartedAtMs = 0L
         staleLogged.clear()
         unavailableLogged.clear()
         deptScanAt.clear()
@@ -287,6 +318,8 @@ object AutoTradeController {
         val gen = ++generation
         job?.cancel()
         job = scope.launch { runLoop(gen) }
+        positionJob?.cancel()
+        positionJob = scope.launch { runPositionLoop(gen) }
     }
 
     /** Turn auto-trading off. An open Demo position stays recorded; nothing is closed implicitly. */
@@ -297,6 +330,8 @@ object AutoTradeController {
         isRunning = false
         job?.cancel()
         job = null
+        positionJob?.cancel()
+        positionJob = null
         BitgetStream.stop()
         persist()
         appContext?.let { AutoTradeService.stop(it) }
@@ -384,10 +419,11 @@ object AutoTradeController {
             "$mode • scanning markets"
         }
         val age = if (lastTickAtMs > 0L) ((System.currentTimeMillis() - lastTickAtMs) / 1000L).coerceAtLeast(0L) else null
-        return (if (age != null) "$base • checked ${age}s ago" else base) + session
+        val quoteAge = if (open.isNotEmpty() && lastPositionPassAtMs > 0L) ((System.currentTimeMillis() - lastPositionPassAtMs) / 1000L).coerceAtLeast(0L) else null
+        return (if (age != null) "$base • checked ${age}s ago" else base) + (if (quoteAge != null) " • prices ${quoteAge}s ago" else "") + session
     }
 
-    // ---- Loop --------------------------------------------------------------------------------------------------------
+    // ---- Loops -------------------------------------------------------------------------------------------------------
 
     private suspend fun runLoop(gen: Int) {
         while (isRunning && gen == generation) {
@@ -395,7 +431,14 @@ object AutoTradeController {
             if (!isRunning || gen != generation) return
             try {
                 tickMutex.withLock {
-                    if (isRunning && gen == generation) tick(config, TradingModeStore.current())
+                    if (isRunning && gen == generation) {
+                        tickStartedAtMs = System.currentTimeMillis()
+                        try {
+                            tick(config, TradingModeStore.current())
+                        } finally {
+                            tickStartedAtMs = 0L
+                        }
+                    }
                 }
                 consecutiveErrors = 0
                 lastTickAtMs = System.currentTimeMillis()
@@ -411,6 +454,57 @@ object AutoTradeController {
                 }
             }
         }
+    }
+
+    /**
+     * Prices and manages every open position, independently of the (slow) scan pass. This is what keeps prices, PnL, trailing
+     * stops, take-profits and stop-losses moving in real time. It also watches the scan loop and restarts it if it hangs.
+     */
+    private suspend fun runPositionLoop(gen: Int) {
+        while (isRunning && gen == generation) {
+            delay(positionDelayMs())
+            if (!isRunning || gen != generation) return
+            watchScan(gen)
+            if (openPositions.isEmpty()) continue
+            try {
+                positionMutex.withLock {
+                    if (isRunning && gen == generation) managePositions(config, TradingModeStore.DEMO)
+                }
+                positionErrors = 0
+                lastPositionPassAtMs = System.currentTimeMillis()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                positionErrors++
+                if (positionErrors == 1 || positionErrors % 30 == 0) {
+                    Audit.broken("MARKET", "Position manager", e.message ?: e.javaClass.simpleName, TradingModeStore.current(), stage = AuditStage.SYSTEM)
+                    log("[POSITION ERROR] ${e.message ?: e.javaClass.simpleName} (pass $positionErrors); open positions are retried every second.")
+                }
+            }
+        }
+    }
+
+    /** One second while the websocket carries every open symbol; three seconds when prices have to be polled. */
+    private fun positionDelayMs(): Long {
+        val held = openPositions
+        if (held.isEmpty()) return POSITION_TICK_MS
+        val now = System.currentTimeMillis()
+        val streamed = held.all { BitgetStream.freshTicker(it.position.symbol, POSITION_QUOTE_MAX_AGE_MS, now) != null }
+        return if (streamed) POSITION_TICK_MS else POSITION_REST_TICK_MS
+    }
+
+    /** Restarts the scan loop when one pass has run for more than [TICK_STALL_MS]. Open positions are unaffected. */
+    private fun watchScan(gen: Int) {
+        val started = tickStartedAtMs
+        if (started <= 0L) return
+        val now = System.currentTimeMillis()
+        if (now - started <= TICK_STALL_MS) return
+        tickStartedAtMs = 0L
+        val seconds = (now - started) / 1000L
+        Audit.broken("MARKET", "Scan watchdog", "A scan pass ran for ${seconds}s without finishing; the scan loop was restarted", TradingModeStore.current(), stage = AuditStage.SYSTEM)
+        log("[WATCHDOG] A scan pass ran for ${seconds}s without finishing; restarting the scan loop. Open positions stay managed.")
+        job?.cancel()
+        job = scope.launch { runLoop(gen) }
     }
 
     private fun backoffMs(): Long = (consecutiveErrors * TICK_MS).coerceAtMost(30_000L)
@@ -430,10 +524,8 @@ object AutoTradeController {
         val now = System.currentTimeMillis()
         val status = SessionSchedule.status(now)
         if (SessionStore.sessionsOnly) announce(status)
-        // Open positions are always managed, in or out of session, so stops and targets keep working. They are Demo
-        // positions (Live orders are tracked by the order ledger), so they are always booked to the Demo account, even
-        // if Live is the account selected right now.
-        managePositions(cfg, TradingModeStore.DEMO)
+        // Open positions are priced and managed by the position loop (runPositionLoop), not here, so a long scan can never
+        // starve them. They are Demo positions (Live orders are tracked by the order ledger), booked to the Demo account.
         if (now - lastCriticMs >= CRITIC_INTERVAL_MS) {
             lastCriticMs = now
             reviseNextLoss()
@@ -459,12 +551,14 @@ object AutoTradeController {
         scanGold(cfg, mode)
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
+        // Open positions are subscribed too, so their prices come from the live feed instead of polling.
+        val held = openPositions.map { it.position.symbol }
         if (deptStrategies) {
-            BitgetStream.ensure(departments.activePairs() + OrderFlowHub.tracked())
+            BitgetStream.ensure(departments.activePairs() + OrderFlowHub.tracked() + held)
             scanDepartments(cfg, mode, departments)
         } else {
             // Agents and Gold still need real prints and depth for the symbols they are analysing.
-            val wanted = OrderFlowHub.tracked()
+            val wanted = OrderFlowHub.tracked() + held
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
         if (mode == TradingModeStore.DEMO) scanDayStyle(cfg)
@@ -714,12 +808,17 @@ object AutoTradeController {
 
         // Intel analytics are refreshed independently of trade decisions by IntelligenceRefreshWorker.
 
-        val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
-        val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
-        val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
+        // CPU-heavy candle analysis runs on Default so the UI thread is never blocked by it.
+        val (intelligence5m, intelligence15m, intelligence1h) = withContext(Dispatchers.Default) {
+            Triple(
+                InstitutionalCandleIntelligence.analyze(candles5m),
+                InstitutionalCandleIntelligence.analyze(candles15m),
+                InstitutionalCandleIntelligence.analyze(candles1h)
+            )
+        }
 
         // Session AMD and live order-book intelligence participate in every bot entry decision.
-        val amd = SessionAmdIntelligence.evaluate(candles5m)
+        val amd = withContext(Dispatchers.Default) { SessionAmdIntelligence.evaluate(candles5m) }
         val liveBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
         val orderFlow = OrderBookStrategy.evaluate(liveBook, picked.price)
         val checkAt = System.currentTimeMillis()
@@ -727,7 +826,7 @@ object AutoTradeController {
         OrderFlowHub.onPolledTrades(picked.symbol, MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt, liveBook)
         val tapeReading = OrderFlowHub.tapeReading(picked.symbol, checkAt)
         val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null)
-        val institutional15m = InstitutionalCandleIntelligence.analyze(candles15m)
+        val institutional15m = intelligence15m
         val fvgGap15m = institutional15m.bullishFvg ?: institutional15m.bearishFvg
         val marketContext = AppGraph.hub.marketContext(picked.symbol, picked.broker)
         val isLongBias = structural.bias == "long"
@@ -781,10 +880,15 @@ object AutoTradeController {
         val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
             intelligence5m, intelligence15m, intelligence1h, minScore
         )
-        val intel = AppGraph.hub.marketContext(picked.symbol, picked.broker).toContextInputs()
-        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel)
-        val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
-        val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
+        // Same symbol and broker as the market context fetched a moment ago, so it is reused instead of fetched again.
+        val intel = marketContext.toContextInputs()
+        val (strategies5m, strategies15m, strategies1h) = withContext(Dispatchers.Default) {
+            Triple(
+                StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel),
+                StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime),
+                StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
+            )
+        }
         if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Indicator history invalid or insufficient; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
@@ -877,15 +981,16 @@ object AutoTradeController {
             Audit.broken(picked.symbol, "Target planner", "No fresh executable entry price", mode, DecisionAudit.flowFor(picked.symbol))
             return
         }
-        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles5m)
-        val targetResult = InstitutionalTargetPlanner.plan(
-            candles = candles5m,
-            auction = auctionSnapshot,
-            direction = intelligenceDecision.direction,
-            entryPrice = entryPrice,
-            maxStopLossPercent = ProfitFirstScalpingPolicy.MAX_STRUCTURAL_STOP_PERCENT,
-            minRewardToRisk = ProfitFirstScalpingPolicy.MIN_REWARD_TO_RISK
-        )
+        val targetResult = withContext(Dispatchers.Default) {
+            InstitutionalTargetPlanner.plan(
+                candles = candles5m,
+                auction = AuctionMarketStrategyEngine.evaluate(candles5m),
+                direction = intelligenceDecision.direction,
+                entryPrice = entryPrice,
+                maxStopLossPercent = ProfitFirstScalpingPolicy.MAX_STRUCTURAL_STOP_PERCENT,
+                minRewardToRisk = ProfitFirstScalpingPolicy.MIN_REWARD_TO_RISK
+            )
+        }
         val targetPlan = targetResult.plan
         if (targetPlan == null) {
             log("[TARGET PLAN BLOCK] ${picked.symbol}: ${targetResult.reason}. No order was sent.")
@@ -1751,16 +1856,21 @@ object AutoTradeController {
     }
 
 
-    /** Uses only this bot's realised Demo/Live closes from the current UTC day; one bot cannot consume another's loss budget. */
-    private fun dayBotDailyLossBlock(
+    /**
+     * Uses only this bot's realised Demo/Live closes from the current UTC day; one bot cannot consume another's loss budget.
+     * The journal is read from disk, so it runs on IO and never on the main thread.
+     */
+    private suspend fun dayBotDailyLossBlock(
         bot: DayTradingBotPersona, mode: String, capitalUsd: Double, leverage: Int, stopPercent: Double
     ): String? {
         val now = System.currentTimeMillis()
         val dayStartUtc = now / 86_400_000L * 86_400_000L
         val strategyNeedle = bot.botId
-        val realized = AppGraph.hub.fullJournal().asSequence()
-            .filter { it.strategyId?.contains(strategyNeedle) == true && it.executionMode.equals(mode, ignoreCase = true) && it.atMs >= dayStartUtc }
-            .sumOf { it.pnlUsd }
+        val realized = withContext(Dispatchers.IO) {
+            AppGraph.hub.fullJournal().asSequence()
+                .filter { it.strategyId?.contains(strategyNeedle) == true && it.executionMode.equals(mode, ignoreCase = true) && it.atMs >= dayStartUtc }
+                .sumOf { it.pnlUsd }
+        }
         val cap = DayBotRiskPolicy.dailyLossCapUsd(capitalUsd, leverage, stopPercent, bot.maxDailyLossR)
         if (DayBotRiskPolicy.blocks(realized, cap)) {
             return "realised PnL today is ${String.format(Locale.US, "%.4f", realized)} USDT; daily limit is -${String.format(Locale.US, "%.4f", cap)} USDT (${bot.maxDailyLossR}R)"
@@ -1879,6 +1989,8 @@ object AutoTradeController {
         val lock = TakeProfitLadder.lockStop(p.side, p.entryPrice, m.tpPercent, levels, level)
         val stop = if (p.side == "SHORT") minOf(p.stopLossPrice, lock) else maxOf(p.stopLossPrice, lock)
         log("[CLOSED • TP$level] ${p.symbol} ${p.side}: 1/$levels closed at $live, ${String.format(Locale.US, "%+.4f", banked)} USDT; stop locked in profit at $stop.")
+        // A booked partial changes the saved position, so the next pass writes it at once instead of waiting for the throttle.
+        positionsDirty = true
         val rest = p.copy(allocatedCapitalUsd = p.allocatedCapitalUsd - part, stopLossPrice = stop,
             currentPrice = live, unrealizedPnlUsd = (p.allocatedCapitalUsd - part) * (movePct / 100.0) * m.leverage)
         return m.copy(position = rest, bankedUsd = m.bankedUsd + banked, partialTaken = true, tpLevel = level,
@@ -1886,6 +1998,23 @@ object AutoTradeController {
     }
 
     private class Quote(val id: String, val price: Double?, val bars: List<MarketCandle>)
+
+    /**
+     * Recent candles for a position's ATR/structure. They only feed trailing and invalidation, so they are refreshed every
+     * [BARS_REFRESH_MS] instead of on every one-second pricing pass; a failed refresh keeps the last good set.
+     */
+    private suspend fun cachedBars(symbol: String, broker: String, interval: String): List<MarketCandle> {
+        val key = "$broker:$symbol:$interval"
+        val now = System.currentTimeMillis()
+        barsCache[key]?.takeIf { now - it.first < BARS_REFRESH_MS }?.let { return it.second }
+        val fresh = MarketRepository.klines(symbol, broker, interval, 32).map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+        if (fresh.isNotEmpty()) {
+            if (barsCache.size >= BARS_CACHE_MAX) barsCache.clear()
+            barsCache[key] = System.currentTimeMillis() to fresh
+            return fresh
+        }
+        return barsCache[key]?.second ?: emptyList()
+    }
 
     /** Fetches every open position's quote concurrently, then applies exits one at a time. */
     private suspend fun managePositions(cfg: AutoConfig, mode: String) {
@@ -1898,8 +2027,7 @@ object AutoTradeController {
                     val price = MarketRepository.lastPrice(p.symbol, p.broker)
                     // Refresh ATR/structure on the timeframe the position was opened from.
                     val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("GOLD:") == true || DayStyle.owns(m.strategyId)) "15m" else "5m"
-                    val bars = if (price == null) emptyList() else MarketRepository.klines(p.symbol, p.broker, interval, 32)
-                        .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+                    val bars = if (price == null) emptyList() else cachedBars(p.symbol, p.broker, interval)
                     Quote(p.id, price, bars)
                 }
             }.awaitAll()
@@ -1909,7 +2037,13 @@ object AutoTradeController {
             val m = openPositions.firstOrNull { it.position.id == q.id } ?: continue
             managePosition(m, q, cfg, mode)
         }
-        persist()
+        // Writing the snapshot serialises every position, so it is throttled; closes, entries and partial take-profits persist at once.
+        val now = System.currentTimeMillis()
+        if (positionsDirty || now - lastPositionPersistMs >= POSITION_PERSIST_MS) {
+            positionsDirty = false
+            lastPositionPersistMs = now
+            persist()
+        }
     }
 
     private fun managePosition(m: ManagedPosition, quote: Quote, cfg: AutoConfig, mode: String) {
@@ -1940,6 +2074,7 @@ object AutoTradeController {
         if (nextTrail != null) {
             trailing = nextTrail
             if (nextTrail.stopPrice != pos.stopLossPrice) {
+                positionsDirty = true
                 log("[TRAILING SL] " + pos.symbol + ": " + nextTrail.stage + "; stop " + pos.stopLossPrice + " -> " + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R.")
                 AgentActivityBus.operation(pos.symbol, "TRAILING STOP", nextTrail.stage + "; stop=" + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R; stop only tightens.", pos.side)
             }
