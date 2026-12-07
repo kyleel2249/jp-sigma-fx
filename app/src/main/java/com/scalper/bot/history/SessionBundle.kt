@@ -53,7 +53,9 @@ class BundleSources(
     /** Minutes of the trade council that sat on this session. */
     val council: List<String> = emptyList(),
     /** Every evaluation, rejection and order step of the session. */
-    val audit: List<AuditRecord> = emptyList()
+    val audit: List<AuditRecord> = emptyList(),
+    /** The Strategy Lab: latest backtest verdicts, market evaluation and forward tests. */
+    val lab: List<String> = emptyList()
 )
 
 /**
@@ -76,7 +78,8 @@ object SessionBundle {
         "Activity and learning timeline",
         "Complete trade log",
         "Trade council minutes: every trade graded, approvals and disapprovals, rulings and action items",
-        "Decision audit: every evaluation, who rejected and why, failed conditions, technical failures, order lifecycles"
+        "Decision audit: every evaluation, who rejected and why, failed conditions, technical failures, order lifecycles",
+        "Strategy Lab: backtest verdicts, market evaluation, established strategies and forward tests"
     )
 
     private fun num(d: Double, dp: Int) = String.format(Locale.US, "%.${dp}f", d)
@@ -119,7 +122,7 @@ object SessionBundle {
 
         return sequence {
             yield("JP SIGMA FX - COMPLETE ${window.session.label.uppercase(Locale.US)} SESSION PACKAGE")
-            yield("One PDF: session report, trade journal, order records, hypothesis ledger, desk and department records, timeline and full logs.")
+            yield("One PDF: session report, trade journal, order records, hypothesis ledger, desk and department records, timeline, full logs and the Strategy Lab.")
             yield("Session window: ${ReportFormat.time(window.startMs, zone)} to ${ReportFormat.time(window.endMs, zone)}")
             yield("Records also cover the study hour before the open (from ${ReportFormat.time(from, zone)}) and the close grace (to ${ReportFormat.time(to, zone)}).")
             yield("Written: ${ReportFormat.time(generatedAtMs, zone)}    Account selected when written: ${s.modeNow.uppercase(Locale.US)}")
@@ -208,6 +211,9 @@ object SessionBundle {
                 if (s.council.isEmpty()) sequenceOf("No council minutes were recorded for this session.") else s.council.asSequence()
             })
             yieldAll(part(10, PARTS[9]) { AuditReport.lines(s.audit.filter { it.atMs in from..to }, zone) })
+            yieldAll(part(11, PARTS[10]) {
+                if (s.lab.isEmpty()) sequenceOf("No Strategy Lab results are available.") else s.lab.asSequence()
+            })
             yield("")
             yield("END OF SESSION PACKAGE")
         }

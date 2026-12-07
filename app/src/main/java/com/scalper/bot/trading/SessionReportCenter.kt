@@ -28,6 +28,7 @@ import com.scalper.bot.history.SessionReportNames
 import com.scalper.bot.history.SessionReport
 import com.scalper.bot.history.SessionWindow
 import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.lab.StrategyLab
 import com.scalper.bot.ui.screens.deskLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -46,9 +47,9 @@ import java.util.Locale
 
 /**
  * Writes ONE combined PDF after every trading session ([SessionBundle]: session report, trade journal, order records,
- * hypothesis ledger, desk and department records, activity timeline and the complete log, Demo and Live kept apart),
- * keeps it on the phone, and announces it with a notification and an in-app pop-up. If Android stopped the app, missed
- * sessions are packaged the next time it runs.
+ * hypothesis ledger, desk and department records, activity timeline, the complete log and the Strategy Lab, Demo and Live
+ * kept apart), keeps it on the phone, and announces it with a notification and an in-app pop-up. If Android stopped the
+ * app, missed sessions are packaged the next time it runs.
  */
 object SessionReportCenter {
     private const val CHECK_MS = 30_000L
@@ -119,7 +120,7 @@ object SessionReportCenter {
                 withContext(Dispatchers.Main.immediate) {
                     refresh()
                     updatePending((pending - name) + name)
-                    AutoTradeController.log("[SESSION REPORT] ${window.session.label} complete session package (one PDF: report, journal, orders, desk, departments, logs) is ready to download.")
+                    AutoTradeController.log("[SESSION REPORT] ${window.session.label} complete session package (one PDF: report, journal, orders, desk, departments, logs, Strategy Lab) is ready to download.")
                 }
                 notify(app, name)
             }
@@ -179,6 +180,8 @@ object SessionReportCenter {
                         ReportFormat.time(t.atMs, zone), t.dept.label, t.symbol, if (t.live) "LIVE" else "DEMO", t.netPct, t.session, t.tags.joinToString("+")))
                 }
             }
+            // Latest backtest verdicts, market evaluation and forward tests of the Strategy Lab.
+            val lab = source("Strategy Lab", { it }) { StrategyLab.reportLines() }
             val sources = BundleSources(
                 journal = journal,
                 events = TradeHistory.eventsBetween(from, to),
@@ -192,7 +195,8 @@ object SessionReportCenter {
                 modeNow = modeNow,
                 demoBalanceUsd = demoBalance,
                 council = council,
-                audit = DecisionAudit.between(from, to)
+                audit = DecisionAudit.between(from, to),
+                lab = lab
             )
             // Emit a package for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
