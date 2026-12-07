@@ -118,7 +118,7 @@ class DepartmentsTest {
     }
 
     @Test
-    fun daySquadOnlyEmitsInstitutional15mSmcConfirmedSignals() {
+    fun daySquadSignalsAlwaysComeFromTheCouncilWithItsOwnersRiskPolicy() {
         for (seed in 1L..100L) {
             val candles = series(600, seed, 900_000L)
             val decision = DayTradingSquad.evaluate(candles)
@@ -127,19 +127,22 @@ class DepartmentsTest {
             assertEquals(16, decision.personaVotes.size)
             assertTrue(decision.personaVotes.all { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") })
             val signal = decision.signal ?: continue
-            // The 1h Magic Lines setup is its own confirmed-entry method (Vega); every other signal is SMC-confirmed.
-            if (MagicLinesStrategy.TAG in signal.tags) {
-                assertEquals("day_vega", signal.botId)
-                continue
+            // The Day council decides: every signal carries its arithmetic, an owner whose own risk policy accepts the
+            // trade, and a consensus the owner's score floor and the council's minimum both allow.
+            val bot = DayTradingBotPersona.values().first { it.botId == signal.botId }
+            val council = requireNotNull(decision.council)
+            assertTrue("day_council" in signal.tags)
+            assertEquals(bot.displayName, council.owner)
+            assertEquals(signal.score, council.consensus)
+            assertTrue(signal.score >= DayCouncil.MIN_CONSENSUS && signal.score >= bot.minScore)
+            assertTrue(signal.slPercent > 0.0 && signal.slPercent <= bot.maxStopPct + 1e-9)
+            assertTrue(signal.tpPercent / signal.slPercent >= bot.minRewardRisk - 1e-9)
+            // Full institutional confluence is only claimed when its three evidence families really are present.
+            if ("institutional_15m" in signal.tags && "liquidity_fvg_confluence" in signal.tags) {
+                assertTrue(signal.tags.any { it == "bos" || it == "choch" })
+                assertTrue(signal.tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" })
+                assertTrue(signal.tags.any { it == "fvg_retest" || it == "order_block" })
             }
-            if (SessionCycleStrategy.TAG in signal.tags) {
-                assertEquals("day_lyra", signal.botId)
-                continue
-            }
-            assertTrue("institutional_15m" in signal.tags)
-            assertTrue(signal.tags.any { it == "bos" || it == "choch" })
-            assertTrue(signal.tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" })
-            assertTrue(signal.tags.any { it == "fvg_retest" || it == "order_block" })
         }
     }
 
