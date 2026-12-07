@@ -1,5 +1,6 @@
 // Independent Strategy Auditor: session-isolated experiments, sealed holdout and bounded hypothesis count.
 import { CRITIC_WEIGHTS } from "./session-intelligence.js";
+import { APPROVAL_STANDARD, recomputeFromTrades, agrees } from "./approval-policy.js";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,Number(v)||0));
 export function scoreValidation(m={}) {
   const sample=Number(m.outOfSampleTrades||0), pf=Number(m.outOfSampleProfitFactor||0), exp=Number(m.outOfSampleExpectancyR||0);
@@ -29,6 +30,31 @@ export function scoreValidation(m={}) {
   if(Number(m.executionSuccessRate||0)<0.98) hardFailures.push("execution_reliability_below_98_percent");
   const decision=hardFailures.length?"quarantine":score>=80?"approve_paper":"reject";
   return {score,parts,weights:CRITIC_WEIGHTS,decision,hardFailures,eligibleForLive:false,liveApprovalRequiresSeparateGovernance:true};
+}
+/**
+ * Independent audit: out-of-sample and cost-stress numbers are recomputed from the submitted trade list. Submitted metrics
+ * only supply the sealed-holdout facts and are rejected if they disagree. Without a trade list nothing can be approved.
+ */
+export function auditValidation({metrics={},trades}={}) {
+  const list=Array.isArray(trades)?trades:[];
+  if(!list.length) {
+    const r=scoreValidation(metrics);
+    const hardFailures=[...r.hardFailures,"independent_recompute_missing"];
+    return {...r,hardFailures,decision:"quarantine",independent:false,recomputed:null};
+  }
+  const rc=recomputeFromTrades(list,APPROVAL_STANDARD.costStress);
+  const merged={...metrics,outOfSampleTrades:rc.oosTrades,outOfSampleProfitFactor:rc.oosProfitFactor,outOfSampleExpectancyR:rc.oosExpectancyR,expectancyAt2xCostsR:rc.expectancyAtStressR};
+  const byRegime={};
+  for(const t of list.filter(x=>(x.period==="oos"||x.period==="sealed")&&x.regime)) (byRegime[t.regime]??=[]).push(Number(t.r)||0);
+  if(Object.keys(byRegime).length) merged.regimeExpectanciesR=Object.fromEntries(Object.entries(byRegime).map(([k,v])=>[k,v.reduce((a,b)=>a+b,0)/v.length]));
+  const r=scoreValidation(merged);
+  const extra=[...rc.independenceFailures];
+  if(!(rc.profitFactorAtStress>=APPROVAL_STANDARD.minStressedProfitFactor)) extra.push("profit_factor_below_1_at_2x_costs");
+  if(!agrees(metrics.outOfSampleExpectancyR,rc.oosExpectancyR)||!agrees(metrics.outOfSampleProfitFactor,rc.oosProfitFactor)||!agrees(metrics.expectancyAt2xCostsR,rc.expectancyAtStressR)||(metrics.outOfSampleTrades!==undefined&&Number(metrics.outOfSampleTrades)!==rc.oosTrades))
+    extra.push("submitted_metrics_do_not_match_recomputed");
+  const hardFailures=[...r.hardFailures,...extra];
+  const decision=hardFailures.length?"quarantine":r.score>=APPROVAL_STANDARD.minScore?"approve_paper":"reject";
+  return {...r,hardFailures,decision,independent:true,recomputed:rc};
 }
 export function diagnoseTrade(t={}) {
   const causes=[];
