@@ -64,6 +64,8 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 
 ### Entry stop-loss policy
 
+> **Current setting: stop-losses are OFF** (`STOP_LOSS_ENABLED=false` and `EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY=false`). Live entries carry a take-profit only. The stop-loss rules below apply only when both switches are turned back on. See [docs/NO_STOP_LOSS.md](docs/NO_STOP_LOSS.md).
+
 - **Every Live entry carries an exchange-attached structural stop-loss and take-profit at submission.** Bitget uses `presetStopLossPrice` and `presetStopSurplusPrice`.
 - The strategy supplies the structural invalidation distance as `slPercent`. The server risk engine independently calculates a risk budget (default 1% of allocated `capitalUsd`, configurable with `RISK_PER_TRADE_PERCENT`, capped at 2%) and sizes notional to the smaller of the leverage/margin ceiling and risk-budget/stop-distance. The existing maximum notional and portfolio exposure limits still apply.
 - The stop price is calculated from the live exchange ticker and rounded to the venue's price precision. Invalid, zero, wrong-side or unrepresentable stops reject the entry before submission. The order response reports the accepted structural stop price and protection status.
@@ -146,6 +148,10 @@ See [docs/DEPARTMENT_EDGE.md](docs/DEPARTMENT_EDGE.md) for the backtester, live 
 
 ## Trade council
 A rule-based council reviews every trading session and can halve or refuse automated Live orders for strategies whose evidence is poor. See [docs/TRADE_COUNCIL.md](docs/TRADE_COUNCIL.md).
+
+## Live readiness
+
+Trade > **Live readiness** (under the Demo/Live buttons) lists everything a department order needs and each pair's promotion status. It only reports; it changes no gate.
 
 ## Decision audit and account mode
 

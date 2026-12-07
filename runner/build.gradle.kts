@@ -26,6 +26,7 @@ sourceSets {
             "com/scalper/bot/desk/intel/Context.kt",
             "com/scalper/bot/trading/DepartmentSignals.kt",
             "com/scalper/bot/trading/DayCouncil.kt",
+            "com/scalper/bot/trading/DayCouncilMinutes.kt",
             "com/scalper/bot/trading/ContextAgentVotes.kt",
             "com/scalper/bot/trading/StrategyValidation.kt",
             "com/scalper/bot/trading/StrategyGovernance.kt",

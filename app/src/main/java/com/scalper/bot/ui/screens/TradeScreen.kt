@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.InstrumentRepository
@@ -184,7 +185,7 @@ fun TradeScreen(
                 } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
                     // A manual Live order no longer stops auto-trading or waits for an acknowledgement; the order ledger tracks it.
-                    AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. Stop-loss and take-profit submitted with the entry; confirming on the exchange; no local simulated position or synthetic close will be reported.")
+                    AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. ${EntryStopPolicy.entryProtection} Confirming on the exchange; no local simulated position or synthetic close will be reported.")
                 }
             } catch (e: Exception) { AutoTradeController.log("[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
             finally { submittingManual = false }
@@ -225,7 +226,7 @@ fun TradeScreen(
             title = { Text("Start Live auto-trading?") },
             text = { Text(
                 "Allow Live orders to go from this phone to Bitget with your saved keys when Bitget blocks the server, and for department bots always. " +
-                    "The server does not validate orders sent this way. Stop-loss and take-profit are attached on the exchange. Without it, " +
+                    "The server does not validate orders sent this way. ${EntryStopPolicy.entryProtection} Without phone orders, " +
                     "department orders are not sent and other orders fail while the server is blocked."
             ) },
             confirmButton = { TextButton(onClick = {
@@ -332,6 +333,8 @@ fun TradeScreen(
                 }
             }
         }
+
+        item { LiveReadinessCard(accountMode = executionMode, autoRunning = isAutoRunning) }
 
         item { BackgroundRunCard(running = isAutoRunning) }
 

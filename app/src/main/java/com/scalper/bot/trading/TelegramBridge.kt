@@ -113,7 +113,7 @@ object TelegramBridge {
             (DeptRecords.blackout(System.currentTimeMillis())?.let { " • $it" } ?: "")
         RemoteCommand.Stop -> {
             AutoTradeController.stop("[REMOTE STOP] Stopped from Telegram.")
-            "Bot stopped. Open exchange positions keep their stop-loss and take-profit."
+            "Bot stopped. ${EntryStopPolicy.openPositionProtection}"
         }
         is RemoteCommand.Pause -> {
             DeptRecords.pauseFor(command.minutes * 60_000L)

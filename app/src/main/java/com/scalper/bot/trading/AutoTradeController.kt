@@ -216,7 +216,7 @@ object AutoTradeController {
         val text = if (to == TradingModeStore.LIVE) {
             "LIVE selected: no Live auto order is placed until you switch Auto on. Open Demo positions stay Demo and never touch the Live account."
         } else {
-            "DEMO selected: every agent and bot now trades the paper account only and no exchange order is sent. Open Live positions keep their exchange-side stop-loss and take-profit."
+            "DEMO selected: every agent and bot now trades the paper account only and no exchange order is sent. ${EntryStopPolicy.openPositionProtection}"
         }
         log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
         AgentActivityBus.operation(stage = "ACCOUNT SWITCH", detail = text)
@@ -1005,9 +1005,9 @@ object AutoTradeController {
                     // The order ledger tracks it and ExecutionRouter reconciles it against the exchange in the background;
                     // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
                     liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. Submitted with exchange-attached stop-loss and take-profit; protection is confirmed against the exchange.", side, CycleDecision.TRADE)
+                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
                     journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"))
-                    log("[LIVE ORDER ACCEPTED] $summary. Stop-loss and take-profit submitted with the entry; confirming on the exchange; auto-trading continues scanning.")
+                    log("[LIVE ORDER ACCEPTED] $summary. ${EntryStopPolicy.entryProtection} Auto-trading continues scanning.")
                 }
             }
         }
@@ -1446,8 +1446,8 @@ object AutoTradeController {
                 log("[DEMO OPEN] ${agent.symbol} gold agent: $symbol $side @ $price")
             } else {
                 journalEntry(symbol, side, price, "${agent.symbol} gold agent, Live", null, details)
-                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol; submitted with exchange-attached stop-loss and take-profit.", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Stop-loss and take-profit submitted with the entry; confirming on the exchange.")
+                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
         }
     }
@@ -1744,8 +1744,8 @@ object AutoTradeController {
                 persist()
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
-                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; submitted with exchange-attached stop-loss and take-profit; protection is confirmed against the exchange.", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Stop-loss and take-profit submitted with the entry; confirming on the exchange.")
+                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
+                log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
         }
     }
