@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.AppGraph
 import com.scalper.bot.trading.BackendHealthMonitor
 import com.scalper.bot.trading.BackendState
@@ -105,8 +106,8 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 title = { Text("Trade from this phone?") },
                 text = { Text(
                     "When Bitget blocks the server, Live orders, including automatic agent orders, will go from this phone to Bitget " +
-                        "with your saved keys. Department bot orders always go from this phone while this is on. The server does not validate them. Stop-loss and take-profit are attached on the exchange, but " +
-                        "partial exits, trailing stops and new entries need this app to keep running."
+                        "with your saved keys. Department bot orders always go from this phone while this is on. The server does not validate them. ${EntryStopPolicy.entryProtection} " +
+                        "Partial exits and new entries need this app to keep running."
                 ) },
                 confirmButton = { TextButton(onClick = { TradingSettings.deviceExecution = true; deviceOn = true; confirm = false }) { Text("Turn on") } },
                 dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }

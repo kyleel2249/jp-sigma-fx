@@ -38,6 +38,16 @@ object EntryStopPolicy {
     /** Master stop-loss switch. False: no stop is attached, repaired, trailed or enforced; take-profit only. */
     const val ATTACH_STOP_LOSS_AT_ENTRY = false
 
+    /** What a new Live entry really carries on the exchange. Every screen and log uses this, so none can overstate it. */
+    val entryProtection: String
+        get() = if (ATTACH_STOP_LOSS_AT_ENTRY) "Stop-loss and take-profit are attached on the exchange."
+        else "No stop-loss is placed. The exchange gets a take-profit only, so a losing position stays open until you close it or it is liquidated."
+
+    /** What open Live positions are left with when the app stops managing them. */
+    val openPositionProtection: String
+        get() = if (ATTACH_STOP_LOSS_AT_ENTRY) "Open Live positions keep their exchange-side stop-loss and take-profit."
+        else "Open Live positions keep their exchange-side take-profit only. They have no stop-loss unless you set one at Bitget."
+
     // Shared trailing parameters: the live/Demo engine and the strategy Backtester (Critic, gates, Breaker) use the same ones.
     const val FEE_BUFFER_PCT = TakeProfitLadder.BREAKEVEN_PCT
     const val BREAK_EVEN_AT_R = 0.5
