@@ -27,7 +27,14 @@ export function validateSignal(s, now = Date.now(), allowed = undefined) {
   if (!(barT > 0) || barT > now || now - barT > 40 * 60_000) return null;
   if (!(score >= 0 && score <= 100) || !(tpPercent > 0 && tpPercent < 50) || !(slPercent > 0 && slPercent < 25)) return null;
   const tags = Array.isArray(s.tags) ? s.tags.map(String).filter((t) => /^[a-z0-9_]{1,40}$/.test(t)).slice(0, 20) : [];
-  return { symbol: s.symbol, side: s.side, botId: s.botId, barT, score, tpPercent, slPercent, tags };
+  const out = { symbol: s.symbol, side: s.side, botId: s.botId, barT, score, tpPercent, slPercent, tags };
+  // Optional Day council summary: the weighted decision behind the signal. Names are bot ids' display names only.
+  const consensus = Number(s.consensus);
+  if (s.consensus !== undefined && consensus >= 0 && consensus <= 100) out.consensus = Math.round(consensus);
+  for (const key of ['supporters', 'dissenters']) {
+    if (Array.isArray(s[key])) out[key] = s[key].map(String).filter((n) => /^[A-Za-z]{2,20}$/.test(n)).slice(0, 5);
+  }
+  return out;
 }
 
 export async function notifyTelegram(env, text, fetchImpl = fetch) {
@@ -119,7 +126,7 @@ export async function onRequestPost({ request, env }) {
         .bind(`dept:${s.botId}:${s.symbol}:${s.barT}`, s.botId, s.symbol, s.side, JSON.stringify(s), now).run();
       if (Number(insert?.meta?.changes || 0) > 0) {
         recorded++;
-        await notifyTelegram(env, `DAY SIGNAL ${s.symbol} ${s.side} (${s.botId}, score ${s.score}) TP ${s.tpPercent.toFixed(2)}% risk ${s.slPercent.toFixed(2)}%. Not auto-ordered.`);
+        await notifyTelegram(env, `DAY SIGNAL ${s.symbol} ${s.side} (${s.botId}, score ${s.score}${s.consensus !== undefined ? `, council ${s.consensus}/100 with ${(s.supporters || []).join('+') || 'n/a'}${s.dissenters?.length ? `, dissent ${s.dissenters.join('+')}` : ''}` : ''}) TP ${s.tpPercent.toFixed(2)}% risk ${s.slPercent.toFixed(2)}%. Not auto-ordered.`);
       }
     }
     const guard = await runGuard(env);

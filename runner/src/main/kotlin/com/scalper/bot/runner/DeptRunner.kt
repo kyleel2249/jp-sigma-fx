@@ -2,6 +2,7 @@ package com.scalper.bot.runner
 
 import com.scalper.bot.data.DirectMarketData
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.DayCouncilMinutes
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.TradingDept
 import org.json.JSONArray
@@ -40,12 +41,17 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
             val decision = DayTradingSquad.evaluate(Series.from(closed))
             val s = decision.signal
             if (s == null) {
-                println("$symbol: no setup")
+                println("$symbol: no setup\n${DayCouncilMinutes.of(decision)}")
                 continue
             }
-            println("$symbol: ${s.side} by ${s.botName}, score ${s.score}")
+            println("$symbol: ${s.side} by ${s.botName}, score ${s.score}\n${DayCouncilMinutes.of(decision)}")
             signals.put(JSONObject().put("symbol", symbol).put("side", s.side).put("botId", s.botId).put("score", s.score)
-                .put("barT", s.barT).put("tpPercent", s.tpPercent).put("slPercent", s.slPercent).put("tags", JSONArray(s.tags)))
+                .put("barT", s.barT).put("tpPercent", s.tpPercent).put("slPercent", s.slPercent).put("tags", JSONArray(s.tags))
+                .apply {
+                    decision.council?.let { c ->
+                        put("consensus", c.consensus).put("supporters", JSONArray(c.supporters)).put("dissenters", JSONArray(c.dissenters))
+                    }
+                })
         } catch (e: Exception) {
             println("$symbol: ${e.javaClass.simpleName}")
         }
