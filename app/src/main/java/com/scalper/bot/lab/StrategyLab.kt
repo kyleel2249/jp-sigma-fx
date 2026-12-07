@@ -42,7 +42,8 @@ import java.io.File
  * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
  * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
  * resampling, cost stress, a parameter-robustness sweep, a buy-and-hold benchmark and market-regime / session breakdowns
- * ([LabJudge], [LabOptimizer]). The last backtest is kept on the phone ([LabStore]).
+ * ([LabJudge], [LabOptimizer]). The last backtest is kept on the phone ([LabStore]). The Day squad's dedicated setups (Magic
+ * Lines, session cycle, break-and-retest) are each tested on their own as well ([LabSetups]).
  *
  * FORWARD TESTING watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
  * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
@@ -220,6 +221,16 @@ object StrategyLab {
                         if (trades.isEmpty()) { quiet++; continue }
                         found += LabAnalyzer.analyze(LabTarget(LabKind.BOOK, spec.id, "Learned ${spec.id}", symbol, interval), trades, s.size, s.t.first(), s.t.last())
                             .copy(benchmarkPct = hold)
+                    }
+                    // The Day squad's dedicated setups (Magic Lines, session cycle, break-and-retest), each on its own 15m signals.
+                    if (interval == "15m") {
+                        for (setup in LabSetup.values()) {
+                            ensureActive()
+                            val trades = LabSetups.trades(s, setup) { ensureActive() }
+                            if (trades.isEmpty()) { quiet++; continue }
+                            found += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, setup.id, setup.label, symbol, interval), trades, s.size, s.t.first(), s.t.last())
+                                .copy(benchmarkPct = hold)
+                        }
                     }
                     Batch(found, if (interval == "15m") LabRunner.marketView(symbol, s).copy(holdPct = hold) else null, quiet)
                 }
@@ -430,6 +441,12 @@ object StrategyLab {
                 }
             }
             LabKind.DEPARTMENT -> for (e in list) {
+                // A Day setup tested on its own (Magic Lines, session cycle, break-and-retest) or a whole department.
+                val setup = LabSetup.byId(e.target.id)
+                if (setup != null) {
+                    out[e.target.key] = LabSetups.trades(s, setup, check)
+                    continue
+                }
                 val dept = TradingDept.values().firstOrNull { it.name == e.target.id } ?: continue
                 out[e.target.key] = LabRunner.deptTrades(DeptBacktester.run(dept, e.target.symbol, s, sessionsOnly), dept)
             }
