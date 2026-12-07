@@ -57,14 +57,18 @@ fun GoldCard() {
             if (!GoldStore.enabled) return@Column
             val demo = com.scalper.bot.data.TradingModeStore.current() == com.scalper.bot.data.TradingModeStore.DEMO
             val tradable = GoldAgent.values().filter { com.scalper.bot.trading.TradingUniverse.allowsGold(it.contract, demo) }
-            if (demo) Text("Demo: gold agents paper trade XAUUSDT and XAUTUSDT even if they are not ticked in Pairs to trade. Press Start on Auto.", color = TextSecondary, fontSize = 10.sp)
+            if (demo) Text("Demo: every gold agent paper trades the Bitget XAUTUSDT contract even if it is not ticked in Pairs to trade. Currency rates come from the approved data providers. Press Start on Auto.", color = TextSecondary, fontSize = 10.sp)
             tradable.forEach { a ->
-                val target = if (a.isCross) "synthetic cross; proxy order on ${a.contract}" else "orders ${a.contract}"
+                val target = when {
+                    a.spot -> "spot gold; orders ${a.contract}"
+                    a.isCross -> "synthetic cross; proxy order on ${a.contract}"
+                    else -> "orders ${a.contract}"
+                }
                 SwitchRow("${a.symbol} • $target", GoldStore.status[a] ?: "Waiting for Auto to run.", GoldStore.agentOn(a)) { GoldStore.toggle(a) }
             }
             if (tradable.any { it.isCross }) {
                 SwitchRow("Cross-agent proxy orders",
-                    "XAUAUD, XAUEUR and XAUJPY signals order XAUUSDT (gold in USD), which does not carry the currency leg. Off: signals only.",
+                    "XAUAUD, XAUEUR and XAUJPY signals order XAUTUSDT (gold in USD), which does not carry the currency leg. Off: signals only.",
                     GoldStore.crossProxyOrders) { GoldStore.setCrossProxy(!GoldStore.crossProxyOrders) }
             }
         }

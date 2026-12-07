@@ -30,7 +30,8 @@ object TradingUniverse {
     fun allows(symbol: String): Boolean = symbol.trim().uppercase() in symbols
 
     /** Gold contracts the Gold agents may always paper trade, ticked or not. Live follows the selection only. */
-    val demoGoldContracts: List<String> = listOf("XAUUSDT", "XAUTUSDT")
+    // XAUUSDT is not listed on Bitget and is never requested; every Gold agent orders the XAUT contract.
+    val demoGoldContracts: List<String> = listOf("XAUTUSDT")
 
     fun allowsGold(contract: String, demo: Boolean): Boolean =
         allows(contract) || (demo && contract.trim().uppercase() in demoGoldContracts)

@@ -42,8 +42,11 @@ class GoldBreakoutRetestTest {
     private val drift = doubleArrayOf(107.2, 107.3, 106.8, 106.9)
     private val rejection = doubleArrayOf(106.7, 107.1, 106.3, 107.0)
 
-    @Test fun fiveAgentsAreRegistered() {
+    @Test fun fiveAgentsAreRegisteredAndOnlyXautIsEverOrderedOrRequestedFromBitget() {
         assertEquals(listOf("XAUUSD", "XAUTUSDT", "XAUAUD", "XAUEUR", "XAUJPY"), GoldAgent.values().map { it.symbol })
+        assertTrue(GoldAgent.values().all { it.contract == "XAUTUSDT" })
+        assertEquals(listOf("XAUUSD", null, "AUDUSD", "EURUSD", "USDJPY"), GoldAgent.values().map { it.fxPair })
+        assertTrue("only the spot agent takes its signal series from the rate feed", GoldAgent.values().filter { it.spot }.map { it.symbol } == listOf("XAUUSD"))
     }
 
     @Test fun longEntersOnlyAfterBreakoutRetestAndRejection() {

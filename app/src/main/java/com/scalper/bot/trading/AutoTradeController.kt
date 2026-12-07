@@ -25,6 +25,11 @@ import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.BitgetStream
 import com.scalper.bot.data.ExecutionRepository
+import com.scalper.bot.data.FeedBreaker
+import com.scalper.bot.data.FeedValidator
+import com.scalper.bot.data.FxFeed
+import com.scalper.bot.data.FxRepository
+import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.TradingModeStore
@@ -1195,21 +1200,36 @@ object AutoTradeController {
         val now = System.currentTimeMillis()
         if (now - goldScanAt < GOLD_SCAN_MS) return
         goldScanAt = now
-        val cache = HashMap<String, Series?>()
+        val cache = HashMap<String, FeedRead>()
         for (agent in GoldAgent.values()) {
             if (!GoldStore.agentOn(agent) || !TradingUniverse.allowsGold(agent.contract, mode == TradingModeStore.DEMO)) continue
+            // A feed that failed moments ago is not asked again until its cooldown ends: no request, no repeated error.
+            val agentKey = "gold:${agent.id}"
+            val waitMs = FeedBreaker.waitMs(agentKey, now)
+            if (waitMs > 0L) {
+                GoldStore.status[agent] = "DATA UNAVAILABLE: ${FeedBreaker.reason(agentKey)}. Retrying in ${(waitMs + 999) / 1000}s."
+                continue
+            }
             val read = try {
-                readGold(agent, cache)
+                readGold(agent, cache, now)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                GoldStore.status[agent] = "Data error: ${e.message ?: e.javaClass.simpleName}"
+                GoldStore.status[agent] = "DATA UNAVAILABLE: ${e.message ?: e.javaClass.simpleName}"
                 null
             }
             if (read == null) {
-                Audit.broken(agent.contract, "Gold agent ${agent.id}", GoldStore.status[agent] ?: "No data", mode, stage = AuditStage.EVALUATION)
+                // Missing data is a technical failure, reported once per streak. It is never recorded as "no opportunity".
+                val why = GoldStore.status[agent] ?: "DATA UNAVAILABLE"
+                FeedBreaker.failure(agentKey, why.removePrefix("DATA UNAVAILABLE: ").take(160), now)
+                val (report, repeats) = FeedBreaker.shouldReport(agentKey, now)
+                if (report) {
+                    Audit.broken(agent.contract, "Gold agent ${agent.id}", if (repeats > 0) "$why ($repeats identical failures suppressed)" else why, mode, stage = AuditStage.EVALUATION)
+                    AgentActivityBus.operation(agent.symbol, "GOLD DATA UNAVAILABLE", why)
+                }
                 continue
             }
+            FeedBreaker.success(agentKey)
             Audit.note(agent.contract, "Gold agent ${agent.id}", when {
                 read.decision.signal != null -> AuditOutcome.PASSED
                 read.decision.note.contains("insufficient_history") -> AuditOutcome.TECHNICAL_FAILURE
@@ -1236,46 +1256,69 @@ object AutoTradeController {
         }
     }
 
-    /** Closed candles only. Null when the feed is missing or stale. */
-    private suspend fun closedGold(symbol: String, interval: String, barMs: Long, cache: HashMap<String, Series?>): Series? {
+    /** A validated feed, or the reason it cannot be used. Never an empty success. */
+    private class FeedRead(val series: Series?, val reason: String?)
+
+    /**
+     * Closed Bitget candles for the gold contract, validated before any agent may use them. A failing feed is cached for the
+     * scan and backs off between scans, so it is not requested again on every pass.
+     */
+    private suspend fun closedGold(symbol: String, interval: String, barMs: Long, minBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
         val key = "$symbol:$interval"
-        if (cache.containsKey(key)) return cache[key]
-        val k = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 400)
-        val now = System.currentTimeMillis()
-        val closed = k.filter { it.t + barMs <= now }
-        val series = if (closed.isEmpty() || now - closed.last().t > 3 * barMs) null else Series.from(closed)
-        cache[key] = series
-        return series
+        cache[key]?.let { return it }
+        val breakerKey = "bitget:$key"
+        val read = if (FeedBreaker.waitMs(breakerKey, now) > 0L) {
+            FeedRead(null, "$key ${FeedBreaker.reason(breakerKey) ?: "cooling_down"}")
+        } else {
+            val closed = FeedValidator.closed(MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 400), barMs, now)
+            val verdict = FeedValidator.validate(closed, barMs, minBars, now)
+            if (verdict.ok) { FeedBreaker.success(breakerKey); FeedRead(Series.from(closed), null) }
+            else { FeedBreaker.failure(breakerKey, verdict.reason, now); FeedRead(null, "$key ${verdict.reason}") }
+        }
+        cache[key] = read
+        return read
     }
 
-    private suspend fun readGold(agent: GoldAgent, cache: HashMap<String, Series?>): GoldRead? {
-        val m15 = closedGold(agent.contract, "15m", 15 * 60_000L, cache)
-        val h1 = closedGold(agent.contract, "1h", 60 * 60_000L, cache)
-        if (m15 == null || h1 == null) {
-            GoldStore.status[agent] = "No current Bitget candles for ${agent.contract}."
+    private suspend fun fxRead(pair: String, interval: String, now: Long): Pair<List<Kline>?, String?> =
+        when (val feed = FxRepository.klines(pair, interval, now)) {
+            is FxFeed.Ok -> feed.klines to null
+            is FxFeed.Unavailable -> null to "$pair $interval ${feed.reason}"
+        }
+
+    private suspend fun readGold(agent: GoldAgent, cache: HashMap<String, FeedRead>, now: Long): GoldRead? {
+        // Bitget is asked only for the gold contract the agents order. Every feed is validated before the agent may decide.
+        val m15 = closedGold(agent.contract, "15m", 15 * 60_000L, 40, cache, now)
+        val h1 = closedGold(agent.contract, "1h", 60 * 60_000L, 201, cache, now)
+        if (m15.series == null || h1.series == null) {
+            GoldStore.status[agent] = "DATA UNAVAILABLE: ${m15.reason ?: h1.reason}"
             return null
         }
-        var signal15: Series = m15
-        var signal1h: Series = h1
-        if (agent.isCross) {
-            var found = false
-            for (fx in agent.fxCandidates) {
-                val fx15 = closedGold(fx, "15m", 15 * 60_000L, cache) ?: continue
-                val fx1h = closedGold(fx, "1h", 60 * 60_000L, cache) ?: continue
-                signal15 = GoldBreakoutRetest.cross(m15, fx15, agent.op)
-                signal1h = GoldBreakoutRetest.cross(h1, fx1h, agent.op)
-                // The newest gold bar must have a matching FX bar.
-                found = signal15.size > 0 && signal15.t[signal15.size - 1] == m15.t[m15.size - 1]
-                if (found) break
-            }
-            if (!found) {
-                GoldStore.status[agent] = "Idle: no current FX feed on Bitget (${agent.fxCandidates.joinToString(" / ")})."
+        var signal15: Series = m15.series
+        var signal1h: Series = h1.series
+        val pair = agent.fxPair
+        if (pair != null) {
+            val (fx15, why15) = fxRead(pair, "15m", now)
+            val (fx1h, why1h) = fxRead(pair, "1h", now)
+            if (fx15 == null || fx1h == null) {
+                GoldStore.status[agent] = "DATA UNAVAILABLE: ${why15 ?: why1h} (no approved provider answered)"
                 return null
             }
+            if (agent.spot) {
+                signal15 = Series.from(fx15)
+                signal1h = Series.from(fx1h)
+            } else {
+                signal15 = GoldBreakoutRetest.cross(m15.series, Series.from(fx15), agent.op)
+                signal1h = GoldBreakoutRetest.cross(h1.series, Series.from(fx1h), agent.op)
+                // The newest gold bar must have a matching rate bar.
+                if (signal15.size == 0 || signal15.t[signal15.size - 1] != m15.series.t[m15.series.size - 1]) {
+                    GoldStore.status[agent] = "DATA UNAVAILABLE: $pair bars are not aligned with ${agent.contract}"
+                    return null
+                }
+            }
         }
-        returns[agent.contract] = CorrelationGuard.returns(m15.c.copyOfRange(maxOf(0, m15.size - 120), m15.size))
+        returns[agent.contract] = CorrelationGuard.returns(m15.series.c.copyOfRange(maxOf(0, m15.series.size - 120), m15.series.size))
         val decision = withContext(Dispatchers.Default) { GoldBreakoutRetest.evaluate(signal15, signal1h) }
-        return GoldRead(agent, decision, m15.c[m15.size - 1])
+        return GoldRead(agent, decision, m15.series.c[m15.series.size - 1])
     }
 
     private suspend fun enterGold(cfg: AutoConfig, mode: String, read: GoldRead, signal: GoldSignal) {

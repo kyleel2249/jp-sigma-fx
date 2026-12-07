@@ -242,8 +242,9 @@ class DepartmentsTest {
 
     @Test fun goldIsAlwaysAvailableToGoldAgentsInDemoOnly() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
-        assertTrue(TradingUniverse.allowsGold("XAUUSDT", demo = true))
-        assertFalse(TradingUniverse.allowsGold("XAUUSDT", demo = false))
+        assertTrue(TradingUniverse.allowsGold("XAUTUSDT", demo = true))
+        assertFalse("XAUUSDT is not listed on Bitget and is never allowed", TradingUniverse.allowsGold("XAUUSDT", demo = true))
+        assertFalse("XAUUSDT is not listed on Bitget and is never allowed", TradingUniverse.allowsGold("XAUUSDT", demo = false))
         assertFalse(TradingUniverse.allowsGold("BTCUSDT", demo = true))
     }
 }

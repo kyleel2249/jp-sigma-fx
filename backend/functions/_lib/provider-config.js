@@ -26,6 +26,7 @@ const number = (value, fallback) => (Number.isFinite(Number(value)) && String(va
 export function providerStatus(env = {}) {
   return {
     twelveData: has(env.TWELVE_DATA_API_KEY || env.TWELVE_DATA_API),
+    alphaVantage: has(env.ALPHAVANTAGE_API_KEY),
     finnhub: has(env.FINNHUB_API_KEY),
     fred: has(env.FRED_API_KEY),
     newsApi: has(env.NEWS_API_KEY),

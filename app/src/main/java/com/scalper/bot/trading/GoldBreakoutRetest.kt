@@ -9,21 +9,31 @@ import kotlin.math.min
 enum class CrossOp { NONE, DIVIDE, MULTIPLY }
 
 /**
- * The five specialised Gold agents. [contract] is the Bitget USDT-M perpetual that is actually ordered. Cross agents read a
- * synthetic series (gold combined with an FX perpetual); an order on [contract] is then only a USD-gold proxy for the cross.
+ * The five specialised Gold agents. Data dependency audit: Bitget lists exactly one gold contract, XAUTUSDT, and it is the only
+ * symbol ever requested from Bitget for Gold and the only contract any agent orders ([contract]). Spot gold and the currency
+ * rates are not on Bitget; [fxPair] names the rate fetched from the validated provider chain (FxRepository).
+ *
+ *   XAUUSD   signal from spot XAU/USD            orders XAUTUSDT
+ *   XAUTUSDT signal from Bitget XAUTUSDT         orders XAUTUSDT
+ *   XAUAUD   XAUTUSDT / AUDUSD synthetic cross   proxy order on XAUTUSDT (off by default)
+ *   XAUEUR   XAUTUSDT / EURUSD synthetic cross   proxy order on XAUTUSDT (off by default)
+ *   XAUJPY   XAUTUSDT * USDJPY synthetic cross   proxy order on XAUTUSDT (off by default)
  */
 enum class GoldAgent(
     val id: String,
     val symbol: String,
     val contract: String,
     val op: CrossOp,
-    val fxCandidates: List<String>
+    /** The external rate this agent depends on, or null when Bitget alone is enough. */
+    val fxPair: String?,
+    /** True when the signal series IS the external rate (spot gold) rather than a cross with the Bitget contract. */
+    val spot: Boolean = false
 ) {
-    XAUUSD("gold-xauusd", "XAUUSD", "XAUUSDT", CrossOp.NONE, emptyList()),
-    XAUTUSDT("gold-xautusdt", "XAUTUSDT", "XAUTUSDT", CrossOp.NONE, emptyList()),
-    XAUAUD("gold-xauaud", "XAUAUD", "XAUUSDT", CrossOp.DIVIDE, listOf("AUDUSDUSDT", "AUDUSD")),
-    XAUEUR("gold-xaueur", "XAUEUR", "XAUUSDT", CrossOp.DIVIDE, listOf("EURUSDUSDT", "EURUSD")),
-    XAUJPY("gold-xaujpy", "XAUJPY", "XAUUSDT", CrossOp.MULTIPLY, listOf("USDJPYUSDT", "USDJPY"));
+    XAUUSD("gold-xauusd", "XAUUSD", "XAUTUSDT", CrossOp.NONE, "XAUUSD", spot = true),
+    XAUTUSDT("gold-xautusdt", "XAUTUSDT", "XAUTUSDT", CrossOp.NONE, null),
+    XAUAUD("gold-xauaud", "XAUAUD", "XAUTUSDT", CrossOp.DIVIDE, "AUDUSD"),
+    XAUEUR("gold-xaueur", "XAUEUR", "XAUTUSDT", CrossOp.DIVIDE, "EURUSD"),
+    XAUJPY("gold-xaujpy", "XAUJPY", "XAUTUSDT", CrossOp.MULTIPLY, "USDJPY");
 
     val isCross: Boolean get() = op != CrossOp.NONE
 }

@@ -50,7 +50,7 @@ test('order validation follows the selection', () => {
 
 test('Demo gold agents may trade gold; nothing else is widened', () => {
   const base = ['SOLUSDT'];
-  assert.ok(withDemoGold(base, { requestedMode: 'demo', strategyId: 'GOLD:XAUUSD' }).includes('XAUUSDT'));
+  assert.ok(withDemoGold(base, { requestedMode: 'demo', strategyId: 'GOLD:XAUUSD' }).includes('XAUTUSDT'));
   assert.deepEqual(withDemoGold(base, { requestedMode: 'live', strategyId: 'GOLD:XAUUSD' }), base);
   assert.deepEqual(withDemoGold(base, { requestedMode: 'demo', strategyId: 'DEPT:DAY' }), base);
   assert.deepEqual(withDemoGold(base, { strategyId: 'GOLD:XAUUSD' }), base);

@@ -8,16 +8,51 @@
  * It deliberately does not place orders. Execution must still pass through the existing
  * authenticated order router, contract checks, exposure checks and idempotency controls.
  */
-// Only Tether Gold is traded Live. XAUUSD and the synthetic XAU crosses (AUD, EUR, JPY) were removed with the correlated symbols.
+// Data dependency audit. Bitget lists exactly one gold contract, XAUTUSDT (Tether Gold). It is the only symbol ever requested
+// from Bitget for Gold, and the only contract any Gold agent orders. Spot gold and the currency rates the cross agents need
+// are NOT on Bitget; they come from the validated provider chain in fx-feed.js.
+//
+//   agent         signal series                          order contract   Bitget symbols   external rates
+//   gold-xautusdt Bitget XAUTUSDT                        XAUTUSDT         XAUTUSDT         none
+//   gold-xauusd   spot XAU/USD (provider chain)          XAUTUSDT         XAUTUSDT         XAUUSD
+//   gold-xauaud   XAUTUSDT / AUDUSD                      XAUTUSDT (proxy) XAUTUSDT         AUDUSD
+//   gold-xaueur   XAUTUSDT / EURUSD                      XAUTUSDT (proxy) XAUTUSDT         EURUSD
+//   gold-xaujpy   XAUTUSDT * USDJPY                      XAUTUSDT (proxy) XAUTUSDT         USDJPY
+// Live trades Tether Gold only; the other agents run in Demo (signals only for the cross agents).
 export const GOLD_AGENTS = Object.freeze([
-  { id: 'gold-xautusdt', symbol: 'XAUTUSDT', contract: 'XAUTUSDT', display: 'Tether Gold / USDT' },
+  { id: 'gold-xautusdt', symbol: 'XAUTUSDT', contract: 'XAUTUSDT', display: 'Tether Gold / USDT', source: { type: 'bitget' }, orders: true },
 ]);
 
-// The scheduler's Demo (paper) runs also trade XAUUSD. Never used for Live.
 export const DEMO_GOLD_AGENTS = Object.freeze([
   ...GOLD_AGENTS,
-  { id: 'gold-xauusd', symbol: 'XAUUSD', contract: 'XAUUSDT', display: 'Gold / USDT' },
+  { id: 'gold-xauusd', symbol: 'XAUUSD', contract: 'XAUTUSDT', display: 'Spot gold / USD', source: { type: 'fx', pair: 'XAUUSD' }, orders: true },
+  { id: 'gold-xauaud', symbol: 'XAUAUD', contract: 'XAUTUSDT', display: 'Gold / AUD', source: { type: 'cross', pair: 'AUDUSD', op: 'divide' }, orders: false },
+  { id: 'gold-xaueur', symbol: 'XAUEUR', contract: 'XAUTUSDT', display: 'Gold / EUR', source: { type: 'cross', pair: 'EURUSD', op: 'divide' }, orders: false },
+  { id: 'gold-xaujpy', symbol: 'XAUJPY', contract: 'XAUTUSDT', display: 'Gold / JPY', source: { type: 'cross', pair: 'USDJPY', op: 'multiply' }, orders: false },
 ]);
+
+/** Every external symbol a Gold agent needs, for audits and health. Bitget symbols are always XAUTUSDT only. */
+export const goldDependencies = (agent) => ({
+  bitget: ['XAUTUSDT'],
+  fx: agent.source?.type === 'bitget' ? [] : [agent.source?.pair].filter(Boolean),
+});
+
+/**
+ * Cross-rate series: gold (USD) combined with an FX series on identical bar times. Bars without a matching FX bar are
+ * dropped, never interpolated. Matches GoldBreakoutRetest.cross in the app.
+ */
+export function crossSeries(gold, fx, op) {
+  const byTime = new Map(fx.map((b) => [b.t, b]));
+  const mix = (a, b) => (op === 'divide' ? a / b : a * b);
+  const out = [];
+  for (const g of gold) {
+    const f = byTime.get(g.t);
+    if (!f || !(f.o > 0) || !(f.c > 0)) continue;
+    const o = mix(g.o, f.o), c = mix(g.c, f.c), mid = (f.o + f.c) / 2;
+    out.push({ t: g.t, o, h: Math.max(o, c, mix(g.h, mid)), l: Math.min(o, c, mix(g.l, mid)), c, v: g.v });
+  }
+  return out;
+}
 
 export const GOLD_STRATEGY_DEFAULTS = Object.freeze({
   zoneLookback: 12,
