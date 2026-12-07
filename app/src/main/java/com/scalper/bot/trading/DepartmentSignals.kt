@@ -8,7 +8,9 @@ import com.scalper.bot.desk.intel.LiquidityEngine
 import com.scalper.bot.desk.intel.MultiTimeframeEngine
 import com.scalper.bot.desk.intel.BarFlow
 import com.scalper.bot.desk.intel.FlowBasis
+import com.scalper.bot.desk.intel.Htf
 import com.scalper.bot.desk.intel.OrderFlowEngine
+import com.scalper.bot.desk.intel.Structure
 import com.scalper.bot.desk.intel.StructureEngine
 import com.scalper.bot.strategy.Series
 import java.util.Locale
@@ -32,14 +34,31 @@ data class DeptSignal(
     val side: String get() = if (direction > 0) "LONG" else "SHORT"
 }
 
-/** Either a signal or the reason there is none. */
-data class DayBotAssessment(val botId: String, val displayName: String, val status: String, val detail: String)
+/**
+ * One Day bot's own assessment, produced before the department decides. [status] is WAITING, QUALIFIED, REJECTED (the bot
+ * dissents with its own evidence) or RISK_BLOCKED (its own risk policy refuses its own stop and target). [direction] is
+ * +1 / -1 / 0, [conviction] is 0..100 and [weight] is the bot's share of the department vote.
+ */
+data class DayBotAssessment(
+    val botId: String,
+    val displayName: String,
+    val status: String,
+    val detail: String,
+    val direction: Int = 0,
+    val conviction: Int = 0,
+    val weight: Double = 0.0,
+    val evidence: List<String> = emptyList(),
+    val concerns: List<String> = emptyList()
+)
 
+/** Either a signal or the reason there is none. */
 data class DeptDecision(
     val signal: DeptSignal?,
     val note: String,
     val personaVotes: List<StrategySignal> = emptyList(),
-    val botAssessments: List<DayBotAssessment> = emptyList()
+    val botAssessments: List<DayBotAssessment> = emptyList(),
+    /** How the Day council weighed the independent bot views; null for departments without a council. */
+    val council: DayCouncilReport? = null
 ) {
     /** Replaces the context agents' placeholder votes with ones read from live data. Advisory, like all persona votes. */
     fun withContextVotes(votes: List<StrategySignal>): DeptDecision {
@@ -231,6 +250,23 @@ object DayTradingStrategy {
         if (!t.trigger) return DeptDecision(null, "no structure, zone or sweep trigger")
         if (t.score < MIN_SCORE) return DeptDecision(null, "score ${t.score} below $MIN_SCORE")
 
+        val g = structuralGeometry(s, atr, st, h1, dir)
+        val geometry = g.geometry ?: return DeptDecision(null, g.note)
+        t.reasons += geometry.basis
+        return DeptDecision(DeptSignal(TradingDept.DAY, dir, t.score.coerceAtMost(100), geometry.tpPercent, geometry.slPercent, s.t[last], t.tags, t.reasons), "signal")
+    }
+
+    /** A structural stop/target proposal, or the reason there is none. */
+    class GeometryResult(val geometry: DayGeometry?, val note: String)
+
+    /**
+     * Stop beyond the 15m swing or the recent extreme plus a quarter ATR; target at the 1h liquidity pool when it pays at
+     * least [MIN_RR], otherwise [DEFAULT_RR] times the stop. Shared by the confluence read and every Day bot that has no
+     * dedicated setup of its own.
+     */
+    fun structuralGeometry(s: Series, atr: DoubleArray, st: Structure, h1: Htf, dir: Int): GeometryResult {
+        val last = s.size - 1
+        val price = s.c[last]
         val swing = if (dir > 0) st.swingLow[last] else st.swingHigh[last]
         var extreme = if (dir > 0) s.l[last] else s.h[last]
         for (i in last - STRUCTURE_RECENT + 1..last) extreme = if (dir > 0) min(extreme, s.l[i]) else max(extreme, s.h[i])
@@ -238,21 +274,21 @@ object DayTradingStrategy {
             if (dir > 0) min(swing, extreme) else max(swing, extreme)
         } else extreme
         val structural = (price - (anchor - dir * 0.25 * atr[last])) * dir / price * 100.0
-        if (structural > MAX_SL) return DeptDecision(null, "structural stop ${f(structural)}% exceeds ${f(MAX_SL)}%")
+        if (structural > MAX_SL) return GeometryResult(null, "structural stop ${f(structural)}% exceeds ${f(MAX_SL)}%")
         val sl = max(structural, MIN_SL)
         val pool = if (dir > 0) h1.buyTarget[last] else h1.sellTarget[last]
         val poolPct = if (pool.isNaN()) 0.0 else (pool - price) * dir / price * 100.0
-        val tp = if (poolPct >= sl * MIN_RR) poolPct else sl * DEFAULT_RR
-        t.reasons += if (poolPct >= sl * MIN_RR) "target is the 1h liquidity pool" else "target is ${f(DEFAULT_RR)}R"
-        return DeptDecision(DeptSignal(TradingDept.DAY, dir, t.score.coerceAtMost(100), tp, sl, s.t[last], t.tags, t.reasons), "signal")
+        val usePool = poolPct >= sl * MIN_RR
+        val tp = if (usePool) poolPct else sl * DEFAULT_RR
+        return GeometryResult(DayGeometry(sl, tp, if (usePool) "target is the 1h liquidity pool" else "target is ${f(DEFAULT_RR)}R"), "ok")
     }
 }
 
 
 /**
- * Dedicated Day Trading squad. Each bot applies its own setup trigger, stop-width ceiling and reward/risk floor
- * to the common, closed-candle market read. The best eligible bot owns the resulting signal and its execution record.
- * These are separate strategy identities from the eight Scalping personas.
+ * Dedicated Day Trading squad identities. Each bot has its own responsibility, stop-width ceiling and reward/risk floor;
+ * the tags are the evidence it reads (see [DayCouncil]). The bot that owns a council-approved signal owns its execution
+ * record. These are separate strategy identities from the eight Scalping personas.
  */
 enum class DayTradingBotPersona(
     val botId: String,
@@ -266,11 +302,11 @@ enum class DayTradingBotPersona(
     val maxConcurrentPositions: Int,
     val maxDailyLossR: Double
 ) {
-    ATLAS("day_atlas", "Atlas", "Higher-timeframe and 15m market structure", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
-    VEGA("day_vega", "Vega", "Liquidity levels, sweep/reclaim confirmation and the 1h Magic Lines", setOf("htf_bias"), setOf("htf_liquidity_sweep", "session_sweep"), 65, 1.80, 1.80, 1, 2.5),
-    VECTOR("day_vector", "Vector", "Breakout, displacement and retest validation", setOf("htf_bias"), setOf("session_breakout"), 68, 1.50, 2.00, 2, 3.0),
-    LYRA("day_lyra", "Lyra", "Session cycle: Asia range, London sweep, New York distribution; day-open range", setOf("htf_bias"), setOf("session_sweep"), 65, 1.70, 1.80, 1, 2.0),
-    SAGE("day_sage", "Sage", "Day-trading signal quality and strategy coordination", setOf("vwap"), setOf("fvg_retest", "order_block"), 68, 1.40, 2.00, 2, 2.5)
+    ATLAS("day_atlas", "Atlas", "Higher-timeframe market structure and directional bias", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
+    VEGA("day_vega", "Vega", "Liquidity sweeps, inducement and liquidity targets", setOf("htf_liquidity_sweep"), setOf("htf_liquidity_sweep", "magic_lines"), 65, 1.80, 1.80, 1, 2.5),
+    VECTOR("day_vector", "Vector", "Breakouts, displacement and retest confirmation", setOf("displacement"), setOf("break_retest", "fvg_retest", "order_block"), 68, 1.50, 2.00, 2, 3.0),
+    LYRA("day_lyra", "Lyra", "Session timing, opening ranges and institutional cycles", setOf("session_window"), setOf("session_cycle", "session_sweep", "opening_range", "opening_range_sweep"), 65, 1.70, 1.80, 1, 2.0),
+    SAGE("day_sage", "Sage", "Fundamental context, regime assessment and independent validation", setOf("institutional_15m"), setOf("vwap", "regime_trending", "macro_context"), 68, 1.40, 2.00, 2, 2.5)
 }
 
 
@@ -288,129 +324,14 @@ object DayBotRiskPolicy {
             realizedPnlUsd <= -dailyLossCapUsd
 }
 
-/** Evaluates each named Day Trading bot independently and returns only the strongest eligible bot signal. */
+/**
+ * Day Trading department. Five bots with separate responsibilities assess the same closed candles independently
+ * ([AtlasAnalyst], [VegaAnalyst], [VectorAnalyst], [LyraAnalyst], [SageAnalyst]); only afterwards does [DayCouncil]
+ * combine their findings with a weighted decision framework. See docs/DAY_SQUAD_COUNCIL.md.
+ *
+ * [context] is the optional macro/event feed (Oracle's and Meridian's inputs) that Sage reads for fundamental context.
+ */
 object DayTradingSquad {
-    /**
-     * Runs the SMC confluence squad and three dedicated setups on the same closed candles. Break-and-retest signals belong
-     * to Vector, the 1h Magic Lines setup belongs to Vega and the Asia → London → New York session cycle belongs to Lyra. Each obeys its bot's score, stop and reward/risk policy and
-     * competes with the signals already found on score.
-     */
-    fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision {
-        val confluence = evaluateConfluence(s, paused)
-        val withRetest = compete(s, confluence, BreakRetestStrategy.evaluate(s, paused), DayTradingBotPersona.VECTOR,
-            "break-retest", "Break-retest", "15m break-and-retest")
-        val withLines = compete(s, withRetest, MagicLinesStrategy.evaluate(s, paused), DayTradingBotPersona.VEGA,
-            "magic-lines", "Magic Lines", "1h Magic Lines")
-        return compete(s, withLines, SessionCycleStrategy.evaluate(s, paused), DayTradingBotPersona.LYRA,
-            "session-cycle", "Session cycle", "Asia/London/New York session cycle")
-    }
-
-    /** Applies [bot]'s risk policy to a dedicated setup and lets it compete with the signal already chosen in [current]. */
-    private fun compete(
-        s: Series, current: DeptDecision, found: DeptDecision, bot: DayTradingBotPersona,
-        noteLabel: String, label: String, qualifiedText: String
-    ): DeptDecision {
-        val raw = found.signal ?: return if (current.signal == null && s.size >= DayTradingStrategy.MIN_BARS)
-            current.copy(note = current.note + "; " + noteLabel + ": " + found.note) else current
-        val rr = raw.tpPercent / raw.slPercent
-        val blocked = when {
-            raw.score < bot.minScore -> "$label score ${raw.score} is below bot threshold ${bot.minScore}"
-            raw.slPercent > bot.maxStopPct -> "$label stop ${f(raw.slPercent)}% exceeds bot ceiling ${f(bot.maxStopPct)}%"
-            rr < bot.minRewardRisk -> "$label reward/risk ${f(rr)}R is below bot floor ${f(bot.minRewardRisk)}R"
-            else -> null
-        }
-        if (blocked != null) {
-            val assessments = current.botAssessments.map {
-                if (it.botId == bot.botId && current.signal == null) DayBotAssessment(it.botId, it.displayName, "RISK_BLOCKED", blocked) else it
-            }
-            return current.copy(note = if (current.signal == null) current.note + "; " + blocked else current.note, botAssessments = assessments)
-        }
-        val qualified = raw.copy(
-            reasons = raw.reasons + "Bot: ${bot.displayName} — ${bot.strategy}; bot risk policy: stop ≤ ${f(bot.maxStopPct)}%, reward/risk ≥ ${f(bot.minRewardRisk)}R",
-            botId = bot.botId,
-            botName = bot.displayName
-        )
-        val other = current.signal
-        val pick = if (other == null || qualified.score >= other.score) qualified else other
-        val assessments = current.botAssessments.map {
-            if (it.botId == bot.botId && pick === qualified)
-                DayBotAssessment(it.botId, it.displayName, "QUALIFIED", "$qualifiedText qualified at score ${qualified.score}; shared risk, exposure and execution gates still decide whether an order is sent")
-            else it
-        }
-        return DeptDecision(pick, "Day Trading squad: ${pick.botName} selected", current.personaVotes, assessments)
-    }
-
-    private fun evaluateConfluence(s: Series, paused: Set<String> = emptySet()): DeptDecision {
-        val base = DayTradingStrategy.evaluate(s, paused)
-        if (s.size < DayTradingStrategy.MIN_BARS) {
-            return base.copy(botAssessments = DayTradingBotPersona.values().map {
-                DayBotAssessment(it.botId, it.displayName, "WAITING", base.note)
-            })
-        }
-        // The 16 existing Alpha/Scalping personas also cast visible 15m advisory votes for the Day squad.
-        val start = max(0, s.size - 250)
-        val institutionalBars = (start until s.size).map { i ->
-            MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i])
-        }
-        val institutional = InstitutionalCandleIntelligence.analyze(institutionalBars)
-        val personaVotes = StrategyIndicatorLibrary.evaluate(institutionalBars, institutional.regime).signals
-            .filter { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") }
-        val signal = base.signal ?: return base.copy(
-            personaVotes = personaVotes,
-            botAssessments = DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "WAITING", base.note) }
-        )
-        val expectedDirection = if (signal.direction > 0) SetupDirection.LONG else SetupDirection.SHORT
-        if (institutional.direction != expectedDirection || institutional.score < 40) {
-            val note = "15m institutional intelligence did not confirm " + signal.side + ": " + institutional.direction + "/" + institutional.score + "; wait for displacement and alignment"
-            return DeptDecision(null, note, personaVotes, DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "GATED", note) })
-        }
-        val tags = signal.tags.toSet()
-        val hasSmcStructure = tags.any { it == "bos" || it == "choch" }
-        val hasLiquidity = tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" }
-        val hasFvgOrOrderBlock = tags.any { it == "fvg_retest" || it == "order_block" }
-        if (!hasSmcStructure || !hasLiquidity || !hasFvgOrOrderBlock) {
-            val note = "15m institutional confluence incomplete: require BOS/CHoCH + liquidity sweep + FVG/order-block retest"
-            return DeptDecision(null, note, personaVotes, DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "GATED", note) })
-        }
-        val assessments = ArrayList<DayBotAssessment>()
-        val eligible = DayTradingBotPersona.values().mapNotNull { bot ->
-            val trigger = bot.requiredTags.all { it in tags } && bot.triggerTags.any { it in tags }
-            val confirmations = bot.requiredTags.count { it in tags } + bot.triggerTags.count { it in tags }
-            val adjustedScore = signal.score + (confirmations - 1).coerceAtLeast(0) * 4
-            val rr = signal.tpPercent / signal.slPercent
-            when {
-                !trigger -> {
-                    assessments += DayBotAssessment(bot.botId, bot.displayName, "WAITING", "Waiting for ${bot.triggerTags.joinToString("/")} with ${bot.requiredTags.joinToString("/")} context")
-                    return@mapNotNull null
-                }
-                adjustedScore < bot.minScore -> {
-                    assessments += DayBotAssessment(bot.botId, bot.displayName, "REJECTED", "Score ${adjustedScore} is below bot threshold ${bot.minScore}")
-                    return@mapNotNull null
-                }
-                signal.slPercent > bot.maxStopPct -> {
-                    assessments += DayBotAssessment(bot.botId, bot.displayName, "RISK_BLOCKED", "Stop ${f(signal.slPercent)}% exceeds bot ceiling ${f(bot.maxStopPct)}%")
-                    return@mapNotNull null
-                }
-                rr < bot.minRewardRisk -> {
-                    assessments += DayBotAssessment(bot.botId, bot.displayName, "RISK_BLOCKED", "Reward/risk ${f(rr)}R is below bot floor ${f(bot.minRewardRisk)}R")
-                    return@mapNotNull null
-                }
-            }
-            assessments += DayBotAssessment(bot.botId, bot.displayName, "QUALIFIED", "15m setup qualified at score ${adjustedScore}; shared risk, exposure and execution gates still decide whether an order is sent")
-            signal.copy(
-                score = (adjustedScore + (if (hasLiquidity && hasFvgOrOrderBlock) 4 else 0)).coerceAtMost(100),
-                tags = signal.tags + listOf("institutional_15m") + (if (hasLiquidity && hasFvgOrOrderBlock) listOf("liquidity_fvg_confluence") else emptyList()),
-                reasons = signal.reasons +
-                    "15m Institutional Candle Intelligence: ${institutional.direction}/${institutional.score}, regime ${institutional.regime}" +
-                    "; 15m SMC confluence: BOS/CHoCH + ${if (hasLiquidity && hasFvgOrOrderBlock) "liquidity sweep + FVG/OB retest" else if (hasLiquidity) "liquidity sweep" else "FVG/OB retest"}" +
-                    "; Bot: ${bot.displayName} — ${bot.strategy}" +
-                    "; bot risk policy: stop ≤ ${f(bot.maxStopPct)}%, reward/risk ≥ ${f(bot.minRewardRisk)}R",
-                botId = bot.botId,
-                botName = bot.displayName
-            )
-        }
-        val best = eligible.maxWithOrNull(compareBy<DeptSignal> { it.score }.thenBy { it.tpPercent / it.slPercent })
-            ?: return DeptDecision(null, "base Day Trading setup did not qualify any dedicated bot's trigger and risk policy", personaVotes, assessments)
-        return DeptDecision(best, "Day Trading squad: ${best.botName} selected", personaVotes, assessments)
-    }
+    fun evaluate(s: Series, paused: Set<String> = emptySet(), context: ContextInputs? = null): DeptDecision =
+        DayCouncil.evaluate(s, paused, context)
 }

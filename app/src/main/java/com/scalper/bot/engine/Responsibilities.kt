@@ -5,11 +5,11 @@ import com.scalper.bot.trading.DayTradingBotPersona
 /** Single reference list of what every Day-trading agent, Scalping bot, Alpha agent and the Critic is responsible for. */
 object Responsibilities {
     val day: Map<String, String> = linkedMapOf(
-        "day_atlas" to "Higher-timeframe and 15m market structure",
-        "day_vega" to "Liquidity levels, sweep/reclaim confirmation and the 1h Magic Lines",
-        "day_vector" to "Breakout, displacement and retest validation",
-        "day_lyra" to "Session cycle: Asia range, London sweep, New York distribution; day-open range",
-        "day_sage" to "Day-trading signal quality and strategy coordination"
+        "day_atlas" to "Higher-timeframe market structure and directional bias",
+        "day_vega" to "Liquidity sweeps, inducement and liquidity targets",
+        "day_vector" to "Breakouts, displacement and retest confirmation",
+        "day_lyra" to "Session timing, opening ranges and institutional cycles",
+        "day_sage" to "Fundamental context, regime assessment and independent validation"
     )
 
     val bots: Map<String, String> = linkedMapOf(
