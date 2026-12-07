@@ -180,6 +180,7 @@ object AutoTradeController {
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
         DayStyleStore.init(app)
+        com.scalper.bot.lab.StrategyLab.init(app)
         GoldStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
