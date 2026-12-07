@@ -48,6 +48,8 @@ import java.io.File
  * FORWARD TESTING watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
  * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
  * ([ForwardCheck]): on track, still pending, or diverging. A strategy whose forward results keep up with its backtest is ESTABLISHED.
+ * The forward refresh loop is on by default and is switched on whenever a forward test is added; failing markets are reported in
+ * the forward status instead of being skipped silently.
  *
  * Department pairs also feed the existing validation gate ([ValidationRegistry]) exactly as the Department backtest does.
  * Nothing here places an order.
@@ -57,9 +59,11 @@ object StrategyLab {
     private const val AUTO_MS = 10L * 60_000L
     private const val BACKTEST_EVERY_MS = 6L * 3_600_000L
     private const val SCHEDULER_TICK_MS = 60_000L
+    private const val MAX_PROBLEMS_SHOWN = 3
     private const val PREFS = "jp_sigma_lab"
     private const val KEY_FORWARD = "forward_v1"
     private const val KEY_AUTO = "auto"
+    private const val KEY_AUTO_SET = "auto_set"
     private const val KEY_AUTO_BACKTEST = "auto_backtest"
     private const val KEY_AUTO_WINNERS = "auto_forward_winners"
 
@@ -108,7 +112,8 @@ object StrategyLab {
         resultsFile = file
         p.getString(KEY_FORWARD, null)?.let { decode(it) }?.forEach { forwardEntries[it.target.key] = it }
         publishForward()
-        forwardAuto = p.getBoolean(KEY_AUTO, false)
+        // The refresh loop is on unless the person has switched it off themselves. Without it, forward tests never gain trades.
+        forwardAuto = if (p.getBoolean(KEY_AUTO_SET, false)) p.getBoolean(KEY_AUTO, true) else true
         autoBacktest = p.getBoolean(KEY_AUTO_BACKTEST, false)
         autoForwardWinners = p.getBoolean(KEY_AUTO_WINNERS, false)
         if (forwardAuto) startAutoLoop()
@@ -331,7 +336,10 @@ object StrategyLab {
         }
         save()
         publishForward()
-        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; ${forwardEntries.size} in total. Only candles that arrive after this moment count."
+        // Trades only appear when the newest candles are checked again, so the refresh loop has to be running.
+        if (forwardEntries.isNotEmpty() && !forwardAuto) setForwardAuto(true)
+        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; ${forwardEntries.size} in total. " +
+            "Only candles that arrive after this moment count, and a trade is counted once it has closed, so the first results can take hours."
         refreshForward()
     }
 
@@ -364,7 +372,7 @@ object StrategyLab {
     @JvmName("applyForwardAuto")
     fun setForwardAuto(on: Boolean) {
         forwardAuto = on
-        prefs?.edit()?.putBoolean(KEY_AUTO, on)?.apply()
+        prefs?.edit()?.putBoolean(KEY_AUTO, on)?.putBoolean(KEY_AUTO_SET, true)?.apply()
         if (on) startAutoLoop() else autoJob?.cancel()
     }
 
@@ -391,12 +399,16 @@ object StrategyLab {
         if (entries.isEmpty()) { forwardStatus = "No forward tests are running."; return }
         forwardStatus = "Updating ${entries.size} forward test(s) with the newest candles..."
         var newTrades = 0
+        val problems = ArrayList<String>()
         val groups = entries.groupBy { Triple(it.target.kind, it.target.symbol, it.target.interval) }
         for ((group, list) in groups) {
             val (kind, symbol, interval) = group
             try {
                 val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 1000)
-                if (klines.size < 250) continue
+                if (klines.size < 250) {
+                    problems += "$symbol $interval: only ${klines.size} candles received"
+                    continue
+                }
                 val h1 = if (kind == LabKind.GOLD) Series.from(MarketRepository.klines(symbol, ExchangePolicy.LABEL, "1h", 500)) else null
                 val minStart = list.minOf { it.startMs }
                 val sessionsOnly = SessionStore.sessionsOnly
@@ -405,22 +417,36 @@ object StrategyLab {
                     freshTrades(kind, whole.slice(0, whole.size - 1), h1, list, minStart, sessionsOnly) { ensureActive() }
                 }
                 for (e in list) {
-                    val add = fresh[e.target.key].orEmpty().filter { it.entryMs >= e.startMs }
-                    val merged = (e.trades + add).distinctBy { it.entryMs }.sortedBy { it.entryMs }.takeLast(FORWARD_CAP)
-                    if (merged.size != e.trades.size) {
-                        newTrades += merged.size - e.trades.size
+                    val computed = fresh[e.target.key]
+                    if (computed == null) {
+                        // A library strategy that did not vote in this window simply has nothing; the others should always produce a list.
+                        if (e.target.kind == LabKind.BOOK || e.target.kind == LabKind.DEPARTMENT) {
+                            problems += "${e.target.label} $symbol $interval: strategy not found, no trades can be computed"
+                        }
+                        continue
+                    }
+                    val add = computed.filter { it.entryMs >= e.startMs }
+                    val known = e.trades.map { it.entryMs }.toHashSet()
+                    val added = add.count { it.entryMs !in known }
+                    if (added > 0) {
+                        val merged = (e.trades + add).distinctBy { it.entryMs }.sortedBy { it.entryMs }.takeLast(FORWARD_CAP)
+                        newTrades += added
                         forwardEntries[e.target.key] = e.copy(trades = merged)
                     }
                 }
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Exception) {
-                // One market failing must not stop the others; it is tried again on the next update.
+            } catch (e: Exception) {
+                // One market failing must not stop the others; it is tried again on the next update and shown in the status.
+                problems += "$symbol $interval: ${e.message ?: e.javaClass.simpleName}"
             }
         }
         save()
         publishForward()
-        forwardStatus = "Updated ${entries.size} forward test(s) at ${LabReport.time(System.currentTimeMillis())}: $newTrades new closed trade(s)."
+        val tail = if (problems.isEmpty()) "" else
+            " Problems: " + problems.take(MAX_PROBLEMS_SHOWN).joinToString("; ") +
+                (if (problems.size > MAX_PROBLEMS_SHOWN) " (+${problems.size - MAX_PROBLEMS_SHOWN} more)" else "") + "."
+        forwardStatus = "Updated ${entries.size} forward test(s) at ${LabReport.time(System.currentTimeMillis())}: $newTrades new closed trade(s).$tail"
     }
 
     /** Trades each forward strategy would have made, recomputed from the newest candles. */
@@ -472,17 +498,24 @@ object StrategyLab {
     // ---- Persistence of forward tests --------------------------------------------------------------------------------
 
     private fun save() {
-        prefs?.edit()?.putString(KEY_FORWARD, encode(forwardEntries.values))?.apply()
+        try {
+            prefs?.edit()?.putString(KEY_FORWARD, encode(forwardEntries.values))?.apply()
+        } catch (_: Exception) {
+            // A value that cannot be stored must not take the forward test (or the caller) down; the next save tries again.
+        }
     }
+
+    /** org.json refuses NaN and infinity, so a statistic that could not be computed is stored as zero. */
+    private fun finite(d: Double): Double = if (d.isFinite()) d else 0.0
 
     private fun encode(list: Collection<ForwardEntry>): String = JSONArray().also { array ->
         list.forEach { e ->
             array.put(JSONObject()
                 .put("kind", e.target.kind.name).put("id", e.target.id).put("label", e.target.label)
                 .put("symbol", e.target.symbol).put("interval", e.target.interval).put("start", e.startMs)
-                .put("exp", e.expectation?.let { JSONObject().put("n", it.trades).put("avg", it.averagePct).put("win", it.winRatePct).put("sd", it.stdevPct) })
+                .put("exp", e.expectation?.let { JSONObject().put("n", it.trades).put("avg", finite(it.averagePct)).put("win", finite(it.winRatePct)).put("sd", finite(it.stdevPct)) })
                 .put("trades", JSONArray().also { rows ->
-                    e.trades.forEach { t -> rows.put(JSONArray().put(t.entryMs).put(t.exitMs).put(t.side).put(t.netPct).put(t.reason)) }
+                    e.trades.forEach { t -> rows.put(JSONArray().put(t.entryMs).put(t.exitMs).put(t.side).put(finite(t.netPct)).put(t.reason)) }
                 }))
         }
     }.toString()
