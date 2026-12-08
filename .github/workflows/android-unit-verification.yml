@@ -28,3 +28,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Run Android unit tests
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="${BACKEND_BASE_URL}" :app:testDebugUnitTest
+      # The runner compiles a hand-picked subset of app sources, so an app-only build cannot catch a missing file.
+      - name: Compile the server-side department runner
+        run: ./gradlew --no-daemon :runner:classes

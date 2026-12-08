@@ -26,6 +26,18 @@ class SkillRegistryTest {
         assertTrue(cycle.getValue("day_vega").contains("cvd-analysis"))
         assertTrue(cycle.getValue("day_sage").contains("predictive-model-validation"))
     }
+    @Test fun displayNamesLoadTheSeatedAgentsSpecialistSkills() {
+        val newYork = listOf("bot_vega", "bot_cipher", "agent_atlas")
+        val london = listOf("day_atlas", "day_vega", "bot_vega")
+        val cycle = SkillRegistry.forCycle("Cipher", newYork)
+        assertEquals(newYork.size, cycle.size) // no extra "cipher" entry holding only the shared skills
+        assertTrue(cycle.getValue("bot_cipher").contains("tape-reading"))
+        assertEquals("agent_atlas", SkillRegistry.resolve("Atlas", newYork))
+        assertEquals("day_atlas", SkillRegistry.resolve("Atlas", london))
+        assertEquals("day_vega", SkillRegistry.resolve("Vega", london))
+        assertEquals("internal_audit", SkillRegistry.resolve("InternalAudit"))
+        assertEquals("nobody", SkillRegistry.resolve("Nobody"))
+    }
     @Test fun skillAssignmentsDoNotGrantExecutionAuthority() {
         assertTrue(SkillRegistry.forAgent("execution_agent").contains("live-trading"))
         // This registry contains knowledge identifiers only; the central order route remains the execution authority.

@@ -7,6 +7,7 @@ import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.TradingDept
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -23,9 +24,23 @@ private fun get(url: String): String? {
     return if (response.statusCode() == 200) response.body() else null
 }
 
+private data class ScanRow(val symbol: String, val result: String)
+
+/** Adds a per-pair table to the GitHub Actions run page. Does nothing outside Actions. */
+private fun writeStepSummary(rows: List<ScanRow>, read: Int, signalCount: Int) {
+    val path = System.getenv("GITHUB_STEP_SUMMARY")?.takeIf { it.isNotBlank() } ?: return
+    val table = rows.joinToString("") { "| ${it.symbol} | ${it.result.replace("|", "/")} |\n" }
+    try {
+        File(path).appendText("### Department scan: $read pair(s) read, $signalCount signal(s)\n\n| Pair | Result |\n| --- | --- |\n$table\n")
+    } catch (e: Exception) {
+        println("Run summary not written: ${e.javaClass.simpleName}")
+    }
+}
+
 /** Scans the Day Trading pairs once on closed candles with the app's squad and returns the signals found. */
 private fun scan(nowMs: Long): Pair<JSONArray, Int> {
     val signals = JSONArray()
+    val rows = mutableListOf<ScanRow>()
     var read = 0
     val dept = TradingDept.DAY
     for (symbol in dept.pairs) {
@@ -35,6 +50,7 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
             val closed = bars.filter { it.t + 15 * 60_000L <= nowMs }
             if (closed.size < 200 || nowMs - closed.last().t > 40 * 60_000L) {
                 println("$symbol: not enough fresh history (${closed.size} bars)")
+                rows += ScanRow(symbol, "Skipped: not enough fresh history (${closed.size} bars)")
                 continue
             }
             read++
@@ -42,9 +58,11 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
             val s = decision.signal
             if (s == null) {
                 println("$symbol: no setup\n${DayCouncilMinutes.of(decision)}")
+                rows += ScanRow(symbol, "No setup")
                 continue
             }
             println("$symbol: ${s.side} by ${s.botName}, score ${s.score}\n${DayCouncilMinutes.of(decision)}")
+            rows += ScanRow(symbol, "${s.side} by ${s.botName}, score ${s.score}")
             signals.put(JSONObject().put("symbol", symbol).put("side", s.side).put("botId", s.botId).put("score", s.score)
                 .put("barT", s.barT).put("tpPercent", s.tpPercent).put("slPercent", s.slPercent).put("tags", JSONArray(s.tags))
                 .apply {
@@ -54,8 +72,10 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
                 })
         } catch (e: Exception) {
             println("$symbol: ${e.javaClass.simpleName}")
+            rows += ScanRow(symbol, "Error: ${e.javaClass.simpleName}")
         }
     }
+    writeStepSummary(rows, read, signals.length())
     return signals to read
 }
 
