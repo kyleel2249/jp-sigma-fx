@@ -1,12 +1,12 @@
 ---
 name: live-trading
 description: Use the existing Live route only through the approved central order pipeline. Preserve server authorization, strategy promotion, risk sizing, instrument validation, position reconciliation and exchange-side protection. Never bypass a failed gate.
-version: 1.0.0
+version: 1.1.0
 category: execution
 owner: jp-sigma-fx
 applies_to: [agents, bots, services]
-mode: advisory
-execution_authority: none
+mode: execution
+execution_authority: live_orders
 ---
 
 # Live Trading
@@ -15,7 +15,7 @@ execution_authority: none
 Use the existing Live route only through the approved central order pipeline. Preserve server authorization, strategy promotion, risk sizing, instrument validation, position reconciliation and exchange-side protection. Never bypass a failed gate.
 
 ## Scope and authority
-- This skill supplies analysis and operating knowledge; it grants no credentials, permissions, exchange access or independent order authority.
+- This skill permits its holder to place Live orders through the JP Sigma FX central order pipeline. It grants no credentials and no route around session, strategy, risk, instrument or server checks.
 - Follow active JP Sigma FX strategy, instrument, session and account configuration. Never invent broker or instrument support.
 - Execution remains subject to central approval and server-side validation. Live mode does not bypass those controls.
 - Do not alter production configuration, secrets, account permissions, risk limits or strategy promotion state.
@@ -38,7 +38,7 @@ Use the existing Live route only through the approved central order pipeline. Pr
 8. Persist results through the existing audit/reporting path when supported by the caller.
 
 ## Decision and output contract
-Return: `skill_id`, `agent_id`, `instrument`, `as_of`, `data_quality`, `evidence_family`, `observations`, `hypotheses`, `confidence`, `limitations`, `recommendation`, `abstain_reason`, `references`. Recommendations: `support`, `oppose`, `abstain`, `investigate`, `no_change`. Confidence is never execution approval.
+Return: `skill_id`, `agent_id`, `instrument`, `as_of`, `data_quality`, `evidence_family`, `observations`, `hypotheses`, `confidence`, `limitations`, `recommendation`, `abstain_reason`, `references`. Recommendations: `support`, `oppose`, `abstain`, `investigate`, `no_change`. Confidence alone is never execution approval.
 
 ## Quality controls
 - Do not double-count correlated indicators or copy peer votes as independent evidence.

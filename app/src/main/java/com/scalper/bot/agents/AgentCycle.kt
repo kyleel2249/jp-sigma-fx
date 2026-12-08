@@ -409,6 +409,10 @@ object AgentCycle {
             say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
             return withPanel.copy(decision = CycleDecision.NO_TRADE)
         }
+        if (!SkillRegistry.canPlaceOrders(c.leadAgent, c.requireProven)) {
+            say(AgentRole.TRADER, "${c.leadAgent} holds no ${if (c.requireProven) "Live" else "Demo"} order skill; $side signal not sent.")
+            return withPanel.copy(decision = CycleDecision.BLOCKED)
+        }
         val intent = OrderIntent(c.symbol, c.broker, side, c.capitalUsd, c.leverage, live.spec.tpPct, live.spec.slPct)
         val rv = c.risk.evaluate(intent)
         if (!rv.allowed) {

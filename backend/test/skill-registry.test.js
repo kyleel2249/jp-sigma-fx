@@ -26,11 +26,21 @@ test('every agent assignment references an existing skill', () => {
   }
 });
 
-test('all registered skill files exist and carry advisory-only authority', async () => {
+const orderAuthority = { 'demo-trading': 'demo_orders', 'live-trading': 'live_orders' };
+const authorityLine = (id) => new RegExp(`execution_authority: ${orderAuthority[id] ?? 'none'}\n`);
+
+test('only reviewers are assigned without order skills', () => {
+  for (const [agent, skills] of Object.entries(registry.assignments)) {
+    const reviewer = agent === 'Critic' || agent === 'InternalAudit';
+    for (const id of Object.keys(orderAuthority)) assert.equal(skills.includes(id), !reviewer, `${agent} ${id}`);
+  }
+});
+
+test('all registered skill files exist and only the order skills carry order authority', async () => {
   for (const skill of registry.skills) {
     const source = await readFile(path.join(root, skill.path), 'utf8');
     assert.match(source, /^---\nname: /);
-    assert.match(source, /execution_authority: none/);
+    assert.match(source, authorityLine(skill.id));
     assert.match(source, /## Failure handling/);
     assert.match(source, /## Validation checklist/);
   }
@@ -43,6 +53,6 @@ test('Android runtime bundle contains every registered skill instruction', async
   for (const id of ids) {
     assert.equal(typeof bundle[id], 'string', id);
     assert.ok(bundle[id].startsWith(`---\nname: ${id}\n`), id);
-    assert.match(bundle[id], /execution_authority: none/);
+    assert.match(bundle[id], authorityLine(id));
   }
 });
