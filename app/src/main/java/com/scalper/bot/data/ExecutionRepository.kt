@@ -68,13 +68,14 @@ object ExecutionRepository {
         // Every strategy order passes the same approval gate: rejected registry, Critic check and evidence-family vote.
         Governance.review(intent, strategyId, requestedMode)?.let { verdict ->
             Governance.audit(intent, strategyId, requestedMode, verdict)
-            if (!verdict.passed) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
+            // Owner decision: strategy criteria no longer stop Live orders (the verdict is still written to the audit above). Demo keeps the gate.
+            if (!verdict.passed && requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
         }
         val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true
         if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
-        RankingPolicy.liveRefusal(strategyId, intent.symbol)?.let { return OrderResult(false, "none", it, null) }
+        // Owner decision: the weekend ranking no longer restricts Live orders.
         return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
     }
 
