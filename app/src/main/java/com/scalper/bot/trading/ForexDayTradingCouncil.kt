@@ -54,7 +54,7 @@ object ForexDayTradingCouncil {
 
         val assessments = listOf(
             assessment("day_atlas", "Atlas", "H4 Trend Agent", dir != 0,
-                listOf("H4 EMA20/EMA50 trend " + (if (dir > 0) "bullish" else if (dir < 0) "bearish" else "neutral"),
+                listOf("H4 EMA20/EMA50 trend " + (if (dir > 0) "bullish" else if (dir < 0) "bearish" else "neutral")),
                 "H4 directional bias is not established"),
             assessment("day_vega", "Vega", "H4 Zone Agent", zone.isFinite(),
                 listOf("H4 structural " + (if (dir > 0) "resistance" else "support") + " zone " + zone),
