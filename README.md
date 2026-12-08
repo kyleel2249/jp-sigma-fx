@@ -12,6 +12,12 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 - Default backend URL: `https://jp-bots.pages.dev`
 - D1 order-audit database: `jp-sigma-fx-ledger`
 
+## Agent controls and monitoring
+
+- **Agent permissions** (Trade screen): set each automated trader to Off, Demo or Live. Optionally demote an agent to Demo after a Live loss you choose; it returns after earning the same amount on Demo. Switches never block exits or your manual orders.
+- **Why no trade?** (Trade screen): the checks that stopped signals in the last 24 hours.
+- **Phone watchdog:** while auto-trading, the phone reports to the backend each minute. The scheduled workflow (every 15 minutes; GitHub may run it late) sends a Telegram alert after 10 minutes of silence. Needs a signed-in account, the `GOLD_SCHEDULER_TOKEN`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` secrets.
+
 ## Current exchange support
 
 | Capability | Status |

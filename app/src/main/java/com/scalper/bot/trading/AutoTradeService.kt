@@ -67,6 +67,7 @@ class AutoTradeService : Service() {
         acquireWakeLock()
         acquireWifiLock()
         startHeartbeat()
+        PhoneWatchdog.beat(force = true)
         return START_STICKY
     }
 
@@ -95,6 +96,7 @@ class AutoTradeService : Service() {
                 }
                 acquireWakeLock() // renew; the lock is time-limited so a crash can never leave it held forever
                 acquireWifiLock() // no-op while held; re-takes it if the system dropped it
+                PhoneWatchdog.beat()
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification())
             }
         }
@@ -137,6 +139,7 @@ class AutoTradeService : Service() {
     }
 
     override fun onDestroy() {
+        PhoneWatchdog.beat(force = true) // reports a deliberate stop, so it is not mistaken for silence
         heartbeat?.cancel()
         releaseWakeLock()
         scope.cancel()

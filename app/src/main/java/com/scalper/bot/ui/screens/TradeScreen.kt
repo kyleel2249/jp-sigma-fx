@@ -340,6 +340,9 @@ fun TradeScreen(
 
         item { SessionCard() }
 
+        item { WhyNoTradeCard(executionMode) }
+        item { AgentControlsCard() }
+
         item { DepartmentCard() }
         item { DayStyleCard() }
         item { GovernanceCard() }
