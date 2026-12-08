@@ -2,10 +2,36 @@ package com.scalper.bot.data
 
 /** Instrument boundaries for the dedicated Forex Day Trading strategy. */
 object ForexMarketUniverse {
-    /** Twelve Data FX spot pairs; never queried through Bitget perpetual endpoints. */
+    /** Twelve Data spot FX pairs; these are not Bitget contracts. */
     val SPOT_PAIRS = setOf("GBPUSD", "EURUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF", "GBPJPY", "EURGBP", "EURJPY")
-    /** Exchange-listed contract candidate; it must be present in the active Bitget catalogue at runtime. */
+
+    /** Fiat bases whose USDT-margined Bitget perpetuals can be treated as FX-linked instruments. */
+    val FIAT_BASE_CURRENCIES = setOf(
+        "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
+        "SGD", "HKD", "CNH", "CNY", "TRY", "MXN", "ZAR", "BRL",
+        "PLN", "SEK", "NOK", "DKK", "HUF", "CZK", "RON", "THB"
+    )
+
+    /** Legacy constant retained for persisted strategy configuration compatibility. */
     const val GBP_USDT_CONTRACT = "GBPUSDT"
     val STRATEGY_PAIRS = SPOT_PAIRS + GBP_USDT_CONTRACT
-    fun isForexStrategyPair(symbol: String): Boolean = symbol.trim().uppercase() in STRATEGY_PAIRS
+
+    fun isBitgetForexPerpetual(symbol: String): Boolean {
+        val pair = symbol.trim().uppercase()
+        if (!pair.endsWith("USDT") || pair.length <= 4) return false
+        return pair.dropLast(4) in FIAT_BASE_CURRENCIES
+    }
+
+    fun isForexStrategyPair(symbol: String): Boolean {
+        val pair = symbol.trim().uppercase()
+        return pair in SPOT_PAIRS || isBitgetForexPerpetual(pair)
+    }
+
+    /** Returns every currently active FX-linked Bitget perpetual from the exchange-synced catalogue. */
+    fun activeBitgetForexPerpetuals(instruments: List<Instrument>): List<String> =
+        instruments.asSequence()
+            .filter { it.exchange.equals("bitget", ignoreCase = true) && it.quote == "USDT" }
+            .map { it.symbol.uppercase() }
+            .filter(::isBitgetForexPerpetual)
+            .distinct().sorted().toList()
 }
