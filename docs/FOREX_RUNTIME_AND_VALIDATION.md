@@ -2,7 +2,7 @@
 
 ## Instrument boundaries
 - Spot FX feed: GBPUSD, EURUSD, AUDUSD, NZDUSD, USDJPY, USDCAD, USDCHF, GBPJPY, EURGBP, EURJPY. These use the validated Twelve Data/Alpha Vantage backend FX feed only; they never fall through to Bitget.
-- GBPUSDT is treated separately as a candidate Bitget USDT perpetual. Android verifies it is in the active Bitget contract catalogue before requesting its candles. It is not treated as spot FX. It is included in the new Day Trading default selection; existing saved selections remain user-controlled.
+- GBPUSDT is treated separately as a candidate Bitget USDT perpetual. Android verifies it is in the active Bitget contract catalogue before requesting its candles. It is not treated as spot FX. It remains subject to the user's selected Day Trading pair universe.
 - No Gold, crypto or non-FX symbol is accepted by the Forex strategy.
 
 ## Runtime
