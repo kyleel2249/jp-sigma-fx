@@ -30,7 +30,7 @@ object ForexValidationRunner {
 
     suspend fun forwardTestAll(): List<ForexForwardTestReport> {
         val now = System.currentTimeMillis()
-        val session = com.scalper.bot.trading.SessionRuntime.current()?.name
+        val session = SessionRuntime.current()?.name
         val out = ArrayList<ForexForwardTestReport>()
         for (pair in ForexMarketUniverse.STRATEGY_PAIRS.sorted()) {
             val h1 = MarketRepository.forexKlines(pair, "1h", 420)
