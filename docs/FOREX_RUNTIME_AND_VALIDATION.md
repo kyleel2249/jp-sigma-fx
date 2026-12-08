@@ -2,7 +2,7 @@
 
 ## Instrument boundaries
 - Spot FX feed: GBPUSD, EURUSD, AUDUSD, NZDUSD, USDJPY, USDCAD, USDCHF, GBPJPY, EURGBP, EURJPY. These use the validated Twelve Data/Alpha Vantage backend FX feed only; they never fall through to Bitget.
-- GBPUSDT is treated separately as a candidate Bitget USDT perpetual. Android verifies it is in the active Bitget contract catalogue before requesting its candles. It is not treated as spot FX. It remains subject to the user's selected Day Trading pair universe.
+- FX-linked Bitget USDT perpetuals are discovered from the live Bitget contract catalogue, rather than hardcoded to GBPUSDT. Candidate fiat bases include USD, EUR, GBP, JPY, CHF, CAD, AUD, NZD, SGD, HKD, CNH/CNY, TRY, MXN, ZAR, BRL, PLN, SEK, NOK, DKK, HUF, CZK, RON and THB. Only contracts actually returned as active perpetuals by Bitget are exposed. These USDT-margined contracts are distinct instruments from spot crosses such as GBPUSD and EURGBP.\n- The Forex strategy recognizes the dynamically discovered FX-linked perpetual symbols. The user's Day Trading selection still determines which contracts the runner may trade; the exchange contract catalogue remains authoritative for listing status, sizing and precision.
 - No Gold, crypto or non-FX symbol is accepted by the Forex strategy.
 
 ## Runtime
@@ -17,7 +17,7 @@
 - Spot FX intents use `POST /api/orders/forex`.
 - Server rechecks authenticated user, exact strategy ID, spot pair whitelist, fresh H4/H1/M5 evidence, current London/New York session, feed freshness, high-impact event block, capital, leverage and reward/risk.
 - Spot FX endpoint is Demo-only. Live spot-FX orders are rejected until an FX-capable broker, instrument metadata, account/position verification and protective-order support are integrated.
-- GBPUSDT is not sent through the spot FX endpoint. In Demo, it requires an active Bitget listing, user Day Trading selection, and the existing Bitget Demo/governance route. Live submission remains blocked by the Forex runner pending complete server-side strategy/session approval metadata.
+- FX-linked USDT perpetuals are not sent through the spot FX endpoint. They use the Bitget perpetual route, require an active exchange listing and remain subject to the user's Day Trading selection, standard server approvals, contract sizing, account validation and attached protective orders. Forex-specific Live strategy version, sealed holdout fingerprint and explicit approval metadata remain required. The implementation does not auto-enable real-money trading or bypass server-side safety controls.
 - Demo spot-FX positions are marked and exited using fresh validated FX 5m candles; Bitget positions continue to use Bitget tickers.
 
 ## Validation
