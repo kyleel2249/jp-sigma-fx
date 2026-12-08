@@ -84,7 +84,7 @@ const CACHE_MS = { '5m': 20_000, '15m': 60_000, '1h': 180_000 };
 export async function getFxCandles(env, pair, interval, { limit = 400, fetchImpl = fetch, now = Date.now() } = {}) {
   if (!FX_PAIRS[pair]) return { ok: false, status: 'unsupported_pair', attempts: [] };
   if (!FX_INTERVALS[interval]) return { ok: false, status: 'unsupported_interval', attempts: [] };
-  const cacheKey = `${pair}:${interval}`;
+  const cacheKey = `${pair}:${interval}:${limit}`;
   const hit = cache.get(cacheKey);
   if (hit && now - hit.at < CACHE_MS[interval]) return { ...hit.value, cached: true };
   if (inflight.has(cacheKey)) return inflight.get(cacheKey);   // concurrent callers share one upstream request
