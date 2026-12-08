@@ -247,6 +247,24 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  if (body.strategyId === FOREX_STRATEGY_ID) {
+    const forex = validateForexContractSession(body);
+    if (!forex.ok) return json({ok:false,mode,error:forex.errors.join('; ')},422,cors);
+    if (currentTradingSession(new Date()) !== forex.session) {
+      return json({ok:false,mode,error:'forex_server_session_mismatch'},403,cors);
+    }
+    if (mode === 'live' && (!body.strategyVersion || !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || body.strategyApproval !== 'live_approved')) {
+      return json({ok:false,mode,error:'forex_live_strategy_validation_required',
+        message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
+    }
+    const forexIntelligence = await marketIntelligence(env);
+    if (forexIntelligence.economicEvents?.status !== 'ok') {
+      return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
+    }
+    if (forexIntelligence.highImpactEventBlocked) {
+      return json({ok:false,mode,error:'forex_high_impact_event_block',events:forexIntelligence.blockingEvents || []},403,cors);
+    }
+  }
   // Bitget is the only exchange, and only the traded contracts may be opened in any mode.
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
