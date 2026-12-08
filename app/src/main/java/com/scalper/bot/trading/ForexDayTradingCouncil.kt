@@ -40,15 +40,17 @@ object ForexDayTradingCouncil {
         } else Double.NaN
         val h1Last = h1.size - 1
         val breakoutFrom = max(0, h1Last - 7)
-        val breakout = dir != 0 && h1Last >= 0 && (breakoutFrom..h1Last).any { i ->
+        val breakoutIndex = if (dir != 0 && h1Last >= 0) (breakoutFrom..h1Last).lastOrNull { i ->
             if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
-        }
+        } else null
+        val breakout = breakoutIndex != null && (h1.c[h1Last] - zone) * dir > 0.0
         val m5Last = m5.size - 1
         val m5Atr = if (m5Last >= 14) Indicators.atr(m5.h, m5.l, m5.c, 14)[m5Last] else Double.NaN
         val retestTolerance = if (m5Atr.isFinite() && m5Atr > 0.0) m5Atr * 0.35 else 0.0
+        val breakoutClosedAt = breakoutIndex?.let { h1.t[it] + 60L * 60L * 1000L } ?: Long.MAX_VALUE
         val retestTouched = dir != 0 && m5Last >= 0 && zone.isFinite() && retestTolerance > 0.0 &&
             (max(0, m5Last - 5)..m5Last).any { i ->
-                if (dir > 0) m5.l[i] <= zone + retestTolerance else m5.h[i] >= zone - retestTolerance
+                m5.t[i] >= breakoutClosedAt && (if (dir > 0) m5.l[i] <= zone + retestTolerance else m5.h[i] >= zone - retestTolerance)
             }
         val h1Atr = if (h1.size >= 15) Indicators.atr(h1.h, h1.l, h1.c, 14)[h1.size - 1] else Double.NaN
         val volatilityPct = if (h1.size > 0 && h1.c.last() > 0.0 && h1Atr.isFinite()) h1Atr / h1.c.last() * 100.0 else Double.NaN
