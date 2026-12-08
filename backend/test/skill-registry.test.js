@@ -29,7 +29,7 @@ test('every agent assignment references an existing skill', () => {
 test('all registered skill files exist and carry advisory-only authority', async () => {
   for (const skill of registry.skills) {
     const source = await readFile(path.join(root, skill.path), 'utf8');
-    assert.match(source, /^---\\nname: /);
+    assert.match(source, /^---\nname: /);
     assert.match(source, /execution_authority: none/);
     assert.match(source, /## Failure handling/);
     assert.match(source, /## Validation checklist/);
