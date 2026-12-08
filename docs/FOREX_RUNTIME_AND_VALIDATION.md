@@ -2,7 +2,7 @@
 
 ## Instrument boundaries
 - Spot FX feed: GBPUSD, EURUSD, AUDUSD, NZDUSD, USDJPY, USDCAD, USDCHF, GBPJPY, EURGBP, EURJPY. These use the validated Twelve Data/Alpha Vantage backend FX feed only; they never fall through to Bitget.
-- GBPUSDT is treated separately as a candidate Bitget USDT perpetual. Android verifies it is in the active Bitget contract catalogue before requesting its candles. It is not treated as spot FX.
+- GBPUSDT is treated separately as a candidate Bitget USDT perpetual. Android verifies it is in the active Bitget contract catalogue before requesting its candles. It is not treated as spot FX. It is included in the new Day Trading default selection; existing saved selections remain user-controlled.
 - No Gold, crypto or non-FX symbol is accepted by the Forex strategy.
 
 ## Runtime
@@ -17,7 +17,7 @@
 - Spot FX intents use `POST /api/orders/forex`.
 - Server rechecks authenticated user, exact strategy ID, spot pair whitelist, fresh H4/H1/M5 evidence, current London/New York session, feed freshness, high-impact event block, capital, leverage and reward/risk.
 - Spot FX endpoint is Demo-only. Live spot-FX orders are rejected until an FX-capable broker, instrument metadata, account/position verification and protective-order support are integrated.
-- GBPUSDT is not sent through the spot FX endpoint. It requires an active Bitget contract and the existing contract order route with its central governance/session gates.
+- GBPUSDT is not sent through the spot FX endpoint. In Demo, it requires an active Bitget listing, user Day Trading selection, and the existing Bitget Demo/governance route. Live submission remains blocked by the Forex runner pending complete server-side strategy/session approval metadata.
 - Demo spot-FX positions are marked and exited using fresh validated FX 5m candles; Bitget positions continue to use Bitget tickers.
 
 ## Validation
