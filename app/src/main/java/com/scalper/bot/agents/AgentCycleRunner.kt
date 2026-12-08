@@ -8,6 +8,9 @@ object AgentCycleRunner {
     suspend fun runForex(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? =
         ForexAgentCycleRunner.run(symbol, capitalUsd, leverage)
 
+    suspend fun backtestAllForexPairs() = ForexValidationRunner.backtestAll()
+    suspend fun forwardTestAllForexPairs() = ForexValidationRunner.forwardTestAll()
+
     suspend fun run(
         symbol: String,
         broker: String,
