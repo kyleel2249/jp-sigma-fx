@@ -2,6 +2,9 @@ package com.scalper.bot.agents
 
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.ExecutionRepository
+import com.scalper.bot.risk.OrderIntent
+import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.TradingModeStore
@@ -45,8 +48,15 @@ object ForexAgentCycleRunner {
         val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
         if (pair == ForexMarketUniverse.GBP_USDT_CONTRACT) {
-            return ForexCycleReport(pair, decision, session, "CONTRACT_ROUTE_REQUIRED",
-                "GBPUSDT is an exchange contract, not spot FX. It requires an active Bitget listing and the normal contract execution approval path.", h1.size, m5.size)
+            if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
+                "GBPUSDT is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
+            if (TradingModeStore.current() == TradingModeStore.LIVE) return ForexCycleReport(pair, decision, session, "LIVE_APPROVAL_REQUIRED",
+                "GBPUSDT can use the existing Bitget contract adapter only after its strategy/session approval metadata is validated. No live order was sent.", h1.size, m5.size)
+            val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
+            val result = ExecutionRepository.placeOrder(intent, requestedMode = TradingModeStore.DEMO,
+                botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST")
+            return ForexCycleReport(pair, decision, session, if (result.accepted) "DEMO_OPENED" else "SERVER_REJECTED",
+                result.message, h1.size, m5.size)
         }
         if (TradingModeStore.current() == TradingModeStore.LIVE) {
             return ForexCycleReport(pair, decision, session, "PAPER_ONLY",
