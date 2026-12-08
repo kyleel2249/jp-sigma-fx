@@ -1,8 +1,30 @@
 package com.scalper.bot.agents
 
+import android.content.Context
+import org.json.JSONObject
+
 /** Versioned, advisory skill assignment registry. Skills never grant execution authority. */
 object SkillRegistry {
     const val VERSION = "1.0.0"
+    @Volatile private var applicationContext: Context? = null
+    @Volatile private var cachedDocuments: Map<String, String>? = null
+
+    /** Load the packaged skill corpus once; failure leaves the registry advisory-only and never changes order gates. */
+    fun initialize(context: Context) {
+        applicationContext = context.applicationContext
+    }
+
+    fun loadDocuments(skillIds: Collection<String>): Map<String, String> {
+        val corpus = cachedDocuments ?: synchronized(this) {
+            cachedDocuments ?: runCatching {
+                val source = applicationContext?.assets?.open("skills/skill-packs.json")?.bufferedReader()?.use { it.readText() }
+                    ?: return@synchronized emptyMap()
+                val json = JSONObject(source)
+                buildMap { json.keys().forEach { id -> put(id, json.optString(id)) } }
+            }.getOrDefault(emptyMap()).also { cachedDocuments = it }
+        }
+        return skillIds.distinct().mapNotNull { id -> corpus[id]?.let { id to it } }.toMap()
+    }
     val shared: List<String> = listOf(
         "jp-sigma-core", "agent-orchestration", "multi-agent-collaboration",
         "independent-decision-making", "agent-memory-and-learning", "market-data-intelligence",
