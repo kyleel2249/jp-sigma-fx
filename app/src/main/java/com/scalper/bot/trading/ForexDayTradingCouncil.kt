@@ -8,7 +8,7 @@ import kotlin.math.max
 object ForexDayTradingCouncil {
     private const val H4_MS = 4L * 60L * 60L * 1000L
     private fun h4From(h1: Series): Series {
-        val groups = h1.t.indices.groupBy { h1.t[it] / H4_MS }.toSortedMap().values.filter { it.size == 4 }
+        val groups = h1.t.indices.groupBy { h1.t[it] / H4_MS }.toSortedMap().values.filter { it.size == 4 && h1.t[it.last()] - h1.t[it.first()] == 3L * 60L * 60L * 1000L }
         return Series(
             LongArray(groups.size) { h1.t[groups[it].first()] },
             DoubleArray(groups.size) { h1.o[groups[it].first()] },
