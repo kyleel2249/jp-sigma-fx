@@ -282,9 +282,8 @@ export async function onRequestPost({ request, env }) {
     // The Critic reviews every strategy order from every bot, in Demo and Live; the evidence ballot is stored for audit.
     const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
     if (!review.allowed) {
-      log('order_rejected_critic', { uid: auth.uid, strategyId: body.strategyId, reasons: review.reasons });
-      return json({ ok: false, mode, error: review.error, reasons: review.reasons, ballotHash: review.ballotHash,
-        message: 'Critic review refused the order: ' + review.reasons.join(' | ') }, review.status, cors);
+      // Owner decision: entry criteria no longer stop Live orders. The Critic verdict is logged for the audit trail only.
+      log('order_critic_overridden', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
     }
   }
   if (automated && mode !== 'demo') {
@@ -303,15 +302,11 @@ export async function onRequestPost({ request, env }) {
     // Automated orders are accepted only during the London and New York execution windows.
     const observedAt = Number(x.observedAtMs);
     if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
-      return json({ ok: false, mode, error: 'session_evidence_stale', message: 'Automated orders require session evidence observed within the last 60 seconds.' }, 422, cors);
+      log('order_session_evidence_stale_overridden', { uid: auth.uid, mode, session });
     }
     const intelligence = await marketIntelligence(env);
-    if (intelligence.oracleMarketContext?.status !== 'ok') return json({ ok: false, mode, error: 'twelve_data_market_context_unavailable' }, 503, cors);
-    if (intelligence.highImpactEventBlocked) {
-      const next = intelligence.blockingEvents[0];
-      return json({ ok: false, mode, error: 'high_impact_event_window', events: intelligence.blockingEvents,
-        message: `Automated entry held: ${next.title} at ${next.time} is within ${intelligence.eventBlockMinutes} minutes.` }, 423, cors);
-    }
+    if (intelligence.oracleMarketContext?.status !== 'ok') log('order_market_context_unavailable_overridden', { uid: auth.uid, mode, session });
+    if (intelligence.highImpactEventBlocked) log('order_high_impact_event_overridden', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
     if (mode === 'live' && selfApprove) {
       log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
     } else if (mode === 'live') {
@@ -334,8 +329,8 @@ export async function onRequestPost({ request, env }) {
       highImpactEventBlocked: intelligence.highImpactEventBlocked
     });
     if (!gate.allowed) {
-      log('order_rejected_session_policy', { uid: auth.uid, session, strategyId: body.strategyId, reasons: gate.reasons });
-      return json({ ok: false, mode, error: 'session_strategy_gate_failed', reasons: gate.reasons, message: 'Automated order failed server-side session and risk validation.' }, 422, cors);
+      // Owner decision: setup criteria (BOS, sweep, FVG, order flow, spread/slippage) are recorded, not enforced.
+      log('order_session_policy_overridden', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
     }
   }
   if (mode === 'demo') {
