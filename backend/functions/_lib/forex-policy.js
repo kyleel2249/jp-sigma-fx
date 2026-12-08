@@ -25,3 +25,26 @@ export function validateForexSpotIntent(body, now = Date.now()) {
   if (!(tp >= sl * 1.5 && tp <= 10 && Number.isFinite(tp))) errors.push('invalid_target_reward_risk');
   return { ok: errors.length === 0, errors, symbol, side, capitalUsd: capital, leverage, tpPercent: tp, slPercent: sl };
 }
+
+
+/** The only Forex symbol that may use the existing Bitget contract order route. */
+export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDT']);
+
+export function validateForexContractSession(body, now = Date.now()) {
+  const errors = [];
+  const symbol = String(body?.symbol || '').trim().toUpperCase();
+  const session = String(body?.session || '').trim().toUpperCase();
+  const side = String(body?.side || '').trim().toUpperCase();
+  const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
+  if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
+  if (!FOREX_BITGET_CONTRACTS.includes(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');
+  if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
+  if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
+  const observed = Number(e.observedAtMs);
+  if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
+  if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
+  if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
+  if (e.m5Retest !== true) errors.push('m5_retest_missing');
+  if (e.m5Rejection !== true) errors.push('m5_rejection_missing');
+  return { ok: errors.length === 0, errors, symbol, side, session };
+}
