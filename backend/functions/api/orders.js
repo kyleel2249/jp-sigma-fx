@@ -12,6 +12,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold } from '../_lib/trading-universe.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -247,6 +248,24 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  if (body.strategyId === FOREX_STRATEGY_ID) {
+    const forex = validateForexContractSession(body);
+    if (!forex.ok) return json({ok:false,mode,error:forex.errors.join('; ')},422,cors);
+    if (currentTradingSession(new Date()) !== forex.session) {
+      return json({ok:false,mode,error:'forex_server_session_mismatch'},403,cors);
+    }
+    if (mode === 'live' && (!body.strategyVersion || !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || body.strategyApproval !== 'live_approved')) {
+      return json({ok:false,mode,error:'forex_live_strategy_validation_required',
+        message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
+    }
+    const forexIntelligence = await marketIntelligence(env);
+    if (forexIntelligence.economicEvents?.status !== 'ok') {
+      return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
+    }
+    if (forexIntelligence.highImpactEventBlocked) {
+      return json({ok:false,mode,error:'forex_high_impact_event_block',events:forexIntelligence.blockingEvents || []},403,cors);
+    }
+  }
   // Bitget is the only exchange, and only the traded contracts may be opened in any mode.
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);

@@ -25,7 +25,7 @@ object ForexMultiTimeframeBreakRetest {
         if (pair !in SUPPORTED_PAIRS) return DeptDecision(null, "Forex MTF strategy does not support $pair")
         if (TAG in paused) return DeptDecision(null, "Forex MTF breakout/retest is paused")
         if (h4.size < MIN_H4_BARS || h1.size < MIN_H1_BARS || m5.size < MIN_M5_BARS)
-            return DeptDecision(null, "insufficient closed candles: H4 \${h4.size}/$MIN_H4_BARS, H1 \${h1.size}/$MIN_H1_BARS, M5 \${m5.size}/$MIN_M5_BARS")
+            return DeptDecision(null, "insufficient closed candles: H4 ${h4.size}/$MIN_H4_BARS, H1 ${h1.size}/$MIN_H1_BARS, M5 ${m5.size}/$MIN_M5_BARS")
         val e20 = Indicators.ema(h4.c, 20)
         val e50 = Indicators.ema(h4.c, 50)
         val hi = h4.size - 1
@@ -42,6 +42,8 @@ object ForexMultiTimeframeBreakRetest {
         val breakout = (fromBreak..h1Last).lastOrNull { i ->
             if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
         } ?: return DeptDecision(null, "waiting for H1 candle close beyond the H4 structural zone")
+        if ((h1.c[h1Last] - zone) * dir <= 0.0) return DeptDecision(null, "H1 breakout no longer holds beyond the structural zone")
+        val breakoutClosedAt = h1.t[breakout] + 60L * 60L * 1000L
         val h1Atr = Indicators.atr(h1.h, h1.l, h1.c, ATR_PERIOD)[breakout]
         if (h1Atr.isNaN() || h1Atr <= 0.0 || (h1.c[breakout] - zone) * dir < 0.05 * h1Atr)
             return DeptDecision(null, "H1 close did not decisively clear the H4 zone")
@@ -50,7 +52,9 @@ object ForexMultiTimeframeBreakRetest {
         val from = max(0, last - RETEST_LOOKBACK + 1)
         if (m5Atr[last].isNaN() || m5Atr[last] <= 0.0) return DeptDecision(null, "M5 ATR unavailable")
         val tolerance = RETEST_TOL_ATR * m5Atr[last]
-        val touched = (from..last).any { i -> if (dir > 0) m5.l[i] <= zone + tolerance else m5.h[i] >= zone - tolerance }
+        val touched = (from..last).any { i ->
+            m5.t[i] >= breakoutClosedAt && (if (dir > 0) m5.l[i] <= zone + tolerance else m5.h[i] >= zone - tolerance)
+        }
         if (!touched) return DeptDecision(null, "waiting for M5 retest of the broken H4 zone")
         val range = m5.h[last] - m5.l[last]
         if (range <= 0.0) return DeptDecision(null, "M5 confirmation candle is invalid")
@@ -83,7 +87,7 @@ object ForexMultiTimeframeBreakRetest {
         val groups = h1.t.indices.groupBy { h1.t[it] / fourHours }
             .toSortedMap()
             .values
-            .filter { it.size == 4 }
+            .filter { it.size == 4 && h1.t[it.last()] - h1.t[it.first()] == 3L * 60L * 60L * 1000L }
         val h4 = Series(
             LongArray(groups.size) { g -> h1.t[groups[g].first()] },
             DoubleArray(groups.size) { g -> h1.o[groups[g].first()] },

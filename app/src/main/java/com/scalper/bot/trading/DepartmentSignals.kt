@@ -334,4 +334,8 @@ object DayBotRiskPolicy {
 object DayTradingSquad {
     fun evaluate(s: Series, paused: Set<String> = emptySet(), context: ContextInputs? = null): DeptDecision =
         DayCouncil.evaluate(s, paused, context)
+
+    /** Dedicated Forex decision cycle: H1 builds closed H4 context; M5 confirms the retest. */
+    fun evaluateForex(symbol: String, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision =
+        ForexDayTradingCouncil.evaluate(symbol, h1, m5, paused)
 }

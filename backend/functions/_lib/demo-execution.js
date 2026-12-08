@@ -1,4 +1,5 @@
 import { stopLossEnabled } from './stop-policy.js';
+import { getFxCandles, FX_PAIRS } from './fx-feed.js';
 const jsonSafe = (value) => JSON.stringify(value ?? {});
 const round = (n, places = 8) => Number(Number(n).toFixed(places));
 
@@ -105,16 +106,24 @@ export async function markDemoPositions(env, symbol, markPrice, now = Date.now()
 export async function markAllDemoPositions(env, base = 'https://api.bitget.com', now = Date.now(), fetchImpl = fetch) {
   const db = env?.LEDGER_DB;
   if (!db?.prepare) return {ok:false,error:'demo_database_unavailable',marked:0,closed:0};
-  const {results=[]} = await db.prepare("SELECT DISTINCT symbol FROM demo_orders WHERE status='open'").all();
+  const {results=[]} = await db.prepare("SELECT DISTINCT symbol,exchange FROM demo_orders WHERE status='open'").all();
   let marked=0,closed=0,failed=0;
   for (const row of results) {
     const symbol=String(row.symbol||'');
+    const exchange=String(row.exchange||'').toLowerCase();
     if (!/^[A-Z0-9]{3,20}$/.test(symbol)) continue;
     try {
-      const response=await fetchImpl(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(symbol)}`);
-      const payload=await response.json().catch(()=>null);
-      const price=Number((Array.isArray(payload?.data)?payload.data[0]:payload?.data)?.lastPr);
-      if (!response.ok || payload?.code!=='00000' || !(price>0)) { failed++; continue; }
+      let price = NaN;
+      if (exchange === 'fx' && FX_PAIRS[symbol]) {
+        const feed = await getFxCandles(env,symbol,'5m',{limit:80,fetchImpl,now});
+        if (feed.ok && feed.candles?.length && now - feed.lastBarAt <= 6 * 60_000) price = Number(feed.candles[feed.candles.length - 1].c);
+      } else if (exchange === 'bitget') {
+        const response=await fetchImpl(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(symbol)}`);
+        const payload=await response.json().catch(()=>null);
+        price=Number((Array.isArray(payload?.data)?payload.data[0]:payload?.data)?.lastPr);
+        if (!response.ok || payload?.code!=='00000') price=NaN;
+      }
+      if (!(price>0) || !Number.isFinite(price)) { failed++; continue; }
       const result=await markDemoPositions(env,symbol,price,now);
       marked+=result.marked||0; closed+=result.closed||0;
     } catch { failed++; }
