@@ -70,6 +70,21 @@ object MarketRepository {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
     }
 
+
+    /** Validated Twelve Data FX candles from the backend. FX spot symbols never fall through to Bitget. */
+    suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
+        val symbol = pair.trim().uppercase()
+        if (symbol !in ForexMarketUniverse.SPOT_PAIRS || interval !in setOf("5m", "1h")) return emptyList()
+        if (!backendWorthTrying()) return emptyList()
+        return try {
+            val r = ApiClient.get("/api/market/fx?pair=$symbol&interval=$interval&limit=${limit.coerceIn(1, 1000)}")
+            if (r.code == 200) MarketParsers.parseKlines(r.body) else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            BackendHealthMonitor.kick()
+            emptyList()
+        }
+    }
+
     suspend fun tickers(broker: String): List<Ticker> {
         val ex = exchangeParam(broker) ?: return emptyList()
         return backendThenDirect(
