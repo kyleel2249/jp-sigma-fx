@@ -21,7 +21,8 @@ data class ForexCycleReport(
     val executionStatus: String,
     val executionMessage: String,
     val h1Bars: Int,
-    val m5Bars: Int
+    val m5Bars: Int,
+    val skillAssignments: Map<String, List<String>> = SkillRegistry.forCycle("day_vector", com.scalper.bot.trading.ForexStrategyAssignments.assignedBotIds())
 )
 
 /**
