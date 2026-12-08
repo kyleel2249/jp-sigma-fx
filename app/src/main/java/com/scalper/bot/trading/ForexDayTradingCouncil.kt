@@ -50,6 +50,9 @@ object ForexDayTradingCouncil {
             (max(0, m5Last - 5)..m5Last).any { i ->
                 if (dir > 0) m5.l[i] <= zone + retestTolerance else m5.h[i] >= zone - retestTolerance
             }
+        val h1Atr = if (h1.size >= 15) Indicators.atr(h1.h, h1.l, h1.c, 14)[h1.size - 1] else Double.NaN
+        val volatilityPct = if (h1.size > 0 && h1.c.last() > 0.0 && h1Atr.isFinite()) h1Atr / h1.c.last() * 100.0 else Double.NaN
+        val regimeAcceptable = enough && volatilityPct.isFinite() && volatilityPct in 0.005..1.5
         val signal = decision.signal
         val candidateDirection = signal?.direction ?: dir
         val candidate = if (candidateDirection > 0) "LONG" else if (candidateDirection < 0) "SHORT" else "NONE"
@@ -71,9 +74,9 @@ object ForexDayTradingCouncil {
             assessment("day_lyra", "Lyra", "Retest Agent", breakout && retestTouched,
                 listOf("H1 breakout fresh=$breakout", "M5 retest touched=$retestTouched"),
                 "confirmed H1 breakout and fresh M5 retest are both required"),
-            assessment("day_sage", "Sage", "Independent Regime and Context Agent", enough && dir != 0,
-                listOf("Closed-candle history validated", "H4 trend and H1/M5 data independently available"),
-                "market regime or direction cannot be independently assessed")
+            assessment("day_sage", "Sage", "Independent Volatility and Regime Agent", regimeAcceptable && dir != 0,
+                listOf("H1 ATR/price volatility " + volatilityPct + "%", "Volatility regime within configured 0.005%-1.5% band"),
+                "volatility regime is unavailable or outside the configured band")
         )
         val approved = signal != null && assessments.all { it.status == "QUALIFIED" }
         return DeptDecision(
