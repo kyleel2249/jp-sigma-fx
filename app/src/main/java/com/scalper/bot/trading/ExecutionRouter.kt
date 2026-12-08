@@ -243,8 +243,10 @@ object ExecutionRouter {
         val deptOrder = DeptApprovals.isDepartmentId(strategyId)
         val deptApproval = if (deptOrder) DeptApprovals.take(intent.symbol) else null
         // Owner decision: department signal approval is recorded, not enforced.
-        if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis())
-            ?.let { Audit.note(intent.symbol, "Department approval", AuditOutcome.PASSED, "Overridden for Live: $it", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol)) }
+        val deptOverride: String? = if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis()) else null
+        if (deptOverride != null) {
+            Audit.note(intent.symbol, "Department approval", AuditOutcome.PASSED, "Overridden for Live: " + deptOverride, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+        }
         val goldApproval = if (strategyId?.startsWith("GOLD:") == true) GoldSessionApprovals.take(intent.symbol) else null
         if (strategyId?.startsWith("GOLD:") == true && (goldApproval == null || !goldApproval.gate.allowed || goldApproval.session != SessionRuntime.current())) {
             // Owner decision: Gold session evidence is recorded, not enforced. The London/New York window still applies.

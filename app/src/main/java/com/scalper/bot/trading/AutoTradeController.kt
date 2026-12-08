@@ -1481,13 +1481,8 @@ object AutoTradeController {
                     if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
             }
             for (symbol in dept.pairs.filter { it !in targets }) {
-                val strategy = DeptTradeCodec.strategyId(dept, "scan", emptyList())
-                val council: String? = null
-                val promotion: String? = null
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
-                    council != null -> Audit.refused(symbol, "Trade council", council, mode, null)
-                    promotion != null -> Audit.refused(symbol, "Promotion gate", promotion, mode, null)
                     (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
                     else -> Audit.refused(symbol, "Position rules", "${dept.label}: the pair already has a position or the position limit is reached", mode, null)
                 }
