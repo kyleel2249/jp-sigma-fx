@@ -40,13 +40,15 @@ object ExecutionRepository {
         clientOrderId: String = UUID.randomUUID().toString(),
         requestedMode: String = TradingModeStore.current(),
         botName: String = TradingSettings.botName,
-        strategyId: String? = null
+        strategyId: String? = null,
+        session: String? = null,
+        sessionEvidence: JSONObject? = null
     ): OrderResult {
         val flow = DecisionAudit.flowFor(intent.symbol) ?: DecisionAudit.newFlow(intent.symbol)
         DecisionAudit.bind(clientOrderId, flow)
         Audit.note(intent.symbol, strategyId ?: "Manual order", AuditOutcome.PASSED,
             "Order requested: ${intent.side}, ${intent.capitalUsd} USDT x${intent.leverage}, TP ${intent.tpPercent}% SL ${intent.slPercent}%", AuditStage.ORDER, requestedMode, flowId = flow)
-        val result = dispatch(intent, clientOrderId, requestedMode, botName, strategyId)
+        val result = dispatch(intent, clientOrderId, requestedMode, botName, strategyId, session, sessionEvidence)
         Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
         return result
     }
@@ -61,7 +63,8 @@ object ExecutionRepository {
         else null
 
     private suspend fun dispatch(
-        intent: OrderIntent, clientOrderId: String, requestedMode: String, botName: String, strategyId: String?
+        intent: OrderIntent, clientOrderId: String, requestedMode: String, botName: String, strategyId: String?,
+        session: String?, sessionEvidence: JSONObject?
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
@@ -73,7 +76,7 @@ object ExecutionRepository {
         }
         val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true
         if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
-        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId)
+        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         // Owner decision: the weekend ranking no longer restricts Live orders.
         return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
@@ -92,7 +95,8 @@ object ExecutionRepository {
     private fun localDemo(clientOrderId: String, why: String): OrderResult =
         OrderResult(true, "demo", "Demo order simulated on this phone at the live Bitget price ($why). No exchange order was sent.", "local-demo-$clientOrderId", null)
 
-    private suspend fun placeDemo(intent: OrderIntent, clientOrderId: String, botName: String, strategyId: String?): OrderResult {
+    private suspend fun placeDemo(intent: OrderIntent, clientOrderId: String, botName: String, strategyId: String?,
+        session: String?, sessionEvidence: JSONObject?): OrderResult {
         demoRefusal(intent)?.let { return OrderResult(false, "demo", it, null) }
         if (!BackendConfig.isConfigured) return localDemo(clientOrderId, "the Demo backend is not configured")
         val token = AuthRepository.idToken() ?: return localDemo(clientOrderId, "not signed in, so the server could not record it")
@@ -111,6 +115,8 @@ object ExecutionRepository {
             put("strategyApproval", "observed_not_required")
             put("strategyValidation", "observational_only")
             put("botName", botName)
+            if (session != null) put("session", session)
+            if (sessionEvidence != null) put("sessionEvidence", sessionEvidence)
         }.toString()
         return try {
             val response = ApiClient.postJson("/api/orders", payload, token)
