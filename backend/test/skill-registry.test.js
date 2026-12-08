@@ -35,3 +35,14 @@ test('all registered skill files exist and carry advisory-only authority', async
     assert.match(source, /## Validation checklist/);
   }
 });
+
+test('Android runtime bundle contains every registered skill instruction', async () => {
+  const bundle = JSON.parse(await readFile(path.join(root, 'app/src/main/assets/skills/skill-packs.json'), 'utf8'));
+  const ids = registry.skills.map((skill) => skill.id);
+  assert.equal(Object.keys(bundle).length, ids.length);
+  for (const id of ids) {
+    assert.equal(typeof bundle[id], 'string', id);
+    assert.match(bundle[id], new RegExp(`^---\\\\nname: ${id}\\\\n`));
+    assert.match(bundle[id], /execution_authority: none/);
+  }
+});
