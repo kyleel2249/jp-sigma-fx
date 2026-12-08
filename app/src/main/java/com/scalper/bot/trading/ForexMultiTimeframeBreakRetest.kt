@@ -77,4 +77,22 @@ object ForexMultiTimeframeBreakRetest {
         return DeptDecision(DeptSignal(TradingDept.DAY, dir, 80, structuralStop * RR, structuralStop, m5.t[last], tags, reasons,
             botId = "day_vector", botName = "Vector"), "forex MTF breakout/retest qualified")
     }
+    /** Build complete UTC H4 candles from closed H1 bars, then evaluate with the supplied closed M5 series. */
+    fun evaluateFromH1(symbol: String, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision {
+        val fourHours = 4L * 60L * 60L * 1000L
+        val groups = h1.t.indices.groupBy { h1.t[it] / fourHours }
+            .toSortedMap()
+            .values
+            .filter { it.size == 4 }
+        val h4 = Series(
+            LongArray(groups.size) { g -> h1.t[groups[g].first()] },
+            DoubleArray(groups.size) { g -> h1.o[groups[g].first()] },
+            DoubleArray(groups.size) { g -> groups[g].maxOf { h1.h[it] } },
+            DoubleArray(groups.size) { g -> groups[g].minOf { h1.l[it] } },
+            DoubleArray(groups.size) { g -> h1.c[groups[g].last()] },
+            DoubleArray(groups.size) { g -> groups[g].sumOf { h1.v[it] } }
+        )
+        return evaluate(symbol, h4, h1, m5, paused)
+    }
+
 }
