@@ -33,7 +33,7 @@ test('live readiness fails closed when Bitget authentication or endpoint is inva
   assert.equal(wrongEndpoint.liveExecutionReady, false);
 });
 
-test('live readiness never passes without explicit allowlist or live flags', async () => {
+test('live readiness needs a non-empty allowlist (UID or *) and the live flags', async () => {
   const noAllowlist = await liveReadiness({
     ...validEnv, LIVE_TRADING_UIDS: '',
   }, async () => new Response(JSON.stringify({ code: '00000', data: [] }), { status: 200 }));
@@ -42,7 +42,8 @@ test('live readiness never passes without explicit allowlist or live flags', asy
   const wildcard = await liveReadiness({
     ...validEnv, LIVE_TRADING_UIDS: '*',
   }, async () => new Response(JSON.stringify({ code: '00000', data: [] }), { status: 200 }));
-  assert.equal(wildcard.liveExecutionReady, false);
+  assert.equal(wildcard.liveExecutionReady, true);
+  assert.equal(wildcard.allowlistConfigured, true);
 
   const paper = await liveReadiness({
     ...validEnv, TRADING_MODE: 'paper',

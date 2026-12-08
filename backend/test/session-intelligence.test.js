@@ -83,7 +83,7 @@ test("server session clock uses exchange-local windows and deterministic priorit
 
 test("Twelve Data daily series provide fresh prices and aligned XAUT correlations",async()=>{
  const original=globalThis.fetch;
- const dates=Array.from({length:12},(_,i)=>new Date(Date.UTC(2026,10,23+i)).toISOString().slice(0,10));
+ const dates=Array.from({length:12},(_,i)=>new Date(Date.now()-(11-i)*86400000).toISOString().slice(0,10));
  globalThis.fetch=async url=>{
    const u=new URL(String(url));
    assert.equal(u.hostname,"api.twelvedata.com"); assert.equal(u.pathname,"/time_series");
@@ -109,7 +109,7 @@ test("Twelve Data daily series provide fresh prices and aligned XAUT correlation
 test("market context is cached and carries the event feeds",async()=>{
  const original=globalThis.fetch;
  const now=new Date("2026-12-04T12:00:00Z");
- const dates=Array.from({length:12},(_,i)=>new Date(now.getTime()-(11-i)*86400000).toISOString().slice(0,10));
+ const dates=Array.from({length:12},(_,i)=>new Date(Date.now()-(11-i)*86400000).toISOString().slice(0,10)); // relative to the real clock: the provider code ages prices with Date.now()
  let calls=0;
  globalThis.fetch=async url=>{
    const u=new URL(String(url));

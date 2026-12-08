@@ -329,7 +329,7 @@ jobs:
             FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'jp-sigma-fx',
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
-            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
+            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '*',
             BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '50',

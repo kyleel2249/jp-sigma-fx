@@ -30,7 +30,7 @@ A Live order is placed only when **all** of these are true; anything else is sim
 4. The order passes server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, reward-to-risk and weekend guard), and a fresh signed exchange-position query confirms current portfolio exposure is within limits.
 5. The exchange contract rules (quantity step, tick size, minimums and leverage cap) accept the order.
 
-**Who may place Live orders:** `LIVE_TRADING_UIDS` must explicitly contain the Firebase UID(s) authorized to use the server-held exchange keys. An empty value authorizes nobody. Setting `*` is an explicit opt-in to every signed-in account and is not recommended for a funded account. Find a UID in Firebase console → Authentication → Users; everyone not listed receives `live_not_authorized_for_user`.
+**Who may place Live orders:** `LIVE_TRADING_UIDS` must explicitly contain the Firebase UID(s) authorized to use the server-held exchange keys. An empty value authorizes nobody. Setting `*` is an explicit opt-in to every signed-in account (current setting; list your own UID as well, e.g. `*,<uid>`, so Critic owner actions still work). Find a UID in Firebase console → Authentication → Users; everyone not listed receives `live_not_authorized_for_user`.
 
 Use exchange keys with **position/account read + futures trade permission, no withdrawals**, and an IP allow-list where supported. The backend must read open positions before a Live order; keys without read permission will be refused.
 

@@ -22,7 +22,7 @@ async function goldStateStatus(env) {
 export async function liveReadiness(env, fetchImpl = fetch) {
   const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
   const allowlist = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
-  const allowlistConfigured = allowlist.length > 0 && !allowlist.includes('*');
+  const allowlistConfigured = allowlist.length > 0; // an explicit '*' (open to every signed-in account) counts as configured
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
   const configuredBitgetBase = env.BITGET_BASE_URL || 'https://api.bitget.com';
   const bitgetProductionEndpoint = ['https://api.bitget.com', 'https://capi.bitget.com'].includes(configuredBitgetBase);
@@ -61,7 +61,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   }
   const blockers = [];
   if (!liveMode) blockers.push('Server live mode is off (TRADING_MODE=live and LIVE_TRADING_ENABLED=true).');
-  if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS has no explicit Firebase UID.');
+  if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS is empty (set a Firebase UID or * to authorize Live trading).');
   if (!bitgetCredentialsConfigured) blockers.push('Bitget API key, secret or passphrase is missing.');
   if (!bitgetProductionEndpoint) blockers.push('BITGET_BASE_URL is not a Bitget production endpoint.');
   if (bitgetEgressBlocked) blockers.push('Bitget is refusing requests from Cloudflare; turn on Device execution in the app; the Worker region is set in wrangler.toml (see docs/BITGET_CONNECTIVITY.md).');
