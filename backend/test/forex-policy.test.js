@@ -25,13 +25,19 @@ test('Forex order intent requires fresh H4/H1/M5 confirmations and valid risk ge
 });
 
 
-test('Bitget FX perpetual classifier accepts fiat bases but excludes crypto contracts', () => {\n  for (const symbol of ['GBPUSDT','EURUSDT','AUDUSDT','JPYUSDT','CHFUSDT','CADUSDT','NZDUSDT','SGDUSDT']) assert.equal(isForexBitgetPerpetual(symbol), true, symbol);\n  for (const symbol of ['BTCUSDT','XAUTUSDT','SOLUSDT','SOPHUSDT','EURUSD']) assert.equal(isForexBitgetPerpetual(symbol), false, symbol);\n});\n\ntest('GBPUSDT Bitget contract path requires fresh London/New York session evidence', () => {
+test('Bitget FX perpetual classifier accepts fiat bases but excludes crypto contracts', () => {
+  for (const symbol of ['GBPUSDT','EURUSDT','AUDUSDT','JPYUSDT','CHFUSDT','CADUSDT','NZDUSDT','SGDUSDT']) assert.equal(isForexBitgetPerpetual(symbol), true, symbol);
+  for (const symbol of ['BTCUSDT','XAUTUSDT','SOLUSDT','SOPHUSDT','EURUSD']) assert.equal(isForexBitgetPerpetual(symbol), false, symbol);
+});
+
+test('GBPUSDT Bitget contract path requires fresh London/New York session evidence', () => {
   const now = Date.now();
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
     sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true }
   };
-  assert.equal(validateForexContractSession(body, now).ok, true);\n  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, true);
+  assert.equal(validateForexContractSession(body, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);

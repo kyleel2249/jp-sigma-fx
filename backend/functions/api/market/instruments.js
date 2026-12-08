@@ -1,6 +1,7 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
-import { normalizeBitgetInstruments } from '../../_lib/instruments.js';\nimport { isForexBitgetPerpetual } from '../../_lib/forex-policy.js';
+import { normalizeBitgetInstruments } from '../../_lib/instruments.js';
+import { isForexBitgetPerpetual } from '../../_lib/forex-policy.js';
 
 /** GET /api/market/instruments?exchange=bitget : USDT perpetuals with their contract rules (entries are limited elsewhere). */
 export async function onRequestGet({ request, env }) {
@@ -15,7 +16,9 @@ export async function onRequestGet({ request, env }) {
     const parsed = normalizeBitgetInstruments(await res.json().catch(() => null));
     if (!parsed) return error(502, 'upstream_unexpected_response');
     const { instruments } = parsed;
-    const symbols = instruments.map((item) => item.symbol);\n    const forexPerpetuals = instruments.filter((item) => isForexBitgetPerpetual(item.symbol)).map((item) => item.symbol);\n    return new Response(JSON.stringify({ ok: true, exchange, count: instruments.length, symbols, forexPerpetuals, instruments }), {
+    const symbols = instruments.map((item) => item.symbol);
+    const forexPerpetuals = instruments.filter((item) => isForexBitgetPerpetual(item.symbol)).map((item) => item.symbol);
+    return new Response(JSON.stringify({ ok: true, exchange, count: instruments.length, symbols, forexPerpetuals, instruments }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...cors },
     });
   } catch (e) {

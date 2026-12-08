@@ -270,7 +270,10 @@ export async function onRequestPost({ request, env }) {
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
   }
-  const selectedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);\n  const allowedSymbols = body.strategyId === FOREX_STRATEGY_ID && isForexPerpetualSymbol(body.symbol)\n    ? [...new Set([...selectedSymbols, String(body.symbol).trim().toUpperCase()])]\n    : selectedSymbols;
+  const selectedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);
+  const allowedSymbols = body.strategyId === FOREX_STRATEGY_ID && isForexPerpetualSymbol(body.symbol)
+    ? [...new Set([...selectedSymbols, String(body.symbol).trim().toUpperCase()])]
+    : selectedSymbols;
   if (!isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
