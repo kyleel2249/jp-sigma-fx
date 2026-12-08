@@ -228,6 +228,13 @@ object ExecutionRouter {
     @Suppress("UNUSED_PARAMETER")
     suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
         if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
+        // The London/New York window stays in force for every automated Live order (Asia and the gaps between sessions are closed).
+        if (strategyId != null) {
+            val openSession = SessionRuntime.current()
+            if (openSession != com.scalper.bot.agents.TradingSession.LONDON && openSession != com.scalper.bot.agents.TradingSession.NEW_YORK) {
+                return fail("Automated Live orders are accepted only in the London and New York sessions.")
+            }
+        }
         // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
         // Owner decision: council rulings no longer refuse Live orders.
         val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))
@@ -252,7 +259,6 @@ object ExecutionRouter {
             // Owner decision: Gold session evidence is recorded, not enforced. The London/New York window still applies.
             Audit.note(intent.symbol, "Gold session evidence", AuditOutcome.PASSED, "Overridden for Live: no fresh session-approved evidence", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
         }
-        if (strategyId?.startsWith("GOLD:") == true && SessionRuntime.current() == com.scalper.bot.agents.TradingSession.ASIA) return fail("Asia session is paper-only.")
         if (strategyId != null && !deptOrder && !strategyId.startsWith("GOLD:")) {
             var report = AppGraph.hub.lastReport
             val current = SessionRuntime.current()
@@ -268,8 +274,6 @@ object ExecutionRouter {
                 report.side != intent.side || report.sessionGate?.allowed != true || report.session != current) {
                 Audit.note(intent.symbol, "Session strategy cycle", AuditOutcome.PASSED, "Overridden for Live: the cycle did not approve this exact symbol, side and session", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
             }
-            // The London/New York window stays in force.
-            if (current == com.scalper.bot.agents.TradingSession.ASIA) return fail("Asia session is paper-only.")
             if (report != null) {
                 AppGraph.hub.lastReport = report
                 approvedReport = report
@@ -289,7 +293,7 @@ object ExecutionRouter {
         val entry = when (val begin = OrderLedger.begin(
             intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
-            entrySession = approvedReport?.session?.name ?: goldApproval?.session?.name ?: deptApproval?.session?.name ?: SessionRuntime.current().name,
+            entrySession = approvedReport?.session?.name ?: goldApproval?.session?.name ?: deptApproval?.session?.name ?: SessionRuntime.current()?.name,
             strategyVersion = approvedReport?.strategyVersion ?: goldApproval?.strategyVersion ?: strategyId,
             holdoutFingerprint = approvedReport?.holdoutFingerprint ?: goldApproval?.holdoutFingerprint
         )) {
