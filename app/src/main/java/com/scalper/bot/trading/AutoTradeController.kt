@@ -1476,21 +1476,13 @@ object AutoTradeController {
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
             val targets = dept.pairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
-                (!live || CouncilStore.liveRefusal(DeptTradeCodec.strategyId(dept, "scan", emptyList()), symbol) == null) &&
-                (!live || PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol,
-                    dept == TradingDept.SCALPING || departments.dayRequiresPromotion || dept.extraPair(symbol)) == null) &&
+                // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
                     if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
             }
             for (symbol in dept.pairs.filter { it !in targets }) {
-                val strategy = DeptTradeCodec.strategyId(dept, "scan", emptyList())
-                val council = if (live) CouncilStore.liveRefusal(strategy, symbol) else null
-                val promotion = if (live) PromotionGate.liveRefusal(DeptRecords.trades, dept, symbol,
-                    dept == TradingDept.SCALPING || departments.dayRequiresPromotion || dept.extraPair(symbol)) else null
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
-                    council != null -> Audit.refused(symbol, "Trade council", council, mode, null)
-                    promotion != null -> Audit.refused(symbol, "Promotion gate", promotion, mode, null)
                     (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
                     else -> Audit.refused(symbol, "Position rules", "${dept.label}: the pair already has a position or the position limit is reached", mode, null)
                 }
