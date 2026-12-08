@@ -6,7 +6,13 @@ import org.junit.Test
 
 class SkillRegistryTest {
     @Test fun everyAgentReceivesSharedCoreAndSpecialistSkills() {
-        assertTrue(SkillRegistry.knownAgentIds().isNotEmpty())
+        assertTrue(SkillRegistry.knownAgentIds().containsAll(setOf(
+            "day_atlas", "day_vega", "day_vector", "day_lyra", "day_sage",
+            "bot_vega", "bot_cipher", "bot_nyx", "bot_pulse", "bot_wraith", "bot_shade",
+            "bot_morpheus", "bot_razor", "bot_titan", "bot_solstice",
+            "agent_atlas", "agent_kestrel", "agent_lyra", "oracle", "meridian", "critic",
+            "solstice", "titan", "execution_agent", "internal_audit", "scalping_squad", "day_trading_squad"
+        )))
         SkillRegistry.knownAgentIds().forEach { id ->
             val loaded = SkillRegistry.forAgent(id)
             assertTrue(loaded.containsAll(SkillRegistry.shared))
