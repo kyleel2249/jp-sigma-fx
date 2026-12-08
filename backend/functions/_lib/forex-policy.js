@@ -28,6 +28,18 @@ export function validateForexSpotIntent(body, now = Date.now()) {
 
 
 /** The only Forex symbol that may use the existing Bitget contract order route. */
+export const FOREX_FIAT_BASES = Object.freeze([
+  'USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY',
+  'TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB'
+]);
+
+/** A candidate FX-linked USDT perpetual. The order route still verifies its active Bitget contract catalogue. */
+export function isForexBitgetPerpetual(symbol) {
+  const value = String(symbol || '').trim().toUpperCase();
+  return value.endsWith('USDT') && FOREX_FIAT_BASES.includes(value.slice(0, -4));
+}
+
+/** Legacy export retained for callers that display the original GBPUSDT route. */
 export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDT']);
 
 export function validateForexContractSession(body, now = Date.now()) {
@@ -37,7 +49,7 @@ export function validateForexContractSession(body, now = Date.now()) {
   const side = String(body?.side || '').trim().toUpperCase();
   const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (!FOREX_BITGET_CONTRACTS.includes(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');
+  if (!isForexBitgetPerpetual(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
   const observed = Number(e.observedAtMs);
