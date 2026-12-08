@@ -910,6 +910,67 @@
       "market-structure",
       "predictive-market-analysis",
       "strategy-qualification"
+    ],
+    "bot_cipher": [
+      "order-flow-analysis",
+      "cvd-analysis",
+      "tape-reading",
+      "anomaly-detection"
+    ],
+    "bot_nyx": [
+      "liquidity-sweeps",
+      "market-structure",
+      "smart-money-concepts"
+    ],
+    "bot_pulse": [
+      "momentum-trading",
+      "volatility-forecasting",
+      "order-flow-analysis"
+    ],
+    "bot_wraith": [
+      "liquidity-analysis",
+      "liquidity-intelligence",
+      "range-trading"
+    ],
+    "bot_shade": [
+      "mean-reversion",
+      "range-trading",
+      "market-regime-detection"
+    ],
+    "bot_morpheus": [
+      "pattern-recognition",
+      "predictive-market-analysis",
+      "anomaly-detection"
+    ],
+    "bot_razor": [
+      "execution-quality",
+      "spread-and-slippage-analysis",
+      "execution-risk"
+    ],
+    "bot_titan": [
+      "market-regime-detection",
+      "volatility-forecasting",
+      "risk-management"
+    ],
+    "bot_solstice": [
+      "risk-management",
+      "capital-preservation",
+      "risk-approval"
+    ],
+    "agent_atlas": [
+      "market-structure",
+      "multi-timeframe-analysis",
+      "ict-concepts"
+    ],
+    "agent_kestrel": [
+      "trend-following",
+      "multi-timeframe-analysis",
+      "market-regime-detection"
+    ],
+    "agent_lyra": [
+      "killzones-and-sessions",
+      "session-management",
+      "pattern-recognition"
     ]
   }
 }
