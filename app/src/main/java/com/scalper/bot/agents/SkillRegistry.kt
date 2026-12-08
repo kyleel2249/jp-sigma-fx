@@ -63,10 +63,24 @@ object SkillRegistry {
         "scalping_squad" to listOf("scalping", "liquidity-intelligence", "tape-reading", "cvd-analysis", "execution-quality"),
         "day_trading_squad" to listOf("day-trading", "market-structure", "predictive-market-analysis", "strategy-qualification")
     )
-    fun specialist(agentId: String): List<String> = assignments[normalize(agentId)].orEmpty()
+    fun specialist(agentId: String): List<String> = assignments[resolve(agentId)].orEmpty()
+
+    /**
+     * Maps a display name ("Cipher") or registry name ("InternalAudit") to its assignment id. A bare name
+     * shared by several squads resolves to the one seated in [sessionAgents]. Unknown names are kept as is.
+     */
+    fun resolve(agentId: String, sessionAgents: Collection<String> = emptyList()): String {
+        val name = normalize(agentId)
+        if (name in assignments) return name
+        val candidates = listOf("day_$name", "bot_$name", "agent_$name").filter { it in assignments }
+        return sessionAgents.map(::normalize).firstOrNull { it in candidates }
+            ?: candidates.firstOrNull()
+            ?: assignments.keys.firstOrNull { it.replace("_", "") == name.replace("_", "") }
+            ?: name
+    }
     fun forAgent(agentId: String): List<String> = (shared + specialist(agentId)).distinct()
     fun forCycle(leadAgent: String, sessionAgents: Collection<String>): Map<String, List<String>> {
-        val ids = (sessionAgents + leadAgent).map(::normalize).distinct()
+        val ids = (sessionAgents + leadAgent).map { resolve(it, sessionAgents) }.distinct()
         return ids.associateWith(::forAgent)
     }
     fun knownAgentIds(): Set<String> = assignments.keys

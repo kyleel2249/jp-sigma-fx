@@ -64,6 +64,7 @@ sourceSets {
             "com/scalper/bot/trading/OrderFlowData.kt",
             "com/scalper/bot/trading/OrderFlowHub.kt",
             "com/scalper/bot/data/ForexMarketUniverse.kt",
+            "com/scalper/bot/data/Instrument.kt",
             "com/scalper/bot/data/MarketParsers.kt",
             "com/scalper/bot/data/DirectMarketData.kt",
         )

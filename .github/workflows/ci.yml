@@ -223,7 +223,7 @@ jobs:
           retention-days: 30
       - name: Publish signed APK for in-app updates
         if: github.ref == 'refs/heads/main' && steps.release-signing.outputs.valid == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.1.${{ github.run_number }}
           name: JP SIGMA FX 1.1.${{ github.run_number }}
