@@ -39,10 +39,17 @@ object ForexDayTradingCouncil {
             else (lastH4 - 20 until lastH4).minOf { h4.l[it] }
         } else Double.NaN
         val h1Last = h1.size - 1
-        val breakout = dir != 0 && h1Last >= 0 && (if (dir > 0) h1.c[h1Last] > zone else h1.c[h1Last] < zone)
+        val breakoutFrom = max(0, h1Last - 7)
+        val breakout = dir != 0 && h1Last >= 0 && (breakoutFrom..h1Last).any { i ->
+            if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
+        }
         val m5Last = m5.size - 1
-        val retestTouched = dir != 0 && m5Last >= 0 && zone.isFinite() &&
-            (max(0, m5Last - 5)..m5Last).any { i -> if (dir > 0) m5.l[i] <= zone * 1.0005 else m5.h[i] >= zone * 0.9995 }
+        val m5Atr = if (m5Last >= 14) Indicators.atr(m5.h, m5.l, m5.c, 14)[m5Last] else Double.NaN
+        val retestTolerance = if (m5Atr.isFinite() && m5Atr > 0.0) m5Atr * 0.35 else 0.0
+        val retestTouched = dir != 0 && m5Last >= 0 && zone.isFinite() && retestTolerance > 0.0 &&
+            (max(0, m5Last - 5)..m5Last).any { i ->
+                if (dir > 0) m5.l[i] <= zone + retestTolerance else m5.h[i] >= zone - retestTolerance
+            }
         val signal = decision.signal
         val candidateDirection = signal?.direction ?: dir
         val candidate = if (candidateDirection > 0) "LONG" else if (candidateDirection < 0) "SHORT" else "NONE"
