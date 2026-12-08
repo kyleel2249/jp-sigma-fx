@@ -18,8 +18,8 @@ object ForexValidationRunner {
     suspend fun backtestAll(): List<ForexBacktestReport> {
         val out = ArrayList<ForexBacktestReport>()
         for (pair in ForexMarketUniverse.STRATEGY_PAIRS.sorted()) {
-            val h1 = MarketRepository.forexKlines(pair, "1h", 600)
-            val m5 = MarketRepository.forexKlines(pair, "5m", 1000)
+            val h1 = MarketRepository.forexKlines(pair, "1h", 2000)
+            val m5 = MarketRepository.forexKlines(pair, "5m", 5000)
             if (h1.isEmpty() || m5.isEmpty()) {
                 out += ForexBacktestReport(pair, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
                     h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L, "DATA_UNAVAILABLE")
