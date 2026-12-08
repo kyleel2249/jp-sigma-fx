@@ -1,0 +1,87 @@
+package com.scalper.bot.agents
+
+import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.ForexMarketUniverse
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.DayTradingSquad
+import com.scalper.bot.trading.DeptDecision
+import com.scalper.bot.trading.SessionRuntime
+import org.json.JSONObject
+import java.util.UUID
+
+data class ForexCycleReport(
+    val symbol: String,
+    val decision: DeptDecision,
+    val session: String?,
+    val executionStatus: String,
+    val executionMessage: String,
+    val h1Bars: Int,
+    val m5Bars: Int
+)
+
+/**
+ * Dedicated FX Day squad runner. Fetches provider-validated spot-FX candles, runs the five-agent council,
+ * and submits only council-approved London/New York Demo intents to the server-side FX approval route.
+ * Spot FX cannot enter the Bitget live execution path.
+ */
+object ForexAgentCycleRunner {
+    suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
+        val pair = symbol.trim().uppercase()
+        if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
+        val session = SessionRuntime.current()?.name
+        if (session !in setOf("LONDON", "NEW_YORK")) {
+            return ForexCycleReport(pair, DeptDecision(null, "Forex execution is outside London/New York sessions"),
+                session, "WAITING", "Outside configured Forex execution sessions", 0, 0)
+        }
+        val h1 = MarketRepository.forexKlines(pair, "1h", 420)
+        val m5 = MarketRepository.forexKlines(pair, "5m", 300)
+        if (h1.isEmpty() || m5.isEmpty()) {
+            return ForexCycleReport(pair, DeptDecision(null, "FX market data unavailable; no simulated candles are permitted"),
+                session, "DATA_UNAVAILABLE", "Validated FX H1/M5 candles unavailable", h1.size, m5.size)
+        }
+        val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
+        val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        if (pair == ForexMarketUniverse.GBP_USDT_CONTRACT) {
+            return ForexCycleReport(pair, decision, session, "CONTRACT_ROUTE_REQUIRED",
+                "GBPUSDT is an exchange contract, not spot FX. It requires an active Bitget listing and the normal contract execution approval path.", h1.size, m5.size)
+        }
+        if (TradingModeStore.current() == TradingModeStore.LIVE) {
+            return ForexCycleReport(pair, decision, session, "PAPER_ONLY",
+                "Spot FX live execution is disabled until an FX-capable broker is integrated.", h1.size, m5.size)
+        }
+        val token = AuthRepository.idToken()
+            ?: return ForexCycleReport(pair, decision, session, "AUTH_REQUIRED", "Sign in to submit the Forex Demo intent to server approval.", h1.size, m5.size)
+        val payload = JSONObject().apply {
+            put("requestedMode", "demo")
+            put("clientOrderId", UUID.randomUUID().toString())
+            put("strategyId", "FOREX:MTF_BREAK_RETEST")
+            put("symbol", pair)
+            put("side", signal.side)
+            put("botId", signal.botId)
+            put("capitalUsd", capitalUsd)
+            put("leverage", leverage)
+            put("tpPercent", signal.tpPercent)
+            put("slPercent", signal.slPercent)
+            put("session", session)
+            put("sessionEvidence", JSONObject().apply {
+                put("observedAtMs", System.currentTimeMillis())
+                put("h4Bias", signal.side)
+                put("h1CloseBreakout", true)
+                put("m5Retest", true)
+                put("m5Rejection", true)
+            })
+        }.toString()
+        return try {
+            val response = ApiClient.postJson("/api/orders/forex", payload, token)
+            val body = JSONObject(response.body)
+            val accepted = response.code in 200..299 && body.optBoolean("ok", false)
+            ForexCycleReport(pair, decision, session, if (accepted) "DEMO_OPENED" else "SERVER_REJECTED",
+                body.optString("message", body.optString("error", "Forex order was not accepted")), h1.size, m5.size)
+        } catch (e: Exception) {
+            ForexCycleReport(pair, decision, session, "SUBMISSION_FAILED", e.message ?: "Forex order submission failed", h1.size, m5.size)
+        }
+    }
+}
