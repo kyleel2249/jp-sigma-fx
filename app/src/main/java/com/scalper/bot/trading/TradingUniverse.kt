@@ -12,7 +12,7 @@ data class PairSelection(val scalping: List<String>, val day: List<String>) {
  */
 object TradingUniverse {
     val defaultSymbols: List<String> = listOf("XAUTUSDT", "SOLUSDT", "SOPHUSDT")
-    val defaultSelection = PairSelection(scalping = defaultSymbols, day = listOf("SOLUSDT", "XAUTUSDT", "SOPHUSDT", "GBPUSDT"))
+    val defaultSelection = PairSelection(scalping = defaultSymbols, day = listOf("SOLUSDT", "XAUTUSDT", "SOPHUSDT"))
     const val MAX_PER_DEPARTMENT = 20
     private val FORMAT = Regex("^[A-Z0-9]{2,16}USDT$")
 
