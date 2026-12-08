@@ -3,6 +3,7 @@ package com.scalper.bot.data
 import com.scalper.bot.history.DecisionAudit
 import com.scalper.bot.history.AuditStage
 import com.scalper.bot.history.AuditOutcome
+import com.scalper.bot.trading.AgentControls
 import com.scalper.bot.trading.Audit
 import com.scalper.bot.trading.Governance
 import com.scalper.bot.AppGraph
@@ -42,13 +43,18 @@ object ExecutionRepository {
         botName: String = TradingSettings.botName,
         strategyId: String? = null,
         session: String? = null,
-        sessionEvidence: JSONObject? = null
+        sessionEvidence: JSONObject? = null,
+        /** The automated trader asking. Null only for the owner's manual order, which agent switches do not limit. */
+        agent: String? = null
     ): OrderResult {
         val flow = DecisionAudit.flowFor(intent.symbol) ?: DecisionAudit.newFlow(intent.symbol)
         DecisionAudit.bind(clientOrderId, flow)
         Audit.note(intent.symbol, strategyId ?: "Manual order", AuditOutcome.PASSED,
             "Order requested: ${intent.side}, ${intent.capitalUsd} USDT x${intent.leverage}, TP ${intent.tpPercent}% SL ${intent.slPercent}%", AuditStage.ORDER, requestedMode, flowId = flow)
-        val result = dispatch(intent, clientOrderId, requestedMode, botName, strategyId, session, sessionEvidence)
+        val blocked = agent?.let { AgentControls.refusal(it, requestedMode) }
+        val result = if (blocked != null) OrderResult(false, "none", blocked, null)
+            else dispatch(intent, clientOrderId, requestedMode, botName, strategyId, session, sessionEvidence)
+        if (result.accepted && agent != null) AgentControls.opened(agent, requestedMode, intent.symbol, intent.side)
         Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
         return result
     }

@@ -274,6 +274,7 @@ class AgentsHub(
         openedAtMs: Long = 0L,
         positionId: String = ""
     ): TradeReport {
+        com.scalper.bot.trading.AgentControls.closed(executionMode, symbol, side, pnlUsd, closedAtMs)
         strategyId?.let { book.recordOutcome(it, pnlPct) }
         val changes = book.review()
         val regime = cycle?.research?.regime?.name ?: "UNKNOWN"

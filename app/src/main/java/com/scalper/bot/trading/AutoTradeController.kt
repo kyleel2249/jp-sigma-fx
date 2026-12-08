@@ -967,7 +967,7 @@ object AutoTradeController {
                 structure = ev != null && (ev.bias != null || ev.bosConfirmed), liquidity = ev != null && ((ev.sweep && ev.reclaim) || ev.liquidityRejection),
                 momentum = ev != null && ev.displacement && ev.fvg, orderFlow = ev != null && ev.cvdConfirmed && ev.tapeAggressionConfirmed,
                 executionOk = ev?.spreadBps != null && ev.expectedSlippageBps != null, riskOk = cycle.sessionGate?.allowed == true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = cycle.chosen?.spec?.id)
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = cycle.chosen?.spec?.id, agent = cfg.bot.botName)
             when {
                 !exec.accepted -> {
                     AgentActivityBus.operation(picked.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
@@ -1053,8 +1053,13 @@ object AutoTradeController {
     /** Opens a pure-test position; null (with a log line) when the position rules refuse it. */
     private fun openPure(
         cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, strategyId: String, tp: Double, sl: Double,
-        dept: TradingDept? = null
+        dept: TradingDept? = null, agent: String = cfg.bot.botName
     ): ActiveScalpPosition? {
+        AgentControls.refusal(agent, TradingModeStore.DEMO)?.let {
+            log("[PURE SKIP] ${candidate.symbol}: $it")
+            Audit.refused(candidate.symbol, "Agent permission", it, TradingModeStore.DEMO)
+            return null
+        }
         val refusal = PositionRules.refusal(openPositions, candidate.symbol, dept, DepartmentStore.config)
             ?: PositionRules.exposureRefusal(openPositions, candidate.symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), null)
         if (refusal != null) {
@@ -1067,6 +1072,7 @@ object AutoTradeController {
         DecisionAudit.bind(opened.id, flow)
         Audit.order(opened.symbol, TradingModeStore.DEMO, side, strategyId, true, "Pure Test paper position.", null, flow)
         add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
+        AgentControls.opened(agent, TradingModeStore.DEMO, opened.symbol, side)
         log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
         return opened
     }
@@ -1174,7 +1180,7 @@ object AutoTradeController {
         withContext(NonCancellable) {
             DayStyleStore.markBar(key, signal.barT)
             OrderBallots.put(symbol, EvidenceFamilies.fromTags(agent, signal.tags, true, true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId)
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId, agent = botId)
             if (!exec.accepted) {
                 log("[ORDER REJECTED] $symbol $agent: ${exec.message}")
                 return@withContext
@@ -1431,7 +1437,7 @@ object AutoTradeController {
             persist()
             val sharedGoldOrderId = "gold-${symbol}-${signal.barT}-${if (dir > 0) "BUY" else "SELL"}"
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("Gold agent ${agent.id}", listOf("htf_bias_1h_trend", "close_outside_breakout", "shallow_retest"), true, true))
-            val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedGoldOrderId, requestedMode = mode, strategyId = strategyId)
+            val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedGoldOrderId, requestedMode = mode, strategyId = strategyId, agent = agent.id)
             if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
             if (!exec.accepted) {
                 AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
@@ -1672,7 +1678,7 @@ object AutoTradeController {
                 return
             }
             val id = PureStrategy.ID_PREFIX + "${dept.name.lowercase(Locale.US)}_${signal.botId}_" + signal.tags.joinToString("+")
-            val opened = openPure(cfg, candidate, side, capital, id, signal.tpPercent, signal.slPercent, dept) ?: return
+            val opened = openPure(cfg, candidate, side, capital, id, signal.tpPercent, signal.slPercent, dept, signal.botId) ?: return
             usedSignals[key] = signal.barT
             persist()
             journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
@@ -1719,7 +1725,7 @@ object AutoTradeController {
                 DeptApprovals.put(symbol, DeptApproval(DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), side, session, System.currentTimeMillis()))
             }
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = DeptTradeCodec.strategyId(dept, signal.botId, signal.tags))
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), agent = signal.botId)
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")

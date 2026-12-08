@@ -52,6 +52,7 @@ object AppGraph {
         AuthRepository.init(context)
         TradingModeStore.init(context)
         PureStrategyStore.init(context)
+        com.scalper.bot.trading.AgentControls.init(context)
         SessionStore.init(context)
         if (secureStore == null) secureStore = SecureStore(context)
         if (!storeAttached) {

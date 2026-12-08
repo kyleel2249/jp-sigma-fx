@@ -61,7 +61,7 @@ object ForexAgentCycleRunner {
                 put("m5Retest", true)
                 put("m5Rejection", true)
             }
-            val result = ExecutionRepository.placeOrder(intent, requestedMode = TradingModeStore.DEMO,
+            val result = ExecutionRepository.placeOrder(intent, requestedMode = TradingModeStore.DEMO, agent = "forex",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
                 session = session, sessionEvidence = evidence)
             return ForexCycleReport(pair, decision, session, if (result.accepted) "DEMO_OPENED" else "SERVER_REJECTED",
