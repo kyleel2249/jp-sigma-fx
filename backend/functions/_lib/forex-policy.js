@@ -1,0 +1,27 @@
+export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
+export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY']);
+const PAIRS = new Set(FOREX_SPOT_PAIRS);
+
+/** Pure server-side validation shared by the FX order endpoint and its tests. */
+export function validateForexSpotIntent(body, now = Date.now()) {
+  const errors = [];
+  const symbol = String(body?.symbol || '').trim().toUpperCase();
+  const side = String(body?.side || '').trim().toUpperCase();
+  const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
+  if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
+  if (!PAIRS.has(symbol)) errors.push('unsupported_spot_fx_pair');
+  if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
+  const observed = Number(e.observedAtMs);
+  if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
+  if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
+  if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
+  if (e.m5Retest !== true) errors.push('m5_retest_missing');
+  if (e.m5Rejection !== true) errors.push('m5_rejection_missing');
+  const capital = Number(body?.capitalUsd), leverage = Number(body?.leverage);
+  const tp = Number(body?.tpPercent), sl = Number(body?.slPercent);
+  if (!(capital > 0 && Number.isFinite(capital))) errors.push('invalid_capital');
+  if (!Number.isInteger(leverage) || leverage < 1) errors.push('invalid_leverage');
+  if (!(sl > 0 && sl <= 2 && Number.isFinite(sl))) errors.push('invalid_structural_stop');
+  if (!(tp >= sl * 1.5 && tp <= 10 && Number.isFinite(tp))) errors.push('invalid_target_reward_risk');
+  return { ok: errors.length === 0, errors, symbol, side, capitalUsd: capital, leverage, tpPercent: tp, slPercent: sl };
+}
