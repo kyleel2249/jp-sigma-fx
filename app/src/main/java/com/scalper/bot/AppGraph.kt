@@ -48,6 +48,7 @@ object AppGraph {
     @Volatile private var storeAttached = false
 
     fun init(context: Context) {
+        com.scalper.bot.agents.SkillRegistry.initialize(context.applicationContext)
         AuthRepository.init(context)
         TradingModeStore.init(context)
         PureStrategyStore.init(context)

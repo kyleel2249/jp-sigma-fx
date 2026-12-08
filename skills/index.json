@@ -1,0 +1,976 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0",
+  "project": "JP Sigma FX",
+  "loadingPolicy": {
+    "shared": [
+      "jp-sigma-core",
+      "agent-orchestration",
+      "multi-agent-collaboration",
+      "independent-decision-making",
+      "agent-memory-and-learning",
+      "market-data-intelligence",
+      "market-regime-detection",
+      "session-management",
+      "risk-management",
+      "audit-trail"
+    ],
+    "specialistByAssignment": true,
+    "recordLoadedSkillsPerCycle": true,
+    "failClosedForExecution": true
+  },
+  "skills": [
+    {
+      "id": "jp-sigma-core",
+      "path": "skills/core/jp-sigma-core.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "agent-orchestration",
+      "path": "skills/core/agent-orchestration.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "multi-agent-collaboration",
+      "path": "skills/core/multi-agent-collaboration.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "independent-decision-making",
+      "path": "skills/core/independent-decision-making.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "agent-memory-and-learning",
+      "path": "skills/core/agent-memory-and-learning.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "market-data-intelligence",
+      "path": "skills/core/market-data-intelligence.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "market-regime-detection",
+      "path": "skills/core/market-regime-detection.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "session-management",
+      "path": "skills/core/session-management.SKILL.md",
+      "category": "core",
+      "version": "1.0.0"
+    },
+    {
+      "id": "scalping",
+      "path": "skills/trading/scalping.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "day-trading",
+      "path": "skills/trading/day-trading.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "swing-trading",
+      "path": "skills/trading/swing-trading.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trend-following",
+      "path": "skills/trading/trend-following.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "mean-reversion",
+      "path": "skills/trading/mean-reversion.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "breakout-and-retest",
+      "path": "skills/trading/breakout-and-retest.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "momentum-trading",
+      "path": "skills/trading/momentum-trading.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "volatility-trading",
+      "path": "skills/trading/volatility-trading.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "range-trading",
+      "path": "skills/trading/range-trading.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "multi-timeframe-analysis",
+      "path": "skills/trading/multi-timeframe-analysis.SKILL.md",
+      "category": "trading",
+      "version": "1.0.0"
+    },
+    {
+      "id": "ict-concepts",
+      "path": "skills/institutional/ict-concepts.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "smart-money-concepts",
+      "path": "skills/institutional/smart-money-concepts.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "liquidity-analysis",
+      "path": "skills/institutional/liquidity-analysis.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "liquidity-sweeps",
+      "path": "skills/institutional/liquidity-sweeps.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "fair-value-gaps",
+      "path": "skills/institutional/fair-value-gaps.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "order-blocks",
+      "path": "skills/institutional/order-blocks.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "breaker-blocks",
+      "path": "skills/institutional/breaker-blocks.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "mitigation-blocks",
+      "path": "skills/institutional/mitigation-blocks.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "market-structure",
+      "path": "skills/institutional/market-structure.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "bos-and-choch",
+      "path": "skills/institutional/bos-and-choch.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "premium-and-discount",
+      "path": "skills/institutional/premium-and-discount.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "dealing-ranges",
+      "path": "skills/institutional/dealing-ranges.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "ote-analysis",
+      "path": "skills/institutional/ote-analysis.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "killzones-and-sessions",
+      "path": "skills/institutional/killzones-and-sessions.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "displacement-analysis",
+      "path": "skills/institutional/displacement-analysis.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "inducement-and-eql-eqh",
+      "path": "skills/institutional/inducement-and-eql-eqh.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
+    },
+    {
+      "id": "predictive-market-analysis",
+      "path": "skills/predictive/predictive-market-analysis.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "price-direction-prediction",
+      "path": "skills/predictive/price-direction-prediction.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "probability-forecasting",
+      "path": "skills/predictive/probability-forecasting.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "time-series-analysis",
+      "path": "skills/predictive/time-series-analysis.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "statistical-modelling",
+      "path": "skills/predictive/statistical-modelling.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "machine-learning-trading",
+      "path": "skills/predictive/machine-learning-trading.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "pattern-recognition",
+      "path": "skills/predictive/pattern-recognition.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "anomaly-detection",
+      "path": "skills/predictive/anomaly-detection.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "volatility-forecasting",
+      "path": "skills/predictive/volatility-forecasting.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "liquidity-forecasting",
+      "path": "skills/predictive/liquidity-forecasting.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "regime-prediction",
+      "path": "skills/predictive/regime-prediction.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "predictive-model-validation",
+      "path": "skills/predictive/predictive-model-validation.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "quantitative-research",
+      "path": "skills/predictive/quantitative-research.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "adaptive-strategy-learning",
+      "path": "skills/predictive/adaptive-strategy-learning.SKILL.md",
+      "category": "predictive",
+      "version": "1.0.0"
+    },
+    {
+      "id": "forex-market-analysis",
+      "path": "skills/market_intelligence/forex-market-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "cryptocurrency-market-analysis",
+      "path": "skills/market_intelligence/cryptocurrency-market-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "gold-and-precious-metals",
+      "path": "skills/market_intelligence/gold-and-precious-metals.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "correlated-market-analysis",
+      "path": "skills/market_intelligence/correlated-market-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "macroeconomic-analysis",
+      "path": "skills/market_intelligence/macroeconomic-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "economic-calendar-analysis",
+      "path": "skills/market_intelligence/economic-calendar-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "news-and-sentiment-analysis",
+      "path": "skills/market_intelligence/news-and-sentiment-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "central-bank-analysis",
+      "path": "skills/market_intelligence/central-bank-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "market-liquidity-conditions",
+      "path": "skills/market_intelligence/market-liquidity-conditions.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "volume-profile-analysis",
+      "path": "skills/market_intelligence/volume-profile-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "order-flow-analysis",
+      "path": "skills/market_intelligence/order-flow-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "tape-reading",
+      "path": "skills/market_intelligence/tape-reading.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "cvd-analysis",
+      "path": "skills/market_intelligence/cvd-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "spread-and-slippage-analysis",
+      "path": "skills/market_intelligence/spread-and-slippage-analysis.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "liquidity-intelligence",
+      "path": "skills/market_intelligence/liquidity-intelligence.SKILL.md",
+      "category": "market_intelligence",
+      "version": "1.0.0"
+    },
+    {
+      "id": "exchange-integration",
+      "path": "skills/execution/exchange-integration.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "bitget-integration",
+      "path": "skills/execution/bitget-integration.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "spot-trading-execution",
+      "path": "skills/execution/spot-trading-execution.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "perpetual-futures-execution",
+      "path": "skills/execution/perpetual-futures-execution.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "forex-execution",
+      "path": "skills/execution/forex-execution.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "order-management",
+      "path": "skills/execution/order-management.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "position-management",
+      "path": "skills/execution/position-management.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "execution-quality",
+      "path": "skills/execution/execution-quality.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trade-reconciliation",
+      "path": "skills/execution/trade-reconciliation.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "demo-trading",
+      "path": "skills/execution/demo-trading.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "live-trading",
+      "path": "skills/execution/live-trading.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trailing-profit-stop",
+      "path": "skills/execution/trailing-profit-stop.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "autonomous-system-monitoring",
+      "path": "skills/execution/autonomous-system-monitoring.SKILL.md",
+      "category": "execution",
+      "version": "1.0.0"
+    },
+    {
+      "id": "risk-management",
+      "path": "skills/risk/risk-management.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "position-sizing",
+      "path": "skills/risk/position-sizing.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "exposure-management",
+      "path": "skills/risk/exposure-management.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "portfolio-risk",
+      "path": "skills/risk/portfolio-risk.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "drawdown-control",
+      "path": "skills/risk/drawdown-control.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "leverage-management",
+      "path": "skills/risk/leverage-management.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "execution-risk",
+      "path": "skills/risk/execution-risk.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "exchange-risk",
+      "path": "skills/risk/exchange-risk.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "capital-preservation",
+      "path": "skills/risk/capital-preservation.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "risk-approval",
+      "path": "skills/risk/risk-approval.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "portfolio-intelligence",
+      "path": "skills/risk/portfolio-intelligence.SKILL.md",
+      "category": "risk",
+      "version": "1.0.0"
+    },
+    {
+      "id": "historical-market-data",
+      "path": "skills/backtesting/historical-market-data.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "strategy-backtesting",
+      "path": "skills/backtesting/strategy-backtesting.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "walk-forward-testing",
+      "path": "skills/backtesting/walk-forward-testing.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "out-of-sample-testing",
+      "path": "skills/backtesting/out-of-sample-testing.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "monte-carlo-analysis",
+      "path": "skills/backtesting/monte-carlo-analysis.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "forward-testing",
+      "path": "skills/backtesting/forward-testing.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "paper-trading-validation",
+      "path": "skills/backtesting/paper-trading-validation.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "strategy-optimisation",
+      "path": "skills/backtesting/strategy-optimisation.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "overfitting-detection",
+      "path": "skills/backtesting/overfitting-detection.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "performance-attribution",
+      "path": "skills/backtesting/performance-attribution.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "strategy-qualification",
+      "path": "skills/backtesting/strategy-qualification.SKILL.md",
+      "category": "backtesting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "critic-agent",
+      "path": "skills/governance/critic-agent.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "internal-audit",
+      "path": "skills/governance/internal-audit.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "strategy-approval",
+      "path": "skills/governance/strategy-approval.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "independent-evidence-assessment",
+      "path": "skills/governance/independent-evidence-assessment.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trading-session-approval",
+      "path": "skills/governance/trading-session-approval.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trade-approval-pipeline",
+      "path": "skills/governance/trade-approval-pipeline.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "strategy-rejection",
+      "path": "skills/governance/strategy-rejection.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "model-governance",
+      "path": "skills/governance/model-governance.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "audit-trail",
+      "path": "skills/governance/audit-trail.SKILL.md",
+      "category": "governance",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trading-performance",
+      "path": "skills/reporting/trading-performance.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "session-performance",
+      "path": "skills/reporting/session-performance.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "agent-performance",
+      "path": "skills/reporting/agent-performance.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "strategy-performance",
+      "path": "skills/reporting/strategy-performance.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "trade-journal",
+      "path": "skills/reporting/trade-journal.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "performance-attribution-reporting",
+      "path": "skills/reporting/performance-attribution-reporting.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "pdf-report-generation",
+      "path": "skills/reporting/pdf-report-generation.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "anomaly-and-error-reporting",
+      "path": "skills/reporting/anomaly-and-error-reporting.SKILL.md",
+      "category": "reporting",
+      "version": "1.0.0"
+    },
+    {
+      "id": "android-development",
+      "path": "skills/engineering/android-development.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "kotlin-development",
+      "path": "skills/engineering/kotlin-development.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "cloudflare-workers",
+      "path": "skills/engineering/cloudflare-workers.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "cloudflare-pages-deployment",
+      "path": "skills/engineering/cloudflare-pages-deployment.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "firebase-and-firestore",
+      "path": "skills/engineering/firebase-and-firestore.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "api-integration",
+      "path": "skills/engineering/api-integration.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "websocket-market-data",
+      "path": "skills/engineering/websocket-market-data.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "database-design",
+      "path": "skills/engineering/database-design.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "security-and-secrets",
+      "path": "skills/engineering/security-and-secrets.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "automated-testing",
+      "path": "skills/engineering/automated-testing.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "ci-cd-and-build-repair",
+      "path": "skills/engineering/ci-cd-and-build-repair.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "observability-and-monitoring",
+      "path": "skills/engineering/observability-and-monitoring.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    },
+    {
+      "id": "production-incident-resolution",
+      "path": "skills/engineering/production-incident-resolution.SKILL.md",
+      "category": "engineering",
+      "version": "1.0.0"
+    }
+  ],
+  "assignments": {
+    "day_atlas": [
+      "market-structure",
+      "multi-timeframe-analysis",
+      "ict-concepts",
+      "liquidity-analysis",
+      "predictive-market-analysis"
+    ],
+    "day_vega": [
+      "liquidity-sweeps",
+      "order-flow-analysis",
+      "cvd-analysis",
+      "volume-profile-analysis",
+      "volatility-forecasting",
+      "spread-and-slippage-analysis"
+    ],
+    "day_vector": [
+      "breakout-and-retest",
+      "multi-timeframe-analysis",
+      "market-structure",
+      "fair-value-gaps",
+      "price-direction-prediction",
+      "strategy-backtesting"
+    ],
+    "day_lyra": [
+      "killzones-and-sessions",
+      "session-management",
+      "market-regime-detection",
+      "pattern-recognition",
+      "session-performance"
+    ],
+    "day_sage": [
+      "regime-prediction",
+      "macroeconomic-analysis",
+      "economic-calendar-analysis",
+      "predictive-model-validation",
+      "strategy-qualification"
+    ],
+    "bot_atlas": [
+      "market-structure",
+      "ict-concepts",
+      "liquidity-analysis",
+      "multi-timeframe-analysis"
+    ],
+    "bot_vega": [
+      "momentum-trading",
+      "order-flow-analysis",
+      "cvd-analysis",
+      "tape-reading"
+    ],
+    "bot_vector": [
+      "breakout-and-retest",
+      "trend-following",
+      "multi-timeframe-analysis"
+    ],
+    "bot_lyra": [
+      "session-management",
+      "pattern-recognition",
+      "range-trading"
+    ],
+    "bot_sage": [
+      "market-regime-detection",
+      "mean-reversion",
+      "strategy-qualification"
+    ],
+    "Oracle": [
+      "macroeconomic-analysis",
+      "economic-calendar-analysis",
+      "central-bank-analysis",
+      "correlated-market-analysis"
+    ],
+    "Meridian": [
+      "correlated-market-analysis",
+      "portfolio-intelligence",
+      "exposure-management",
+      "market-liquidity-conditions"
+    ],
+    "Critic": [
+      "critic-agent",
+      "independent-evidence-assessment",
+      "strategy-backtesting",
+      "out-of-sample-testing",
+      "overfitting-detection",
+      "strategy-rejection"
+    ],
+    "Solstice": [
+      "risk-management",
+      "capital-preservation",
+      "drawdown-control",
+      "execution-risk",
+      "risk-approval"
+    ],
+    "Titan": [
+      "market-regime-detection",
+      "volatility-forecasting",
+      "risk-management"
+    ],
+    "ExecutionAgent": [
+      "order-management",
+      "bitget-integration",
+      "execution-quality",
+      "trade-reconciliation",
+      "live-trading"
+    ],
+    "InternalAudit": [
+      "internal-audit",
+      "audit-trail",
+      "anomaly-and-error-reporting"
+    ],
+    "ScalpingSquad": [
+      "scalping",
+      "liquidity-intelligence",
+      "tape-reading",
+      "cvd-analysis",
+      "execution-quality"
+    ],
+    "DayTradingSquad": [
+      "day-trading",
+      "market-structure",
+      "predictive-market-analysis",
+      "strategy-qualification"
+    ],
+    "bot_cipher": [
+      "order-flow-analysis",
+      "cvd-analysis",
+      "tape-reading",
+      "anomaly-detection"
+    ],
+    "bot_nyx": [
+      "liquidity-sweeps",
+      "market-structure",
+      "smart-money-concepts"
+    ],
+    "bot_pulse": [
+      "momentum-trading",
+      "volatility-forecasting",
+      "order-flow-analysis"
+    ],
+    "bot_wraith": [
+      "liquidity-analysis",
+      "liquidity-intelligence",
+      "range-trading"
+    ],
+    "bot_shade": [
+      "mean-reversion",
+      "range-trading",
+      "market-regime-detection"
+    ],
+    "bot_morpheus": [
+      "pattern-recognition",
+      "predictive-market-analysis",
+      "anomaly-detection"
+    ],
+    "bot_razor": [
+      "execution-quality",
+      "spread-and-slippage-analysis",
+      "execution-risk"
+    ],
+    "bot_titan": [
+      "market-regime-detection",
+      "volatility-forecasting",
+      "risk-management"
+    ],
+    "bot_solstice": [
+      "risk-management",
+      "capital-preservation",
+      "risk-approval"
+    ],
+    "agent_atlas": [
+      "market-structure",
+      "multi-timeframe-analysis",
+      "ict-concepts"
+    ],
+    "agent_kestrel": [
+      "trend-following",
+      "multi-timeframe-analysis",
+      "market-regime-detection"
+    ],
+    "agent_lyra": [
+      "killzones-and-sessions",
+      "session-management",
+      "pattern-recognition"
+    ]
+  }
+}

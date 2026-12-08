@@ -235,11 +235,14 @@ class AgentsHub(
             )
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
             val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime, market = market.toContextInputs())
+            val skillAssignments = SkillRegistry.forCycle(leadAgent, SessionRuntime.agents(session))
+            val skillDocuments = SkillRegistry.loadDocuments(skillAssignments.values.flatten())
             val ctx = CycleContext(
                 symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
                 if (requireProven) liveRisk else risk, requireProven, market, label,
                 gates = gates, strategyLibrary = sharedStrategies, observer = observer,
-                session = session, sessionEvidence = sessionEvidence, highImpactEventBlocked = market.economicEventBlocked
+                session = session, sessionEvidence = sessionEvidence, highImpactEventBlocked = market.economicEventBlocked,
+                skillAssignments = skillAssignments, skillDocuments = skillDocuments
             )
             AgentActivityBus.cycleStarted(symbol, broker, label)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }
