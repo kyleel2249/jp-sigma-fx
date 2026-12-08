@@ -1,26 +1,18 @@
 # JP Sigma FX Skills Library
 
-This is the versioned, repository-owned skill library for agents, bots and supporting services.
+Versioned skill instructions for agents, bots and services. Every agent loads the shared core pack plus role-specific skills from `index.json`. Markdown files are authoritative; the runtime registry records the skill IDs and versions loaded per cycle.
 
-## Loading contract
-Every agent receives the shared core skill pack plus the specialist skills mapped in `index.json`. The app-side registry is a compact runtime assignment map; the markdown files are the authoritative instructions. The cycle report records the loaded skill IDs and registry version.
-
-Skills are advisory knowledge, not executable permissions. No skill can authorize an order, change account settings or bypass the server-side order route. Live orders continue through the existing server approval, strategy evidence, risk, selected-instrument, session, exchange validation and reconciliation controls. A skill outage must never weaken those controls.
-
-## Layout
-- `core/`: shared agent behavior, data integrity and coordination
-- `trading/`, `institutional/`: strategy and price-action knowledge
-- `predictive/`: forecasting and quantitative research
-- `market_intelligence/`: macro, venue, liquidity and order-flow context
-- `execution/`, `risk/`: operational and capital controls
-- `backtesting/`, `governance/`: qualification and independent review
-- `reporting/`, `engineering/`: observability and software delivery
-
-## File contract
-Each skill uses YAML frontmatter and defines purpose, authority, inputs, procedure, output schema, quality controls, failure handling, integration and validation. Pin versions in the registry and record loaded skill IDs per agent cycle.
+## Directories
+- core: shared behavior, coordination, data quality and sessions
+- trading / institutional: strategy and price-action methods
+- predictive: forecasting and quantitative research
+- market_intelligence: macro, liquidity, venue and order-flow context
+- execution / risk: order lifecycle and capital controls
+- backtesting / governance: qualification and independent review
+- reporting / engineering: observability and software delivery
 
 ## Safety boundary
-The library does not grant trade authority. Live mode remains available subject to the same mandatory existing gates. Missing data, invalid instruments, unapproved strategies, risk failures or unverified exchange state must fail closed for new orders while position management and monitoring continue.
+Skills are advisory knowledge, not permissions. They cannot grant credentials, bypass the server approval route, disable existing Live checks or independently place orders. Live remains available through the current central pipeline with its strategy evidence, account authorization, risk, instrument, session, exchange and reconciliation requirements. A skill-loading failure must never weaken order controls.
 
 ## Maintenance
-Changes to skills require a version bump, reviewer-visible diff and tests of the registry. Do not edit production logic solely to alter skill prose. Keep skills concise, testable and tied to observable evidence.
+Bump skill versions when methodology changes. Preserve rejected evidence and audit history. Keep specialist evidence families independent. Validate registry references and runtime assignments in CI.

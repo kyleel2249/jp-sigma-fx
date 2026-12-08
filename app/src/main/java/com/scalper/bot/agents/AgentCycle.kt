@@ -94,7 +94,8 @@ data class CycleContext(
     val observer: IdeaObserver? = null,
     val session: TradingSession? = SessionRuntime.current(),
     val sessionEvidence: SessionEvidence? = null,
-    val highImpactEventBlocked: Boolean = false
+    val highImpactEventBlocked: Boolean = false,
+    val skillAssignments: Map<String, List<String>> = emptyMap()
 )
 
 data class CycleReport(
@@ -233,6 +234,9 @@ object AgentCycle {
         val log = mutableListOf<PhaseLog>()
         fun say(role: AgentRole, text: String) { log += PhaseLog(role, text) }
         val checks = ArrayList<AuditCondition>()
+        c.skillAssignments.toSortedMap().forEach { (agent, skills) ->
+            say(AgentRole.RESEARCHER, "Skill registry ${SkillRegistry.VERSION}: $agent loaded ${skills.joinToString(",")}")
+        }
         val g = c.gates
         val sealedN = sealedBars(s.size, g)
         val dn = s.size - sealedN

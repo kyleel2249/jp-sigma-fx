@@ -4,7 +4,7 @@ description: One-sentence capability statement
 version: 1.0.0
 category: category
 owner: jp-sigma-fx
-applies_to: [agents, bots]
+applies_to: [agents, bots, services]
 mode: advisory
 execution_authority: none
 ---

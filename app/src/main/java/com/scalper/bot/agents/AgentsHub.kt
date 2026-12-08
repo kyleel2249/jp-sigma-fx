@@ -239,7 +239,8 @@ class AgentsHub(
                 symbol, broker, capitalUsd, leverage, leadAgent, book, ledger,
                 if (requireProven) liveRisk else risk, requireProven, market, label,
                 gates = gates, strategyLibrary = sharedStrategies, observer = observer,
-                session = session, sessionEvidence = sessionEvidence, highImpactEventBlocked = market.economicEventBlocked
+                session = session, sessionEvidence = sessionEvidence, highImpactEventBlocked = market.economicEventBlocked,
+                skillAssignments = SkillRegistry.forCycle(leadAgent, SessionRuntime.agents(session))
             )
             AgentActivityBus.cycleStarted(symbol, broker, label)
             val report = withContext(Dispatchers.Default) { AgentCycle.run(Series.from(klines), ctx) }

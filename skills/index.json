@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
+  "version": "1.0.0",
   "project": "JP Sigma FX",
-  "defaultSkill": "jp-sigma-core",
   "loadingPolicy": {
-    "allAgents": true,
     "shared": [
       "jp-sigma-core",
       "agent-orchestration",
       "multi-agent-collaboration",
       "independent-decision-making",
+      "agent-memory-and-learning",
       "market-data-intelligence",
       "market-regime-detection",
       "session-management",
@@ -16,8 +16,8 @@
       "audit-trail"
     ],
     "specialistByAssignment": true,
-    "failClosedForExecution": true,
-    "versionPinned": true
+    "recordLoadedSkillsPerCycle": true,
+    "failClosedForExecution": true
   },
   "skills": [
     {
@@ -802,7 +802,7 @@
       "order-flow-analysis",
       "cvd-analysis",
       "volume-profile-analysis",
-      "volatility-analysis",
+      "volatility-forecasting",
       "spread-and-slippage-analysis"
     ],
     "day_vector": [
@@ -852,7 +852,7 @@
     "bot_sage": [
       "market-regime-detection",
       "mean-reversion",
-      "strategy-validation"
+      "strategy-qualification"
     ],
     "Oracle": [
       "macroeconomic-analysis",

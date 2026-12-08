@@ -1,0 +1,40 @@
+package com.scalper.bot.agents
+
+/** Versioned, advisory skill assignment registry. Skills never grant execution authority. */
+object SkillRegistry {
+    const val VERSION = "1.0.0"
+    val shared: List<String> = listOf(
+        "jp-sigma-core", "agent-orchestration", "multi-agent-collaboration",
+        "independent-decision-making", "agent-memory-and-learning", "market-data-intelligence",
+        "market-regime-detection", "session-management", "risk-management", "audit-trail"
+    )
+    private val assignments: Map<String, List<String>> = mapOf(
+        "day_atlas" to listOf("market-structure", "multi-timeframe-analysis", "ict-concepts", "liquidity-analysis", "predictive-market-analysis"),
+        "day_vega" to listOf("liquidity-sweeps", "order-flow-analysis", "cvd-analysis", "volume-profile-analysis", "volatility-forecasting", "spread-and-slippage-analysis"),
+        "day_vector" to listOf("breakout-and-retest", "multi-timeframe-analysis", "market-structure", "fair-value-gaps", "price-direction-prediction", "strategy-backtesting"),
+        "day_lyra" to listOf("killzones-and-sessions", "session-management", "market-regime-detection", "pattern-recognition", "session-performance"),
+        "day_sage" to listOf("regime-prediction", "macroeconomic-analysis", "economic-calendar-analysis", "predictive-model-validation", "strategy-qualification"),
+        "bot_atlas" to listOf("market-structure", "ict-concepts", "liquidity-analysis", "multi-timeframe-analysis"),
+        "bot_vega" to listOf("momentum-trading", "order-flow-analysis", "cvd-analysis", "tape-reading"),
+        "bot_vector" to listOf("breakout-and-retest", "trend-following", "multi-timeframe-analysis"),
+        "bot_lyra" to listOf("session-management", "pattern-recognition", "range-trading"),
+        "bot_sage" to listOf("market-regime-detection", "mean-reversion", "strategy-qualification"),
+        "oracle" to listOf("macroeconomic-analysis", "economic-calendar-analysis", "central-bank-analysis", "correlated-market-analysis"),
+        "meridian" to listOf("correlated-market-analysis", "portfolio-intelligence", "exposure-management", "market-liquidity-conditions"),
+        "critic" to listOf("critic-agent", "independent-evidence-assessment", "strategy-backtesting", "out-of-sample-testing", "overfitting-detection", "strategy-rejection"),
+        "solstice" to listOf("risk-management", "capital-preservation", "drawdown-control", "execution-risk", "risk-approval"),
+        "titan" to listOf("market-regime-detection", "volatility-forecasting", "risk-management"),
+        "execution_agent" to listOf("order-management", "bitget-integration", "execution-quality", "trade-reconciliation", "live-trading"),
+        "internal_audit" to listOf("internal-audit", "audit-trail", "anomaly-and-error-reporting"),
+        "scalping_squad" to listOf("scalping", "liquidity-intelligence", "tape-reading", "cvd-analysis", "execution-quality"),
+        "day_trading_squad" to listOf("day-trading", "market-structure", "predictive-market-analysis", "strategy-qualification")
+    )
+    fun specialist(agentId: String): List<String> = assignments[normalize(agentId)].orEmpty()
+    fun forAgent(agentId: String): List<String> = (shared + specialist(agentId)).distinct()
+    fun forCycle(leadAgent: String, sessionAgents: Collection<String>): Map<String, List<String>> {
+        val ids = (sessionAgents + leadAgent).map(::normalize).distinct()
+        return ids.associateWith(::forAgent)
+    }
+    fun knownAgentIds(): Set<String> = assignments.keys
+    private fun normalize(value: String): String = value.trim().lowercase().replace('-', '_').replace(' ', '_')
+}
