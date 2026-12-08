@@ -12,7 +12,7 @@ export async function onRequestGet({ request, env, fetchImpl }) {
   const p = new URL(request.url).searchParams;
   const pair = String(p.get('pair') || '').toUpperCase();
   const interval = p.get('interval') || '15m';
-  const limit = Math.min(Math.max(parseInt(p.get('limit') || '400', 10) || 400, 1), 1000);
+  const limit = Math.min(Math.max(parseInt(p.get('limit') || '400', 10) || 400, 1), 5000);
   if (!FX_PAIRS[pair]) return error(400, `pair must be one of ${Object.keys(FX_PAIRS).join(',')}`);
   if (!FX_INTERVALS[interval]) return error(400, `interval must be one of ${Object.keys(FX_INTERVALS).join(',')}`);
   const result = await getFxCandles(env, pair, interval, { limit, ...(fetchImpl ? { fetchImpl } : {}) });
