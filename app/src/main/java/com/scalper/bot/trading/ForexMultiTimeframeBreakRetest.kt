@@ -25,7 +25,7 @@ object ForexMultiTimeframeBreakRetest {
         if (pair !in SUPPORTED_PAIRS) return DeptDecision(null, "Forex MTF strategy does not support $pair")
         if (TAG in paused) return DeptDecision(null, "Forex MTF breakout/retest is paused")
         if (h4.size < MIN_H4_BARS || h1.size < MIN_H1_BARS || m5.size < MIN_M5_BARS)
-            return DeptDecision(null, "insufficient closed candles: H4 \${h4.size}/$MIN_H4_BARS, H1 \${h1.size}/$MIN_H1_BARS, M5 \${m5.size}/$MIN_M5_BARS")
+            return DeptDecision(null, "insufficient closed candles: H4 ${h4.size}/$MIN_H4_BARS, H1 ${h1.size}/$MIN_H1_BARS, M5 ${m5.size}/$MIN_M5_BARS")
         val e20 = Indicators.ema(h4.c, 20)
         val e50 = Indicators.ema(h4.c, 50)
         val hi = h4.size - 1
