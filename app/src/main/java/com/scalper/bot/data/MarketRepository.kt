@@ -82,7 +82,7 @@ object MarketRepository {
         }
         if (!backendWorthTrying()) return emptyList()
         return try {
-            val response = ApiClient.get("/api/market/fx?pair=$symbol&interval=$interval&limit=${limit.coerceIn(1, 1000)}")
+            val response = ApiClient.get("/api/market/fx?pair=$symbol&interval=$interval&limit=${limit.coerceIn(1, 5000)}")
             if (response.code == 200) MarketParsers.parseKlines(response.body) else emptyList()
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
             BackendHealthMonitor.kick()
