@@ -42,7 +42,7 @@ object ForexBacktester {
             if (signal == null) { i++; continue }
             val entryBar = m5[i + 1]
             val dir = signal.direction
-            val entry = entryBar.o * (1.0 + dir * 0.0003)
+            val entry = entryBar.o
             val stop = entry * (1.0 - dir * signal.slPercent / 100.0)
             val target = entry * (1.0 + dir * signal.tpPercent / 100.0)
             var exit = Double.NaN
