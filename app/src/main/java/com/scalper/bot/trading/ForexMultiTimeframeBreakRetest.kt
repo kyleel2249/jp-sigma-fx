@@ -87,7 +87,7 @@ object ForexMultiTimeframeBreakRetest {
         val groups = h1.t.indices.groupBy { h1.t[it] / fourHours }
             .toSortedMap()
             .values
-            .filter { it.size == 4 }
+            .filter { it.size == 4 && h1.t[it.last()] - h1.t[it.first()] == 3L * 60L * 60L * 1000L }
         val h4 = Series(
             LongArray(groups.size) { g -> h1.t[groups[g].first()] },
             DoubleArray(groups.size) { g -> h1.o[groups[g].first()] },
