@@ -4,6 +4,10 @@ import com.scalper.bot.AppGraph
 
 /** Used by the Trade loop. Returns null when no real candles exist (simulation only); the Agents tab can opt into simulated candles. */
 object AgentCycleRunner {
+    /** Dedicated FX Day Trading path; spot FX is server-simulated and never routed to Bitget live execution. */
+    suspend fun runForex(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? =
+        ForexAgentCycleRunner.run(symbol, capitalUsd, leverage)
+
     suspend fun run(
         symbol: String,
         broker: String,
