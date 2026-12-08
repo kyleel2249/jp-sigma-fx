@@ -12,5 +12,5 @@ object ForexStrategyAssignments {
         Assignment("day_sage", "Sage", "Independent regime, macro/event context and validation veto", "CONTEXT_VALIDATION")
     )
     fun assignedBotIds(): Set<String> = bots.map { it.botId }.toSet()
-    fun supports(symbol: String): Boolean = ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains(symbol.trim().uppercase())
+    fun supports(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(symbol)
 }

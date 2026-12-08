@@ -11,7 +11,7 @@ import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
-import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold } from '../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
 import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
@@ -270,7 +270,7 @@ export async function onRequestPost({ request, env }) {
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
   }
-  const allowedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);
+  const selectedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);\n  const allowedSymbols = body.strategyId === FOREX_STRATEGY_ID && isForexPerpetualSymbol(body.symbol)\n    ? [...new Set([...selectedSymbols, String(body.symbol).trim().toUpperCase()])]\n    : selectedSymbols;
   if (!isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }

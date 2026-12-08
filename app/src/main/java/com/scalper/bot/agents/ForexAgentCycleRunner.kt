@@ -46,9 +46,9 @@ object ForexAgentCycleRunner {
         }
         val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
-        if (pair == ForexMarketUniverse.GBP_USDT_CONTRACT) {
+        if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
-                "GBPUSDT is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
+                "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
             if (TradingModeStore.current() == TradingModeStore.LIVE) return ForexCycleReport(pair, decision, session, "LIVE_APPROVAL_REQUIRED",
                 "GBPUSDT can use the existing Bitget contract adapter only after its strategy/session approval metadata is validated. No live order was sent.", h1.size, m5.size)
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)

@@ -75,9 +75,9 @@ object MarketRepository {
     suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
         val symbol = pair.trim().uppercase()
         if (!ForexMarketUniverse.isForexStrategyPair(symbol) || interval !in setOf("5m", "1h")) return emptyList()
-        if (symbol == ForexMarketUniverse.GBP_USDT_CONTRACT) {
-            // GBPUSDT is not a spot-FX feed symbol: it is eligible only as an actually listed Bitget perpetual.
-            if (ForexMarketUniverse.GBP_USDT_CONTRACT !in instruments("bitget")) return emptyList()
+        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
+            // FX-linked USDT perpetuals use Bitget only after the active exchange catalogue confirms listing.
+            if (symbol !in instruments("bitget")) return emptyList()
             return klines(symbol, "bitget", interval, limit)
         }
         if (!backendWorthTrying()) return emptyList()

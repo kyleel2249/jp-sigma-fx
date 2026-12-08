@@ -13,7 +13,7 @@ class ForexStrategyAssignmentsTest {
 
     @Test fun whitelistIsForexScoped() {
         assertTrue(ForexStrategyAssignments.supports("GBPUSD"))
-        assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))
+        assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))\n        assertTrue(ForexStrategyAssignments.supports("EURUSDT"))\n        assertTrue(ForexStrategyAssignments.supports("AUDUSDT"))\n        assertTrue(ForexStrategyAssignments.supports("JPYUSDT"))\n        assertFalse(ForexStrategyAssignments.supports("BTCUSDT"))
         assertTrue(ForexStrategyAssignments.supports("EURUSD"))
         assertFalse(ForexStrategyAssignments.supports("XAUTUSDT"))
         assertFalse(ForexStrategyAssignments.supports("BTCUSDT"))
