@@ -53,8 +53,16 @@ object ForexAgentCycleRunner {
             if (TradingModeStore.current() == TradingModeStore.LIVE) return ForexCycleReport(pair, decision, session, "LIVE_APPROVAL_REQUIRED",
                 "GBPUSDT can use the existing Bitget contract adapter only after its strategy/session approval metadata is validated. No live order was sent.", h1.size, m5.size)
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
+            val evidence = JSONObject().apply {
+                put("observedAtMs", System.currentTimeMillis())
+                put("h4Bias", signal.side)
+                put("h1CloseBreakout", true)
+                put("m5Retest", true)
+                put("m5Rejection", true)
+            }
             val result = ExecutionRepository.placeOrder(intent, requestedMode = TradingModeStore.DEMO,
-                botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST")
+                botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
+                session = session, sessionEvidence = evidence)
             return ForexCycleReport(pair, decision, session, if (result.accepted) "DEMO_OPENED" else "SERVER_REJECTED",
                 result.message, h1.size, m5.size)
         }
