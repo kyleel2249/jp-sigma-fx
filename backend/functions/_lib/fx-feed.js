@@ -14,11 +14,19 @@ import { log } from './http.js';
 export const FX_PAIRS = Object.freeze({
   AUDUSD: { twelve: 'AUD/USD', av: ['AUD', 'USD'] },
   EURUSD: { twelve: 'EUR/USD', av: ['EUR', 'USD'] },
+  GBPUSD: { twelve: 'GBP/USD', av: ['GBP', 'USD'] },
+  NZDUSD: { twelve: 'NZD/USD', av: ['NZD', 'USD'] },
+  USDCAD: { twelve: 'USD/CAD', av: ['USD', 'CAD'] },
+  USDCHF: { twelve: 'USD/CHF', av: ['USD', 'CHF'] },
   USDJPY: { twelve: 'USD/JPY', av: ['USD', 'JPY'] },
+  GBPJPY: { twelve: 'GBP/JPY', av: ['GBP', 'JPY'] },
+  EURGBP: { twelve: 'EUR/GBP', av: ['EUR', 'GBP'] },
+  EURJPY: { twelve: 'EUR/JPY', av: ['EUR', 'JPY'] },
   XAUUSD: { twelve: 'XAU/USD', av: ['XAU', 'USD'] },
 });
-export const FX_INTERVALS = Object.freeze({ '15m': { twelve: '15min', av: '15min' }, '1h': { twelve: '1h', av: '60min' } });
-export const MIN_BARS = Object.freeze({ '15m': 40, '1h': 201 });
+export const FX_INTERVALS = Object.freeze({ '5m': { twelve: '5min', av: '5min' }, '15m': { twelve: '15min', av: '15min' }, '1h': { twelve: '1h', av: '60min' } });
+// H4 candles are aggregated from validated closed H1 candles by the consuming strategy.
+export const MIN_BARS = Object.freeze({ '5m': 80, '15m': 40, '1h': 60 });
 
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : NaN; };
 const utc = (s) => Date.parse(String(s).includes('T') ? String(s) : `${String(s).replace(' ', 'T')}Z`);
@@ -67,7 +75,7 @@ export const providerOrder = (env) => {
 
 const cache = new Map();      // key -> { at, value }
 const inflight = new Map();   // key -> Promise
-const CACHE_MS = { '15m': 60_000, '1h': 180_000 };
+const CACHE_MS = { '5m': 20_000, '15m': 60_000, '1h': 180_000 };
 
 /**
  * Returns { ok:true, provider, candles, attempts } with closed, validated candles, or
