@@ -1,6 +1,7 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
-import { normalizeBitgetInstruments } from '../../_lib/instruments.js';\nimport { isForexBitgetPerpetual } from '../../_lib/forex-policy.js';
+import { normalizeBitgetInstruments } from '../../_lib/instruments.js';
+import { isForexBitgetPerpetual } from '../../_lib/forex-policy.js';
 
 /** GET /api/market/instruments?exchange=bitget : USDT perpetuals with their contract rules (entries are limited elsewhere). */
 export async function onRequestGet({ request, env }) {
