@@ -17,7 +17,8 @@ function d1() {
 test('selection is validated; an empty one means trade nothing', () => {
   assert.deepEqual(normalizeSymbols(['btcusdt', 'BTCUSDT']), ['BTCUSDT']);
   assert.deepEqual(normalizeSymbols([]), []);
-  for (const bad of [null, 'BTCUSDT', ['BTCUSD'], ['A;DROP USDT'], Array(41).fill('BTCUSDT')]) assert.equal(normalizeSymbols(bad), null);
+  assert.equal(normalizeSymbols(Array(100).fill('BTCUSDT')).length, 1);
+  for (const bad of [null, 'BTCUSDT', ['BTCUSD'], ['A;DROP USDT'], Array(101).fill('BTCUSDT')]) assert.equal(normalizeSymbols(bad), null);
 });
 
 test('saved selection replaces the default and failures never widen it', async () => {
