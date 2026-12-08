@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, validateForexSpotIntent } from '../functions/_lib/forex-policy.js';
+import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, validateForexSpotIntent, validateForexContractSession } from '../functions/_lib/forex-policy.js';
 
 test('Forex spot whitelist includes GBPUSD and excludes crypto, gold and synthetic GBPUSDT', () => {
   assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
@@ -22,4 +22,17 @@ test('Forex order intent requires fresh H4/H1/M5 confirmations and valid risk ge
   assert.equal(validateForexSpotIntent({ ...valid, sessionEvidence: { ...valid.sessionEvidence, observedAtMs: now - 61_000 } }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, symbol: 'BTCUSDT' }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, tpPercent: 0.3 }, now).ok, false);
+});
+
+
+test('GBPUSDT Bitget contract path requires fresh London/New York session evidence', () => {
+  const now = Date.now();
+  const body = {
+    strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
+    sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true }
+  };
+  assert.equal(validateForexContractSession(body, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
+  assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);
 });
