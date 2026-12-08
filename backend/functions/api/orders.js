@@ -12,6 +12,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold } from '../_lib/trading-universe.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
