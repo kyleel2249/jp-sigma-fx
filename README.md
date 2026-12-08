@@ -26,7 +26,7 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 
 JP Sigma FX includes a versioned library of 128 `SKILL.md` documents covering agent orchestration, trading methods, ICT/SMC, predictive research, market intelligence, execution, risk, backtesting, governance, reporting and engineering. All agent cycles load shared core instructions plus role-specific packs; the cycle report records the registry version and loaded skill IDs. The Android app packages the same skill corpus under `app/src/main/assets/skills/`. See [skills/README.md](skills/README.md), [agent assignments](skills/AGENT_ASSIGNMENTS.md) and [the machine-readable registry](skills/index.json).
 
-Skills are advisory knowledge only. They do not grant order authority or bypass the existing Live server approval, strategy, account, instrument, risk, session, exchange-protection or reconciliation gates.
+Skills are advisory knowledge, except `demo-trading` and `live-trading`, which permit trading agents to place orders. They do not bypass the existing Live server approval, strategy, account, instrument, risk, session, exchange-protection or reconciliation gates.
 
 ## Trading departments
 

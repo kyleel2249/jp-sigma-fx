@@ -1,6 +1,6 @@
 # Agent-to-skill assignments
 
-All agents load the shared core skills declared in `index.json`, then their specialist assignments. Assignments describe expertise, not execution authority.
+All agents load the shared core skills declared in `index.json`, then their specialist assignments. Assignments describe expertise. In addition, every agent except Critic and Internal Audit holds `demo-trading` and `live-trading`, which permit order placement through the central pipeline.
 
 | Agent | Specialist remit |
 |---|---|

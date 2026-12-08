@@ -12,7 +12,7 @@ Versioned skill instructions for agents, bots and services. Every agent loads th
 - reporting / engineering: observability and software delivery
 
 ## Safety boundary
-Skills are advisory knowledge, not permissions. They cannot grant credentials, bypass the server approval route, disable existing Live checks or independently place orders. Live remains available through the current central pipeline with its strategy evidence, account authorization, risk, instrument, session, exchange and reconciliation requirements. A skill-loading failure must never weaken order controls.
+Skills are advisory knowledge, except `demo-trading` and `live-trading`, which permit their holder to place orders in that mode. Every trading agent holds both; Critic and Internal Audit hold neither. No skill grants credentials, bypasses the server approval route or disables existing Live checks. Live remains available through the current central pipeline with its strategy evidence, account authorization, risk, instrument, session, exchange and reconciliation requirements. A skill-loading failure must never weaken order controls.
 
 ## Maintenance
 Bump skill versions when methodology changes. Preserve rejected evidence and audit history. Keep specialist evidence families independent. Validate registry references and runtime assignments in CI.

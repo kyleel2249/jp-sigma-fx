@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,9 +39,17 @@ class SkillRegistryTest {
         assertEquals("internal_audit", SkillRegistry.resolve("InternalAudit"))
         assertEquals("nobody", SkillRegistry.resolve("Nobody"))
     }
-    @Test fun skillAssignmentsDoNotGrantExecutionAuthority() {
-        assertTrue(SkillRegistry.forAgent("execution_agent").contains("live-trading"))
-        // This registry contains knowledge identifiers only; the central order route remains the execution authority.
+    @Test fun tradingAgentsMayPlaceOrdersAndReviewersMayNot() {
+        for (agent in listOf("Cipher", "day_vega", "Oracle", "Morpheus", "execution_agent")) {
+            assertTrue(agent, SkillRegistry.canPlaceOrders(agent, live = false))
+            assertTrue(agent, SkillRegistry.canPlaceOrders(agent, live = true))
+        }
+        for (reviewer in listOf("Critic", "InternalAudit")) {
+            assertFalse(SkillRegistry.canPlaceOrders(reviewer, live = false))
+            assertFalse(SkillRegistry.canPlaceOrders(reviewer, live = true))
+        }
+    }
+    @Test fun registryIsVersioned() {
         assertTrue(SkillRegistry.VERSION.isNotBlank())
     }
 }
