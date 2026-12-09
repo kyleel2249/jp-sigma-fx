@@ -92,7 +92,7 @@ test('Bitget CFD Demo sizing preserves exchange lots and forces contract-aware S
   assert.equal(db.calls[0].args[6],'bitget-cfd');
   assert.equal(db.calls[0].args[8],0.1);
   assert.equal(db.calls[0].args[9],11000);
-  const metadata=JSON.parse(db.calls[0].args[18]);
+  const metadata=JSON.parse(db.calls[0].args[17]);
   assert.equal(metadata.forceStopLoss,true);
   assert.equal(metadata.contractSize,100000);
 });
