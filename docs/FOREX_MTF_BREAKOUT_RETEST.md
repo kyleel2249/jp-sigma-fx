@@ -41,3 +41,14 @@ Implemented in `trading/ForexEntryFilters.kt`; they can block an entry but never
 - **Helpers ready for execution adapters:** `usdExposureRefusal` (at most two positions pointing the same way against the US dollar) and `spreadRefusal` (8 bps). These are tested but not yet called from the order path; wiring them needs the open-position and quote feeds of the CFD route.
 
 Tests: `ForexEntryFiltersTest` (7 cases, run). Not tested here: the Android build and instrumented flows (CI only); no backtest of the added filters has been run.
+
+## Forex pair universe on the Trade page
+The Trade page's **FOREX • BITGET** card lists every forex market Bitget exposes, with prices, and each can be ticked for **Scalp** and/or **Day**:
+- **USDT perpetuals** (e.g. `GBPUSDUSDT`, `EURUSDUSDT`, `USDJPYUSDT`): read from the exchange contract list, so new FX contracts appear without an app update. Price, 24h change and funding come from the Bitget tickers. Selection is stored in the normal pair selection (`PairStore`), so the existing server universe, risk and governance checks apply. Day-squad scans of these contracts use the H4/H1/M5 break-retest council on closed candles (`evaluateForexPerpetual`); Scalp uses the regular Scalping department.
+- **CFD pairs**: the account's enabled forex CFD catalogue with live bid/ask (`ForexPairStore`, Scalp and Day runners as before).
+- Filters: All / Major / Selected, search, and All Scalp / All Day / Clear for the pairs shown.
+- Scan cap: each scan covers at most the Department scan cap; pairs are taken least-recently-scanned first so a large selection is rotated through rather than starving the tail.
+
+Symbol recognition (`ForexMarketUniverse.isBitgetForexPerpetual`) previously accepted only `GBPUSDT`-style names, so Bitget's actual `GBPUSDUSDT` contracts were treated as unknown. Both naming styles are now accepted (`ForexMarketUniverseTest`, 4 cases, run).
+
+Not verified: which FX perpetuals Bitget currently lists for your account and whether API order placement is enabled for them; the Android build (CI).

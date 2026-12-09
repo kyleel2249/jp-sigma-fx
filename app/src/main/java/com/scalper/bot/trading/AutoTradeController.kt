@@ -30,6 +30,7 @@ import com.scalper.bot.data.FeedValidator
 import com.scalper.bot.data.FxFeed
 import com.scalper.bot.data.FxRepository
 import com.scalper.bot.data.Kline
+import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.TradingModeStore
@@ -1565,7 +1566,8 @@ object AutoTradeController {
         val now = System.currentTimeMillis()
         if (departments.enabled(TradingDept.SCALPING) &&
             (mode != TradingModeStore.LIVE || departments.liveDepartmentStrategies)) {
-            for (symbol in selected.scalping.take(departments.maxFor(TradingDept.SCALPING))) {
+            // Every selected pair gets a turn: the least recently scanned go first when more are selected than the scan cap.
+            for (symbol in selected.scalping.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }.take(departments.maxFor(TradingDept.SCALPING))) {
                 val key = "SCALP:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 60_000L) continue
                 forexCfdScanAt[key] = now
@@ -1581,7 +1583,7 @@ object AutoTradeController {
         }
         if (departments.enabled(TradingDept.DAY) &&
             (mode != TradingModeStore.LIVE || departments.liveDaySquadEnabled)) {
-            for (symbol in selected.day.take(departments.maxFor(TradingDept.DAY))) {
+            for (symbol in selected.day.sortedBy { forexCfdScanAt["DAY:$it"] ?: 0L }.take(departments.maxFor(TradingDept.DAY))) {
                 val key = "DAY:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 5 * 60_000L) continue
                 forexCfdScanAt[key] = now
@@ -1620,6 +1622,9 @@ object AutoTradeController {
 
     /** Reads one pair for one department. Signals use closed candles only. */
     private suspend fun evaluate(dept: TradingDept, symbol: String, paused: Set<String>): Evaluated = try {
+        if (dept == TradingDept.DAY && ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
+            evaluateForexPerpetual(symbol, paused)
+        } else {
         val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, dept.candles)
         if (klines.size < 3) {
             if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no ${dept.interval} candles; it is skipped until data arrives.")
@@ -1647,10 +1652,32 @@ object AutoTradeController {
                 Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) }, regime)
             }
         }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Evaluated(symbol, DeptDecision(null, "data error: ${e.message ?: e.javaClass.simpleName}"))
+    }
+
+    /**
+     * Day squad read of a Bitget USDT forex perpetual (GBPUSDUSDT, EURUSDUSDT, ...): the H4 / H1 / M5 break-and-retest council
+     * on closed candles only. The forming candle is dropped, then the usual entry, risk and governance path takes over.
+     */
+    private suspend fun evaluateForexPerpetual(symbol: String, paused: Set<String>): Evaluated {
+        val h1 = MarketRepository.forexKlines(symbol, "1h", 420)
+        val m5 = MarketRepository.forexKlines(symbol, "5m", 300)
+        if (h1.size < 4 || m5.size < 4) {
+            if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no H1/M5 candles; it is skipped until data arrives.")
+            return Evaluated(symbol, DeptDecision(null, "no candles"))
+        }
+        unavailableLogged.remove(symbol)
+        if (System.currentTimeMillis() - h1.last().t > 3 * 60 * 60_000L || System.currentTimeMillis() - m5.last().t > 12 * 60_000L) {
+            return Evaluated(symbol, DeptDecision(null, "candles are stale"))
+        }
+        val closedH1 = Series.from(h1).let { it.slice(0, it.size - 1) }
+        val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
+        returns[symbol] = CorrelationGuard.returns(closedH1.c.copyOfRange(maxOf(0, closedH1.size - 120), closedH1.size))
+        return Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluateForex(symbol, closedH1, closedM5, paused) })
     }
 
     private suspend fun enterDepartment(cfg: AutoConfig, mode: String, symbol: String, signal: DeptSignal) {

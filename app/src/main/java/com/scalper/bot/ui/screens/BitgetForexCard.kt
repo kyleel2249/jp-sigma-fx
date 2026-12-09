@@ -27,6 +27,14 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.ForexCfdInstrument
 import com.scalper.bot.data.ForexCfdRepository
 import com.scalper.bot.data.ForexCfdSnapshot
+import com.scalper.bot.data.ForexMarketUniverse
+import com.scalper.bot.data.InstrumentRepository
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.Ticker
+import com.scalper.bot.trading.ExchangePolicy
+import com.scalper.bot.trading.PairSelection
+import com.scalper.bot.trading.PairStore
+import androidx.compose.runtime.collectAsState
 import com.scalper.bot.trading.ForexPairSelection
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.DepartmentStore
@@ -42,40 +50,99 @@ import java.util.Locale
 fun BitgetForexCard() {
     var expanded by rememberSaveable { mutableStateOf(true) }
     var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("All") }
     var snapshot by remember { mutableStateOf<ForexCfdSnapshot?>(null) }
-    var status by remember { mutableStateOf("Connecting to Bitget CFD market data...") }
+    var perpTickers by remember { mutableStateOf<Map<String, Ticker>>(emptyMap()) }
+    var status by remember { mutableStateOf("Connecting to Bitget forex market data...") }
     val selection=ForexPairStore.selection
+    val perpSelection=PairStore.selection
+    val catalogue by InstrumentRepository.all.collectAsState()
+    val perps=ForexMarketUniverse.activeBitgetForexPerpetuals(catalogue).filter { it != "USDUSDT" }
     LaunchedEffect(Unit) {
         ForexPairStore.sync()
+        InstrumentRepository.sync()
         while(true) {
             try {
                 val fresh=ForexCfdRepository.snapshot()
                 snapshot=fresh
                 status=if(fresh.quotes.isNotEmpty()) "Live Bitget CFD quotes • updated ${java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(java.util.Date(fresh.fetchedAt))}" else "Forex catalogue loaded; Bitget CFD quotes are unavailable."
             } catch(e:Exception) {
-                status=e.message?.take(110) ?: "Bitget Forex market data unavailable."
+                status=e.message?.take(110) ?: "Bitget Forex CFD market data unavailable."
             }
+            try {
+                perpTickers=MarketRepository.tickers(ExchangePolicy.LABEL).filter { ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }.associateBy { it.symbol }
+            } catch(e:Exception) { /* keeps the last prices; rows say when none have loaded */ }
             delay(5_000)
         }
     }
     fun toggle(list:List<String>,symbol:String)=if(symbol in list) list-symbol else list+symbol
+    fun matches(symbol:String,label:String):Boolean {
+        val q=query.trim().uppercase()
+        val text=q.isBlank() || q in symbol.uppercase() || q in label.uppercase()
+        val chosen=symbol in selection.all || symbol in perpSelection.all
+        return text && when(filter) { "Major"->ForexMarketUniverse.isMajor(symbol); "Selected"->chosen; else->true }
+    }
+    val shownPerps=perps.filter { matches(it,ForexMarketUniverse.displayPair(it)) }
+    val instruments=snapshot?.instruments.orEmpty().filter { matches(it.symbol,it.category) }
     Surface(color=CardDark,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Text("FOREX • BITGET CFD",color=Color(0xFFF0B90B),fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                Text("FOREX • BITGET",color=Color(0xFFF0B90B),fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                 TextButton(onClick={expanded=!expanded}) { Text(if(expanded) "Hide" else "Show") }
             }
             Text(status,color=if(snapshot?.quotes?.isNotEmpty()==true) BullCyan else TextSecondary,fontSize=10.sp)
-            Text("Scalp: ${selection.scalping.size} selected (scan cap ${DepartmentStore.config.maxScalping}) • Day: ${selection.day.size} selected (scan cap ${DepartmentStore.config.maxDay}).",color=TextSecondary,fontSize=10.sp)
+            val perpScalp=perpSelection.scalping.count { ForexMarketUniverse.isBitgetForexPerpetual(it) }
+            val perpDay=perpSelection.day.count { ForexMarketUniverse.isBitgetForexPerpetual(it) }
+            Text("${perps.size} USDT forex perpetual(s) and ${snapshot?.instruments?.size ?: 0} CFD pair(s) listed. " +
+                "Scalp: ${selection.scalping.size+perpScalp} selected • Day: ${selection.day.size+perpDay} selected. " +
+                "Each scan covers up to ${DepartmentStore.config.maxScalping} Scalp / ${DepartmentStore.config.maxDay} Day pairs, least recently scanned first, so every selected pair gets a turn.",
+                color=TextSecondary,fontSize=10.sp)
             if(ForexPairStore.serverStatus.isNotBlank()) Text(ForexPairStore.serverStatus,color=TextSecondary,fontSize=10.sp)
             if(!expanded) return@Column
             OutlinedTextField(value=query,onValueChange={query=it},label={Text("Search forex pair")},singleLine=true,modifier=Modifier.fillMaxWidth())
-            val instruments=snapshot?.instruments.orEmpty().filter { query.isBlank() || query.trim().uppercase() in it.symbol || query.trim().uppercase() in it.category }
-            if(instruments.isEmpty()) Text("No live Bitget forex instruments returned. Check CFD API permissions and account access.",color=TextSecondary,fontSize=11.sp)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf("All","Major","Selected").forEach { name -> ForexChip(name,filter==name) { filter=name } }
+            }
+            // --- Bitget USDT-margined forex perpetuals: tradable by the same Scalp and Day departments as every other perpetual.
+            Text("USDT PERPETUALS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+            if(perps.isEmpty()) Text("No forex perpetuals are in the loaded Bitget contract list yet.",color=TextSecondary,fontSize=11.sp)
+            shownPerps.forEach { symbol ->
+                val t=perpTickers[symbol]
+                Column(Modifier.fillMaxWidth().padding(vertical=4.dp)) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(ForexMarketUniverse.displayPair(symbol),color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                            Text(symbol+(t?.fundingRate?.let { "  •  funding ${String.format(Locale.US,"%.4f",it*100)}%" } ?: ""),color=TextSecondary,fontSize=10.sp)
+                        }
+                        Column(horizontalAlignment=Alignment.End) {
+                            Text(t?.let { String.format(Locale.US,"%.5f",it.last) } ?: "—",color=if(t!=null) BullCyan else TextSecondary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                            Text(t?.change24hPct?.let { String.format(Locale.US,"%+.2f%% 24h",it) } ?: "No price",color=TextSecondary,fontSize=9.sp)
+                        }
+                    }
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        ForexChip("Scalp",symbol in perpSelection.scalping) { PairStore.update(PairSelection(toggle(perpSelection.scalping,symbol),perpSelection.day)) }
+                        ForexChip("Day",symbol in perpSelection.day) { PairStore.update(PairSelection(perpSelection.scalping,toggle(perpSelection.day,symbol))) }
+                    }
+                }
+            }
+            if(shownPerps.isNotEmpty()) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                ForexChip("All Scalp",false) { PairStore.update(PairSelection((perpSelection.scalping+shownPerps).distinct(),perpSelection.day)) }
+                ForexChip("All Day",false) { PairStore.update(PairSelection(perpSelection.scalping,(perpSelection.day+shownPerps).distinct())) }
+                ForexChip("Clear",false) { PairStore.update(PairSelection(perpSelection.scalping-shownPerps.toSet(),perpSelection.day-shownPerps.toSet())) }
+            }
+            // --- Bitget CFD forex: the full account catalogue.
+            Text("CFD PAIRS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
+            if(snapshot?.instruments.isNullOrEmpty()) Text("No live Bitget forex CFD instruments returned. Check CFD API permissions and account access.",color=TextSecondary,fontSize=11.sp)
             instruments.forEach { instrument ->
                 ForexInstrumentRow(instrument,snapshot,selection,
                     onScalp={ForexPairStore.update(ForexPairSelection(toggle(selection.scalping,instrument.symbol),selection.day))},
                     onDay={ForexPairStore.update(ForexPairSelection(selection.scalping,toggle(selection.day,instrument.symbol)))})
+            }
+            if(instruments.isNotEmpty()) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                val symbols=instruments.map { it.symbol }
+                ForexChip("All Scalp",false) { ForexPairStore.update(ForexPairSelection((selection.scalping+symbols).distinct(),selection.day)) }
+                ForexChip("All Day",false) { ForexPairStore.update(ForexPairSelection(selection.scalping,(selection.day+symbols).distinct())) }
+                ForexChip("Clear",false) { ForexPairStore.update(ForexPairSelection(selection.scalping-symbols.toSet(),selection.day-symbols.toSet())) }
             }
         }
     }

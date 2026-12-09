@@ -19,7 +19,29 @@ object ForexMarketUniverse {
     fun isBitgetForexPerpetual(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()
         if (!pair.endsWith("USDT") || pair.length <= 4) return false
-        return pair.dropLast(4) in FIAT_BASE_CURRENCIES
+        val head = pair.dropLast(4)
+        if (head in FIAT_BASE_CURRENCIES) return true
+        // USDT-margined FX contracts named for the currency pair, e.g. GBPUSDUSDT, EURUSDUSDT, USDJPYUSDT.
+        return head.length == 6 && head.take(3) != head.takeLast(3) &&
+            head.take(3) in FIAT_BASE_CURRENCIES && head.takeLast(3) in FIAT_BASE_CURRENCIES
+    }
+
+    /** "GBPUSDUSDT" and "GBPUSDT" both give "GBP/USD"; "USDJPYUSDT" gives "USD/JPY". Other symbols are returned unchanged. */
+    fun displayPair(symbol: String): String {
+        val head = symbol.trim().uppercase().removeSuffix("USDT")
+        return when {
+            head.length == 6 && isBitgetForexPerpetual(symbol) -> head.take(3) + "/" + head.takeLast(3)
+            head.length == 3 && isBitgetForexPerpetual(symbol) -> "$head/USD"
+            else -> symbol
+        }
+    }
+
+    private val MAJORS = setOf("EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "NZDUSD", "USDCAD")
+
+    /** The seven major pairs, whatever the contract naming (GBPUSD, GBPUSD.s, GBPUSDUSDT, GBPUSDT). */
+    fun isMajor(symbol: String): Boolean {
+        val head = symbol.trim().uppercase().substringBefore('.').removeSuffix("USDT")
+        return (if (head.length == 3 && head != "USD") head + "USD" else head) in MAJORS
     }
 
     private val CFD_CURRENCIES = FIAT_BASE_CURRENCIES + setOf("CLP", "COP", "ILS", "IDR", "INR", "TWD", "AED", "ARS", "BGN", "BHD", "EGP", "ISK", "KRW", "KWD", "MYR", "PHP", "QAR", "RUB", "SAR", "UAH", "UYU", "VND", "GHS", "NGN", "KES", "PEN", "MAD", "PKR", "BDT", "LKR", "OMR", "JOD")
