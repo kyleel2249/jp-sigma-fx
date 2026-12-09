@@ -272,7 +272,7 @@ fun TradeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val posCount = openPositions.size
                     listOf(
                         "Positions" to "Positions($posCount)",
@@ -281,13 +281,19 @@ fun TradeScreen(
                         "Logs" to "Logs"
                     ).forEach { (key, label) ->
                         val sel = bottomPanelTab == key
-                        Text(
-                            text = label,
-                            color = if (sel) TextPrimary else TextSecondary,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
+                        Surface(
+                            color = if (sel) SurfacePill else Color.Transparent,
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.clickable { bottomPanelTab = key }
-                        )
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (sel) BullCyan else TextSecondary,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                 }
 
@@ -913,6 +919,28 @@ private fun OrderLedgerRow(entry: LedgerEntry) {
                 color = TextSecondary,
                 fontSize = 10.sp
             )
+            Text(
+                "Bot ${entry.botName} • ${entry.strategyId ?: "Manual"} • ${entry.route}",
+                color = TextSecondary,
+                fontSize = 10.sp
+            )
+            if (entry.exchangeOrderId != null) {
+                Text("Exchange ID: ${entry.exchangeOrderId}", color = TextSecondary, fontSize = 9.sp)
+            }
+            if (entry.entryPrice != null) {
+                Text("Entry: ${String.format(Locale.US, "%.6f", entry.entryPrice)}", color = TextSecondary, fontSize = 10.sp)
+            }
+            if (entry.state == OrderState.CONFIRMED) {
+                Text(
+                    if (entry.protectionVerified) "Exchange protection verified" else "Exchange protection not yet verified",
+                    color = if (entry.protectionVerified) BullCyan else BearRed,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp
+                )
+            }
+            entry.trailingStopPrice?.let { stop ->
+                Text("Trailing profit stop: ${String.format(Locale.US, "%.6f", stop)}", color = BullCyan, fontSize = 10.sp)
+            }
             if (entry.note.isNotBlank()) Text(entry.note, color = TextSecondary, fontSize = 10.sp)
         }
     }
