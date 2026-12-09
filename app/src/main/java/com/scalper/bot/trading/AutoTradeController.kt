@@ -179,6 +179,7 @@ object AutoTradeController {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        TradingSettings.init(app)
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
         DayStyleStore.init(app)
