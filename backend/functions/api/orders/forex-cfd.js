@@ -68,11 +68,11 @@ export async function onRequestPost({request,env}) {
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
- if(mode==='live'&&positions.some(p=>String(p.symbol||'').toUpperCase()===symbol.toUpperCase()&&Number(p.qty)>0))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
+ if(mode==='live'&&positions.some(p=>{const held=bySymbol.get(String(p.symbol||'').toUpperCase());return held?.symbolCategory===instrument.symbolCategory&&Number(p.qty)>0;}))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
  if(mode==='live') {
-  const bySymbol=new Map(raw.map(normaliseCfdInstrument).map(i=>[i.symbol.toUpperCase(),i])),values=positions.map(p=>exposureOf(p,bySymbol));
+  const bySymbol=new Map();for(const item of raw.map(normaliseCfdInstrument)){bySymbol.set(item.symbol.toUpperCase(),item);bySymbol.set(item.symbolCategory.toUpperCase(),item);}const values=positions.map(p=>exposureOf(p,bySymbol));
   if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
-  const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(String(p.symbol||'').toUpperCase()===symbol.toUpperCase()?values[i]:0),0);
+  const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(bySymbol.get(String(p.symbol||'').toUpperCase())?.symbolCategory===instrument.symbolCategory?values[i]:0),0);
   if(total+plan.notionalUsd>Number(env.FX_CFD_MAX_TOTAL_EXPOSURE_USD||2500)||same+plan.notionalUsd>Number(env.FX_CFD_MAX_SYMBOL_EXPOSURE_USD||750)||
    plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
  }
