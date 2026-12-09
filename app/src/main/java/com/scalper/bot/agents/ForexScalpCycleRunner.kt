@@ -13,13 +13,18 @@ import com.scalper.bot.trading.TradingDept
 import org.json.JSONObject
 import java.util.UUID
 
+data class ForexScalpCycleReport(
+    val symbol:String,val decision:DeptDecision,val session:String?,val executionStatus:String,
+    val executionMessage:String,val h1Bars:Int,val m1Bars:Int
+)
+
 /** Candle-based CFD scalp model; unlike crypto scalping it does not invent order-flow data unavailable from Bitget CFD. */
 object ForexScalpCycleRunner {
-    suspend fun run(symbol:String,capitalUsd:Double):ForexCycleReport? {
+    suspend fun run(symbol:String,capitalUsd:Double):ForexScalpCycleReport? {
         val pair=symbol.trim().uppercase()
         if(!ForexMarketUniverse.isBitgetForexCfd(pair)||pair !in ForexPairStore.selection.scalping)return null
         val session=SessionRuntime.current()?.name
-        if(session !in setOf("LONDON","NEW_YORK"))return ForexCycleReport(pair,DeptDecision(null,"Forex scalp is outside London/New York sessions"),session,"WAITING","Outside configured Forex sessions",0,0)
+        if(session !in setOf("LONDON","NEW_YORK"))return ForexScalpCycleReport(pair,DeptDecision(null,"Forex scalp is outside London/New York sessions"),session,"WAITING","Outside configured Forex sessions",0,0)
         val h1=MarketRepository.forexKlines(pair,"1h",120)
         val m1=MarketRepository.forexKlines(pair,"1m",300)
         if(h1.size<55||m1.size<80)return ForexCycleReport(pair,DeptDecision(null,"Insufficient validated CFD H1/M1 candles"),session,"DATA_UNAVAILABLE","Bitget CFD history is insufficient; synthetic candles are never substituted.",h1.size,m1.size)
