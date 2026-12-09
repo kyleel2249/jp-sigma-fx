@@ -33,7 +33,7 @@ data class ForexCycleReport(
  */
 object ForexAgentCycleRunner {
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
-        val pair = symbol.trim().uppercase()
+        val pair = ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
         val session = SessionRuntime.current()?.name
         if (session !in setOf("LONDON", "NEW_YORK")) {
