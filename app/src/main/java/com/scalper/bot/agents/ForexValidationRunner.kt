@@ -6,6 +6,7 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.ForexBacktestReport
 import com.scalper.bot.trading.ForexBacktester
+import com.scalper.bot.trading.ForexPairStore
 
 data class ForexForwardTestReport(
     val symbol: String, val observedAt: Long, val session: String?,
@@ -17,7 +18,7 @@ data class ForexForwardTestReport(
 object ForexValidationRunner {
     suspend fun backtestAll(): List<ForexBacktestReport> {
         val out = ArrayList<ForexBacktestReport>()
-        for (pair in ForexMarketUniverse.STRATEGY_PAIRS.sorted()) {
+        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day).distinct().sorted()) {
             val h1 = MarketRepository.forexKlines(pair, "1h", 2000)
             val m5 = MarketRepository.forexKlines(pair, "5m", 5000)
             if (h1.isEmpty() || m5.isEmpty()) {
