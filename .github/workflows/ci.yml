@@ -529,8 +529,8 @@ jobs:
             const result = await bitgetCfdRequest(process.env, path);
             if (!result.ok || !valid(result.payload)) {
               console.error('Bitget CFD readiness failed for ' + path + ': ' + (result.error || 'unexpected response shape'));
-              if (result.error === 'bitget_cfd_requires_uta_account') {
-                console.error("Bitget error 40084: the configured API key belongs to a Classic account. CFD Open API requires a UTA account/API key. Upgrade the Bitget account to UTA first. Bitget upgrade guidance says existing API keys gain UTA access automatically; verify that the key has UTA account-read and trade-read permissions, and only create/replace the key if those permissions are still unavailable. Keep withdrawals disabled.");
+              if (result.error === 'bitget_cfd_uta_access_denied') {
+                console.error("Bitget error 40084: confirm the account migration to UTA is complete, this API key has UTA account-read and trade-read permissions, and the CFD API is enabled for this account. Existing API keys should gain UTA access after migration; replace the key only if permissions remain unavailable. Keep withdrawals disabled.nfigured API key belongs to a Classic account. CFD Open API requires a UTA account/API key. Upgrade the Bitget account to UTA first. Bitget upgrade guidance says existing API keys gain UTA access automatically; verify that the key has UTA account-read and trade-read permissions, and only create/replace the key if those permissions are still unavailable. Keep withdrawals disabled.");
               } else {
                 console.error('Open/activate the Bitget CFD account and grant UTA trade/account read permissions before deploying the CFD Live route.');
               }
