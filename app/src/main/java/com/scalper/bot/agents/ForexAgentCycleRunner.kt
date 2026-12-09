@@ -46,6 +46,11 @@ object ForexAgentCycleRunner {
             return ForexCycleReport(pair, DeptDecision(null, "FX market data unavailable; no simulated candles are permitted"),
                 session, "DATA_UNAVAILABLE", "Validated FX H1/M5 candles unavailable", h1.size, m5.size)
         }
+        if (System.currentTimeMillis() - h1.last().t > 2 * 60 * 60_000L ||
+            System.currentTimeMillis() - m5.last().t > 6 * 60_000L) {
+            return ForexCycleReport(pair, DeptDecision(null, "Bitget CFD H1/M5 candles are stale"),
+                session, "DATA_UNAVAILABLE", "Stale CFD candles; no order was submitted.", h1.size, m5.size)
+        }
         val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
         if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
