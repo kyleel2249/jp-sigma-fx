@@ -20,7 +20,7 @@ object ForexCfdRepository {
         val instruments=(0 until rows.length()).mapNotNull { i ->
             val o=rows.optJSONObject(i) ?: return@mapNotNull null
             val symbol=o.optString("symbol").uppercase()
-            val min=o.optDouble("minVolume, Double.NaN")
+            val min=o.optDouble("minVolume",Double.NaN)
             val max=o.optDouble("maxVolume",Double.NaN)
             val step=o.optDouble("stepVolume",Double.NaN)
             val tick=o.optDouble("tickSize",Double.NaN)
