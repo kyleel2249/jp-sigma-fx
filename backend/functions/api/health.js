@@ -2,6 +2,7 @@ import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
 import { probeBitget } from '../_lib/bitget-net.js';
+import { bitgetFetch } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
 import { ACCOUNT_COUNTRY, egressLocation } from '../_lib/regions.js';
 import { TRADING_SYMBOLS } from '../_lib/trading-universe.js';
@@ -38,7 +39,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
       bitgetApiHttpStatus = probe.signed.httpStatus ?? null;
       bitgetApiContentType = probe.signed.contentType || '';
       bitgetEgressBlocked = probe.signed.failure?.reason === 'edge_blocked' || probe.publicFailure?.reason === 'edge_blocked';
-      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(probe.signed.code || probe.signed.failure?.reason || probe.publicFailure?.reason || 'unexpected_response');
+      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(probe.signed.code || probe.publicCode || (probe.publicHttpStatus ? `http_${probe.publicHttpStatus}` : '') || probe.signed.failure?.reason || probe.publicFailure?.reason || 'unexpected_response');
       bitgetApiErrorMessage = bitgetApiAuthenticated ? '' : String(probe.signed.failure?.action || probe.publicFailure?.action || probe.signed.failure?.reason || 'UTA v3 authentication failed').slice(0, 180);
     } catch (error) {
       bitgetApiAuthenticated = false;
