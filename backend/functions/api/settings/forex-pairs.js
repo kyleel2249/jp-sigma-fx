@@ -1,6 +1,6 @@
 import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, error, rateLimit } from '../../_lib/http.js';
-function clean(values){if(!Array.isArray(values))return null;return [...new Set(values.map(x=>String(x).trim().toUpperCase()).filter(x=>/^[A-Z]{6}(?:\.(?:S|PRO))?$/.test(x)))].slice(0,20);}
+function clean(values){if(!Array.isArray(values))return null;return [...new Set(values.map(x=>{const raw=String(x).trim();const base=raw.split('.')[0].toUpperCase();const suffix=raw.includes('.')?raw.split('.').pop().toLowerCase():'';return suffix==='s'?base+'.s':suffix==='pro'?base+'.pro':base;}).filter(x=>/^[A-Z]{6}(?:\.(?:s|pro))?$/.test(x)))].slice(0,20);}
 export async function onRequestGet({request,env}) {
  const cors=corsHeaders(request,env),auth=await requireUser(request,env);if(auth.error)return json({ok:false,error:auth.error},401,cors);
  if(!env.LEDGER_DB)return json({ok:false,error:'ledger_not_configured'},503,cors);
