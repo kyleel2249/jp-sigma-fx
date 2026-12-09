@@ -74,11 +74,21 @@ object MarketRepository {
     /** Validated Twelve Data FX candles from the backend. FX spot symbols never fall through to Bitget. */
     suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
         val symbol = pair.trim().uppercase()
-        if (!ForexMarketUniverse.isForexStrategyPair(symbol) || interval !in setOf("5m", "1h")) return emptyList()
+        if (!ForexMarketUniverse.isForexStrategyPair(symbol) || interval !in setOf("1m", "5m", "15m", "1h")) return emptyList()
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
             // FX-linked USDT perpetuals use Bitget only after the active exchange catalogue confirms listing.
             if (symbol !in instruments("bitget")) return emptyList()
             return klines(symbol, "bitget", interval, limit)
+        }
+        if (ForexMarketUniverse.isBitgetForexCfd(symbol)) {
+            if (!backendWorthTrying()) return emptyList()
+            return try {
+                val response = ApiClient.get("/api/market/forex-candles?pair=$symbol&interval=$interval&limit=${limit.coerceIn(1, 500)}")
+                if (response.code == 200) MarketParsers.parseKlines(response.body) else emptyList()
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                BackendHealthMonitor.kick()
+                emptyList()
+            }
         }
         if (!backendWorthTrying()) return emptyList()
         return try {
