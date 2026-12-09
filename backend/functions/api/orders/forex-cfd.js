@@ -60,6 +60,7 @@ export async function onRequestPost({request,env}) {
  if(ticker.spreadBps>Math.max(5,Number(env.FX_CFD_MAX_SPREAD_BPS||50)))return json({ok:false,mode,error:'forex_cfd_spread_too_wide',spreadBps:ticker.spreadBps},422,cors);
  const account=accountResult.payload.data;if(!account||String(account.status||'').toLowerCase()!=='normal')return json({ok:false,mode,error:'forex_cfd_account_not_normal'},403,cors);
  const positions=positionsResult.payload.data;if(!Array.isArray(positions))return json({ok:false,mode,error:'forex_cfd_positions_unavailable'},503,cors);
+ const bySymbol=new Map();for(const item of raw.map(normaliseCfdInstrument)){bySymbol.set(item.symbol.toUpperCase(),item);bySymbol.set(item.symbolCategory.toUpperCase(),item);}
  const marginLevel=Number(account.marginLevel),marginCall=Number(account.marginCall),marginUsed=Number(account.marginUsed);
  if(marginUsed>0&&Number.isFinite(marginLevel)&&marginLevel>0&&Number.isFinite(marginCall)&&marginCall>0&&marginLevel<marginCall*2)
   return json({ok:false,mode,error:'forex_cfd_margin_level_too_low'},409,cors);
@@ -70,7 +71,7 @@ export async function onRequestPost({request,env}) {
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
  if(mode==='live'&&positions.some(p=>{const held=bySymbol.get(String(p.symbol||'').toUpperCase());return held?.symbolCategory===instrument.symbolCategory&&Number(p.qty)>0;}))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
  if(mode==='live') {
-  const bySymbol=new Map();for(const item of raw.map(normaliseCfdInstrument)){bySymbol.set(item.symbol.toUpperCase(),item);bySymbol.set(item.symbolCategory.toUpperCase(),item);}const values=positions.map(p=>exposureOf(p,bySymbol));
+  const values=positions.map(p=>exposureOf(p,bySymbol));
   if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
   const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(bySymbol.get(String(p.symbol||'').toUpperCase())?.symbolCategory===instrument.symbolCategory?values[i]:0),0);
   if(total+plan.notionalUsd>Number(env.FX_CFD_MAX_TOTAL_EXPOSURE_USD||2500)||same+plan.notionalUsd>Number(env.FX_CFD_MAX_SYMBOL_EXPOSURE_USD||750)||
