@@ -45,6 +45,7 @@ fun BitgetForexCard() {
     var status by remember { mutableStateOf("Connecting to Bitget CFD market data...") }
     val selection=ForexPairStore.selection
     LaunchedEffect(Unit) {
+        ForexPairStore.sync()
         while(true) {
             try {
                 val fresh=ForexCfdRepository.snapshot()
