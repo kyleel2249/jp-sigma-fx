@@ -1,5 +1,6 @@
 import { stopLossEnabled } from './stop-policy.js';
 import { getFxCandles, FX_PAIRS } from './fx-feed.js';
+import { bitgetCfdRequest, normaliseCfdTicker } from './bitget-cfd.js';
 const jsonSafe = (value) => JSON.stringify(value ?? {});
 const round = (n, places = 8) => Number(Number(n).toFixed(places));
 
@@ -24,21 +25,27 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
   const side = order.side;
   const adverseBps = config.spreadBps / 2 + config.slippageBps;
   const entryPrice = referencePrice * (1 + (side === 'LONG' ? 1 : -1) * adverseBps / 10000);
-  const quantity = Number(order.positionNotionalUsd) / referencePrice;
+  const quantity = Number(order.qty ?? order.quantity ?? (Number(order.positionNotionalUsd) / referencePrice));
   if (!(quantity > 0) || !Number.isFinite(quantity)) return { ok: false, status: 422, error: 'demo_quantity_invalid' };
-  const slOn = stopLossEnabled(env);
-  // stop_loss is NOT NULL in the schema: 0 means "no stop" and is never evaluated.
-  const stopLoss = slOn ? entryPrice * (1 + (side === 'LONG' ? -1 : 1) * Number(order.slPercent) / 100) : 0;
-  const takeProfit = entryPrice * (1 + (side === 'LONG' ? 1 : -1) * Number(order.tpPercent) / 100);
+  const contractSize = Number(options.contractSize || 1);
+  const profitCurrencyConversion = Number(options.profitCurrencyConversion || 1);
+  if (!(contractSize > 0 && profitCurrencyConversion > 0)) return { ok:false,status:422,error:'demo_contract_conversion_invalid' };
+  const slOn = options.forceStopLoss === true || stopLossEnabled(env);
+  // CFD strategy protection can explicitly require its exchange-calculated stop even when the legacy crypto policy is off.
+  const stopLoss = slOn ? (Number(order.stopLossPrice) > 0 ? Number(order.stopLossPrice) :
+    entryPrice * (1 + (side === 'LONG' ? -1 : 1) * Number(order.slPercent) / 100)) : 0;
+  const takeProfit = Number(order.takeProfitPrice) > 0 ? Number(order.takeProfitPrice) :
+    entryPrice * (1 + (side === 'LONG' ? 1 : -1) * Number(order.tpPercent) / 100);
   if (!(takeProfit > 0) || (side === 'LONG' ? !(takeProfit > entryPrice) : !(takeProfit < entryPrice)) ||
       (slOn && (!(stopLoss > 0) || (side === 'LONG' ? !(stopLoss < entryPrice) : !(stopLoss > entryPrice))))) {
     return { ok: false, status: 422, error: 'demo_protective_prices_invalid' };
   }
-  const notional = quantity * entryPrice;
+  const notional = Number(order.positionNotionalUsd) > 0 ? Number(order.positionNotionalUsd) : quantity * entryPrice * contractSize * profitCurrencyConversion;
   const entryFee = notional * config.takerFeeBps / 10000;
-  const slippageUsd = Math.abs(entryPrice - referencePrice) * quantity;
+  const slippageUsd = Math.abs(entryPrice - referencePrice) * quantity * contractSize * profitCurrencyConversion;
   const metadata = {
     executionModel: 'live_market_data_simulated_exchange',
+    contractSize, profitCurrencyConversion, forceStopLoss: options.forceStopLoss === true,
     referencePrice, spreadBps: config.spreadBps, slippageBps: config.slippageBps,
     takerFeeBps: config.takerFeeBps, fillType: 'market', fillRatio: 1,
     strategyApproval: options.strategyApproval || null,
@@ -76,8 +83,12 @@ export async function markDemoPositions(env, symbol, markPrice, now = Date.now()
   if (!db?.prepare || !(markPrice > 0)) return { ok:false, error:'demo_mark_unavailable' };
   const { results = [] } = await db.prepare("SELECT * FROM demo_orders WHERE status='open' AND symbol=?1").bind(symbol).all();
   let updated = 0;
-  const slOn = stopLossEnabled(env);
   for (const p of results) {
+    let metadata = {};
+    try { metadata = JSON.parse(p.metadata_json || '{}'); } catch {}
+    const contractSize = Number(metadata.contractSize) > 0 ? Number(metadata.contractSize) : 1;
+    const profitCurrencyConversion = Number(metadata.profitCurrencyConversion) > 0 ? Number(metadata.profitCurrencyConversion) : 1;
+    const slOn = metadata.forceStopLoss === true || stopLossEnabled(env);
     const long = p.side === 'LONG';
     const stopHit = slOn && p.stop_loss > 0 && (long ? markPrice <= p.stop_loss : markPrice >= p.stop_loss);
     const targetHit = long ? markPrice >= p.take_profit : markPrice <= p.take_profit;
@@ -89,8 +100,8 @@ export async function markDemoPositions(env, symbol, markPrice, now = Date.now()
     }
     const adverseBps = demoExecutionConfig(env).spreadBps / 2 + demoExecutionConfig(env).slippageBps;
     const exitPrice = markPrice * (1 + (long ? -1 : 1) * adverseBps / 10000);
-    const gross = (exitPrice - p.entry_price) * p.quantity * (long ? 1 : -1);
-    const exitFee = Math.abs(exitPrice * p.quantity) * demoExecutionConfig(env).takerFeeBps / 10000;
+    const gross = (exitPrice - p.entry_price) * p.quantity * contractSize * profitCurrencyConversion * (long ? 1 : -1);
+    const exitFee = Math.abs(exitPrice * p.quantity * contractSize * profitCurrencyConversion) * demoExecutionConfig(env).takerFeeBps / 10000;
     const elapsed = Math.max(0,now-p.created_at);
     const funding = p.notional_usd * demoExecutionConfig(env).fundingBpsPer8h / 10000 * elapsed / (8*60*60*1000);
     const net = gross - p.entry_fee_usd - exitFee - funding;
@@ -111,7 +122,7 @@ export async function markAllDemoPositions(env, base = 'https://api.bitget.com',
   for (const row of results) {
     const symbol=String(row.symbol||'');
     const exchange=String(row.exchange||'').toLowerCase();
-    if (!/^[A-Z0-9]{3,20}$/.test(symbol)) continue;
+    if (!/^[A-Z0-9]{3,20}(?:\\.(?:S|PRO))?$/.test(symbol)) continue;
     try {
       let price = NaN;
       if (exchange === 'fx' && FX_PAIRS[symbol]) {
@@ -122,6 +133,10 @@ export async function markAllDemoPositions(env, base = 'https://api.bitget.com',
         const payload=await response.json().catch(()=>null);
         price=Number((Array.isArray(payload?.data)?payload.data[0]:payload?.data)?.lastPr);
         if (!response.ok || payload?.code!=='00000') price=NaN;
+      } else if (exchange === 'bitget-cfd') {
+        const result=await bitgetCfdRequest(env,'/api/v3/cfd/market/tickers');
+        const ticker=result.ok ? (result.payload.data||[]).map(normaliseCfdTicker).find(t=>t?.symbol===symbol) : null;
+        price=ticker?.mid || NaN;
       }
       if (!(price>0) || !Number.isFinite(price)) { failed++; continue; }
       const result=await markDemoPositions(env,symbol,price,now);
