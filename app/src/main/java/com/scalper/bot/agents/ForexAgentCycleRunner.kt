@@ -56,9 +56,6 @@ object ForexAgentCycleRunner {
         if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
             if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
-            val token = AuthRepository.idToken()
-                ?: return ForexCycleReport(pair, decision, session, "AUTH_REQUIRED", "Sign in before submitting a Bitget CFD order.", h1.size, m5.size)
-            val mode = if (TradingModeStore.current() == TradingModeStore.LIVE) "live" else "demo"
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
                 put("h4Bias", signal.side)
@@ -66,34 +63,19 @@ object ForexAgentCycleRunner {
                 put("m5Retest", true)
                 put("m5Rejection", true)
             }
-            val payload = JSONObject().apply {
-                put("requestedMode", mode)
-                put("clientOrderId", UUID.randomUUID().toString())
-                put("strategyId", "FOREX:MTF_BREAK_RETEST")
-                put("symbol", pair)
-                put("side", signal.side)
-                put("botId", signal.botId)
-                put("capitalUsd", capitalUsd)
-                put("tpPercent", signal.tpPercent)
-                put("slPercent", signal.slPercent)
-                put("session", session)
-                put("sessionEvidence", evidence)
-            }.toString()
-            return try {
-                val response = ApiClient.postJson("/api/orders/forex-cfd", payload, token)
-                val body = JSONObject(response.body)
-                val accepted = response.code in 200..299 && body.optBoolean("ok", false)
-                val status = when {
-                    accepted && mode == "live" -> "LIVE_ACCEPTED"
-                    accepted -> "DEMO_OPENED"
-                    body.optBoolean("ambiguous", false) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
-                    else -> "SERVER_REJECTED"
-                }
-                ForexCycleReport(pair, decision, session, status,
-                    body.optString("message", body.optString("error", "Bitget CFD order was not accepted")), h1.size, m5.size)
-            } catch (e: Exception) {
-                ForexCycleReport(pair, decision, session, "SUBMISSION_FAILED", e.message ?: "Bitget CFD submission failed", h1.size, m5.size)
+            val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
+            val mode = TradingModeStore.current()
+            val result = ExecutionRepository.placeForexCfdOrder(
+                intent, requestedMode = mode, botName = signal.botName, botId = signal.botId,
+                strategyId = "FOREX:MTF_BREAK_RETEST", session = session ?: "CLOSED",
+                sessionEvidence = evidence, agent = "forex"
+            )
+            val status = when {
+                result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
+                result.accepted -> "DEMO_OPENED"
+                else -> "SERVER_REJECTED"
             }
+            return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
         }
         if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
