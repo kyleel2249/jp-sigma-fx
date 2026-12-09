@@ -11,6 +11,7 @@ function fakeD1({ migrate = true } = {}) {
   const db = new DatabaseSync(':memory:');
   if (migrate) db.exec(readFileSync(new URL('../migrations/0001_order_ledger.sql', import.meta.url), 'utf8'));
   if (migrate) db.exec(readFileSync(new URL('../migrations/0010_trading_pairs.sql', import.meta.url), 'utf8'));
+  if (migrate) db.exec(readFileSync(new URL('../migrations/0014_order_ledger_details.sql', import.meta.url), 'utf8'));
   const stmt = (sql, args = []) => ({
     bind: (...a) => stmt(sql, a),
     run: async () => { const result = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(result.changes || 0) } }; },
@@ -41,6 +42,8 @@ test('intent then outcome is stored; a retry bumps attempts; another user cannot
   await recordOutcome(env, 'u1', order.clientOrderId, { status: 'accepted', mode: 'live', httpStatus: 200, exchangeOrderId: 'ex-1' }, 5000);
   row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
   assert.deepEqual([row.status, row.mode, row.exchange_order_id], ['accepted', 'live', 'ex-1']);
+  assert.equal(JSON.parse(row.details_json).symbol, 'BTCUSDT');
+  assert.equal(JSON.parse(row.result_json).exchangeOrderId, 'ex-1');
 });
 
 test('ledger failures are swallowed so they can never block an order', async () => {
@@ -135,4 +138,21 @@ test('middleware records intent and outcome for an authenticated order (real RS2
     globalThis.fetch = realFetch;
     resetJwksCache();
   }
+});
+
+test('CFD lot sizing and protective prices survive in the order journal', async () => {
+  const env={LEDGER_DB:fakeD1()};
+  const cfd={...order,clientOrderId:'cfd-journal-0001',exchange:'bitget-cfd',symbol:'EURUSD.s',qty:0.04,
+    positionNotionalUsd:4320,contractSize:100000,stopLossPrice:1.078,takeProfitPrice:1.084,
+    strategyId:'FOREX:MTF_BREAK_RETEST',botId:'day_vector',botName:'Vector',session:'LONDON'};
+  assert.equal(await recordIntent(env,'u-cfd',cfd,'live',1000),true);
+  await recordOutcome(env,'u-cfd',cfd.clientOrderId,{status:'accepted',mode:'live',httpStatus:200,
+    exchangeOrderId:'exchange-123',exchangeRequestId:'request-123',exchangeOrderStatus:'filled',filledQty:'0.04'},2000);
+  const row=env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
+  const details=JSON.parse(row.details_json),result=JSON.parse(row.result_json);
+  assert.equal(details.qty,0.04);
+  assert.equal(details.stopLossPrice,1.078);
+  assert.equal(details.strategyId,'FOREX:MTF_BREAK_RETEST');
+  assert.equal(result.exchangeRequestId,'request-123');
+  assert.equal(result.filledQty,'0.04');
 });
