@@ -31,8 +31,8 @@ export async function onRequestPost({request,env}) {
  if(!['live','demo'].includes(mode))return json({ok:false,error:'explicit_execution_mode_required'},400,cors);
  if(mode==='live'){const gate=resolveExecution(env,'live',auth.uid);if(gate.denied)return json({ok:false,mode:'live',error:gate.denied,message:gate.message},gate.status,cors);}
  const symbol=String(body?.symbol||'').trim(),side=String(body?.side||'').trim().toUpperCase(),clientOrderId=String(body?.clientOrderId||'');
- if(!/^[A-Z]{6}(?:\.(?:S|PRO))?$/.test(symbol)||!['LONG','SHORT'].includes(side)||!/^[A-Za-z0-9-]{8,36}$/.test(clientOrderId))
- if(!/^[A-Z]{6}(?:\.(?:s|pro))?$/i.test(symbol)||!['LONG','SHORT'].includes(side)||!/^[A-Za-z0-9-]{8,36}$/.test(clientOrderId))
+ if(!/^[A-Z]{6}(?:\\.(?:s|pro))?$/i.test(symbol)||!['LONG','SHORT'].includes(side)||!/^[A-Za-z0-9-]{8,36}$/.test(clientOrderId))
+  return json({ok:false,mode,error:'invalid_forex_cfd_order'},422,cors);
  if(!env.LEDGER_DB)return json({ok:false,mode,error:'ledger_not_configured'},503,cors);
  let selected;
  try{selected=await env.LEDGER_DB.prepare('SELECT scalp_json,day_json FROM user_forex_pair_selection WHERE uid=?1').bind(auth.uid).first();}
