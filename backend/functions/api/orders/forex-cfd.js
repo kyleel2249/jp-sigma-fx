@@ -30,7 +30,7 @@ export async function onRequestPost({request,env}) {
  const mode=String(body?.requestedMode||'').toLowerCase();
  if(!['live','demo'].includes(mode))return json({ok:false,error:'explicit_execution_mode_required'},400,cors);
  if(mode==='live'){const gate=resolveExecution(env,'live',auth.uid);if(gate.denied)return json({ok:false,mode:'live',error:gate.denied,message:gate.message},gate.status,cors);}
- const symbol=String(body?.symbol||'').trim().toUpperCase(),side=String(body?.side||'').trim().toUpperCase(),clientOrderId=String(body?.clientOrderId||'');
+ const symbol=String(body?.symbol||'').trim(),side=String(body?.side||'').trim().toUpperCase(),clientOrderId=String(body?.clientOrderId||'');
  if(!/^[A-Z]{6}(?:\.(?:S|PRO))?$/.test(symbol)||!['LONG','SHORT'].includes(side)||!/^[A-Za-z0-9-]{8,36}$/.test(clientOrderId))
   return json({ok:false,mode,error:'invalid_forex_cfd_order'},422,cors);
  if(!env.LEDGER_DB)return json({ok:false,mode,error:'ledger_not_configured'},503,cors);
@@ -66,9 +66,9 @@ export async function onRequestPost({request,env}) {
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
- if(mode==='live'&&positions.some(p=>String(p.symbol||'').toUpperCase()===symbol&&Number(p.qty)>0))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
+ if(mode==='live'&&positions.some(p=>String(p.symbol||'').toUpperCase()===symbol.toUpperCase()&&Number(p.qty)>0))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
  if(mode==='live') {
-  const bySymbol=new Map(raw.map(normaliseCfdInstrument).map(i=>[i.symbol,i])),values=positions.map(p=>exposureOf(p,bySymbol));
+  const bySymbol=new Map(raw.map(normaliseCfdInstrument).map(i=>[i.symbol.toUpperCase(),i])),values=positions.map(p=>exposureOf(p,bySymbol));
   if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
   const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(String(p.symbol||'').toUpperCase()===symbol?values[i]:0),0);
   if(total+plan.notionalUsd>Number(env.FX_CFD_MAX_TOTAL_EXPOSURE_USD||2500)||same+plan.notionalUsd>Number(env.FX_CFD_MAX_SYMBOL_EXPOSURE_USD||750)||
