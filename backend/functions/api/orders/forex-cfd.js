@@ -2,7 +2,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
 import { resolveExecution } from '../orders.js';
-import { recordIntent, recordOutcome } from '../../_lib/ledger.js';
+import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
 import { currentTradingSession, marketIntelligence } from '../../_lib/session-intelligence.js';
 
@@ -93,7 +93,7 @@ export async function onRequestPost({request,env}) {
   return json({...sim,mode:'demo',exchange:'bitget-cfd',symbol,qty:plan.qty,stopLoss:plan.stopLoss,takeProfit:plan.takeProfit,
    message:'Forex CFD Demo position simulated from Bitget CFD market data; no exchange order was sent.'},200,cors);
  }
- const recorded=await recordIntent(env,auth.uid,order,'live');
+ const recorded=await recordIntentOnce(env,auth.uid,order,'live');
  if(!recorded)return json({ok:false,mode:'live',error:'order_ledger_unavailable_or_duplicate'},503,cors);
  const requestBody={symbol,orderType:'market',side:side==='LONG'?'buy':'sell',qty:plan.qty,takeProfit:plan.takeProfit,stopLoss:plan.stopLoss};
  const sent=await bitgetCfdRequest(env,'/api/v3/cfd/trade/place-order',{method:'POST',body:JSON.stringify(requestBody)});
