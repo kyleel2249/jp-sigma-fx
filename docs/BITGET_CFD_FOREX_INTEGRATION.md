@@ -47,7 +47,7 @@ The CFD order route independently checks:
 - Risk budget capped at 1% of allocated capital, TP/SL directional correctness, minimum 1.5R target, maximum 20% of free margin, per-order notional, per-symbol exposure, portfolio exposure and open-position count.
 - Exchange-attached take-profit and stop-loss on every Live order.
 - A single-attempt order POST. A network timeout is recorded as ambiguous and is never automatically replayed.
-- Pre-order intent and post-order response in the existing D1 order ledger.
+- Pre-order intent and post-order response in the existing D1 order ledger, including the full lot/contract/TP/SL/strategy payload and exchange request/order reconciliation details.
 
 Default caps can be overridden with Cloudflare Pages variables:
 - `FX_CFD_RISK_PERCENT` (default 1; hard-capped at 1)
