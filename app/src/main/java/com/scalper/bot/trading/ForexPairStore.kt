@@ -3,7 +3,7 @@ package com.scalper.bot.trading
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.ForexMarketUniverse\nimport com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
 import kotlinx.coroutines.CoroutineScope
