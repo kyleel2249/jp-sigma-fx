@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bitgetCfdBase,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
+import {bitgetCfdBase,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,normaliseCfdInstrument,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
 const instrument={symbol:'EURUSD.s',symbolCategory:'EURUSD',digits:'5',contractSize:'100000',leverage:'100',stopLevel:'10',minVolume:'0.01',maxVolume:'100',stepVolume:'0.01',tickSize:'0.00001',tickValue:'1',exchangeRate:'1',marginUsdRate:'1',initialMarginRateBuy:'0.01',initialMarginRateSell:'0.01',enable:'2'};
 const ticker={symbol:'EURUSD.s',bid1:'1.08000',ask1:'1.08002',quoteTime:String(Date.now())};
 const account={balance:'10000',marginFree:'9000',leverage:'100',status:'normal'};
@@ -33,4 +33,10 @@ test('risk plan fails closed without instrument sizing metadata',()=>{
  const p=cfdRiskPlan({instrument:{...instrument,tickValue:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
  assert.equal(p.ok,false);
  assert.ok(p.errors.includes('instrument_risk_metadata_incomplete'));
+});
+
+test('Bitget CFD account suffixes are preserved exactly for exchange requests',()=>{
+ assert.equal(normaliseCfdInstrument(instrument).symbol,'EURUSD.s');
+ assert.equal(normaliseCfdTicker(ticker).symbol,'EURUSD.s');
+ assert.equal(isForexCfdInstrument({symbol:'EURUSD.pro',symbolCategory:'EURUSD'}),true);
 });
