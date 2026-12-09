@@ -61,6 +61,10 @@ object ForexScalpCycleRunner {
             put("observedAtMs",System.currentTimeMillis());put("h1Bias",signal.side)
             put("m1Pullback",true);put("m1Momentum",true);put("rsiConfirmed",true)
         }
+        ForexCfdGovernance.attach(pair,"FOREX:SCALP_EMA_MOMENTUM",
+            "H1 EMA20/EMA50 trend defines the directional structure",
+            "M1 pullback to EMA9 followed by a closed-candle rejection",
+            "M1 EMA9/EMA21 alignment and RSI confirmation")
         val intent=OrderIntent(pair,"Bitget",signal.side,capitalUsd,leverage,signal.tpPercent,signal.slPercent)
         val mode=TradingModeStore.current()
         val result=ExecutionRepository.placeForexCfdOrder(
