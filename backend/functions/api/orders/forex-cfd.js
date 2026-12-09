@@ -6,12 +6,15 @@ import { recordIntent, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
 import { currentTradingSession, marketIntelligence } from '../../_lib/session-intelligence.js';
 
-const STRATEGY_ID='FOREX:MTF_BREAK_RETEST';
+const DAY_STRATEGY='FOREX:MTF_BREAK_RETEST';
+const SCALP_STRATEGY='FOREX:SCALP_EMA_MOMENTUM';
 function validEvidence(body,side,session) {
- const e=body?.sessionEvidence||{};
- return body?.strategyId===STRATEGY_ID&&String(body?.session||'').toUpperCase()===session&&['LONDON','NEW_YORK'].includes(session)&&
-  e.h4Bias===side&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true&&
-  Number.isFinite(Number(e.observedAtMs))&&Math.abs(Date.now()-Number(e.observedAtMs))<=60000;
+ const e=body?.sessionEvidence||{},common=String(body?.session||'').toUpperCase()===session&&
+  ['LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(Date.now()-Number(e.observedAtMs))<=60000;
+ if(!common||e.h1Bias&&e.h1Bias!==side)return false;
+ if(body?.strategyId===DAY_STRATEGY)return e.h4Bias===side&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
+ if(body?.strategyId===SCALP_STRATEGY)return e.h1Bias===side&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
+ return false;
 }
 function exposureOf(position,instruments) {
  const i=instruments.get(String(position.symbol||'').toUpperCase()),qty=Number(position.qty),price=Number(position.openPrice);
@@ -34,8 +37,10 @@ export async function onRequestPost({request,env}) {
  let selected;
  try{selected=await env.LEDGER_DB.prepare('SELECT scalp_json,day_json FROM user_forex_pair_selection WHERE uid=?1').bind(auth.uid).first();}
  catch{return json({ok:false,mode,error:'forex_pair_selection_migration_required'},503,cors);}
- const selectedPairs=[...JSON.parse(selected?.scalp_json||'[]'),...JSON.parse(selected?.day_json||'[]')];
- if(!selectedPairs.includes(symbol))return json({ok:false,mode,error:'forex_pair_not_selected'},403,cors);
+ const scalpPairs=JSON.parse(selected?.scalp_json||'[]'),dayPairs=JSON.parse(selected?.day_json||'[]');
+ const strategyId=String(body?.strategyId||'');
+ const selectedPairs=strategyId===SCALP_STRATEGY?scalpPairs:strategyId===DAY_STRATEGY?dayPairs:[];
+ if(!selectedPairs.includes(symbol))return json({ok:false,mode,error:'forex_pair_not_selected_for_strategy'},403,cors);
  const session=currentTradingSession(new Date());
  if(!validEvidence(body,side,session))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
  let intelligence;try{intelligence=await marketIntelligence(env);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}
@@ -57,6 +62,7 @@ export async function onRequestPost({request,env}) {
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
+ if(mode==='live'&&positions.some(p=>String(p.symbol||'').toUpperCase()===symbol&&Number(p.qty)>0))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
  if(mode==='live') {
   const bySymbol=new Map(raw.map(normaliseCfdInstrument).map(i=>[i.symbol,i])),values=positions.map(p=>exposureOf(p,bySymbol));
   if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
@@ -68,7 +74,7 @@ export async function onRequestPost({request,env}) {
   tpPercent:Number(body.tpPercent),slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd};
  if(mode==='demo') {
   const sim=await executeDemoOrder(env,order,plan.entryPrice,{uid:auth.uid,source:'forex-cfd-agent',agentId:String(body.botId||'day_vector'),
-   session,strategyId:STRATEGY_ID,strategyApproval:'server_session_approved',strategyValidation:'bitget_cfd_h4_h1_m5_break_retest',now:Date.now()});
+   session,strategyId,strategyApproval:'server_session_approved',strategyValidation:strategyId===SCALP_STRATEGY?'bitget_cfd_h1_m1_ema_momentum':'bitget_cfd_h4_h1_m5_break_retest',now:Date.now()});
   if(!sim.ok)return json({ok:false,mode:'demo',error:sim.error},sim.status||503,cors);
   return json({...sim,mode:'demo',exchange:'bitget-cfd',symbol,qty:plan.qty,stopLoss:plan.stopLoss,takeProfit:plan.takeProfit,
    message:'Forex CFD Demo position simulated from Bitget CFD market data; no exchange order was sent.'},200,cors);
