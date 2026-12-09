@@ -53,7 +53,9 @@ export async function onRequestPost({request,env}) {
  if(!catalog.ok||!tickerResult.ok||!accountResult.ok||!positionsResult.ok)return json({ok:false,mode,error:'bitget_cfd_pretrade_data_unavailable'},503,cors);
  const raw=Array.isArray(catalog.payload.data)?catalog.payload.data:[],instruments=raw.filter(isForexCfdInstrument).filter(isEnabledCfdInstrument).map(normaliseCfdInstrument);
  const instrument=instruments.find(x=>x.symbol===symbol);if(!instrument)return json({ok:false,mode,error:'forex_cfd_instrument_not_tradable'},422,cors);
- const ticker=(tickerResult.payload.data||[]).map(normaliseCfdTicker).find(x=>x?.symbol===symbol);
+ const tickerRow=(tickerResult.payload.data||[]).find(x=>String(x.symbol||'')===symbol||String(x.symbol||'').toUpperCase()===instrument.symbolCategory.toUpperCase());
+ const parsedTicker=tickerRow?normaliseCfdTicker(tickerRow):null;
+ const ticker=parsedTicker?{...parsedTicker,symbol}:null;
  if(!ticker||Date.now()-ticker.quoteTime>5000)return json({ok:false,mode,error:'forex_cfd_quote_stale'},503,cors);
  if(ticker.spreadBps>Math.max(5,Number(env.FX_CFD_MAX_SPREAD_BPS||50)))return json({ok:false,mode,error:'forex_cfd_spread_too_wide',spreadBps:ticker.spreadBps},422,cors);
  const account=accountResult.payload.data;if(!account||String(account.status||'').toLowerCase()!=='normal')return json({ok:false,mode,error:'forex_cfd_account_not_normal'},403,cors);
