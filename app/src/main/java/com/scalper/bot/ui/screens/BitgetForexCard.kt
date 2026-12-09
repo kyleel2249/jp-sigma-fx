@@ -51,7 +51,7 @@ fun BitgetForexCard() {
             try {
                 val fresh=ForexCfdRepository.snapshot()
                 snapshot=fresh
-                status="Live Bitget CFD quotes • updated ${java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(java.util.Date(fresh.fetchedAt))}"
+                status=if(fresh.quotes.isNotEmpty()) "Live Bitget CFD quotes • updated ${java.text.SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(java.util.Date(fresh.fetchedAt))}" else "Forex catalogue loaded; Bitget CFD quotes are unavailable."
             } catch(e:Exception) {
                 status=e.message?.take(110) ?: "Bitget Forex market data unavailable."
             }
@@ -65,7 +65,7 @@ fun BitgetForexCard() {
                 Text("FOREX • BITGET CFD",color=Color(0xFFF0B90B),fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
                 TextButton(onClick={expanded=!expanded}) { Text(if(expanded) "Hide" else "Show") }
             }
-            Text(status,color=if(snapshot!=null) BullCyan else TextSecondary,fontSize=10.sp)
+            Text(status,color=if(snapshot?.quotes?.isNotEmpty()==true) BullCyan else TextSecondary,fontSize=10.sp)
             Text("Scalp: ${selection.scalping.size}/20 selected (scan cap ${DepartmentStore.config.maxScalping}) • Day: ${selection.day.size}/20 selected (scan cap ${DepartmentStore.config.maxDay}).",color=TextSecondary,fontSize=10.sp)
             if(ForexPairStore.serverStatus.isNotBlank()) Text(ForexPairStore.serverStatus,color=TextSecondary,fontSize=10.sp)
             if(!expanded) return@Column
@@ -82,7 +82,7 @@ fun BitgetForexCard() {
 }
 @Composable
 private fun ForexInstrumentRow(instrument:ForexCfdInstrument,snapshot:ForexCfdSnapshot?,selection:ForexPairSelection,onScalp:()->Unit,onDay:()->Unit) {
-    val quote=snapshot?.quotes?.get(instrument.symbol)
+    val quote=snapshot?.quotes?.get(instrument.symbol)?.takeIf { System.currentTimeMillis()-it.quoteTime<=15_000L }
     Column(Modifier.fillMaxWidth().padding(vertical=4.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
