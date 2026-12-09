@@ -1,5 +1,5 @@
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
-import { bitgetCfdRequest, getBitgetCfdCandles, isForexCfdInstrument } from '../../_lib/bitget-cfd.js';
+import { bitgetCfdRequest, getBitgetCfdCandles, isForexCfdInstrument, isEnabledCfdInstrument } from '../../_lib/bitget-cfd.js';
 export async function onRequestGet({request,env}) {
  const cors=corsHeaders(request,env);if(!rateLimit('fxcc:'+clientKey(request),30,60000))return error(429,'rate_limited');
  const p=new URL(request.url).searchParams,symbol=String(p.get('pair')||'').trim().toUpperCase(),interval=p.get('interval')||'1h';
@@ -8,7 +8,7 @@ export async function onRequestGet({request,env}) {
  const catalog=await bitgetCfdRequest(env,'/api/v3/cfd/account/instruments');
  if(!catalog.ok)return new Response(JSON.stringify({ok:false,error:catalog.error}),{status:catalog.status,headers:{'content-type':'application/json',...cors}});
  const instrument=(catalog.payload.data||[]).find(x=>String(x.symbol||'').toUpperCase()===symbol);
- if(!instrument||!isForexCfdInstrument(instrument))return error(404,'forex_cfd_instrument_not_found');
+ if(!instrument||!isForexCfdInstrument(instrument)||!isEnabledCfdInstrument(instrument))return error(404,'forex_cfd_instrument_not_found');
  const result=await getBitgetCfdCandles(env,symbol,interval,limit);
  return new Response(JSON.stringify(result.ok?{ok:true,...result}:{ok:false,error:result.error||'cfd_candles_unavailable',count:result.count}),{status:result.ok?200:503,headers:{'content-type':'application/json','cache-control':'public, max-age=5',...cors}});
 }
