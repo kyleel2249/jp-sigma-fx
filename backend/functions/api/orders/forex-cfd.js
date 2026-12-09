@@ -58,7 +58,7 @@ export async function onRequestPost({request,env}) {
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
  if(mode==='live') {
-  const bySymbol=new Map(instruments.map(i=>[i.symbol,i])),values=positions.map(p=>exposureOf(p,bySymbol));
+  const bySymbol=new Map(raw.map(normaliseCfdInstrument).map(i=>[i.symbol,i])),values=positions.map(p=>exposureOf(p,bySymbol));
   if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
   const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(String(p.symbol||'').toUpperCase()===symbol?values[i]:0),0);
   if(total+plan.notionalUsd>Number(env.FX_CFD_MAX_TOTAL_EXPOSURE_USD||2500)||same+plan.notionalUsd>Number(env.FX_CFD_MAX_SYMBOL_EXPOSURE_USD||750)||
