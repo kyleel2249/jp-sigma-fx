@@ -25,6 +25,7 @@ sourceSets {
             "com/scalper/bot/trading/BreakRetestStrategy.kt",
             "com/scalper/bot/desk/intel/Context.kt",
             "com/scalper/bot/trading/DepartmentSignals.kt",
+            "com/scalper/bot/trading/ForexEntryFilters.kt",
             "com/scalper/bot/trading/ForexMultiTimeframeBreakRetest.kt",
             "com/scalper/bot/trading/ForexDayTradingCouncil.kt",
             "com/scalper/bot/trading/DayCouncil.kt",
