@@ -60,6 +60,80 @@ object ExecutionRepository {
     }
 
     /**
+     * Dedicated Bitget CFD route. It deliberately shares the same local account, agent-control, governance and audit
+     * gates as ordinary orders, but does not route CFD lots through the crypto Futures adapter.
+     */
+    suspend fun placeForexCfdOrder(
+        intent: OrderIntent,
+        clientOrderId: String = UUID.randomUUID().toString(),
+        requestedMode: String = TradingModeStore.current(),
+        botName: String = TradingSettings.botName,
+        botId: String? = null,
+        strategyId: String,
+        session: String,
+        sessionEvidence: JSONObject,
+        agent: String
+    ): OrderResult {
+        val flow = DecisionAudit.flowFor(intent.symbol) ?: DecisionAudit.newFlow(intent.symbol)
+        DecisionAudit.bind(clientOrderId, flow)
+        Audit.note(intent.symbol, strategyId, AuditOutcome.PASSED,
+            "Forex CFD order requested: ${intent.side}, capital ${intent.capitalUsd}, TP ${intent.tpPercent}% SL ${intent.slPercent}%",
+            AuditStage.ORDER, requestedMode, flowId = flow)
+        val blocked = AgentControls.refusal(agent, requestedMode)
+        val mismatch = accountMismatch(requestedMode, TradingModeStore.current())
+        val verdict = if (blocked == null && mismatch == null && ExchangePolicy.allowed(intent.broker))
+            Governance.review(intent, strategyId, requestedMode) else null
+        if (verdict != null) Governance.audit(intent, strategyId, requestedMode, verdict)
+        val result = when {
+            !ExchangePolicy.allowed(intent.broker) -> OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
+            blocked != null -> OrderResult(false, "none", blocked, null)
+            mismatch != null -> OrderResult(false, "none", mismatch, null)
+            requestedMode !in setOf(TradingModeStore.DEMO, TradingModeStore.LIVE) -> OrderResult(false, "none", "Unknown execution mode.", null)
+            verdict != null && !verdict.passed && requestedMode != TradingModeStore.LIVE ->
+                OrderResult(false, "none", "Governance refused the Forex CFD order: ${verdict.reasons.joinToString(" | ")}", null)
+            else -> {
+                val token = AuthRepository.idToken()
+                if (token == null) OrderResult(false, "bitget-cfd", "Sign in before submitting a Forex CFD order.", null)
+                else try {
+                    val payload = JSONObject().apply {
+                        put("requestedMode", requestedMode)
+                        put("clientOrderId", clientOrderId)
+                        put("strategyId", strategyId)
+                        put("symbol", intent.symbol)
+                        put("side", intent.side.uppercase())
+                        put("botId", botId ?: agent)
+                        put("botName", botName)
+                        put("capitalUsd", intent.capitalUsd)
+                        put("leverage", intent.leverage)
+                        put("tpPercent", intent.tpPercent)
+                        put("slPercent", intent.slPercent)
+                        put("session", session)
+                        put("sessionEvidence", sessionEvidence)
+                    }.toString()
+                    val response = ApiClient.postJson("/api/orders/forex-cfd", payload, token)
+                    val body = JSONObject(response.body)
+                    val accepted = response.code in 200..299 && body.optBoolean("ok", false)
+                    val exchangeOrderId = body.optString("exchangeOrderId").takeIf { it.isNotBlank() && it != "null" }
+                        ?: body.optString("exchangeRequestId").takeIf { it.isNotBlank() && it != "null" }
+                    val entryPrice = body.optDouble("entryPrice").takeIf { it.isFinite() && it > 0.0 }
+                    OrderResult(accepted, "bitget-cfd",
+                        body.optString("message", body.optString("error", "Forex CFD order was not accepted.")),
+                        exchangeOrderId, entryPrice)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    OrderResult(false, "bitget-cfd",
+                        "Forex CFD submission outcome is uncertain; no retry was sent. Reconcile Bitget order history before retrying. ${e.message ?: ""}",
+                        null)
+                }
+            }
+        }
+        if (result.accepted) AgentControls.opened(agent, requestedMode, intent.symbol, intent.side)
+        Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
+        return result
+    }
+
+    /**
      * Why an order prepared for [requestedMode] must not be sent now, or null. Every pass of every agent and bot analyses for
      * seconds before it orders; if the account was switched meanwhile, the order belongs to the old account and sends nothing.
      */
