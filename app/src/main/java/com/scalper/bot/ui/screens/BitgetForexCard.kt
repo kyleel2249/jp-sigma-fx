@@ -29,6 +29,7 @@ import com.scalper.bot.data.ForexCfdRepository
 import com.scalper.bot.data.ForexCfdSnapshot
 import com.scalper.bot.trading.ForexPairSelection
 import com.scalper.bot.trading.ForexPairStore
+import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.SurfacePill
@@ -65,7 +66,7 @@ fun BitgetForexCard() {
                 TextButton(onClick={expanded=!expanded}) { Text(if(expanded) "Hide" else "Show") }
             }
             Text(status,color=if(snapshot!=null) BullCyan else TextSecondary,fontSize=10.sp)
-            Text("Scalp: ${selection.scalping.size} • Day: ${selection.day.size} • Independent strategy selection.",color=TextSecondary,fontSize=10.sp)
+            Text("Scalp: ${selection.scalping.size}/20 selected (scan cap ${DepartmentStore.config.maxScalping}) • Day: ${selection.day.size}/20 selected (scan cap ${DepartmentStore.config.maxDay}).",color=TextSecondary,fontSize=10.sp)
             if(ForexPairStore.serverStatus.isNotBlank()) Text(ForexPairStore.serverStatus,color=TextSecondary,fontSize=10.sp)
             if(!expanded) return@Column
             OutlinedTextField(value=query,onValueChange={query=it},label={Text("Search forex pair")},singleLine=true,modifier=Modifier.fillMaxWidth())
