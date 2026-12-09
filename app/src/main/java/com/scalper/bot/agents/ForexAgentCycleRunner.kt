@@ -77,6 +77,7 @@ object ForexAgentCycleRunner {
             val status = when {
                 result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
                 result.accepted -> "DEMO_OPENED"
+                result.message.contains("uncertain", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
                 else -> "SERVER_REJECTED"
             }
             return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
