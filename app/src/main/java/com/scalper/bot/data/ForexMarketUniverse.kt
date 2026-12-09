@@ -33,6 +33,7 @@ object ForexMarketUniverse {
         return when (suffix) {
             "s" -> "$base.s"
             "pro" -> "$base.pro"
+            "p" -> "$base.p"
             "" -> base
             else -> raw
         }
