@@ -71,13 +71,25 @@ object MarketRepository {
     }
 
 
+    @Volatile private var perpetualsAt = 0L
+    @Volatile private var perpetualsCache: List<String> = emptyList()
+
+    /** The Bitget perpetual list, re-read at most every five minutes; a failed read keeps the last good list. */
+    private suspend fun listedPerpetuals(): List<String> {
+        val now = System.currentTimeMillis()
+        if (perpetualsCache.isNotEmpty() && now - perpetualsAt < 5 * 60_000L) return perpetualsCache
+        val fresh = instruments("bitget")
+        if (fresh.isNotEmpty()) { perpetualsCache = fresh; perpetualsAt = now }
+        return fresh.ifEmpty { perpetualsCache }
+    }
+
     /** Validated Twelve Data FX candles from the backend. FX spot symbols never fall through to Bitget. */
     suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
         val symbol = pair.trim().uppercase()
         if (!ForexMarketUniverse.isForexStrategyPair(symbol) || interval !in setOf("1m", "5m", "15m", "1h")) return emptyList()
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
             // FX-linked USDT perpetuals use Bitget only after the active exchange catalogue confirms listing.
-            if (symbol !in instruments("bitget")) return emptyList()
+            if (symbol !in listedPerpetuals()) return emptyList()
             return klines(symbol, "bitget", interval, limit)
         }
         if (ForexMarketUniverse.isBitgetForexCfd(symbol)) {

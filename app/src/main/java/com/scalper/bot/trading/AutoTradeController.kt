@@ -1573,6 +1573,7 @@ object AutoTradeController {
                 forexCfdScanAt[key] = now
                 val report = AgentCycleRunner.runForexScalp(symbol, cfg.capitalUsd, cfg.leverage)
                 if (report != null) {
+                    ForexScanStatus.record(symbol, "Scalp ${report.executionStatus}: ${report.executionMessage}")
                     AgentActivityBus.operation(symbol, "FOREX SCALP ${report.executionStatus}",
                         report.executionMessage, report.decision.signal?.side)
                     if (report.executionStatus !in setOf("NO_SIGNAL", "WAITING", "DATA_UNAVAILABLE")) {
@@ -1589,6 +1590,7 @@ object AutoTradeController {
                 forexCfdScanAt[key] = now
                 val report = AgentCycleRunner.runForex(symbol, cfg.capitalUsd, cfg.leverage)
                 if (report != null) {
+                    ForexScanStatus.record(symbol, "Day ${report.executionStatus}: ${report.executionMessage}")
                     AgentActivityBus.operation(symbol, "FOREX DAY ${report.executionStatus}",
                         report.executionMessage, report.decision.signal?.side)
                     if (report.executionStatus !in setOf("NO_SIGNAL", "WAITING", "DATA_UNAVAILABLE")) {
@@ -1668,16 +1670,20 @@ object AutoTradeController {
         val m5 = MarketRepository.forexKlines(symbol, "5m", 300)
         if (h1.size < 4 || m5.size < 4) {
             if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no H1/M5 candles; it is skipped until data arrives.")
+            ForexScanStatus.record(symbol, "DATA UNAVAILABLE: no H1/M5 candles from Bitget yet")
             return Evaluated(symbol, DeptDecision(null, "no candles"))
         }
         unavailableLogged.remove(symbol)
         if (System.currentTimeMillis() - h1.last().t > 3 * 60 * 60_000L || System.currentTimeMillis() - m5.last().t > 12 * 60_000L) {
+            ForexScanStatus.record(symbol, "DATA UNAVAILABLE: candles are stale; no entry until they refresh")
             return Evaluated(symbol, DeptDecision(null, "candles are stale"))
         }
         val closedH1 = Series.from(h1).let { it.slice(0, it.size - 1) }
         val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
         returns[symbol] = CorrelationGuard.returns(closedH1.c.copyOfRange(maxOf(0, closedH1.size - 120), closedH1.size))
-        return Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluateForex(symbol, closedH1, closedM5, paused) })
+        val decision = withContext(Dispatchers.Default) { DayTradingSquad.evaluateForex(symbol, closedH1, closedM5, paused) }
+        ForexScanStatus.record(symbol, decision.note)
+        return Evaluated(symbol, decision)
     }
 
     private suspend fun enterDepartment(cfg: AutoConfig, mode: String, symbol: String, signal: DeptSignal) {
@@ -1687,6 +1693,19 @@ object AutoTradeController {
         val dayBot = if (dept == TradingDept.DAY) DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId } else null
         Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
             signal.tags.map { AuditCondition(it, true) })
+        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
+            val nowMs = System.currentTimeMillis()
+            val blocked = if (ForexEntryFilters.marketClosed(nowMs)) "FX market is closed (Friday 22:00 to Sunday 22:00 UTC)"
+                else DeptRecords.currencyBlackout(ForexEntryFilters.currencies(symbol), nowMs)?.let { "Oracle: $it" }
+            if (blocked != null) {
+                deptCooldown[key] = nowMs + LIVE_RISK_BLOCK_COOLDOWN_MS
+                ForexScanStatus.record(symbol, "${signal.side} held: $blocked")
+                log("[DEPT BLOCK] $symbol ${dept.label}: $blocked.")
+                Audit.refused(symbol, "Forex session and news filter", blocked, mode)
+                return
+            }
+            ForexScanStatus.record(symbol, "${signal.side} signal from ${signal.botName}; sending to risk checks")
+        }
         if (dept == TradingDept.DAY) {
             AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
             if (dayBot != null) {

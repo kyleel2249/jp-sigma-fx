@@ -32,6 +32,7 @@ import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.Ticker
 import com.scalper.bot.trading.ExchangePolicy
+import com.scalper.bot.trading.ForexScanStatus
 import com.scalper.bot.trading.PairSelection
 import com.scalper.bot.trading.PairStore
 import androidx.compose.runtime.collectAsState
@@ -119,6 +120,7 @@ fun BitgetForexCard() {
                             Text(t?.change24hPct?.let { String.format(Locale.US,"%+.2f%% 24h",it) } ?: "No price",color=TextSecondary,fontSize=9.sp)
                         }
                     }
+                    ForexScanStatus.note(symbol)?.let { Text(it,color=TextSecondary,fontSize=9.sp) }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         ForexChip("Scalp",symbol in perpSelection.scalping) { PairStore.update(PairSelection(toggle(perpSelection.scalping,symbol),perpSelection.day)) }
                         ForexChip("Day",symbol in perpSelection.day) { PairStore.update(PairSelection(perpSelection.scalping,toggle(perpSelection.day,symbol))) }
@@ -161,6 +163,7 @@ private fun ForexInstrumentRow(instrument:ForexCfdInstrument,snapshot:ForexCfdSn
                 Text(quote?.let{"Spread ${format(it.spread,instrument.digits)}"} ?: "No quote",color=TextSecondary,fontSize=9.sp)
             }
         }
+        ForexScanStatus.note(instrument.symbol)?.let { Text(it,color=TextSecondary,fontSize=9.sp) }
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             ForexChip("Scalp",instrument.symbol in selection.scalping,onScalp)
             ForexChip("Day",instrument.symbol in selection.day,onDay)
