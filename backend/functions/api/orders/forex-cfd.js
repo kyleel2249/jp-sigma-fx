@@ -55,8 +55,12 @@ export async function onRequestPost({request,env}) {
  const instrument=instruments.find(x=>x.symbol===symbol);if(!instrument)return json({ok:false,mode,error:'forex_cfd_instrument_not_tradable'},422,cors);
  const ticker=(tickerResult.payload.data||[]).map(normaliseCfdTicker).find(x=>x?.symbol===symbol);
  if(!ticker||Date.now()-ticker.quoteTime>5000)return json({ok:false,mode,error:'forex_cfd_quote_stale'},503,cors);
+ if(ticker.spreadBps>Math.max(5,Number(env.FX_CFD_MAX_SPREAD_BPS||50)))return json({ok:false,mode,error:'forex_cfd_spread_too_wide',spreadBps:ticker.spreadBps},422,cors);
  const account=accountResult.payload.data;if(!account||String(account.status||'').toLowerCase()!=='normal')return json({ok:false,mode,error:'forex_cfd_account_not_normal'},403,cors);
  const positions=positionsResult.payload.data;if(!Array.isArray(positions))return json({ok:false,mode,error:'forex_cfd_positions_unavailable'},503,cors);
+ const marginLevel=Number(account.marginLevel),marginCall=Number(account.marginCall);
+ if(Number.isFinite(marginLevel)&&Number.isFinite(marginCall)&&marginCall>0&&marginLevel<marginCall*2)
+  return json({ok:false,mode,error:'forex_cfd_margin_level_too_low'},409,cors);
  const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent:body.tpPercent,slPercent:body.slPercent,
   maxRiskPercent:Math.min(Number(env.FX_CFD_RISK_PERCENT||1),1),maxMarginFraction:.2});
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
