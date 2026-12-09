@@ -24,7 +24,7 @@ object ForexCfdRepository {
             val max=o.optDouble("maxVolume",Double.NaN)
             val step=o.optDouble("stepVolume",Double.NaN)
             val tick=o.optDouble("tickSize",Double.NaN)
-            if (!symbol.matches(Regex("(?i)^[A-Z]{6}(?:\\.(?:S|PRO))?$")) || !min.isFinite() || !max.isFinite() ||
+            if (!symbol.matches(Regex("(?i)^[A-Z]{6}(?:\\.(?:S|PRO|P))?$")) || !min.isFinite() || !max.isFinite() ||
                 !step.isFinite() || !tick.isFinite() || min<=0 || max<min || step<=0 || tick<=0) null
             else ForexCfdInstrument(symbol,o.optString("symbolCategory",symbol),o.optInt("digits",5),
                 o.optString("tradeTime").takeIf { it.isNotBlank() },min,max,step,tick,
