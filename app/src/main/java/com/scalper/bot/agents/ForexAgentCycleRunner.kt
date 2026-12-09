@@ -12,6 +12,7 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.ForexCfdGovernance
+import com.scalper.bot.trading.ForexEntryFilters
 import com.scalper.bot.trading.ForexPairStore
 import org.json.JSONObject
 import java.util.UUID
@@ -54,6 +55,9 @@ object ForexAgentCycleRunner {
         }
         val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
+            return ForexCycleReport(pair, decision, session, "NEWS_BLACKOUT", "Oracle: $it", h1.size, m5.size)
+        }
         if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
             if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)

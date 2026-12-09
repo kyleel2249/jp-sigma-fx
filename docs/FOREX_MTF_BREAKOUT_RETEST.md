@@ -31,3 +31,13 @@ The Kotlin evaluator emits a Day signal attributed to `day_vector`; existing cen
 | Execution Agent | `execution_agent` | Central order execution after all approvals |
 
 Critic audits this strategy separately for every pair and session.
+
+## Entry filters (refusal only)
+Implemented in `trading/ForexEntryFilters.kt`; they can block an entry but never create one.
+- **FX market hours:** no entries from Friday 22:00 to Sunday 22:00 UTC (strategy evaluator and the CFD scalp runner).
+- **Failed breakout:** any H1 candle after the breakout that closes back inside the H4 zone by more than 0.1 H1 ATR cancels the setup. Previously only the latest H1 close was checked.
+- **Anti-chase:** an M5 entry more than 0.8 H1 ATR beyond the broken zone is skipped; the retest must be the entry, not the run-away.
+- **Currency-specific news (Oracle):** the economic calendar was USD-only. `DeptRecords.currencyBlackout` now re-reads the cached weekly calendar for both currencies of the pair (e.g. GBP and USD), so GBP/EUR/JPY releases block GBPUSD/EURUSD/USDJPY entries. Status `NEWS_BLACKOUT`.
+- **Helpers ready for execution adapters:** `usdExposureRefusal` (at most two positions pointing the same way against the US dollar) and `spreadRefusal` (8 bps). These are tested but not yet called from the order path; wiring them needs the open-position and quote feeds of the CFD route.
+
+Tests: `ForexEntryFiltersTest` (7 cases, run). Not tested here: the Android build and instrumented flows (CI only); no backtest of the added filters has been run.

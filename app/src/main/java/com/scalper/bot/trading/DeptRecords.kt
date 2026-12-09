@@ -42,6 +42,7 @@ object DeptRecords {
         private set
     private var calendarEvents by mutableStateOf<List<NewsEvent>>(emptyList())
     private var calendarTriedMs = 0L
+    @Volatile private var calendarBody: String? = null
     private const val CALENDAR_EVERY_MS = 6 * 60 * 60_000L
 
     @Synchronized
@@ -59,7 +60,8 @@ object DeptRecords {
         pausedUntilMs = p.getLong("until", 0L)
         calendarEnabled = p.getBoolean("calendar", true)
         calendarUrl = p.getString("calendar_url", null) ?: CalendarFeed.DEFAULT_URL
-        calendarEvents = p.getString("calendar_body", null)?.let { CalendarFeed.parse(it) } ?: emptyList()
+        calendarBody = p.getString("calendar_body", null)
+        calendarEvents = calendarBody?.let { CalendarFeed.parse(it) } ?: emptyList()
     }
 
     @Synchronized
@@ -93,6 +95,13 @@ object DeptRecords {
         if (enabled) refreshCalendar(force = true)
     }
 
+    /** A high-impact release for any of [currencies] around [nowMs], from the same weekly calendar. Null when clear. */
+    fun currencyBlackout(currencies: Set<String>, nowMs: Long): String? {
+        val body = if (calendarEnabled) calendarBody else null
+        val events = body?.let { CalendarFeed.parse(it, currencies) } ?: return null
+        return NewsBlackout.active(events, 0L, nowMs)
+    }
+
     fun upcoming(nowMs: Long): List<NewsEvent> = if (!calendarEnabled) emptyList() else calendarEvents.filter { it.atMs >= nowMs }.sortedBy { it.atMs }
 
     /** Reloads the calendar at most every six hours. A failed load keeps the last good copy. */
@@ -107,6 +116,7 @@ object DeptRecords {
                 if (events == null) calendarStatus = "Calendar unavailable (HTTP ${r.code}); keeping ${calendarEvents.size} cached event(s)"
                 else {
                     calendarEvents = events
+                    calendarBody = r.body
                     prefs?.edit()?.putString("calendar_body", r.body)?.apply()
                     calendarStatus = "Calendar loaded: ${events.size} high-impact USD event(s) this week"
                 }

@@ -56,6 +56,8 @@ object ForexMultiTimeframeBreakRetest {
             m5.t[i] >= breakoutClosedAt && (if (dir > 0) m5.l[i] <= zone + tolerance else m5.h[i] >= zone - tolerance)
         }
         if (!touched) return DeptDecision(null, "waiting for M5 retest of the broken H4 zone")
+        ForexEntryFilters.structureRefusal(h1, breakout, zone, dir, h1Atr, m5.c[last], m5.t[last])
+            ?.let { return DeptDecision(null, it) }
         val range = m5.h[last] - m5.l[last]
         if (range <= 0.0) return DeptDecision(null, "M5 confirmation candle is invalid")
         val body = (m5.c[last] - m5.o[last]) * dir

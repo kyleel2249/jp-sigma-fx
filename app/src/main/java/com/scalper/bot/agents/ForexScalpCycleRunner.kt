@@ -8,6 +8,7 @@ import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.DeptSignal
 import com.scalper.bot.trading.ForexCfdGovernance
+import com.scalper.bot.trading.ForexEntryFilters
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.risk.OrderIntent
@@ -51,6 +52,10 @@ object ForexScalpCycleRunner {
         val short=shortBias&&e9[last]<e21[last]&&close[last]<e9[last]&&close[last]<open[last]&&rsi[last] in 32.0..48.0&&shortPullback
         val direction=when{long->1;short->-1;else->0}
         if(direction==0)return ForexScalpCycleReport(pair,DeptDecision(null,"Waiting for H1 trend, M1 EMA alignment, pullback rejection and RSI confirmation"),session,"NO_SIGNAL","No qualified candle-based scalp setup",h1.size,m1.size)
+        if(ForexEntryFilters.marketClosed(m1.last().t+60_000L))return ForexScalpCycleReport(pair,DeptDecision(null,"FX market is closed"),session,"WAITING","FX market is closed (Friday 22:00 to Sunday 22:00 UTC)",h1.size,m1.size)
+        com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair),System.currentTimeMillis())?.let{
+            return ForexScalpCycleReport(pair,DeptDecision(null,it),session,"NEWS_BLACKOUT","Oracle: $it",h1.size,m1.size)
+        }
         val sl=(atr[last]*1.5/close[last]*100).coerceAtLeast(.03)
         if(sl>.80)return ForexScalpCycleReport(pair,DeptDecision(null,"ATR stop exceeds the scalp risk ceiling"),session,"RISK_BLOCKED","Volatility is too high for the configured scalp stop",h1.size,m1.size)
         val signal=DeptSignal(TradingDept.SCALPING,direction,72,sl*1.8,sl,m1.last().t,
