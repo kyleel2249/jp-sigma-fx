@@ -18,8 +18,8 @@ data class ForexPairSelection(val scalping:List<String>,val day:List<String>) {
 }
 object ForexPairStore {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
-    private fun clean(values:List<String>)=values.map{it.trim().uppercase()}
-        .filter{it.matches(Regex("^[A-Z]{6}(?:\\.(?:S|PRO))?$"))}.distinct().take(TradingUniverse.MAX_PER_DEPARTMENT)
+    private fun clean(values:List<String>)=values.map{ForexMarketUniverse.normaliseBitgetForexCfdSymbol(it)}
+        .filter{it.matches(Regex("^[A-Z]{6}(?:\\.(?:s|pro))?$"))}.distinct().take(TradingUniverse.MAX_PER_DEPARTMENT)
     private fun saved(value:String?)=value?.split(',')?.filter{it.isNotBlank()}?.let(::clean) ?: emptyList()
     var selection by mutableStateOf(ForexPairSelection(saved(TradingSettings.forexScalpPairs),saved(TradingSettings.forexDayPairs)))
         private set
