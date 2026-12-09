@@ -36,6 +36,7 @@ Only instruments with Bitget `enable=2` (trading enabled) are selectable. `enabl
 - **Day:** the existing five-agent H4/H1/M5 breakout/retest council and London/New York session controls.
 - Each strategy has its own persisted pair selection and server-side entitlement check.
 - Both require fresh closed candles and the server-side economic-calendar veto.
+- The Android ExecutionRepository applies the existing account-mode, ExchangePolicy, AgentControls, Governance/Critic and DecisionAudit/Audit checks before calling the dedicated CFD route. CFD ballots use structure, liquidity and momentum evidence plus mandatory server-side execution/risk gates; unavailable crypto order-book/tape evidence is not fabricated.
 
 ## Live order controls
 
