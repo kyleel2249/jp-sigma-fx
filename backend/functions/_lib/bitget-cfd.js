@@ -1,7 +1,7 @@
 import { bitgetHeaders } from './sign.js';
 import { bitgetFetch } from './bitget-net.js';
 const HOSTS=new Set(['api.bitget.com','capi.bitget.com']);
-export const FX_CURRENCIES=new Set(['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY','TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB','CLP','COP','ILS','IDR','INR','TWD']);
+export const FX_CURRENCIES=new Set(['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY','TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB','CLP','COP','ILS','IDR','INR','TWD','AED','ARS','BGN','BHD','EGP','ISK','KRW','KWD','MYR','PHP','QAR','RUB','SAR','UAH','UYU','VND','GHS','NGN','KES','PEN','MAD','PKR','BDT','LKR','OMR','JOD']);
 const INTERVAL_MS={'1m':60000,'5m':300000,'15m':900000,'1h':3600000,'4h':14400000,'1d':86400000};
 export function bitgetCfdBase(env={}) { try { const u=new URL(env.BITGET_BASE_URL||'https://api.bitget.com'); return u.protocol==='https:'&&HOSTS.has(u.hostname)?u.origin:null; } catch { return null; } }
 export function isForexCfdInstrument(x) { const s=String(x?.symbolCategory||x?.symbol||'').trim().toUpperCase().replace(/\.(S|PRO)$/,''); return /^[A-Z]{6}$/.test(s)&&FX_CURRENCIES.has(s.slice(0,3))&&FX_CURRENCIES.has(s.slice(3)); }
@@ -51,7 +51,11 @@ export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=
  if(!response.ok||payload?.code!=='00000') { const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block'; return {ok:false,status:blocked?503:(response.status||502),error:blocked?'bitget_egress_blocked':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`}; }
  return {ok:true,payload};
 }
+const candleCache=new Map();
 export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date.now()) {
+ const cacheKey=symbol+'|'+interval+'|'+Math.min(Math.max(Number(limit)||400,1),500);
+ const cached=candleCache.get(cacheKey),ttl=interval==='1m'?15000:interval==='5m'?30000:60000;
+ if(cached&&now-cached.at<ttl)return cached.value;
  const src=interval==='5m'?'1m':interval;if(!INTERVAL_MS[interval]||!['1m','15m','1h','4h','1d'].includes(src))return {ok:false,error:'unsupported_cfd_interval'};
  const wanted=Math.min(Math.max(Number(limit)||400,1),500),needed=interval==='5m'?wanted*5:wanted,rows=[];let end=now,pages=0;
  while(rows.length<needed&&pages<Math.ceil(needed/100)+1) {
@@ -68,5 +72,5 @@ export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date
   candles=[...groups.entries()].sort((a,b)=>a[0]-b[0]).flatMap(([t,g])=>{g.sort((a,b)=>a.t-b.t);return g.length===5&&g[4].t-g[0].t===240000?[{t,o:g[0].o,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),c:g[4].c,v:0}]:[];}); }
  candles=candles.slice(-wanted);const minBars=interval==='5m'?60:interval==='1h'?25:10;
  if(candles.length<minBars)return {ok:false,error:'insufficient_closed_cfd_candles',count:candles.length};
- return {ok:true,symbol,interval,candles,provider:'bitget-cfd',lastBarAt:candles[candles.length-1].t};
+ const value={ok:true,symbol,interval,candles,provider:'bitget-cfd',lastBarAt:candles[candles.length-1].t};candleCache.set(cacheKey,{at:now,value});return value;
 }
