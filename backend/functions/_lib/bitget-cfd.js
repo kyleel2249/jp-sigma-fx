@@ -5,7 +5,9 @@ export const FX_CURRENCIES=new Set(['USD','EUR','GBP','JPY','CHF','CAD','AUD','N
 const INTERVAL_MS={'1m':60000,'5m':300000,'15m':900000,'1h':3600000,'4h':14400000,'1d':86400000};
 export function bitgetCfdBase(env={}) { try { const u=new URL(env.BITGET_BASE_URL||'https://api.bitget.com'); return u.protocol==='https:'&&HOSTS.has(u.hostname)?u.origin:null; } catch { return null; } }
 export function isForexCfdInstrument(x) { const s=String(x?.symbolCategory||x?.symbol||'').trim().toUpperCase().replace(/\.(S|PRO)$/,''); return /^[A-Z]{6}$/.test(s)&&FX_CURRENCIES.has(s.slice(0,3))&&FX_CURRENCIES.has(s.slice(3)); }
-export function isEnabledCfdInstrument(x) { return !['0','false','disabled','offline','halted'].includes(String(x?.enable??x?.status??'').trim().toLowerCase()); }
+export function isEnabledCfdInstrument(x) { const state=String(x?.enable??x?.status??'').trim().toLowerCase();
+  // Bitget: 0=disabled, 1=close-only, 2=trading enabled. Unknown explicit states fail closed.
+  return state==='' ? true : ['2','true','enabled','normal'].includes(state); }
 export function normaliseCfdInstrument(x) {
  const n=v=>Number.isFinite(Number(v))?Number(v):null, symbol=String(x?.symbol||'').toUpperCase();
  return {symbol,symbolCategory:String(x?.symbolCategory||symbol.replace(/\.(S|PRO)$/,'')),digits:n(x?.digits),spread:n(x?.spread),
