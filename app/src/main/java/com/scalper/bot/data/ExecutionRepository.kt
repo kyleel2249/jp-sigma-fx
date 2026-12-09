@@ -103,6 +103,7 @@ object ExecutionRepository {
                         put("side", intent.side.uppercase())
                         put("botId", botId ?: agent)
                         put("botName", botName)
+                        put("agent", agent)
                         put("capitalUsd", intent.capitalUsd)
                         put("leverage", intent.leverage)
                         put("tpPercent", intent.tpPercent)
