@@ -71,10 +71,11 @@ export async function onRequestPost({request,env}) {
    plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
  }
  const order={clientOrderId,symbol,side,exchange:'bitget-cfd',capitalUsd:Number(body.capitalUsd),leverage:plan.leverage,
-  tpPercent:Number(body.tpPercent),slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd};
+  tpPercent:Number(body.tpPercent),slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd,qty:plan.qty,stopLossPrice:plan.stopLoss,takeProfitPrice:plan.takeProfit};
  if(mode==='demo') {
   const sim=await executeDemoOrder(env,order,plan.entryPrice,{uid:auth.uid,source:'forex-cfd-agent',agentId:String(body.botId||'day_vector'),
-   session,strategyId,strategyApproval:'server_session_approved',strategyValidation:strategyId===SCALP_STRATEGY?'bitget_cfd_h1_m1_ema_momentum':'bitget_cfd_h4_h1_m5_break_retest',now:Date.now()});
+   session,strategyId,strategyApproval:'server_session_approved',strategyValidation:strategyId===SCALP_STRATEGY?'bitget_cfd_h1_m1_ema_momentum':'bitget_cfd_h4_h1_m5_break_retest',
+   forceStopLoss:true,contractSize:instrument.contractSize,profitCurrencyConversion:instrument.exchangeRate,now:Date.now()});
   if(!sim.ok)return json({ok:false,mode:'demo',error:sim.error},sim.status||503,cors);
   return json({...sim,mode:'demo',exchange:'bitget-cfd',symbol,qty:plan.qty,stopLoss:plan.stopLoss,takeProfit:plan.takeProfit,
    message:'Forex CFD Demo position simulated from Bitget CFD market data; no exchange order was sent.'},200,cors);
