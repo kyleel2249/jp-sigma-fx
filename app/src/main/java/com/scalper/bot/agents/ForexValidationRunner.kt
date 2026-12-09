@@ -33,7 +33,7 @@ object ForexValidationRunner {
         val now = System.currentTimeMillis()
         val session = SessionRuntime.current()?.name
         val out = ArrayList<ForexForwardTestReport>()
-        for (pair in ForexMarketUniverse.STRATEGY_PAIRS.sorted()) {
+        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day).distinct().sorted()) {
             val h1 = MarketRepository.forexKlines(pair, "1h", 420)
             val m5 = MarketRepository.forexKlines(pair, "5m", 300)
             if (h1.isEmpty() || m5.isEmpty()) {
