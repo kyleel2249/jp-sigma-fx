@@ -9,7 +9,7 @@ export function isEnabledCfdInstrument(x) { const state=String(x?.enable??x?.sta
   // Bitget: 0=disabled, 1=close-only, 2=trading enabled. Unknown explicit states fail closed.
   return state==='' ? true : ['2','true','enabled','normal'].includes(state); }
 export function normaliseCfdInstrument(x) {
- const n=v=>Number.isFinite(Number(v))?Number(v):null, symbol=String(x?.symbol||'').toUpperCase();
+ const n=v=>Number.isFinite(Number(v))?Number(v):null, symbol=String(x?.symbol||'').trim();
  return {symbol,symbolCategory:String(x?.symbolCategory||symbol.replace(/\.(S|PRO)$/,'')),digits:n(x?.digits),spread:n(x?.spread),
  contractSize:n(x?.contractSize),marginCurrency:x?.marginCurrency||null,profitCurrency:x?.profitCurrency||null,stopLevel:n(x?.stopLevel),
  leverage:n(x?.leverage),tradeTime:x?.tradeTime||null,commissionType:x?.commissionType||null,commissionRate:n(x?.commissionRate),
@@ -17,7 +17,7 @@ export function normaliseCfdInstrument(x) {
  marginUsdRate:n(x?.marginUsdRate),exchangeRate:n(x?.exchangeRate),minVolume:n(x?.minVolume),maxVolume:n(x?.maxVolume),
  stepVolume:n(x?.stepVolume),tickSize:n(x?.tickSize),tickValue:n(x?.tickValue),onlineTime:n(x?.onlineTime),currentTimezone:x?.currentTimezone||null};
 }
-export function normaliseCfdTicker(x) { const bid=Number(x?.bid1),ask=Number(x?.ask1),quoteTime=Number(x?.quoteTime); if(!(bid>0&&ask>=bid&&quoteTime>0))return null; return {symbol:String(x.symbol||'').toUpperCase(),bid,ask,mid:(bid+ask)/2,spread:ask-bid,spreadBps:(ask-bid)/((ask+bid)/2)*10000,quoteTime}; }
+export function normaliseCfdTicker(x) { const bid=Number(x?.bid1),ask=Number(x?.ask1),quoteTime=Number(x?.quoteTime); if(!(bid>0&&ask>=bid&&quoteTime>0))return null; return {symbol:String(x.symbol||'').trim(),bid,ask,mid:(bid+ask)/2,spread:ask-bid,spreadBps:(ask-bid)/((ask+bid)/2)*10000,quoteTime}; }
 export function floorCfdVolume(v,s) { if(!(v>0&&s>0))return 0; const d=Math.max(0,(String(s).split('.')[1]||'').length); return Number((Math.floor(v/s+1e-10)*s).toFixed(d)); }
 export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpPercent,slPercent,maxRiskPercent=1,maxMarginFraction=.2}) {
  const errors=[],long=String(side).toUpperCase()==='LONG',direction=long?1:-1,price=long?t?.ask:t?.bid;
