@@ -22,9 +22,20 @@ object ForexMarketUniverse {
         return pair.dropLast(4) in FIAT_BASE_CURRENCIES
     }
 
+    private val CFD_CURRENCIES = FIAT_BASE_CURRENCIES + setOf("CLP", "COP", "ILS", "IDR", "INR", "TWD")
+
+    /** Bitget CFD symbols retain the account's mode suffix (.s / .pro); they are not crypto futures. */
+    fun isBitgetForexCfd(symbol: String): Boolean {
+        val pair = symbol.trim().uppercase().removeSuffix(".S").removeSuffix(".PRO")
+        return pair.length == 6 && pair.take(3) in CFD_CURRENCIES && pair.takeLast(3) in CFD_CURRENCIES
+    }
+
+    fun canonicalForexPair(symbol: String): String =
+        symbol.trim().uppercase().removeSuffix(".S").removeSuffix(".PRO")
+
     fun isForexStrategyPair(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()
-        return pair in SPOT_PAIRS || isBitgetForexPerpetual(pair)
+        return pair in SPOT_PAIRS || isBitgetForexPerpetual(pair) || isBitgetForexCfd(pair)
     }
 
     /** Returns every currently active FX-linked Bitget perpetual from the exchange-synced catalogue. */
