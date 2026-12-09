@@ -17,7 +17,7 @@ export async function recordIntent(env, uid, order, requestedMode, now = Date.no
        ON CONFLICT(client_order_id) DO UPDATE SET attempts = attempts + 1, updated_at = excluded.updated_at
        WHERE order_ledger.uid = excluded.uid`,
     ).bind(order.clientOrderId, uid, order.exchange, order.symbol, order.side, order.capitalUsd, order.leverage,
-      order.tpPercent, order.slPercent, requestedMode || null, now).run();
+      order.tpPercent, order.slPercent, requestedMode || null, now, JSON.stringify(order)).run();
     // D1 reports zero changed rows when a clientOrderId is already owned by another UID.
     // Do not claim that cross-account intent was recorded successfully.
     return result?.meta?.changes === undefined ? true : result.meta.changes > 0;
@@ -36,7 +36,7 @@ export async function recordOutcome(env, uid, clientOrderId, outcome, now = Date
        WHERE client_order_id = ?8 AND uid = ?9`,
     ).bind(status, outcome.mode || null, Number.isInteger(outcome.httpStatus) ? outcome.httpStatus : null,
       outcome.exchangeOrderId ? String(outcome.exchangeOrderId).slice(0, 80) : null,
-      outcome.error ? String(outcome.error).slice(0, 200) : null, now, clientOrderId, uid).run();
+      outcome.error ? String(outcome.error).slice(0, 200) : null, now, JSON.stringify(outcome), clientOrderId, uid).run();
     return true;
   } catch {
     return false;
