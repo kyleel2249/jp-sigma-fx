@@ -39,4 +39,5 @@ test('Bitget CFD account suffixes are preserved exactly for exchange requests',(
  assert.equal(normaliseCfdInstrument(instrument).symbol,'EURUSD.s');
  assert.equal(normaliseCfdTicker(ticker).symbol,'EURUSD.s');
  assert.equal(isForexCfdInstrument({symbol:'EURUSD.pro',symbolCategory:'EURUSD'}),true);
+ assert.equal(isForexCfdInstrument({symbol:'EURUSD.p',symbolCategory:'EURUSD'}),true);
 });
