@@ -78,7 +78,11 @@ export async function onRequestPost({request,env}) {
    plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
  }
  const order={clientOrderId,symbol,side,exchange:'bitget-cfd',capitalUsd:Number(body.capitalUsd),leverage:plan.leverage,
-  tpPercent:Number(body.tpPercent),slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd,qty:plan.qty,stopLossPrice:plan.stopLoss,takeProfitPrice:plan.takeProfit};
+  tpPercent:Number(body.tpPercent),slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd,qty:plan.qty,
+  stopLossPrice:plan.stopLoss,takeProfitPrice:plan.takeProfit,botId:String(body.botId||''),botName:String(body.botName||''),
+  agent:String(body.agent||'forex'),strategyId,session,sessionEvidence:body.sessionEvidence,
+  contractSize:instrument.contractSize,exchangeRate:instrument.exchangeRate,marginUsdRate:instrument.marginUsdRate,
+  estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd};
  if(mode==='demo') {
   const sim=await executeDemoOrder(env,order,plan.entryPrice,{uid:auth.uid,source:'forex-cfd-agent',agentId:String(body.botId||'day_vector'),
    session,strategyId,strategyApproval:'server_session_approved',strategyValidation:strategyId===SCALP_STRATEGY?'bitget_cfd_h1_m1_ema_momentum':'bitget_cfd_h4_h1_m5_break_retest',
@@ -101,7 +105,9 @@ export async function onRequestPost({request,env}) {
  const historyRows=history.ok&&Array.isArray(history.payload?.data?.list)?history.payload.data.list:[];
  const matched=historyRows.find(row=>String(row.trxId||'')===String(trxId));
  const exchangeOrderId=matched?.orderId?String(matched.orderId):String(trxId);
- await recordOutcome(env,auth.uid,clientOrderId,{status:'accepted',mode:'live',httpStatus:200,exchangeOrderId});
+ await recordOutcome(env,auth.uid,clientOrderId,{status:'accepted',mode:'live',httpStatus:200,exchangeOrderId,
+  exchangeRequestId:String(trxId),exchangeOrderStatus:matched?.status||'pending_reconciliation',filledQty:matched?.cumExecQty||null,
+  orderHistoryChecked:history.ok});
  log('bitget_cfd_live_order_accepted',{uid:auth.uid,symbol,side,qty:plan.qty,clientOrderId,trxId,exchangeOrderId});
  return json({ok:true,mode:'live',exchange:'bitget-cfd',symbol,side,qty:plan.qty,entryPrice:plan.entryPrice,stopLoss:plan.stopLoss,
   takeProfit:plan.takeProfit,estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,
