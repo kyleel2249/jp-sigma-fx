@@ -22,7 +22,7 @@ object ForexMarketUniverse {
         return pair.dropLast(4) in FIAT_BASE_CURRENCIES
     }
 
-    private val CFD_CURRENCIES = FIAT_BASE_CURRENCIES + setOf("CLP", "COP", "ILS", "IDR", "INR", "TWD")
+    private val CFD_CURRENCIES = FIAT_BASE_CURRENCIES + setOf("CLP", "COP", "ILS", "IDR", "INR", "TWD", "AED", "ARS", "BGN", "BHD", "EGP", "ISK", "KRW", "KWD", "MYR", "PHP", "QAR", "RUB", "SAR", "UAH", "UYU", "VND", "GHS", "NGN", "KES", "PEN", "MAD", "PKR", "BDT", "LKR", "OMR", "JOD")
 
     /** Bitget CFD symbols retain the account's mode suffix (.s / .pro); they are not crypto futures. */
     fun isBitgetForexCfd(symbol: String): Boolean {
