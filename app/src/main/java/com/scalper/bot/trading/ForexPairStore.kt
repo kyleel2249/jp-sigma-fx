@@ -1,0 +1,49 @@
+package com.scalper.bot.trading
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.BackendConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ForexPairSelection(val scalping:List<String>,val day:List<String>) {
+    val all:List<String> get()=(scalping+day).distinct()
+}
+object ForexPairStore {
+    private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
+    private fun clean(values:List<String>)=values.map{it.trim().uppercase()}
+        .filter{it.matches(Regex("^[A-Z]{6}(?:\\.(?:S|PRO))?$"))}.distinct().take(100)
+    private fun saved(value:String?)=value?.split(',')?.filter{it.isNotBlank()}?.let(::clean) ?: emptyList()
+    var selection by mutableStateOf(ForexPairSelection(saved(TradingSettings.forexScalpPairs),saved(TradingSettings.forexDayPairs)))
+        private set
+    var serverStatus by mutableStateOf("")
+        private set
+
+    fun update(next:ForexPairSelection) {
+        selection=ForexPairSelection(clean(next.scalping),clean(next.day))
+        TradingSettings.forexScalpPairs=selection.scalping.joinToString(",")
+        TradingSettings.forexDayPairs=selection.day.joinToString(",")
+        sync()
+    }
+    fun sync() {
+        if(!BackendConfig.isConfigured) { serverStatus="Local selection only; backend is not configured."; return }
+        scope.launch {
+            serverStatus="Syncing Forex selection..."
+            try {
+                val token=AuthRepository.idToken()
+                if(token==null) { serverStatus="Sign in to sync Forex selections for Live execution."; return@launch }
+                val body=JSONObject().put("scalping",JSONArray(selection.scalping)).put("day",JSONArray(selection.day)).toString()
+                val response=ApiClient.postJson("/api/settings/forex-pairs",body,token)
+                serverStatus=if(response.code in 200..299) "Forex selection synced to the server."
+                    else "Forex selection sync failed (${response.code}); Live entries will be rejected until synced."
+            } catch(e:Exception) { serverStatus="Forex selection sync unavailable; Live entries remain protected." }
+        }
+    }
+}
