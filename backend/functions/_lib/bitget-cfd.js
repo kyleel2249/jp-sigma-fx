@@ -64,7 +64,7 @@ export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date
  }
  const step=INTERVAL_MS[src],closed=rows.filter(x=>x.t+step<=now).sort((a,b)=>a.t-b.t).filter((x,i,a)=>i===0||x.t>a[i-1].t);
  let candles=closed;
- if(interval==='5m') { const groups=new Map();for(const r ofclosed){const k=Math.floor(r.t/300000)*300000;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
+ if(interval==='5m') { const groups=new Map();for(const r of closed){const k=Math.floor(r.t/300000)*300000;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);}
   candles=[...groups.entries()].sort((a,b)=>a[0]-b[0]).flatMap(([t,g])=>{g.sort((a,b)=>a.t-b.t);return g.length===5&&g[4].t-g[0].t===240000?[{t,o:g[0].o,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),c:g[4].c,v:0}]:[];}); }
  candles=candles.slice(-wanted);const minBars=interval==='5m'?60:interval==='1h'?25:10;
  if(candles.length<minBars)return {ok:false,error:'insufficient_closed_cfd_candles',count:candles.length};
