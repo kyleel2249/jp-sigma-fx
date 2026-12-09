@@ -1,5 +1,5 @@
 import { bitgetHeaders } from './sign.js';
-import { bitgetFetch } from './bitget-net.js';
+import { bitgetFetch, classifyBitgetFailure } from './bitget-net.js';
 const HOSTS=new Set(['api.bitget.com','capi.bitget.com']);
 export const FX_CURRENCIES=new Set(['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY','TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB','CLP','COP','ILS','IDR','INR','TWD','AED','ARS','BGN','BHD','EGP','ISK','KRW','KWD','MYR','PHP','QAR','RUB','SAR','UAH','UYU','VND','GHS','NGN','KES','PEN','MAD','PKR','BDT','LKR','OMR','JOD']);
 const INTERVAL_MS={'1m':60000,'5m':300000,'15m':900000,'1h':3600000,'4h':14400000,'1d':86400000};
@@ -51,7 +51,7 @@ export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=
  let response; try { response=await bitgetFetch(base+path,{method:verb,headers,...(verb==='GET'?{}:{body,headers:{...headers,'content-type':'application/json'}})},{fetchImpl,retries:verb==='GET'?2:0,timeoutMs:9000}); }
  catch { return {ok:false,status:503,error:verb==='GET'?'bitget_cfd_read_unreachable':'bitget_cfd_write_outcome_unknown'}; }
  const payload=await response.json().catch(()=>null);
- if(!response.ok||payload?.code!=='00000') { const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block'; return {ok:false,status:blocked?503:(response.status||502),error:blocked?'bitget_egress_blocked':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`}; }
+ if(!response.ok||payload?.code!=='00000') { const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block'; const failure=classifyBitgetFailure({httpStatus:response.status,code:payload?.code}); return {ok:false,status:blocked?503:(payload?.code==='40084'?403:(response.status||502)),error:blocked?'bitget_egress_blocked':payload?.code==='40084'?'bitget_cfd_requires_uta_account':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`,failure}; }
  return {ok:true,payload};
 }
 const candleCache=new Map();
