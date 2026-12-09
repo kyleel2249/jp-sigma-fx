@@ -96,6 +96,7 @@ export async function probeBitget(env, { fetchImpl } = {}) {
       const response = await bitgetFetch(`${base}${requestPath}`, { headers }, { timeoutMs: 8000, retries: 1, fetchImpl });
       const { payload } = await readJson(response);
       out.signed.httpStatus = response.status;
+      out.signed.contentType = response.headers?.get?.('content-type') || '';
       out.signed.code = String(payload?.code ?? `http_${response.status}`);
       out.signed.authenticated = Boolean(response.ok && payload?.code === '00000' && payload.data && typeof payload.data === 'object');
       if (!out.signed.authenticated) {
