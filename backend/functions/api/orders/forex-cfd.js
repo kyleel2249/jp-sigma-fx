@@ -96,10 +96,17 @@ export async function onRequestPost({request,env}) {
  const trxId=sent.payload?.data?.trxId;
  if(!trxId){await recordOutcome(env,auth.uid,clientOrderId,{status:'ambiguous',mode:'live',httpStatus:200,error:'missing_transaction_id'});
   return json({ok:false,mode:'live',error:'bitget_cfd_order_response_unreconciled',ambiguous:true},502,cors);}
- await recordOutcome(env,auth.uid,clientOrderId,{status:'accepted',mode:'live',httpStatus:200,exchangeOrderId:trxId});
- log('bitget_cfd_live_order_accepted',{uid:auth.uid,symbol,side,qty:plan.qty,clientOrderId,trxId});
+ const historyQuery=new URLSearchParams({symbol,startTime:String(Date.now()-120000),endTime:String(Date.now()+5000),limit:'50'});
+ const history=await bitgetCfdRequest(env,'/api/v3/cfd/trade/history-order?'+historyQuery.toString());
+ const historyRows=history.ok&&Array.isArray(history.payload?.data?.list)?history.payload.data.list:[];
+ const matched=historyRows.find(row=>String(row.trxId||'')===String(trxId));
+ const exchangeOrderId=matched?.orderId?String(matched.orderId):String(trxId);
+ await recordOutcome(env,auth.uid,clientOrderId,{status:'accepted',mode:'live',httpStatus:200,exchangeOrderId});
+ log('bitget_cfd_live_order_accepted',{uid:auth.uid,symbol,side,qty:plan.qty,clientOrderId,trxId,exchangeOrderId});
  return json({ok:true,mode:'live',exchange:'bitget-cfd',symbol,side,qty:plan.qty,entryPrice:plan.entryPrice,stopLoss:plan.stopLoss,
-  takeProfit:plan.takeProfit,estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,exchangeOrderId:trxId,
-  message:'Bitget accepted the CFD order request; reconcile current positions to confirm the fill.'},200,cors);
+  takeProfit:plan.takeProfit,estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,
+  exchangeOrderId:matched?.orderId?String(matched.orderId):null,exchangeRequestId:String(trxId),
+  exchangeOrderStatus:matched?.status||'pending_reconciliation',filledQty:matched?.cumExecQty||null,
+  message:'Bitget accepted the CFD order request; order history was checked without retrying the order.'},200,cors);
 }
 export function onRequestOptions({request,env}){return new Response(null,{status:204,headers:corsHeaders(request,env)});}
