@@ -65,7 +65,7 @@ export async function onRequestPost({request,env}) {
  if(marginUsed>0&&Number.isFinite(marginLevel)&&marginLevel>0&&Number.isFinite(marginCall)&&marginCall>0&&marginLevel<marginCall*2)
   return json({ok:false,mode,error:'forex_cfd_margin_level_too_low'},409,cors);
  const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent:body.tpPercent,slPercent:body.slPercent,
-  maxRiskPercent:Math.min(Number(env.FX_CFD_RISK_PERCENT||1),1),maxMarginFraction:.2});
+  maxRiskPercent:Math.min(Number(env.FX_CFD_RISK_PERCENT??1),1),maxMarginFraction:.2});
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
