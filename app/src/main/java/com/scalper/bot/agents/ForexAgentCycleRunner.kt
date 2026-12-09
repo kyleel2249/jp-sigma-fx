@@ -11,6 +11,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
+import com.scalper.bot.trading.ForexPairStore
 import org.json.JSONObject
 import java.util.UUID
 
@@ -27,9 +28,8 @@ data class ForexCycleReport(
 )
 
 /**
- * Dedicated FX Day squad runner. Fetches provider-validated spot-FX candles, runs the five-agent council,
- * and submits only council-approved London/New York Demo intents to the server-side FX approval route.
- * Spot FX cannot enter the Bitget live execution path.
+ * Dedicated FX Day squad runner. Runs the five-agent council on validated candles; Bitget CFDs use the server's
+ * account-aware CFD route in Demo or Live, while Twelve Data spot FX remains Demo-only.
  */
 object ForexAgentCycleRunner {
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
@@ -48,6 +48,48 @@ object ForexAgentCycleRunner {
         }
         val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
+            if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
+                "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
+            val token = AuthRepository.idToken()
+                ?: return ForexCycleReport(pair, decision, session, "AUTH_REQUIRED", "Sign in before submitting a Bitget CFD order.", h1.size, m5.size)
+            val mode = if (TradingModeStore.current() == TradingModeStore.LIVE) "live" else "demo"
+            val evidence = JSONObject().apply {
+                put("observedAtMs", System.currentTimeMillis())
+                put("h4Bias", signal.side)
+                put("h1CloseBreakout", true)
+                put("m5Retest", true)
+                put("m5Rejection", true)
+            }
+            val payload = JSONObject().apply {
+                put("requestedMode", mode)
+                put("clientOrderId", UUID.randomUUID().toString())
+                put("strategyId", "FOREX:MTF_BREAK_RETEST")
+                put("symbol", pair)
+                put("side", signal.side)
+                put("botId", signal.botId)
+                put("capitalUsd", capitalUsd)
+                put("tpPercent", signal.tpPercent)
+                put("slPercent", signal.slPercent)
+                put("session", session)
+                put("sessionEvidence", evidence)
+            }.toString()
+            return try {
+                val response = ApiClient.postJson("/api/orders/forex-cfd", payload, token)
+                val body = JSONObject(response.body)
+                val accepted = response.code in 200..299 && body.optBoolean("ok", false)
+                val status = when {
+                    accepted && mode == "live" -> "LIVE_ACCEPTED"
+                    accepted -> "DEMO_OPENED"
+                    body.optBoolean("ambiguous", false) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
+                    else -> "SERVER_REJECTED"
+                }
+                ForexCycleReport(pair, decision, session, status,
+                    body.optString("message", body.optString("error", "Bitget CFD order was not accepted")), h1.size, m5.size)
+            } catch (e: Exception) {
+                ForexCycleReport(pair, decision, session, "SUBMISSION_FAILED", e.message ?: "Bitget CFD submission failed", h1.size, m5.size)
+            }
+        }
         if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
