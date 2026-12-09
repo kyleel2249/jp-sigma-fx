@@ -42,3 +42,8 @@ test('Bitget CFD account suffixes are preserved exactly for exchange requests',(
  assert.equal(isForexCfdInstrument({symbol:'EURUSD.pro',symbolCategory:'EURUSD'}),true);
  assert.equal(isForexCfdInstrument({symbol:'EURUSD.p',symbolCategory:'EURUSD'}),true);
 });
+
+test('zero configured CFD risk is a hard no-trade setting',()=>{
+ const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2,maxRiskPercent:0});
+ assert.equal(p.ok,false);
+});
