@@ -122,7 +122,7 @@ export async function markAllDemoPositions(env, base = 'https://api.bitget.com',
   for (const row of results) {
     const symbol=String(row.symbol||'');
     const exchange=String(row.exchange||'').toLowerCase();
-    if (!/^[A-Z0-9]{3,20}(?:\\.(?:S|PRO))?$/i.test(symbol)) continue;
+    if (!/^[A-Z0-9]{3,20}(?:\\.(?:S|PRO|P))?$/i.test(symbol)) continue;
     try {
       let price = NaN;
       if (exchange === 'fx' && FX_PAIRS[symbol]) {
