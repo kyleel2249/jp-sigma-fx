@@ -507,6 +507,7 @@ fun TradeScreen(
         item { GovernanceCard() }
         item { StrategyLabCard() }
         item { PairPickerCard() }
+        item { BitgetForexCard() }
 
         item { GoldCard() }
 
