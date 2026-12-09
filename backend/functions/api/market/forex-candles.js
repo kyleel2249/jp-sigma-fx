@@ -2,7 +2,7 @@ import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { bitgetCfdRequest, getBitgetCfdCandles, isForexCfdInstrument, isEnabledCfdInstrument } from '../../_lib/bitget-cfd.js';
 export async function onRequestGet({request,env}) {
  const cors=corsHeaders(request,env);if(!rateLimit('fxcc:'+clientKey(request),30,60000))return error(429,'rate_limited');
- const p=new URL(request.url).searchParams,symbol=String(p.get('pair')||'').trim().toUpperCase(),interval=p.get('interval')||'1h';
+ const p=new URL(request.url).searchParams,symbol=String(p.get('pair')||'').trim(),interval=p.get('interval')||'1h';
  const limit=Math.min(Math.max(parseInt(p.get('limit')||'400',10)||400,1),500);
  if(!/^[A-Z]{6}(?:\.(?:S|PRO))?$/.test(symbol))return error(400,'invalid_forex_cfd_symbol');
  const catalog=await bitgetCfdRequest(env,'/api/v3/cfd/account/instruments');
