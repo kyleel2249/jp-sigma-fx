@@ -21,7 +21,7 @@ data class ForexScalpCycleReport(
 /** Candle-based CFD scalp model; unlike crypto scalping it does not invent order-flow data unavailable from Bitget CFD. */
 object ForexScalpCycleRunner {
     suspend fun run(symbol:String,capitalUsd:Double):ForexScalpCycleReport? {
-        val pair=symbol.trim().uppercase()
+        val pair=ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if(!ForexMarketUniverse.isBitgetForexCfd(pair)||pair !in ForexPairStore.selection.scalping)return null
         val session=SessionRuntime.current()?.name
         if(session !in setOf("LONDON","NEW_YORK"))return ForexScalpCycleReport(pair,DeptDecision(null,"Forex scalp is outside London/New York sessions"),session,"WAITING","Outside configured Forex sessions",0,0)
