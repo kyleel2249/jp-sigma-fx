@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { listOrders, ledgerStatus, outcomeFromResponse, recordIntent, recordOutcome } from '../functions/_lib/ledger.js';
+import { listOrders, ledgerStatus, outcomeFromResponse, recordIntent, recordIntentOnce, recordOutcome } from '../functions/_lib/ledger.js';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
 import { onRequestGet as health } from '../functions/api/health.js';
 
@@ -44,6 +44,18 @@ test('intent then outcome is stored; a retry bumps attempts; another user cannot
   assert.deepEqual([row.status, row.mode, row.exchange_order_id], ['accepted', 'live', 'ex-1']);
   assert.equal(JSON.parse(row.details_json).symbol, 'BTCUSDT');
   assert.equal(JSON.parse(row.result_json).exchangeOrderId, 'ex-1');
+});
+
+test('one-shot CFD intent rejects same-id retries atomically without incrementing attempts', async () => {
+  const env = { LEDGER_DB: fakeD1() };
+  const cfdOrder = { ...order, exchange: 'bitget-cfd', symbol: 'EURUSD.s' };
+  assert.equal(await recordIntentOnce(env, 'u1', cfdOrder, 'live', 1000), true);
+  assert.equal(await recordIntentOnce(env, 'u1', cfdOrder, 'live', 2000), false);
+  assert.equal(await recordIntentOnce(env, 'u2', cfdOrder, 'live', 3000), false);
+  const row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
+  assert.equal(row.uid, 'u1');
+  assert.equal(row.attempts, 1);
+  assert.equal(row.status, 'pending');
 });
 
 test('ledger failures are swallowed so they can never block an order', async () => {
