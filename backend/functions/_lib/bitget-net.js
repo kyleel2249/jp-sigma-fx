@@ -1,5 +1,5 @@
-// Cloudflare Workers -> Bitget connectivity helpers: bounded requests, safe GET retries,
-// failure classification and a read-only connectivity probe. No secrets are ever returned.
+// Cloudflare Workers -> Bitget UTA connectivity helpers: bounded requests, safe GET retries,
+// failure classification and a read-only UTA v3 connectivity probe. No secrets are ever returned.
 import { bitgetHeaders } from './sign.js';
 
 const UA = 'JP-SIGMA-FX/1.1 (+https://github.com/kyleel2249/jp-sigma-fx)';
@@ -88,7 +88,7 @@ export async function probeBitget(env, { fetchImpl } = {}) {
   out.signed.configured = configured;
   if (configured && out.publicReachable) {
     try {
-      const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+      const requestPath = '/api/v3/account/settings';
       const headers = await bitgetHeaders({
         apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
         passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath,
@@ -97,7 +97,7 @@ export async function probeBitget(env, { fetchImpl } = {}) {
       const { payload } = await readJson(response);
       out.signed.httpStatus = response.status;
       out.signed.code = String(payload?.code ?? `http_${response.status}`);
-      out.signed.authenticated = Boolean(response.ok && payload?.code === '00000' && Array.isArray(payload.data));
+      out.signed.authenticated = Boolean(response.ok && payload?.code === '00000' && payload.data && typeof payload.data === 'object');
       if (!out.signed.authenticated) {
         out.signed.failure = classifyBitgetFailure({ httpStatus: response.status, code: payload?.code, contentType: response.headers?.get?.('content-type') });
       }
