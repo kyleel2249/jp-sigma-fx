@@ -18,6 +18,7 @@ test('disabled instruments are excluded and quote parser validates bid/ask',()=>
  assert.equal(isEnabledCfdInstrument({enable:'0'}),false);
  assert.equal(isEnabledCfdInstrument({enable:'1'}),false,'close-only is not tradable');
  assert.equal(isEnabledCfdInstrument({enable:'2'}),true);
+ assert.equal(isEnabledCfdInstrument({symbol:'EURUSD'}),false,'missing enable status fails closed');
  assert.ok(Math.abs(normaliseCfdTicker(ticker).mid-1.08001)<1e-12);
  assert.equal(normaliseCfdTicker({symbol:'EURUSD',bid1:'1.1',ask1:'1.0',quoteTime:'1'}),null);
 });
