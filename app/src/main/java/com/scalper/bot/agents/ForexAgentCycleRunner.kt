@@ -63,6 +63,10 @@ object ForexAgentCycleRunner {
                 put("m5Retest", true)
                 put("m5Rejection", true)
             }
+            ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
+                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
+                "M5 retest and rejection of the broken H4 structural zone",
+                "Directional H1 close plus M5 rejection confirms momentum")
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val mode = TradingModeStore.current()
             val result = ExecutionRepository.placeForexCfdOrder(
