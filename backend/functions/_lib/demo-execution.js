@@ -134,8 +134,16 @@ export async function markAllDemoPositions(env, base = 'https://api.bitget.com',
         price=Number((Array.isArray(payload?.data)?payload.data[0]:payload?.data)?.lastPr);
         if (!response.ok || payload?.code!=='00000') price=NaN;
       } else if (exchange === 'bitget-cfd') {
-        const result=await bitgetCfdRequest(env,'/api/v3/cfd/market/tickers',{fetchImpl});
-        const ticker=result.ok ? (result.payload.data||[]).map(normaliseCfdTicker).find(t=>t?.symbol===symbol) : null;
+        const [tickers,catalog]=await Promise.all([
+          bitgetCfdRequest(env,'/api/v3/cfd/market/tickers',{fetchImpl}),
+          bitgetCfdRequest(env,'/api/v3/cfd/account/instruments',{fetchImpl})
+        ]);
+        const instrument=catalog.ok?(catalog.payload.data||[]).find(i=>String(i.symbol||'')===symbol||
+          String(i.symbolCategory||'').toUpperCase()===symbol.split('.')[0].toUpperCase()):null;
+        const marketSymbol=String(instrument?.symbolCategory||symbol.split('.')[0]).toUpperCase();
+        const row=tickers.ok?(tickers.payload.data||[]).find(t=>String(t.symbol||'').toUpperCase()===marketSymbol||
+          String(t.symbol||'')===symbol):null;
+        const ticker=row?normaliseCfdTicker(row):null;
         price=ticker?.mid || NaN;
       }
       if (!(price>0) || !Number.isFinite(price)) { failed++; continue; }
