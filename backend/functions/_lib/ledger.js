@@ -26,6 +26,22 @@ export async function recordIntent(env, uid, order, requestedMode, now = Date.no
   }
 }
 
+/** Atomically records a one-shot order intent. Unlike recordIntent, duplicates are never treated as permission to submit again. */
+export async function recordIntentOnce(env, uid, order, requestedMode, now = Date.now()) {
+  if (!ledgerBound(env) || !uid || !order) return false;
+  try {
+    const result = await env.LEDGER_DB.prepare(
+      `INSERT OR IGNORE INTO order_ledger
+       (client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, status, created_at, updated_at, details_json)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?11, ?12)`,
+    ).bind(order.clientOrderId, uid, order.exchange, order.symbol, order.side, order.capitalUsd, order.leverage,
+      order.tpPercent, order.slPercent, requestedMode || null, now, JSON.stringify(order)).run();
+    return result?.meta?.changes === 1;
+  } catch {
+    return false;
+  }
+}
+
 /** Stores the server's answer. Only the owner's row is touched. */
 export async function recordOutcome(env, uid, clientOrderId, outcome, now = Date.now()) {
   if (!ledgerBound(env) || !uid || !clientOrderId) return false;

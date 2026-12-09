@@ -61,3 +61,38 @@ test('CFD API error 40084 identifies a Classic account key and requires UTA',asy
  assert.equal(result.error,'bitget_cfd_uta_access_denied');
  assert.equal(result.failure.reason,'uta_account_or_endpoint_mismatch');
 });
+
+
+test('CFD order writes treat HTTP 5xx as ambiguous and are never retried',async()=>{
+ let calls=0,seen;
+ const result=await bitgetCfdRequest({
+  BITGET_BASE_URL:'https://api.bitget.com',BITGET_API_KEY:'test-key',
+  BITGET_SECRET_KEY:'test-secret',BITGET_API_PASSPHRASE:'test-passphrase'
+ },'/api/v3/cfd/trade/place-order',{
+  method:'POST',body:JSON.stringify({symbol:'EURUSD.s',orderType:'market',qty:'0.01'}),
+  fetchImpl:async(_url,init)=>{
+   calls++;seen=init;
+   return new Response(JSON.stringify({code:'500',msg:'upstream unavailable'}),{status:503});
+  }
+ });
+ assert.equal(calls,1,'an order write must never be retried');
+ assert.equal(seen.method,'POST');
+ assert.equal(seen.headers['content-type'],'application/json');
+ assert.equal(result.ok,false);
+ assert.equal(result.error,'bitget_cfd_write_outcome_unknown');
+ assert.equal(result.failure.reason,'bitget_unavailable');
+});
+
+test('CFD order write network timeout is ambiguous and sent only once',async()=>{
+ let calls=0;
+ const result=await bitgetCfdRequest({
+  BITGET_BASE_URL:'https://api.bitget.com',BITGET_API_KEY:'test-key',
+  BITGET_SECRET_KEY:'test-secret',BITGET_API_PASSPHRASE:'test-passphrase'
+ },'/api/v3/cfd/trade/place-order',{
+  method:'POST',body:'{"symbol":"EURUSD.s"}',
+  fetchImpl:async()=>{calls++;const e=new Error('socket timed out');e.name='TimeoutError';throw e;}
+ });
+ assert.equal(calls,1);
+ assert.equal(result.ok,false);
+ assert.equal(result.error,'bitget_cfd_write_outcome_unknown');
+});

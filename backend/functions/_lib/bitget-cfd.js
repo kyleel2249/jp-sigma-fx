@@ -51,7 +51,19 @@ export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=
  let response; try { response=await bitgetFetch(base+path,{method:verb,headers,...(verb==='GET'?{}:{body,headers:{...headers,'content-type':'application/json'}})},{fetchImpl,retries:verb==='GET'?2:0,timeoutMs:9000}); }
  catch { return {ok:false,status:503,error:verb==='GET'?'bitget_cfd_read_unreachable':'bitget_cfd_write_outcome_unknown'}; }
  const payload=await response.json().catch(()=>null);
- if(!response.ok||payload?.code!=='00000') { const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block'; const failure=classifyBitgetFailure({httpStatus:response.status,code:payload?.code}); return {ok:false,status:blocked?503:(payload?.code==='40084'?403:(response.status||502)),error:blocked?'bitget_egress_blocked':payload?.code==='40084'?'bitget_cfd_uta_access_denied':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`,failure}; }
+ if(!response.ok||payload?.code!=='00000') {
+  const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block';
+  const failure=classifyBitgetFailure({httpStatus:response.status,code:payload?.code,contentType:response.headers?.get?.('content-type')});
+  // A non-GET request may have reached Bitget before an upstream 5xx/408 response.
+  // Never label that outcome as a definite rejection: callers must reconcile by order history
+  // and must not resubmit with a new client order ID.
+  if(verb!=='GET'&&(response.status===408||response.status>=500)) {
+   return {ok:false,status:503,error:'bitget_cfd_write_outcome_unknown',
+    failure:failure||{reason:'write_response_ambiguous',action:'Reconcile the exchange order history before any retry.'}};
+  }
+  return {ok:false,status:blocked?503:(payload?.code==='40084'?403:(response.status||502)),
+   error:blocked?'bitget_egress_blocked':payload?.code==='40084'?'bitget_cfd_uta_access_denied':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`,failure};
+ }
  return {ok:true,payload};
 }
 const candleCache=new Map();
