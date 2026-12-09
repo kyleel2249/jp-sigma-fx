@@ -468,7 +468,7 @@ jobs:
             console.error('Bitget live deployment blocked: missing required GitHub Actions secrets: ' + missing.join(', '));
             process.exit(2);
           }
-          const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+          const requestPath = '/api/v3/account/settings';
           let authenticatedHost = null;
           let rejectedCredentials = false;
           let edgeBlocked = false;
@@ -488,7 +488,7 @@ jobs:
               const raw = await response.text();
               let payload = null;
               try { payload = JSON.parse(raw); } catch {}
-              const ok = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
+              const ok = response.ok && payload?.code === '00000' && payload.data && typeof payload.data === 'object';
               const code = String(payload?.code || 'none');
               const message = String(payload?.msg || payload?.message || raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 140);
               console.log('Bitget auth preflight host=' + new URL(base).hostname +
@@ -503,7 +503,28 @@ jobs:
             }
           }
           if (authenticatedHost) {
-            console.log('Bitget authenticated read-only connectivity verified through ' + authenticatedHost);
+            const permissionPath = '/api/v3/account/info';
+            const permissionHeaders = await bitgetHeaders({
+              apiKey: process.env.BITGET_API_KEY,
+              apiSecret: process.env.BITGET_SECRET_KEY,
+              passphrase: process.env.BITGET_API_PASSPHRASE,
+              method: 'GET',
+              requestPath: permissionPath,
+            });
+            const permissionResponse = await fetch('https://' + authenticatedHost + permissionPath, {
+              headers: permissionHeaders,
+              signal: AbortSignal.timeout(12000),
+            });
+            const permissionPayload = await permissionResponse.json().catch(() => null);
+            const scopes = Array.isArray(permissionPayload?.data?.permissions) ? permissionPayload.data.permissions : [];
+            const canWrite = permissionResponse.ok && permissionPayload?.code === '00000' &&
+              scopes.includes('uta_trade') && String(permissionPayload.data.permType || '').toLowerCase() === 'read-and-write';
+            console.log('Bitget UTA trade-write permission=' + canWrite + ' (scope uta_trade, read-and-write key)');
+            if (!canWrite) {
+              console.error('Bitget API key lacks confirmed UTA trade read/write permission. Enable Unified account trade read & write; do not enable withdrawals.');
+              process.exit(1);
+            }
+            console.log('Bitget UTA v3 authenticated connectivity and trade-write permission verified through ' + authenticatedHost);
           } else {
             if (rejectedCredentials) console.error('Bitget rejected the configured API key/passphrase/signature. Recreate or correct the key and update the three GitHub Actions secrets; do not paste credentials into logs or chat.');
             if (edgeBlocked) console.error('Bitget edge returned HTTP 403 Cloudflare block. The production egress route must be accepted by Bitget before live deployment.');
@@ -529,8 +550,8 @@ jobs:
             const result = await bitgetCfdRequest(process.env, path);
             if (!result.ok || !valid(result.payload)) {
               console.error('Bitget CFD readiness failed for ' + path + ': ' + (result.error || 'unexpected response shape'));
-              if (result.error === 'bitget_cfd_requires_uta_account') {
-                console.error("Bitget error 40084: the configured API key belongs to a Classic account. CFD Open API requires a UTA account/API key. Upgrade the Bitget account to UTA first. Bitget upgrade guidance says existing API keys gain UTA access automatically; verify that the key has UTA account-read and trade-read permissions, and only create/replace the key if those permissions are still unavailable. Keep withdrawals disabled.");
+              if (result.error === 'bitget_cfd_uta_access_denied') {
+                console.error("Bitget error 40084: confirm the account migration to UTA is complete, this API key has UTA account-read and trade-read permissions, and the CFD API is enabled for this account. Existing API keys should gain UTA access after migration; replace the key only if permissions remain unavailable. Keep withdrawals disabled.nfigured API key belongs to a Classic account. CFD Open API requires a UTA account/API key. Upgrade the Bitget account to UTA first. Bitget upgrade guidance says existing API keys gain UTA access automatically; verify that the key has UTA account-read and trade-read permissions, and only create/replace the key if those permissions are still unavailable. Keep withdrawals disabled.");
               } else {
                 console.error('Open/activate the Bitget CFD account and grant UTA trade/account read permissions before deploying the CFD Live route.');
               }

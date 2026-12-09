@@ -51,7 +51,7 @@ export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=
  let response; try { response=await bitgetFetch(base+path,{method:verb,headers,...(verb==='GET'?{}:{body,headers:{...headers,'content-type':'application/json'}})},{fetchImpl,retries:verb==='GET'?2:0,timeoutMs:9000}); }
  catch { return {ok:false,status:503,error:verb==='GET'?'bitget_cfd_read_unreachable':'bitget_cfd_write_outcome_unknown'}; }
  const payload=await response.json().catch(()=>null);
- if(!response.ok||payload?.code!=='00000') { const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block'; const failure=classifyBitgetFailure({httpStatus:response.status,code:payload?.code}); return {ok:false,status:blocked?503:(payload?.code==='40084'?403:(response.status||502)),error:blocked?'bitget_egress_blocked':payload?.code==='40084'?'bitget_cfd_requires_uta_account':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`,failure}; }
+ if(!response.ok||payload?.code!=='00000') { const blocked=response.status===403&&String(payload?.cloudflare||'').toLowerCase()==='block'; const failure=classifyBitgetFailure({httpStatus:response.status,code:payload?.code}); return {ok:false,status:blocked?503:(payload?.code==='40084'?403:(response.status||502)),error:blocked?'bitget_egress_blocked':payload?.code==='40084'?'bitget_cfd_uta_access_denied':`bitget_cfd_api_rejected:${String(payload?.code||response.status).slice(0,40)}`,failure}; }
  return {ok:true,payload};
 }
 const candleCache=new Map();

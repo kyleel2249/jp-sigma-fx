@@ -58,6 +58,6 @@ test('CFD API error 40084 identifies a Classic account key and requires UTA',asy
   fetchImpl:async()=>new Response(JSON.stringify({code:'40084',msg:'classic account'}),{status:400})
  });
  assert.equal(result.ok,false);
- assert.equal(result.error,'bitget_cfd_requires_uta_account');
- assert.equal(result.failure.reason,'classic_account_api_key');
+ assert.equal(result.error,'bitget_cfd_uta_access_denied');
+ assert.equal(result.failure.reason,'uta_account_or_endpoint_mismatch');
 });
