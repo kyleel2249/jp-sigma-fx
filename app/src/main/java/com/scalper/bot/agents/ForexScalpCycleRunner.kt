@@ -1,7 +1,6 @@
 package com.scalper.bot.agents
 
-import com.scalper.bot.data.ApiClient
-import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.TradingModeStore
@@ -10,8 +9,8 @@ import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.DeptSignal
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.risk.OrderIntent
 import org.json.JSONObject
-import java.util.UUID
 
 data class ForexScalpCycleReport(
     val symbol:String,val decision:DeptDecision,val session:String?,val executionStatus:String,
@@ -20,7 +19,7 @@ data class ForexScalpCycleReport(
 
 /** Candle-based CFD scalp model; unlike crypto scalping it does not invent order-flow data unavailable from Bitget CFD. */
 object ForexScalpCycleRunner {
-    suspend fun run(symbol:String,capitalUsd:Double):ForexScalpCycleReport? {
+    suspend fun run(symbol:String,capitalUsd:Double,leverage:Int):ForexScalpCycleReport? {
         val pair=ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if(!ForexMarketUniverse.isBitgetForexCfd(pair)||pair !in ForexPairStore.selection.scalping)return null
         val session=SessionRuntime.current()?.name
@@ -58,23 +57,22 @@ object ForexScalpCycleRunner {
             listOf("H1 EMA20/EMA50 trend alignment","M1 EMA9/EMA21 momentum alignment","Recent M1 pullback reclaimed the fast EMA","RSI confirms directional momentum"),
             botId="forex_scalp_momentum",botName="Forex Momentum Scalper")
         val decision=DeptDecision(signal,"Bitget Forex CFD M1 momentum/pullback scalp qualified")
-        val token=AuthRepository.idToken()?:return ForexScalpCycleReport(pair,decision,session,"AUTH_REQUIRED","Sign in before submitting Forex CFD orders",h1.size,m1.size)
-        val mode=if(TradingModeStore.current()==TradingModeStore.LIVE)"live" else "demo"
         val evidence=JSONObject().apply{
             put("observedAtMs",System.currentTimeMillis());put("h1Bias",signal.side)
             put("m1Pullback",true);put("m1Momentum",true);put("rsiConfirmed",true)
         }
-        val payload=JSONObject().apply{
-            put("requestedMode",mode);put("clientOrderId",UUID.randomUUID().toString())
-            put("strategyId","FOREX:SCALP_EMA_MOMENTUM");put("symbol",pair);put("side",signal.side)
-            put("botId",signal.botId);put("capitalUsd",capitalUsd);put("tpPercent",signal.tpPercent)
-            put("slPercent",signal.slPercent);put("session",session);put("sessionEvidence",evidence)
-        }.toString()
-        return try{
-            val response=ApiClient.postJson("/api/orders/forex-cfd",payload,token);val body=JSONObject(response.body)
-            val accepted=response.code in 200..299&&body.optBoolean("ok",false)
-            val status=when{accepted&&mode=="live"->"LIVE_ACCEPTED";accepted->"DEMO_OPENED";body.optBoolean("ambiguous",false)->"AMBIGUOUS_RECONCILIATION_REQUIRED";else->"SERVER_REJECTED"}
-            ForexScalpCycleReport(pair,decision,session,status,body.optString("message",body.optString("error","Forex CFD scalp was not accepted")),h1.size,m1.size)
-        }catch(e:Exception){ForexScalpCycleReport(pair,decision,session,"SUBMISSION_FAILED",e.message?:"Forex CFD scalp submission failed",h1.size,m1.size)}
+        val intent=OrderIntent(pair,"Bitget",signal.side,capitalUsd,leverage,signal.tpPercent,signal.slPercent)
+        val mode=TradingModeStore.current()
+        val result=ExecutionRepository.placeForexCfdOrder(
+            intent,requestedMode=mode,botName=signal.botName,botId=signal.botId,
+            strategyId="FOREX:SCALP_EMA_MOMENTUM",session=session?:"CLOSED",
+            sessionEvidence=evidence,agent="scalping"
+        )
+        val status=when{
+            result.accepted&&mode==TradingModeStore.LIVE->"LIVE_ACCEPTED"
+            result.accepted->"DEMO_OPENED"
+            else->"SERVER_REJECTED"
+        }
+        ForexScalpCycleReport(pair,decision,session,status,result.message,h1.size,m1.size)
     }
 }
