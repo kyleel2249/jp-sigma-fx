@@ -70,7 +70,7 @@ export async function onRequestPost({request,env}) {
  if(mode==='live') {
   const bySymbol=new Map(raw.map(normaliseCfdInstrument).map(i=>[i.symbol.toUpperCase(),i])),values=positions.map(p=>exposureOf(p,bySymbol));
   if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
-  const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(String(p.symbol||'').toUpperCase()===symbol?values[i]:0),0);
+  const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(String(p.symbol||'').toUpperCase()===symbol.toUpperCase()?values[i]:0),0);
   if(total+plan.notionalUsd>Number(env.FX_CFD_MAX_TOTAL_EXPOSURE_USD||2500)||same+plan.notionalUsd>Number(env.FX_CFD_MAX_SYMBOL_EXPOSURE_USD||750)||
    plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
  }
