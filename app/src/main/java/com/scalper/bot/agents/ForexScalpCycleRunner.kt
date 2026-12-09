@@ -7,6 +7,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.DeptSignal
+import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.risk.OrderIntent
@@ -78,6 +79,6 @@ object ForexScalpCycleRunner {
             result.message.contains("uncertain",ignoreCase=true)->"AMBIGUOUS_RECONCILIATION_REQUIRED"
             else->"SERVER_REJECTED"
         }
-        ForexScalpCycleReport(pair,decision,session,status,result.message,h1.size,m1.size)
+        return ForexScalpCycleReport(pair,decision,session,status,result.message,h1.size,m1.size)
     }
 }
