@@ -74,6 +74,7 @@ export async function probeBitget(env, { fetchImpl } = {}) {
     const { payload } = await readJson(response);
     out.publicLatencyMs = Date.now() - started;
     out.publicHttpStatus = response.status;
+    out.publicCode = String(payload?.code ?? '');
     out.publicReachable = Boolean(response.ok && payload?.code === '00000');
     const serverTime = Number(payload?.data?.serverTime);
     if (Number.isFinite(serverTime)) out.clockSkewMs = Date.now() - serverTime;
