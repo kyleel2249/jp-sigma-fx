@@ -134,7 +134,7 @@ export async function markAllDemoPositions(env, base = 'https://api.bitget.com',
         price=Number((Array.isArray(payload?.data)?payload.data[0]:payload?.data)?.lastPr);
         if (!response.ok || payload?.code!=='00000') price=NaN;
       } else if (exchange === 'bitget-cfd') {
-        const result=await bitgetCfdRequest(env,'/api/v3/cfd/market/tickers');
+        const result=await bitgetCfdRequest(env,'/api/v3/cfd/market/tickers',{fetchImpl});
         const ticker=result.ok ? (result.payload.data||[]).map(normaliseCfdTicker).find(t=>t?.symbol===symbol) : null;
         price=ticker?.mid || NaN;
       }
