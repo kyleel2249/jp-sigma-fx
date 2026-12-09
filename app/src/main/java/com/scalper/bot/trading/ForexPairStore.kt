@@ -35,11 +35,31 @@ object ForexPairStore {
     }
     fun sync() {
         if(!BackendConfig.isConfigured) { serverStatus="Local selection only; backend is not configured."; return }
+        val hasLocalSelection = TradingSettings.forexScalpPairs != null || TradingSettings.forexDayPairs != null
         scope.launch {
             serverStatus="Syncing Forex selection..."
             try {
                 val token=AuthRepository.idToken()
                 if(token==null) { serverStatus="Sign in to sync Forex selections for Live execution."; return@launch }
+                if(!hasLocalSelection) {
+                    val response=ApiClient.get("/api/settings/forex-pairs",token)
+                    if(response.code in 200..299) {
+                        val body=JSONObject(response.body)
+                        if(body.optBoolean("ok")) {
+                            fun read(name:String):List<String> {
+                                val array=body.optJSONArray(name) ?: return emptyList()
+                                return clean((0 until array.length()).mapNotNull { i -> array.optString(i).takeIf { it.isNotBlank() } })
+                            }
+                            selection=ForexPairSelection(read("scalping"),read("day"))
+                            TradingSettings.forexScalpPairs=selection.scalping.joinToString(",")
+                            TradingSettings.forexDayPairs=selection.day.joinToString(",")
+                            serverStatus="Forex selections loaded from the server."
+                            return@launch
+                        }
+                    }
+                    serverStatus="No saved server Forex selection was available; choose pairs to sync."
+                    return@launch
+                }
                 val body=JSONObject().put("scalping",JSONArray(selection.scalping)).put("day",JSONArray(selection.day)).toString()
                 val response=ApiClient.postJson("/api/settings/forex-pairs",body,token)
                 serverStatus=if(response.code in 200..299) "Forex selection synced to the server."
