@@ -40,6 +40,9 @@ import com.scalper.bot.trading.AutoConfig
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.BackgroundRunSupport
 import com.scalper.bot.trading.IntelligenceRefreshWorker
+import com.scalper.bot.trading.LedgerEntry
+import com.scalper.bot.trading.OrderLedger
+import com.scalper.bot.trading.OrderState
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
@@ -110,6 +113,18 @@ fun TradeScreen(
     var activePair by remember { mutableStateOf(initialSymbol) }
     var activeBroker by remember { mutableStateOf(initialBroker) }
     var bottomPanelTab by remember { mutableStateOf("Positions") }
+
+    // The order ledger is a plain in-memory/file store, not observable, so refresh it on a short poll.
+    var ledgerOrders by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            ledgerOrders = OrderLedger.all().sortedByDescending { it.createdAt }.take(30)
+            delay(2000)
+        }
+    }
+    val workingOrderCount = ledgerOrders.count { it.unresolved }
+    val botCount = ScalperBotPersona.entries.size + AlphaAgentPersona.entries.size
+
     val instruments by InstrumentRepository.all.collectAsState()
     val instrumentStatus by InstrumentRepository.status.collectAsState()
     var pairPickerOpen by remember { mutableStateOf(false) }
@@ -250,6 +265,144 @@ fun TradeScreen(
             .padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Positions / Orders / Bots / Logs sit at the very top of the Trade page, with the selected panel directly beneath.
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val posCount = openPositions.size
+                    listOf(
+                        "Positions" to "Positions($posCount)",
+                        "Orders" to "Orders($workingOrderCount)",
+                        "Bots" to "Bots($botCount)",
+                        "Logs" to "Logs"
+                    ).forEach { (key, label) ->
+                        val sel = bottomPanelTab == key
+                        Text(
+                            text = label,
+                            color = if (sel) TextPrimary else TextSecondary,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable { bottomPanelTab = key }
+                        )
+                    }
+                }
+
+                if (activePosition != null) {
+                    Text(
+                        text = "Close All",
+                        color = BearRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { AutoTradeController.closeActiveManually() }
+                    )
+                }
+            }
+        }
+
+        when (bottomPanelTab) {
+            "Positions" -> {
+                if (openPositions.isEmpty()) {
+                    item {
+                        Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = if (isAutoRunning) "Scanning for setups; several positions can be open at once."
+                                else "No open positions. Set capital (>= $1) or enable Auto.",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(openPositions, key = { it.position.id }) { managed -> OpenPositionCard(managed) }
+                }
+            }
+
+            "Orders" -> {
+                if (ledgerOrders.isEmpty()) {
+                    item {
+                        Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "No orders recorded yet. Every order sent from this phone appears here with its confirmation state.",
+                                color = TextSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                } else {
+                    items(ledgerOrders, key = { it.clientOrderId }) { entry -> OrderLedgerRow(entry) }
+                }
+            }
+
+            "Bots" -> {
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(ScalperBotPersona.entries) { bot ->
+                            val sel = bot == selectedBot
+                            Surface(
+                                color = if (sel) SurfacePill else CardDark,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.clickable {
+                                    selectedBot = bot
+                                    AutoTradeController.log("[BOT] Switched active scalper to ${bot.botName}")
+                                }
+                            ) {
+                                Text(
+                                    text = bot.botName,
+                                    color = if (sel) BullCyan else TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                item {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(AlphaAgentPersona.entries) { agent ->
+                            val sel = agent == selectedAlphaAgent
+                            Surface(
+                                color = if (sel) SurfacePill else CardDark,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.clickable {
+                                    selectedAlphaAgent = agent
+                                    AutoTradeController.log("[AGENT] Switched active risk/regime agent to ${agent.agentName}")
+                                }
+                            ) {
+                                Text(
+                                    text = agent.agentName,
+                                    color = if (sel) Color(0xFFF0B90B) else TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                item { TradeHistoryCard() }
+                items(logs) { line ->
+                    Text(
+                        text = line,
+                        color = if (line.contains("OPEN") || line.contains("TP HIT") || line.contains("READY")) BullCyan
+                        else if (line.contains("WEEKEND") || line.contains("SL") || line.contains("CLOSE")) BearRed
+                        else TextSecondary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
         item {
             Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -700,126 +853,6 @@ fun TradeScreen(
                 }
             }
         }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val posCount = openPositions.size
-                    listOf(
-                        "Positions" to "Positions($posCount)",
-                        "Orders" to "Orders(0)",
-                        "Bots" to "Bots(16)",
-                        "Logs" to "Logs"
-                    ).forEach { (key, label) ->
-                        val sel = bottomPanelTab == key
-                        Text(
-                            text = label,
-                            color = if (sel) TextPrimary else TextSecondary,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            modifier = Modifier.clickable { bottomPanelTab = key }
-                        )
-                    }
-                }
-
-                if (activePosition != null) {
-                    Text(
-                        text = "Close All",
-                        color = BearRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { AutoTradeController.closeActiveManually() }
-                    )
-                }
-            }
-        }
-
-        when (bottomPanelTab) {
-            "Positions" -> {
-                if (openPositions.isEmpty()) {
-                    item {
-                        Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = if (isAutoRunning) "Scanning for setups; several positions can be open at once."
-                                else "No open positions. Set capital (>= $1) or enable Auto.",
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(openPositions, key = { it.position.id }) { managed -> OpenPositionCard(managed) }
-                }
-            }
-
-            "Bots" -> {
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(ScalperBotPersona.entries) { bot ->
-                            val sel = bot == selectedBot
-                            Surface(
-                                color = if (sel) SurfacePill else CardDark,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.clickable {
-                                    selectedBot = bot
-                                    AutoTradeController.log("[BOT] Switched active scalper to ${bot.botName}")
-                                }
-                            ) {
-                                Text(
-                                    text = bot.botName,
-                                    color = if (sel) BullCyan else TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AlphaAgentPersona.entries) { agent ->
-                            val sel = agent == selectedAlphaAgent
-                            Surface(
-                                color = if (sel) SurfacePill else CardDark,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.clickable {
-                                    selectedAlphaAgent = agent
-                                    AutoTradeController.log("[AGENT] Switched active risk/regime agent to ${agent.agentName}")
-                                }
-                            ) {
-                                Text(
-                                    text = agent.agentName,
-                                    color = if (sel) Color(0xFFF0B90B) else TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            else -> {
-                item { TradeHistoryCard() }
-                items(logs) { line ->
-                    Text(
-                        text = line,
-                        color = if (line.contains("OPEN") || line.contains("TP HIT") || line.contains("READY")) BullCyan
-                        else if (line.contains("WEEKEND") || line.contains("SL") || line.contains("CLOSE")) BearRed
-                        else TextSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-        }
     }
 
     if (pairPickerOpen) {
@@ -858,6 +891,30 @@ fun TradeScreen(
             },
             confirmButton = { TextButton(onClick = { pairPickerOpen = false }) { Text("Close") } }
         )
+    }
+}
+
+/** One row of the Orders tab, read from the durable order ledger (the real record of every order sent from this phone). */
+@Composable
+private fun OrderLedgerRow(entry: LedgerEntry) {
+    val stateColor = when (entry.state) {
+        OrderState.CONFIRMED -> BullCyan
+        OrderState.REJECTED, OrderState.AMBIGUOUS -> BearRed
+        else -> TextSecondary
+    }
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${entry.symbol} ${entry.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(entry.state.name, color = stateColor, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+            Text(
+                "${entry.exchange.uppercase(Locale.US)} • ${entry.mode.uppercase(Locale.US)} • ${entry.leverage}x • notional $${String.format(Locale.US, "%.2f", entry.notionalUsd)}",
+                color = TextSecondary,
+                fontSize = 10.sp
+            )
+            if (entry.note.isNotBlank()) Text(entry.note, color = TextSecondary, fontSize = 10.sp)
+        }
     }
 }
 
