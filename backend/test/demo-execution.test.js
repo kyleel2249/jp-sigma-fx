@@ -76,3 +76,35 @@ test('Demo position guardian closes positions at SL/TP and records net P&L after
 test('Demo cost assumptions have stable conservative defaults', () => {
   assert.deepEqual(demoExecutionConfig({}),{spreadBps:2,slippageBps:1,takerFeeBps:6,fundingBpsPer8h:1});
 });
+
+test('Bitget CFD Demo sizing preserves exchange lots and forces contract-aware SL/TP', async () => {
+  const db=fakeDb();
+  const cfdOrder={clientOrderId:'cfd-demo-order-0001',symbol:'EURUSD.s',exchange:'bitget-cfd',side:'LONG',
+    capitalUsd:100,leverage:50,positionNotionalUsd:11000,qty:'0.10',slPercent:0.2,tpPercent:0.6,
+    stopLossPrice:'1.07786',takeProfitPrice:'1.08650'};
+  const result=await executeDemoOrder({LEDGER_DB:db,STOP_LOSS_ENABLED:'false'},cfdOrder,1.08002,{
+    uid:'user-1',source:'forex-cfd-agent',forceStopLoss:true,contractSize:100000,profitCurrencyConversion:1
+  });
+  assert.equal(result.ok,true);
+  assert.equal(result.quantity,0.1);
+  assert.equal(result.stopLossPrice,1.07786);
+  assert.equal(result.takeProfitPrice,1.0865);
+  assert.equal(db.calls[0].args[6],'bitget-cfd');
+  assert.equal(db.calls[0].args[8],0.1);
+  assert.equal(db.calls[0].args[9],11000);
+  const metadata=JSON.parse(db.calls[0].args[17]);
+  assert.equal(metadata.forceStopLoss,true);
+  assert.equal(metadata.contractSize,100000);
+});
+
+test('Bitget CFD Demo stop guardian uses the persisted mandatory stop even when the global legacy switch is off', async () => {
+  const db=fakeDb({rows:[{
+    id:9,side:'LONG',entry_price:1.08,stop_loss:1.078,take_profit:1.086,quantity:0.1,
+    notional_usd:10800,entry_fee_usd:0.6,created_at:Date.now()-60000,
+    metadata_json:JSON.stringify({forceStopLoss:true,contractSize:100000,profitCurrencyConversion:1})
+  }]});
+  const result=await markDemoPositions({LEDGER_DB:db,STOP_LOSS_ENABLED:'false'},'EURUSD.s',1.077);
+  assert.equal(result.closed,1);
+  assert.equal(db.calls[0].args[2],'stop_loss');
+  assert.ok(db.calls[0].args[3]<0);
+});

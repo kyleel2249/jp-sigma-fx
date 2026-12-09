@@ -22,9 +22,34 @@ object ForexMarketUniverse {
         return pair.dropLast(4) in FIAT_BASE_CURRENCIES
     }
 
+    private val CFD_CURRENCIES = FIAT_BASE_CURRENCIES + setOf("CLP", "COP", "ILS", "IDR", "INR", "TWD", "AED", "ARS", "BGN", "BHD", "EGP", "ISK", "KRW", "KWD", "MYR", "PHP", "QAR", "RUB", "SAR", "UAH", "UYU", "VND", "GHS", "NGN", "KES", "PEN", "MAD", "PKR", "BDT", "LKR", "OMR", "JOD")
+
+    /** Bitget CFD symbols retain the account's mode suffix (.s / .pro); they are not crypto futures. */
+    /** Preserve Bitget's case-sensitive account suffix while normalising the ISO currency codes. */
+    fun normaliseBitgetForexCfdSymbol(symbol: String): String {
+        val raw = symbol.trim()
+        val base = raw.substringBefore('.').uppercase()
+        val suffix = raw.substringAfter('.', "").lowercase()
+        return when (suffix) {
+            "s" -> "$base.s"
+            "pro" -> "$base.pro"
+            "p" -> "$base.p"
+            "" -> base
+            else -> raw
+        }
+    }
+
+    fun isBitgetForexCfd(symbol: String): Boolean {
+        val pair = normaliseBitgetForexCfdSymbol(symbol).substringBefore('.')
+        return pair.length == 6 && pair.take(3) in CFD_CURRENCIES && pair.takeLast(3) in CFD_CURRENCIES
+    }
+
+    fun canonicalForexPair(symbol: String): String =
+        normaliseBitgetForexCfdSymbol(symbol).substringBefore('.')
+
     fun isForexStrategyPair(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()
-        return pair in SPOT_PAIRS || isBitgetForexPerpetual(pair)
+        return pair in SPOT_PAIRS || isBitgetForexPerpetual(pair) || isBitgetForexCfd(pair)
     }
 
     /** Returns every currently active FX-linked Bitget perpetual from the exchange-synced catalogue. */

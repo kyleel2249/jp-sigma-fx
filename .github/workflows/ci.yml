@@ -512,6 +512,31 @@ jobs:
           }
           NODE
 
+      - name: Verify Bitget CFD Forex account, quotes and position permissions
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        working-directory: backend
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdTicker } from './functions/_lib/bitget-cfd.js';
+          const checks = [
+            ['/api/v3/cfd/account/instruments', x => Array.isArray(x?.data) && x.data.some(i => isForexCfdInstrument(i) && isEnabledCfdInstrument(i))],
+            ['/api/v3/cfd/market/tickers', x => Array.isArray(x?.data) && x.data.some(t => normaliseCfdTicker(t))],
+            ['/api/v3/cfd/account/fund-detail', x => x?.data && String(x.data.status || '').toLowerCase() === 'normal' && Number.isFinite(Number(x.data.marginFree))],
+            ['/api/v3/cfd/trade/current-positions', x => Array.isArray(x?.data)]
+          ];
+          for (const [path, valid] of checks) {
+            const result = await bitgetCfdRequest(process.env, path);
+            if (!result.ok || !valid(result.payload)) {
+              console.error('Bitget CFD readiness failed for ' + path + ': ' + (result.error || 'unexpected response shape'));
+              console.error('Open/activate the Bitget CFD account and grant UTA trade/account read permissions before deploying the CFD Live route.');
+              process.exit(1);
+            }
+            console.log('Bitget CFD read permission verified: ' + path);
+          }
+          console.log('Bitget CFD account, Forex catalogue, market quotes and positions are reachable. Order-write permission will be confirmed by Bitget on the first authorised order; no test order was placed.');
+          NODE
+
       - name: Mask live allowlist in subsequent workflow output
         if: steps.cloudflare-pages-access.outcome == 'success'
         shell: bash

@@ -11,6 +11,8 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
+import com.scalper.bot.trading.ForexCfdGovernance
+import com.scalper.bot.trading.ForexPairStore
 import org.json.JSONObject
 import java.util.UUID
 
@@ -27,13 +29,12 @@ data class ForexCycleReport(
 )
 
 /**
- * Dedicated FX Day squad runner. Fetches provider-validated spot-FX candles, runs the five-agent council,
- * and submits only council-approved London/New York Demo intents to the server-side FX approval route.
- * Spot FX cannot enter the Bitget live execution path.
+ * Dedicated FX Day squad runner. Runs the five-agent council on validated candles; Bitget CFDs use the server's
+ * account-aware CFD route in Demo or Live, while Twelve Data spot FX remains Demo-only.
  */
 object ForexAgentCycleRunner {
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
-        val pair = symbol.trim().uppercase()
+        val pair = ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
         val session = SessionRuntime.current()?.name
         if (session !in setOf("LONDON", "NEW_YORK")) {
@@ -46,8 +47,42 @@ object ForexAgentCycleRunner {
             return ForexCycleReport(pair, DeptDecision(null, "FX market data unavailable; no simulated candles are permitted"),
                 session, "DATA_UNAVAILABLE", "Validated FX H1/M5 candles unavailable", h1.size, m5.size)
         }
+        if (System.currentTimeMillis() - h1.last().t > 2 * 60 * 60_000L ||
+            System.currentTimeMillis() - m5.last().t > 6 * 60_000L) {
+            return ForexCycleReport(pair, DeptDecision(null, "Bitget CFD H1/M5 candles are stale"),
+                session, "DATA_UNAVAILABLE", "Stale CFD candles; no order was submitted.", h1.size, m5.size)
+        }
         val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
+            if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
+                "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
+            val evidence = JSONObject().apply {
+                put("observedAtMs", System.currentTimeMillis())
+                put("h4Bias", signal.side)
+                put("h1CloseBreakout", true)
+                put("m5Retest", true)
+                put("m5Rejection", true)
+            }
+            ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
+                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
+                "M5 retest and rejection of the broken H4 structural zone",
+                "Directional H1 close plus M5 rejection confirms momentum")
+            val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
+            val mode = TradingModeStore.current()
+            val result = ExecutionRepository.placeForexCfdOrder(
+                intent, requestedMode = mode, botName = signal.botName, botId = signal.botId,
+                strategyId = "FOREX:MTF_BREAK_RETEST", session = session ?: "CLOSED",
+                sessionEvidence = evidence, agent = "forex"
+            )
+            val status = when {
+                result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
+                result.accepted -> "DEMO_OPENED"
+                result.message.contains("uncertain", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
+                else -> "SERVER_REJECTED"
+            }
+            return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
+        }
         if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)

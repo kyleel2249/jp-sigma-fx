@@ -33,6 +33,7 @@ import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.desk.intel.DepthTracker
 import com.scalper.bot.engine.ActiveScalpPosition
 import com.scalper.bot.engine.AutonomousTradeEngine
@@ -131,6 +132,7 @@ object AutoTradeController {
     private val cycles = HashMap<String, CycleReport>()
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
+    private val forexCfdScanAt = HashMap<String, Long>()
     private val deptCooldown = HashMap<String, Long>()
     private val dayBotActivity = HashMap<String, String>()
     private val depth = HashMap<String, DepthTracker>()
@@ -177,6 +179,7 @@ object AutoTradeController {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        TradingSettings.init(app)
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
         DayStyleStore.init(app)
@@ -467,6 +470,7 @@ object AutoTradeController {
             val wanted = OrderFlowHub.tracked()
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
+        scanForexCfd(cfg, mode, departments)
         if (mode == TradingModeStore.DEMO) scanDayStyle(cfg)
         // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
         // so every agent and bot trades whichever account is selected (Live never waits on promotion).
@@ -1551,6 +1555,44 @@ object AutoTradeController {
                     continue
                 }
                 enterDepartment(cfg, mode, r.symbol, signal)
+            }
+        }
+    }
+
+    /** Runs the separately selected Bitget CFD Forex universes without mixing CFD symbols into USDT-perpetual scans. */
+    private suspend fun scanForexCfd(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
+        val selected = ForexPairStore.selection
+        val now = System.currentTimeMillis()
+        if (departments.enabled(TradingDept.SCALPING) &&
+            (mode != TradingModeStore.LIVE || departments.liveDepartmentStrategies)) {
+            for (symbol in selected.scalping.take(departments.maxFor(TradingDept.SCALPING))) {
+                val key = "SCALP:$symbol"
+                if (now - (forexCfdScanAt[key] ?: 0L) < 60_000L) continue
+                forexCfdScanAt[key] = now
+                val report = AgentCycleRunner.runForexScalp(symbol, cfg.capitalUsd, cfg.leverage)
+                if (report != null) {
+                    AgentActivityBus.operation(symbol, "FOREX SCALP ${report.executionStatus}",
+                        report.executionMessage, report.decision.signal?.side)
+                    if (report.executionStatus !in setOf("NO_SIGNAL", "WAITING", "DATA_UNAVAILABLE")) {
+                        log("[FOREX SCALP] $symbol: ${report.executionStatus} — ${report.executionMessage}")
+                    }
+                }
+            }
+        }
+        if (departments.enabled(TradingDept.DAY) &&
+            (mode != TradingModeStore.LIVE || departments.liveDaySquadEnabled)) {
+            for (symbol in selected.day.take(departments.maxFor(TradingDept.DAY))) {
+                val key = "DAY:$symbol"
+                if (now - (forexCfdScanAt[key] ?: 0L) < 5 * 60_000L) continue
+                forexCfdScanAt[key] = now
+                val report = AgentCycleRunner.runForex(symbol, cfg.capitalUsd, cfg.leverage)
+                if (report != null) {
+                    AgentActivityBus.operation(symbol, "FOREX DAY ${report.executionStatus}",
+                        report.executionMessage, report.decision.signal?.side)
+                    if (report.executionStatus !in setOf("NO_SIGNAL", "WAITING", "DATA_UNAVAILABLE")) {
+                        log("[FOREX DAY] $symbol: ${report.executionStatus} — ${report.executionMessage}")
+                    }
+                }
             }
         }
     }

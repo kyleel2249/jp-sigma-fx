@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {bitgetCfdBase,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,normaliseCfdInstrument,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
+const instrument={symbol:'EURUSD.s',symbolCategory:'EURUSD',digits:'5',contractSize:'100000',leverage:'100',stopLevel:'10',minVolume:'0.01',maxVolume:'100',stepVolume:'0.01',tickSize:'0.00001',tickValue:'1',exchangeRate:'1',marginUsdRate:'1',initialMarginRateBuy:'0.01',initialMarginRateSell:'0.01',enable:'2'};
+const ticker={symbol:'EURUSD.s',bid1:'1.08000',ask1:'1.08002',quoteTime:String(Date.now())};
+const account={balance:'10000',marginFree:'9000',leverage:'100',status:'normal'};
+test('CFD base URL permits only trusted HTTPS Bitget hosts',()=>{
+ assert.equal(bitgetCfdBase({BITGET_BASE_URL:'https://api.bitget.com'}),'https://api.bitget.com');
+ assert.equal(bitgetCfdBase({BITGET_BASE_URL:'http://api.bitget.com'}),null);
+ assert.equal(bitgetCfdBase({BITGET_BASE_URL:'https://example.com'}),null);
+});
+test('forex classifier accepts FX crosses and excludes metals/indices',()=>{
+ assert.equal(isForexCfdInstrument(instrument),true);
+ assert.equal(isForexCfdInstrument({symbol:'XAUUSD',symbolCategory:'XAUUSD'}),false);
+ assert.equal(isForexCfdInstrument({symbol:'US500',symbolCategory:'US500'}),false);
+});
+test('disabled instruments are excluded and quote parser validates bid/ask',()=>{
+ assert.equal(isEnabledCfdInstrument({enable:'0'}),false);
+ assert.equal(isEnabledCfdInstrument({enable:'1'}),false,'close-only is not tradable');
+ assert.equal(isEnabledCfdInstrument({enable:'2'}),true);
+ assert.equal(isEnabledCfdInstrument({symbol:'EURUSD'}),false,'missing enable status fails closed');
+ assert.ok(Math.abs(normaliseCfdTicker(ticker).mid-1.08001)<1e-12);
+ assert.equal(normaliseCfdTicker({symbol:'EURUSD',bid1:'1.1',ask1:'1.0',quoteTime:'1'}),null);
+});
+test('CFD volume rounds down and risk plan attaches directional protection',()=>{
+ assert.equal(floorCfdVolume(.129,.01),.12);
+ const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
+ assert.equal(p.ok,true);
+ assert.ok(Number(p.stopLoss)<p.entryPrice);
+ assert.ok(Number(p.takeProfit)>p.entryPrice);
+ assert.ok(p.marginRequiredUsd<=1800);
+});
+test('risk plan fails closed without instrument sizing metadata',()=>{
+ const p=cfdRiskPlan({instrument:{...instrument,tickValue:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
+ assert.equal(p.ok,false);
+ assert.ok(p.errors.includes('instrument_risk_metadata_incomplete'));
+});
+
+test('Bitget CFD account suffixes are preserved exactly for exchange requests',()=>{
+ assert.equal(normaliseCfdInstrument(instrument).symbol,'EURUSD.s');
+ assert.equal(normaliseCfdTicker(ticker).symbol,'EURUSD.s');
+ assert.equal(isForexCfdInstrument({symbol:'EURUSD.pro',symbolCategory:'EURUSD'}),true);
+ assert.equal(isForexCfdInstrument({symbol:'EURUSD.p',symbolCategory:'EURUSD'}),true);
+});
+
+test('zero configured CFD risk is a hard no-trade setting',()=>{
+ const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2,maxRiskPercent:0});
+ assert.equal(p.ok,false);
+});

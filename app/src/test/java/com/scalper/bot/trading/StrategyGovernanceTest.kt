@@ -24,6 +24,17 @@ class StrategyGovernanceTest {
         assertFalse(checks.first { it.name == "Evidence family order_flow" }.passed)
     }
 
+    @Test fun forexCfdBallotUsesCandleEvidenceWithoutInventingOrderFlow() {
+        ForexCfdGovernance.attach("EURUSD.s", "FOREX:SCALP_EMA_MOMENTUM",
+            "H1 trend structure", "M1 pullback rejection", "EMA momentum and RSI confirmation")
+        val ballot = OrderBallots.take("EURUSD.s")
+        assertNotNull(ballot)
+        val checks = ballot!!.check()
+        assertTrue(checks.first { it.name == "Directional family quorum" }.passed)
+        assertTrue(checks.filter { it.name.startsWith("Mandatory gate") }.all { it.passed })
+        assertFalse(checks.any { it.name.contains("order_flow") })
+    }
+
     @Test fun candleProxiesNeverCountAsEvidence() {
         val checks = EvidenceFamilies.fromTags("Scalper", listOf("absorption_proxy", "aggression_proxy", "cvd_divergence_proxy"), true, true).check()
         assertFalse(checks.first { it.name == "Directional family quorum" }.passed)

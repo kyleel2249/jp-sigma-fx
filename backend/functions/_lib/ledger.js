@@ -12,12 +12,12 @@ export async function recordIntent(env, uid, order, requestedMode, now = Date.no
   if (!ledgerBound(env) || !uid || !order) return false;
   try {
     const result = await env.LEDGER_DB.prepare(
-      `INSERT INTO order_ledger (client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, status, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?11)
+      `INSERT INTO order_ledger (client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, status, created_at, updated_at, details_json)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?11, ?12)
        ON CONFLICT(client_order_id) DO UPDATE SET attempts = attempts + 1, updated_at = excluded.updated_at
        WHERE order_ledger.uid = excluded.uid`,
     ).bind(order.clientOrderId, uid, order.exchange, order.symbol, order.side, order.capitalUsd, order.leverage,
-      order.tpPercent, order.slPercent, requestedMode || null, now).run();
+      order.tpPercent, order.slPercent, requestedMode || null, now, JSON.stringify(order)).run();
     // D1 reports zero changed rows when a clientOrderId is already owned by another UID.
     // Do not claim that cross-account intent was recorded successfully.
     return result?.meta?.changes === undefined ? true : result.meta.changes > 0;
@@ -32,11 +32,11 @@ export async function recordOutcome(env, uid, clientOrderId, outcome, now = Date
   const status = STATUSES.has(outcome?.status) ? outcome.status : 'failed';
   try {
     await env.LEDGER_DB.prepare(
-      `UPDATE order_ledger SET status = ?1, mode = ?2, http_status = ?3, exchange_order_id = ?4, error = ?5, updated_at = ?6
-       WHERE client_order_id = ?7 AND uid = ?8`,
+      `UPDATE order_ledger SET status = ?1, mode = ?2, http_status = ?3, exchange_order_id = ?4, error = ?5, updated_at = ?6, result_json = ?7
+       WHERE client_order_id = ?8 AND uid = ?9`,
     ).bind(status, outcome.mode || null, Number.isInteger(outcome.httpStatus) ? outcome.httpStatus : null,
       outcome.exchangeOrderId ? String(outcome.exchangeOrderId).slice(0, 80) : null,
-      outcome.error ? String(outcome.error).slice(0, 200) : null, now, clientOrderId, uid).run();
+      outcome.error ? String(outcome.error).slice(0, 200) : null, now, JSON.stringify(outcome), clientOrderId, uid).run();
     return true;
   } catch {
     return false;

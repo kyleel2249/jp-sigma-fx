@@ -52,6 +52,15 @@ object TradingSettings {
         get() = prefs?.getString("pairs_day", null)
         set(v) { prefs?.edit()?.putString("pairs_day", v)?.apply() }
 
+    /** Separate persistent selections for Bitget CFD Forex; never mixed with USDT perpetual symbols. */
+    var forexScalpPairs: String?
+        get() = prefs?.getString("forex_pairs_scalp", null)
+        set(v) { prefs?.edit()?.putString("forex_pairs_scalp", v)?.apply() }
+
+    var forexDayPairs: String?
+        get() = prefs?.getString("forex_pairs_day", null)
+        set(v) { prefs?.edit()?.putString("forex_pairs_day", v)?.apply() }
+
     /** Rest a post-only entry briefly before paying the taker fee. */
     var makerFirst: Boolean
         get() = prefs?.getBoolean("maker_first", true) ?: true
