@@ -12,11 +12,12 @@ JP SIGMA FX treats Bitget CFD Forex instruments as a separate market family. CFD
    - `BITGET_API_PASSPHRASE`
    - `BITGET_BASE_URL` (normally `https://api.bitget.com`)
 4. Confirm the CFD account trading mode. Bitget returns the exact executable symbol from its instrument catalogue:
-   - Zero-fee: `.s` suffix (e.g. `EURUSD.s`)
+   - Zero-fee / STP: `.s` suffix (e.g. `EURUSD.s`)
    - ECN: no suffix (e.g. `EURUSD`)
    - Pro: `.pro` suffix (e.g. `EURUSD.pro`)
+   - Standard+: `.p` suffix (e.g. `EURUSD.p`)
    
-   JP SIGMA FX never constructs a suffix; it uses the symbol returned by Bitget.
+   JP SIGMA FX preserves the exact suffix and case returned by Bitget. Market quotes/candles are joined by `symbolCategory` when Bitget returns a mode-independent base symbol.
 5. The existing CI deploy job checks the CFD instrument catalogue, ticker, account funds and current positions before deploying the Live route. It does not place a test order.
 
 ## Market endpoints
