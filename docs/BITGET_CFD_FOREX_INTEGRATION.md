@@ -60,4 +60,4 @@ The route does not enable Live mode or change the existing UID allowlist. A CFD 
 
 ## Demo reconciliation
 
-Demo CFDs preserve the Bitget lot quantity, contract size and quote-to-USD conversion in the simulated position record. CFD stops are enforced even when the legacy global crypto stop-loss switch is off. The scheduled Demo position mark pass uses the Bitget CFD ticker endpoint for CFD positions and calculates contract-aware PnL, fees and overnight carry assumptions.
+Demo CFDs preserve the Bitget lot quantity, contract size and quote-to-USD conversion in the simulated position record. CFD stops are enforced even when the legacy global crypto stop-loss switch is off. Demo CFD positions preserve their lot quantity, contract size and quote-to-USD conversion. The shared Demo mark helper supports Bitget CFD ticker reconciliation and contract-aware PnL, fees and overnight carry assumptions; the Live route independently attaches exchange-side TP/SL.
