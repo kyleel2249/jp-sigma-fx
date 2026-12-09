@@ -522,7 +522,7 @@ jobs:
             console.log('Bitget UTA account-info http=' + permissionResponse.status + ' code=' + permissionCode +
               ' permType=' + permType + ' scopes=' + (scopes.join(',') || 'none'));
             const canWrite = permissionResponse.ok && permissionCode === '00000' &&
-              scopes.includes('uta_trade') && permType === 'read-and-write';
+              scopes.includes('uta_trade') && ['read_and_write', 'read-and-write'].includes(permType);
             console.log('Bitget UTA trade-write permission=' + canWrite + ' (requires uta_trade scope and read-and-write permission)');
             if (!canWrite) {
               console.error('Bitget API key lacks confirmed UTA trade read/write permission. Enable Unified account trade read & write; do not enable withdrawals.');
