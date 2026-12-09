@@ -19,10 +19,10 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Demo orders are simulated on live market data: the backend records them when it can, and when it cannot (not configured,
- * not signed in, unreachable, erroring or rate limiting) the paper fill is made on this phone so Demo never stops trading.
- * Live orders go through [ExecutionRouter]: backend first, with a safe direct Bitget fallback when the backend is
- * unavailable. Live remains server-gated on the backend route.
+ * Existing crypto Demo orders retain their local fallback and crypto Live orders use [ExecutionRouter].
+ * Bitget CFD Forex orders use [placeForexCfdOrder]: they require server-side market data, CFD account validation and
+ * exchange-side TP/SL, so there is deliberately no device-side or synthetic-price fallback if the backend is unavailable.
+ * Live remains server-gated on the backend route.
  * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
  * Live Gold orders must also be ranked best by the latest weekend research ([RankingPolicy]).
  * An order is only ever sent for the account that is selected when it is sent: one prepared for the other account is refused.
