@@ -468,7 +468,7 @@ jobs:
             console.error('Bitget live deployment blocked: missing required GitHub Actions secrets: ' + missing.join(', '));
             process.exit(2);
           }
-          const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+          const requestPath = '/api/v3/account/settings';
           let authenticatedHost = null;
           let rejectedCredentials = false;
           let edgeBlocked = false;
@@ -488,7 +488,7 @@ jobs:
               const raw = await response.text();
               let payload = null;
               try { payload = JSON.parse(raw); } catch {}
-              const ok = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
+              const ok = response.ok && payload?.code === '00000' && payload.data && typeof payload.data === 'object';
               const code = String(payload?.code || 'none');
               const message = String(payload?.msg || payload?.message || raw.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim()).slice(0, 140);
               console.log('Bitget auth preflight host=' + new URL(base).hostname +
@@ -503,7 +503,7 @@ jobs:
             }
           }
           if (authenticatedHost) {
-            console.log('Bitget authenticated read-only connectivity verified through ' + authenticatedHost);
+            console.log('Bitget UTA v3 authenticated read-only connectivity verified through ' + authenticatedHost);
           } else {
             if (rejectedCredentials) console.error('Bitget rejected the configured API key/passphrase/signature. Recreate or correct the key and update the three GitHub Actions secrets; do not paste credentials into logs or chat.');
             if (edgeBlocked) console.error('Bitget edge returned HTTP 403 Cloudflare block. The production egress route must be accepted by Bitget before live deployment.');
