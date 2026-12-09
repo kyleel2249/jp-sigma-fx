@@ -1,9 +1,7 @@
 import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
-import { bitgetHeaders } from '../_lib/sign.js';
 import { probeBitget } from '../_lib/bitget-net.js';
-import { bitgetFetch, isEgressBlock } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
 import { ACCOUNT_COUNTRY, egressLocation } from '../_lib/regions.js';
 import { TRADING_SYMBOLS } from '../_lib/trading-universe.js';
@@ -35,24 +33,13 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   let bitgetEgressBlocked = false;
   if (liveMode && exchangeCredentialsConfigured) {
     try {
-      const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
-      const headers = await bitgetHeaders({
-        apiKey: env.BITGET_API_KEY,
-        apiSecret: env.BITGET_SECRET_KEY,
-        passphrase: env.BITGET_API_PASSPHRASE,
-        method: 'GET',
-        requestPath,
-      });
-      const response = await bitgetFetch(env, fetchImpl)(`${configuredBitgetBase}${requestPath}`, { headers });
-      const responseText = await response.text();
-      let payload = null;
-      try { payload = JSON.parse(responseText); } catch { /* non-JSON gateway response */ }
-      bitgetApiAuthenticated = response.ok && payload?.code === '00000' && Array.isArray(payload.data);
-      bitgetApiHttpStatus = response.status;
-      bitgetEgressBlocked = isEgressBlock(response.status, payload);
-      bitgetApiContentType = response.headers.get('content-type') || '';
-      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(payload?.code || (response.ok ? 'unexpected_response' : `http_${response.status}`));
-      bitgetApiErrorMessage = String(payload?.msg || payload?.message || responseText.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 180);
+      const probe = await probeBitget(env, { fetchImpl });
+      bitgetApiAuthenticated = probe.signed.authenticated === true;
+      bitgetApiHttpStatus = probe.signed.httpStatus ?? null;
+      bitgetApiContentType = probe.signed.contentType || '';
+      bitgetEgressBlocked = probe.signed.failure?.reason === 'edge_blocked' || probe.publicFailure?.reason === 'edge_blocked';
+      bitgetApiErrorCode = bitgetApiAuthenticated ? '00000' : String(probe.signed.code || probe.signed.failure?.reason || probe.publicFailure?.reason || 'unexpected_response');
+      bitgetApiErrorMessage = bitgetApiAuthenticated ? '' : String(probe.signed.failure?.action || probe.publicFailure?.action || probe.signed.failure?.reason || 'UTA v3 authentication failed').slice(0, 180);
     } catch (error) {
       bitgetApiAuthenticated = false;
       bitgetApiErrorCode = ['AbortError', 'TimeoutError'].includes(error?.name) ? 'request_timeout' : 'network_or_signing_error';
