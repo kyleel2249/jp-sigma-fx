@@ -1569,7 +1569,7 @@ object AutoTradeController {
                 val key = "SCALP:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 60_000L) continue
                 forexCfdScanAt[key] = now
-                val report = AgentCycleRunner.runForexScalp(symbol, cfg.capitalUsd)
+                val report = AgentCycleRunner.runForexScalp(symbol, cfg.capitalUsd, cfg.leverage)
                 if (report != null) {
                     AgentActivityBus.operation(symbol, "FOREX SCALP ${report.executionStatus}",
                         report.executionMessage, report.decision.signal?.side)
