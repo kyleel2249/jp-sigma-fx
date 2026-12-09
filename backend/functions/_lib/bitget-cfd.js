@@ -23,10 +23,10 @@ export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpP
  const errors=[],long=String(side).toUpperCase()==='LONG',direction=long?1:-1,price=long?t?.ask:t?.bid;
  const balance=Number(a?.balance),free=Number(a?.marginFree),step=Number(i?.stepVolume),min=Number(i?.minVolume),max=Number(i?.maxVolume);
  const contract=Number(i?.contractSize),tick=Number(i?.tickSize),tickValue=Number(i?.tickValue),rate=Number(long?i?.initialMarginRateBuy:i?.initialMarginRateSell);
- const conversion=Number(i?.exchangeRate),digits=Number(i?.digits),lev=Math.min(Number(i?.leverage),Number(a?.leverage)),capital=Number(capitalUsd),tp=Number(tpPercent),sl=Number(slPercent);
+ const conversion=Number(i?.exchangeRate),marginConversion=Number(i?.marginUsdRate),digits=Number(i?.digits),lev=Math.min(Number(i?.leverage),Number(a?.leverage)),capital=Number(capitalUsd),tp=Number(tpPercent),sl=Number(slPercent);
  if(!['LONG','SHORT'].includes(String(side).toUpperCase()))errors.push('invalid_side');
  if(!(price>0&&balance>0&&free>0))errors.push('account_or_quote_unavailable');
- if(!(step>0&&min>0&&max>=min&&contract>0&&tick>0&&tickValue>0&&conversion>0&&rate>0))errors.push('instrument_risk_metadata_incomplete');
+ if(!(step>0&&min>0&&max>=min&&contract>0&&tick>0&&tickValue>0&&conversion>0&&marginConversion>0&&rate>0))errors.push('instrument_risk_metadata_incomplete');
  if(!Number.isInteger(digits)||digits<0||digits>10||!(lev>0))errors.push('instrument_precision_or_leverage_invalid');
  if(!(capital>0&&capital<=balance))errors.push('capital_exceeds_cfd_balance');
  if(!(sl>0&&sl<=2)||!(tp>=sl*1.5&&tp<=10))errors.push('invalid_stop_or_reward_to_risk');
@@ -37,7 +37,7 @@ export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpP
  if(!(lossPerUnit>0&&Number.isFinite(lossPerUnit)))return {ok:false,errors:['risk_per_lot_unavailable']};
  const qty=floorCfdVolume(riskBudget/lossPerUnit,step);
  if(!(qty>=min&&qty<=max))return {ok:false,errors:['risk_sized_volume_outside_instrument_limits']};
- const notionalUsd=qty*contract*price*conversion,marginRequired=notionalUsd*rate;
+ const notionalUsd=qty*contract*price*conversion,marginRequired=qty*contract*marginConversion*rate;
  if(!(marginRequired>0&&marginRequired<=free*maxMarginFraction))return {ok:false,errors:['required_margin_exceeds_cfd_allocation'],marginRequired,freeMargin:free};
  const round=v=>Number((Math.round(v/tick)*tick).toFixed(digits)).toFixed(digits),stopLoss=round(stop),takeProfit=round(target);
  if(long?!(Number(stopLoss)<price&&Number(takeProfit)>price):!(Number(stopLoss)>price&&Number(takeProfit)<price))return {ok:false,errors:['protective_prices_invalid_after_tick_rounding']};
