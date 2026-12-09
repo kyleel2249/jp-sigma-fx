@@ -7,7 +7,7 @@ export function bitgetCfdBase(env={}) { try { const u=new URL(env.BITGET_BASE_UR
 export function isForexCfdInstrument(x) { const s=String(x?.symbolCategory||x?.symbol||'').trim().toUpperCase().replace(/\.(S|PRO|P)$/,''); return /^[A-Z]{6}$/.test(s)&&FX_CURRENCIES.has(s.slice(0,3))&&FX_CURRENCIES.has(s.slice(3)); }
 export function isEnabledCfdInstrument(x) { const state=String(x?.enable??x?.status??'').trim().toLowerCase();
   // Bitget: 0=disabled, 1=close-only, 2=trading enabled. Unknown explicit states fail closed.
-  return state==='' ? true : ['2','true','enabled','normal'].includes(state); }
+  return ['2','true','enabled','normal'].includes(state); }
 export function normaliseCfdInstrument(x) {
  const n=v=>Number.isFinite(Number(v))?Number(v):null, symbol=String(x?.symbol||'').trim();
  return {symbol,symbolCategory:String(x?.symbolCategory||symbol.replace(/\.(S|PRO|P)$/,'')),digits:n(x?.digits),spread:n(x?.spread),
