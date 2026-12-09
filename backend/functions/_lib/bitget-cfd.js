@@ -33,7 +33,8 @@ export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpP
  if(errors.length)return {ok:false,errors};
  const stop=price*(1-direction*sl/100),target=price*(1+direction*tp/100),distance=Math.abs(price-stop),minStop=Number(i.stopLevel||0)/10**digits;
  if(!(distance>=minStop)||!(stop>0))return {ok:false,errors:['stop_distance_below_exchange_minimum']};
- const riskBudget=Math.min(capital,balance)*Math.min(Number(maxRiskPercent)||1,1)/100,lossPerUnit=distance/tick*tickValue*conversion;
+ const configuredRisk=Number(maxRiskPercent),riskPercent=Number.isFinite(configuredRisk)?Math.min(Math.max(configuredRisk,0),1):1;
+ const riskBudget=Math.min(capital,balance)*riskPercent/100,lossPerUnit=distance/tick*tickValue*conversion;
  if(!(lossPerUnit>0&&Number.isFinite(lossPerUnit)))return {ok:false,errors:['risk_per_lot_unavailable']};
  const qty=floorCfdVolume(riskBudget/lossPerUnit,step);
  if(!(qty>=min&&qty<=max))return {ok:false,errors:['risk_sized_volume_outside_instrument_limits']};
