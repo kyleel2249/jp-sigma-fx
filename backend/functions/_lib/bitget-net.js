@@ -49,7 +49,8 @@ export function classifyBitgetFailure({ httpStatus, code, contentType } = {}) {
   if (c === '40009') return { reason: 'signature_rejected', action: 'Re-enter BITGET_API_KEY, BITGET_SECRET_KEY and BITGET_API_PASSPHRASE as three separate secrets with no stray characters.' };
   if (c === '40008') return { reason: 'timestamp_rejected', action: 'Request timestamp is outside the exchange tolerance; check clockSkewMs in the probe.' };
   if (['40012', '40006', '40037', '40001', '40002', '40003'].includes(c)) return { reason: 'credentials_rejected', action: 'Bitget rejected the key, secret or passphrase. Re-create the key and update the Cloudflare secrets.' };
-  if (c === '40014') return { reason: 'key_permission_missing', action: 'Enable Futures read and trade permissions on the Bitget API key.' };
+  if (c === '40014') return { reason: 'key_permission_missing', action: 'Enable the required read/trade permissions on the Bitget API key.' };
+  if (c === '40084') return { reason: 'classic_account_api_key', action: 'This API key belongs to a Classic account. Bitget CFD endpoints require a Unified Trading Account (UTA) API key. Migrate/enable UTA on Bitget and create a new API key under UTA; keep withdrawals disabled.' };
   if (Number(httpStatus) === 429 || c === '429') return { reason: 'rate_limited', action: 'Bitget is rate limiting; reduce request frequency.' };
   if ([403, 451].includes(Number(httpStatus)) && (!c || type.includes('html'))) return { reason: 'edge_blocked', action: 'The Bitget edge refused the request before the API (non-JSON 403/451). Cloudflare egress may be geo/WAF blocked: check the placement region in wrangler.toml (docs/BITGET_CONNECTIVITY.md) or use Device execution in the app.' };
   if (Number(httpStatus) >= 500) return { reason: 'bitget_unavailable', action: 'Bitget returned a server error; retry later.' };

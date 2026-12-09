@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bitgetCfdBase,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,normaliseCfdInstrument,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
+import {bitgetCfdBase,bitgetCfdRequest,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,normaliseCfdInstrument,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
 const instrument={symbol:'EURUSD.s',symbolCategory:'EURUSD',digits:'5',contractSize:'100000',leverage:'100',stopLevel:'10',minVolume:'0.01',maxVolume:'100',stepVolume:'0.01',tickSize:'0.00001',tickValue:'1',exchangeRate:'1',marginUsdRate:'1',initialMarginRateBuy:'0.01',initialMarginRateSell:'0.01',enable:'2'};
 const ticker={symbol:'EURUSD.s',bid1:'1.08000',ask1:'1.08002',quoteTime:String(Date.now())};
 const account={balance:'10000',marginFree:'9000',leverage:'100',status:'normal'};
@@ -46,4 +46,18 @@ test('Bitget CFD account suffixes are preserved exactly for exchange requests',(
 test('zero configured CFD risk is a hard no-trade setting',()=>{
  const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2,maxRiskPercent:0});
  assert.equal(p.ok,false);
+});
+
+test('CFD API error 40084 identifies a Classic account key and requires UTA',async()=>{
+ const result=await bitgetCfdRequest({
+  BITGET_BASE_URL:'https://api.bitget.com',
+  BITGET_API_KEY:'test-key',
+  BITGET_SECRET_KEY:'test-secret',
+  BITGET_API_PASSPHRASE:'test-passphrase'
+ },'/api/v3/cfd/account/instruments',{
+  fetchImpl:async()=>new Response(JSON.stringify({code:'40084',msg:'classic account'}),{status:400})
+ });
+ assert.equal(result.ok,false);
+ assert.equal(result.error,'bitget_cfd_requires_uta_account');
+ assert.equal(result.failure.reason,'classic_account_api_key');
 });

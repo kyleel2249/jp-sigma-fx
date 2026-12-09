@@ -62,3 +62,8 @@ The route does not enable Live mode or change the existing UID allowlist. A CFD 
 ## Demo reconciliation
 
 Demo CFDs preserve the Bitget lot quantity, contract size and quote-to-USD conversion in the simulated position record. CFD stops are enforced even when the legacy global crypto stop-loss switch is off. Demo CFD positions preserve their lot quantity, contract size and quote-to-USD conversion. The shared Demo mark helper supports Bitget CFD ticker reconciliation and contract-aware PnL, fees and overnight carry assumptions; the Live route independently attaches exchange-side TP/SL.
+
+
+## Deployment troubleshooting: Bitget error 40084
+
+If the deployment preflight returns `bitget_cfd_requires_uta_account` / Bitget code `40084`, the configured API key is associated with a Classic account. Bitget CFD Open API requires a Unified Trading Account (UTA) key. Upgrade the Bitget account to UTA using Bitget's [UTA upgrade guide](https://www.bitget.com/docs/classic/uta-api-upgrade-guide) or the app's Assets → Upgrade to Unified Trading Account flow. Bitget documents that existing API keys automatically gain UTA access after the upgrade. Then verify UTA account-read and trade-read permissions on the API key; create and replace the three GitHub Actions secrets `BITGET_API_KEY`, `BITGET_SECRET_KEY` and `BITGET_API_PASSPHRASE` only if the existing key still lacks the required UTA access. Keep withdrawal permission disabled. Rerun the main deployment workflow; do not bypass the CFD readiness check.
