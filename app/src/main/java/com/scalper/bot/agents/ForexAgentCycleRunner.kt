@@ -11,6 +11,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
+import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexPairStore
 import org.json.JSONObject
 import java.util.UUID
