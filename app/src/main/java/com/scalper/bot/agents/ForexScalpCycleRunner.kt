@@ -27,9 +27,9 @@ object ForexScalpCycleRunner {
         if(session !in setOf("LONDON","NEW_YORK"))return ForexScalpCycleReport(pair,DeptDecision(null,"Forex scalp is outside London/New York sessions"),session,"WAITING","Outside configured Forex sessions",0,0)
         val h1=MarketRepository.forexKlines(pair,"1h",120)
         val m1=MarketRepository.forexKlines(pair,"1m",300)
-        if(h1.size<55||m1.size<80)return ForexCycleReport(pair,DeptDecision(null,"Insufficient validated CFD H1/M1 candles"),session,"DATA_UNAVAILABLE","Bitget CFD history is insufficient; synthetic candles are never substituted.",h1.size,m1.size)
+        if(h1.size<55||m1.size<80)return ForexScalpCycleReport(pair,DeptDecision(null,"Insufficient validated CFD H1/M1 candles"),session,"DATA_UNAVAILABLE","Bitget CFD history is insufficient; synthetic candles are never substituted.",h1.size,m1.size)
         if(System.currentTimeMillis()-h1.last().t>2*60*60_000L||System.currentTimeMillis()-m1.last().t>2*60_000L)
-            return ForexCycleReport(pair,DeptDecision(null,"Bitget CFD H1/M1 candles are stale"),session,"DATA_UNAVAILABLE","Stale CFD candles; no order was submitted.",h1.size,m1.size)
+            return ForexScalpCycleReport(pair,DeptDecision(null,"Bitget CFD H1/M1 candles are stale"),session,"DATA_UNAVAILABLE","Stale CFD candles; no order was submitted.",h1.size,m1.size)
         val hClose=h1.map{it.c}.toDoubleArray()
         val close=m1.map{it.c}.toDoubleArray()
         val high=m1.map{it.h}.toDoubleArray()
@@ -40,7 +40,7 @@ object ForexScalpCycleRunner {
         val rsi=Indicators.rsi(close,14);val atr=Indicators.atr(high,low,close,14)
         val last=close.lastIndex;val hLast=hClose.lastIndex
         val valid=listOf(h20[hLast],h50[hLast],e9[last],e21[last],rsi[last],atr[last]).all{it.isFinite()}
-        if(!valid||atr[last]<=0||close[last]<=0)return ForexCycleReport(pair,DeptDecision(null,"Forex scalp indicators are not ready"),session,"WAITING","Indicator warm-up required",h1.size,m1.size)
+        if(!valid||atr[last]<=0||close[last]<=0)return ForexScalpCycleReport(pair,DeptDecision(null,"Forex scalp indicators are not ready"),session,"WAITING","Indicator warm-up required",h1.size,m1.size)
         val longBias=h20[hLast]>h50[hLast]
         val shortBias=h20[hLast]<h50[hLast]
         val from=(last-2).coerceAtLeast(0)
@@ -50,15 +50,15 @@ object ForexScalpCycleRunner {
         val long=longBias&&e9[last]>e21[last]&&close[last]>e9[last]&&close[last]>open[last]&&rsi[last] in 52.0..68.0&&longPullback
         val short=shortBias&&e9[last]<e21[last]&&close[last]<e9[last]&&close[last]<open[last]&&rsi[last] in 32.0..48.0&&shortPullback
         val direction=when{long->1;short->-1;else->0}
-        if(direction==0)return ForexCycleReport(pair,DeptDecision(null,"Waiting for H1 trend, M1 EMA alignment, pullback rejection and RSI confirmation"),session,"NO_SIGNAL","No qualified candle-based scalp setup",h1.size,m1.size)
+        if(direction==0)return ForexScalpCycleReport(pair,DeptDecision(null,"Waiting for H1 trend, M1 EMA alignment, pullback rejection and RSI confirmation"),session,"NO_SIGNAL","No qualified candle-based scalp setup",h1.size,m1.size)
         val sl=(atr[last]*1.5/close[last]*100).coerceAtLeast(.03)
-        if(sl>.80)return ForexCycleReport(pair,DeptDecision(null,"ATR stop exceeds the scalp risk ceiling"),session,"RISK_BLOCKED","Volatility is too high for the configured scalp stop",h1.size,m1.size)
+        if(sl>.80)return ForexScalpCycleReport(pair,DeptDecision(null,"ATR stop exceeds the scalp risk ceiling"),session,"RISK_BLOCKED","Volatility is too high for the configured scalp stop",h1.size,m1.size)
         val signal=DeptSignal(TradingDept.SCALPING,direction,72,sl*1.8,sl,m1.last().t,
             listOf("forex_cfd_scalp","h1_ema_trend","m1_ema_alignment","m1_pullback_rejection","rsi_confirmation"),
             listOf("H1 EMA20/EMA50 trend alignment","M1 EMA9/EMA21 momentum alignment","Recent M1 pullback reclaimed the fast EMA","RSI confirms directional momentum"),
             botId="forex_scalp_momentum",botName="Forex Momentum Scalper")
         val decision=DeptDecision(signal,"Bitget Forex CFD M1 momentum/pullback scalp qualified")
-        val token=AuthRepository.idToken()?:return ForexCycleReport(pair,decision,session,"AUTH_REQUIRED","Sign in before submitting Forex CFD orders",h1.size,m1.size)
+        val token=AuthRepository.idToken()?:return ForexScalpCycleReport(pair,decision,session,"AUTH_REQUIRED","Sign in before submitting Forex CFD orders",h1.size,m1.size)
         val mode=if(TradingModeStore.current()==TradingModeStore.LIVE)"live" else "demo"
         val evidence=JSONObject().apply{
             put("observedAtMs",System.currentTimeMillis());put("h1Bias",signal.side)
@@ -74,7 +74,7 @@ object ForexScalpCycleRunner {
             val response=ApiClient.postJson("/api/orders/forex-cfd",payload,token);val body=JSONObject(response.body)
             val accepted=response.code in 200..299&&body.optBoolean("ok",false)
             val status=when{accepted&&mode=="live"->"LIVE_ACCEPTED";accepted->"DEMO_OPENED";body.optBoolean("ambiguous",false)->"AMBIGUOUS_RECONCILIATION_REQUIRED";else->"SERVER_REJECTED"}
-            ForexCycleReport(pair,decision,session,status,body.optString("message",body.optString("error","Forex CFD scalp was not accepted")),h1.size,m1.size)
-        }catch(e:Exception){ForexCycleReport(pair,decision,session,"SUBMISSION_FAILED",e.message?:"Forex CFD scalp submission failed",h1.size,m1.size)}
+            ForexScalpCycleReport(pair,decision,session,status,body.optString("message",body.optString("error","Forex CFD scalp was not accepted")),h1.size,m1.size)
+        }catch(e:Exception){ForexScalpCycleReport(pair,decision,session,"SUBMISSION_FAILED",e.message?:"Forex CFD scalp submission failed",h1.size,m1.size)}
     }
 }
