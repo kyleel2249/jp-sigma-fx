@@ -6,7 +6,8 @@ import { FX_CURRENCIES } from './bitget-cfd.js';
 const db = (env) => env?.LEDGER_DB?.prepare ? env.LEDGER_DB : null;
 const asNum = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
 const safeJson = (v) => { try { return JSON.stringify(v ?? {}); } catch { return '{}'; } };
-export const isFxPairCode = (pair) => { const p=String(pair||'').toUpperCase(); return Boolean(FX_PAIRS[p] || (/^[A-Z]{6}$/.test(p) && p.slice(0,3)!==p.slice(3) && FX_CURRENCIES.has(p.slice(0,3)) && FX_CURRENCIES.has(p.slice(3)))); };
+export const normaliseFxPairCode = (pair) => String(pair||'').trim().toUpperCase().replace(/\\.[A-Z0-9]{1,6}$/,'');
+export const isFxPairCode = (pair) => { const p=normaliseFxPairCode(pair); return Boolean(FX_PAIRS[p] || (/^[A-Z]{6}$/.test(p) && p.slice(0,3)!==p.slice(3) && FX_CURRENCIES.has(p.slice(0,3)) && FX_CURRENCIES.has(p.slice(3)))); };
 
 export function marketDataPriority(now = new Date()) {
   const hour = (zone) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(now));
@@ -142,6 +143,7 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
 }
 
 export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
+  pair=normaliseFxPairCode(pair);
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!isFxPairCode(pair) || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
   const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
