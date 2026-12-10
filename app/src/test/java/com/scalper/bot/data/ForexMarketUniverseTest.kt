@@ -27,6 +27,13 @@ class ForexMarketUniverseTest {
         for (s in listOf("EURGBP", "GBPJPYUSDT", "SOLUSDT")) assertFalse(s, ForexMarketUniverse.isMajor(s))
     }
 
+    @Test fun contractCandidatesTryBothNamesForTheSameMarket() {
+        assertEquals(listOf("GBPUSDT", "GBPUSDUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDT"))
+        assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("gbpusdusdt"))
+        assertEquals(listOf("USDJPYUSDT"), ForexMarketUniverse.contractCandidates("USDJPYUSDT"))
+        assertEquals(listOf("SOLUSDT"), ForexMarketUniverse.contractCandidates("SOLUSDT"))
+    }
+
     @Test fun perpetualsAreStrategyPairsSoTheForexCouncilCanReadThem() {
         assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
         assertFalse(ForexMarketUniverse.isForexStrategyPair("XAUTUSDT"))

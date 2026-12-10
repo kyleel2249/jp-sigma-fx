@@ -1,6 +1,7 @@
 package com.scalper.bot.runner
 
 import com.scalper.bot.data.DirectMarketData
+import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayCouncilMinutes
 import com.scalper.bot.trading.DayTradingSquad
@@ -21,6 +22,7 @@ private fun send(request: HttpRequest): HttpResponse<String> = client.send(reque
 
 private fun get(url: String): String? {
     val response = send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20)).GET().build())
+    if (response.statusCode() != 200) println("GET $url -> HTTP ${response.statusCode()}")
     return if (response.statusCode() == 200) response.body() else null
 }
 
@@ -45,8 +47,17 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
     val dept = TradingDept.DAY
     for (symbol in dept.pairs) {
         try {
-            val url = DirectMarketData.klinesUrl("bitget", symbol, dept.interval, dept.candles) ?: continue
-            val bars = get(url)?.let { DirectMarketData.parseKlines("bitget", it) }?.sortedBy { it.t } ?: continue
+            // The configured name first, then the exchange's alternate name for the same market.
+            val bars = ForexMarketUniverse.contractCandidates(symbol).firstNotNullOfOrNull { candidate ->
+                val url = DirectMarketData.klinesUrl("bitget", candidate, dept.interval, dept.candles) ?: return@firstNotNullOfOrNull null
+                get(url)?.let { DirectMarketData.parseKlines("bitget", it) }?.sortedBy { it.t }?.takeIf { it.isNotEmpty() }
+                    ?.also { if (candidate != symbol) println("$symbol: Bitget serves this market as $candidate") }
+            }
+            if (bars == null) {
+                println("$symbol: no candles from Bitget under ${ForexMarketUniverse.contractCandidates(symbol).joinToString(" or ")}")
+                rows += ScanRow(symbol, "Skipped: Bitget returned no candles")
+                continue
+            }
             val closed = bars.filter { it.t + 15 * 60_000L <= nowMs }
             if (closed.size < 200 || nowMs - closed.last().t > 40 * 60_000L) {
                 println("$symbol: not enough fresh history (${closed.size} bars)")

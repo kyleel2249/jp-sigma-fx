@@ -36,6 +36,22 @@ object ForexMarketUniverse {
         }
     }
 
+    /**
+     * Names a venue may use for the same market, configured name first: "GBPUSDT" also tries "GBPUSDUSDT" and the reverse.
+     * Callers use the first one the exchange actually serves, so a naming difference cannot silently empty a scan.
+     */
+    fun contractCandidates(symbol: String): List<String> {
+        val s = symbol.trim().uppercase()
+        val head = s.removeSuffix("USDT")
+        val alternate = when {
+            !isBitgetForexPerpetual(s) -> null
+            head.length == 3 && head != "USD" -> head + "USDUSDT"
+            head.length == 6 && head.endsWith("USD") && head.take(3) != "USD" -> head.take(3) + "USDT"
+            else -> null
+        }
+        return listOfNotNull(s, alternate).distinct()
+    }
+
     private val MAJORS = setOf("EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "NZDUSD", "USDCAD")
 
     /** The seven major pairs, whatever the contract naming (GBPUSD, GBPUSD.s, GBPUSDUSDT, GBPUSDT). */
