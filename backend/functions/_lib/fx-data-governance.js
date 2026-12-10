@@ -58,7 +58,7 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
   await database.batch(safe);
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
     VALUES(?1,?2,0,?3,?3) ON CONFLICT(provider) DO UPDATE SET observations=observations+excluded.observations,
-    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,valid.length,Number(fetchedAt)).run();
+    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,1,Number(fetchedAt)).run();
   return valid.length;
 }
 
@@ -103,11 +103,11 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
   const {results=[]}=await database.prepare(`SELECT o.provider,COUNT(*) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
-    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures FROM fx_candle_observations o
+    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.observations,0) AS successes FROM fx_candle_observations o
     LEFT JOIN market_data_provider_stats s ON s.provider=o.provider WHERE o.pair=?1 AND o.timeframe=?2 GROUP BY o.provider`).bind(pair,timeframe).all();
   const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:Number(r.first_at),lastAt:Number(r.last_at),
-    lastUpdate:Number(r.last_update),freshnessSeconds:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,
-    reliabilityPercent:(Number(r.candles)+Number(r.failures||0))>0?Math.round(Number(r.candles)/(Number(r.candles)+Number(r.failures||0))*100):null}));
+    lastUpdate:Number(r.last_update),freshnessSeconds:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
+    reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null}));
   const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
     MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
   const comparison=await database.prepare(`SELECT a.provider AS provider_a,b.provider AS provider_b,COUNT(*) AS overlap,
@@ -134,7 +134,7 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const marketOpen=isFxMarketOpen(now);
   const staleAfter=barMs*2+60_000;
   const missingEstimate=merged?.first_at==null?null:missingCount;
-  const observations=providers.reduce((n,p)=>n+p.candles,0), failures=providers.reduce((n,p)=>n+p.failures,0);
+  const observations=providers.reduce((n,p)=>n+p.successfulFetches,0), failures=providers.reduce((n,p)=>n+p.failures,0);
   const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
     lastUpdate:Number(merged?.last_update)||null,estimatedMissingCandles:missingEstimate},providers,
