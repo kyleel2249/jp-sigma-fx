@@ -46,7 +46,7 @@ export async function onRequestGet({request,env,fetchImpl=fetch}) {
  let historyPersisted=false;
  const pair=String(instrument.symbolCategory||symbol).toUpperCase();
  if(result.ok&&env?.LEDGER_DB?.prepare&&FX_INTERVALS[interval]) {
-  try { await persistCandleObservations(env,pair,interval,'bitget_cfd',result.candles,Date.now()); historyPersisted=true; }
+  try { const saved=await persistCandleObservations(env,pair,interval,'bitget_cfd',result.candles,Date.now()); historyPersisted=saved===result.candles.length; }
   catch { historyPersisted=false; }
  } else if(!result.ok&&isFxPairCode(pair)&&FX_INTERVALS[interval]) {
   await recordProviderFailure(env,'bitget_cfd',pair,interval,now).catch(()=>false);
