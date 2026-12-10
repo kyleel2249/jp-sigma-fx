@@ -1,5 +1,6 @@
 const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\/$/,'');
 const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
+const alphaKey=String(process.env.ALPHAVANTAGE_API_KEY||'').trim();
 const token=String(process.env.GOLD_SCHEDULER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and GOLD_SCHEDULER_TOKEN are required');
 const pairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
@@ -27,9 +28,32 @@ async function providerRange(pair,interval,apiInterval,range,now){
     .filter(c=>Number.isFinite(c.t)&&c.t+ms[interval]<=now&&(range.from==null||c.t>=range.from)&&(range.to==null||c.t<=range.to))
     .sort((a,b)=>a.t-b.t);
 }
-async function ingest(pair,timeframe,candles,historyComplete=false,oldestAt=null){
+function alphaTimeToUtc(value,timeZone) {
+  const raw=String(value);
+  if(raw.includes('T')||/Z$|[+-]\\d{2}:?\\d{2}$/.test(raw)) return Date.parse(raw);
+  const m=raw.match(/^(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2})(?::(\\d{2}))?$/);
+  if(!m) return Date.parse(raw+'Z');
+  const naive=Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]),Number(m[5]),Number(m[6]||0));
+  const parts=new Intl.DateTimeFormat('en-US',{timeZone:timeZone||'US/Eastern',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(naive));
+  const p=Object.fromEntries(parts.filter(x=>x.type!=='literal').map(x=>[x.type,Number(x.value)]));
+  const represented=Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second);
+  return naive-(represented-naive);
+}
+async function alphaVantageFull(pair,now) {
+  const params=new URLSearchParams({function:'FX_INTRADAY',from_symbol:pair.slice(0,3),to_symbol:pair.slice(3,6),interval:'60min',outputsize:'full',apikey:alphaKey});
+  let payload;
+  try{payload=await json('https://www.alphavantage.co/query?'+params);}finally{await sleep(15000);}
+  const meta=payload?.['Meta Data']||{};
+  const seriesKey=Object.keys(payload||{}).find(k=>k.startsWith('Time Series FX ('));
+  const series=seriesKey?payload[seriesKey]:null;
+  if(!series||typeof series!=='object') throw new Error(String(payload?.Information||payload?.Note||payload?.['Error Message']||'alpha_vantage_intraday_unavailable').slice(0,180));
+  const timeZone=meta['6. Time Zone']||meta['5. Time Zone']||'US/Eastern';
+  return Object.entries(series).map(([time,r])=>({t:alphaTimeToUtc(time,timeZone),o:Number(r['1. open']),h:Number(r['2. high']),l:Number(r['3. low']),c:Number(r['4. close']),v:0}))
+    .filter(c=>Number.isFinite(c.t)&&c.t+ms['1h']<=now).sort((a,b)=>a.t-b.t);
+}
+async function ingest(pair,timeframe,provider,candles,historyComplete=false,oldestAt=null){
   return json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},
-    body:JSON.stringify({pair,timeframe,provider:'twelve_data',candles,historyComplete,oldestAt})});
+    body:JSON.stringify({pair,timeframe,provider,candles,historyComplete,oldestAt})});
 }
 const healthByFrame={};
 for(const timeframe of Object.keys(frames)) {
@@ -37,7 +61,7 @@ for(const timeframe of Object.keys(frames)) {
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
 }
-let stored=0,skipped=0,failed=0,historyCompleteCount=0;
+let stored=0,skipped=0,failed=0,historyCompleteCount=0,rateLimited=false;
 pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
   try{
     const report=healthByFrame[timeframe]?.get(pair);
@@ -63,13 +87,13 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
       const candles=await providerRange(pair,timeframe,apiInterval,range,now);pairCalls++;
       if(!candles.length){
         if(range.kind==='initial'||range.kind==='older'){
-          const state=await ingest(pair,timeframe,[],true,oldest||null);
+          const state=await ingest(pair,timeframe,'twelve_data',[],true,oldest||null);
           if(!state.ok) throw new Error('backfill_state_rejected');
           historyCompleteCount++;
         }
         continue;
       }
-      const result=await ingest(pair,timeframe,candles,false);
+      const result=await ingest(pair,timeframe,'twelve_data',candles,false);
       if(!result.ok) throw new Error('ingest_rejected');
       pairStored+=result.stored;
     }
@@ -78,6 +102,7 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
     else skipped++;
   }catch(error){
     if(error?.status===429){
+      rateLimited=true;
       console.log(JSON.stringify({pair,timeframe,rateLimited:true,retryAfterSeconds:error.retryAfterSeconds,error:String(error.message||error).slice(0,200)}));
       console.log("::warning::Twelve Data quota/rate limit reached. Backfill stopped safely; persisted cursors will resume on the next scheduled run.");
       break pairsLoop;
@@ -85,5 +110,31 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
     failed++;console.log(JSON.stringify({pair,timeframe,error:String(error.message||error).slice(0,200)}));
   }
 }
-console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount}));
+
+if(rateLimited&&alphaKey) {
+  for(const pair of pairs) {
+    try {
+      const report=healthByFrame['1h']?.get(pair);
+      const alpha=report?.providers?.find(p=>p.provider==='alpha_vantage');
+      if(alpha?.historicalBackfill?.complete===true){skipped++;continue;}
+      const candles=await alphaVantageFull(pair,Date.now());
+      if(!candles.length) {
+        const state=await ingest(pair,'1h','alpha_vantage',[],true,alpha?.firstAt||null);
+        if(!state.ok) throw new Error('alpha_backfill_state_rejected');
+        historyCompleteCount++;continue;
+      }
+      const result=await ingest(pair,'1h','alpha_vantage',candles,true);
+      if(!result.ok) throw new Error('alpha_ingest_rejected');
+      stored+=result.stored;
+      console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',stored:result.stored,historyComplete:true}));
+    } catch(error) {
+      console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',error:String(error.message||error).slice(0,200)}));
+      if(error?.status===429){console.log('::warning::Alpha Vantage quota reached; remaining alternate-provider history will resume after quota reset.');break;}
+      failed++;
+    }
+  }
+} else if(rateLimited&&!alphaKey) {
+  console.log('::warning::No Alpha Vantage key is configured; Twelve Data backfill will resume after its daily credit reset.');
+}
+console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount,rateLimited,alphaFallback:rateLimited&&!!alphaKey}));
 if(failed) process.exitCode=1;
