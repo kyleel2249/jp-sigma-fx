@@ -1,0 +1,28 @@
+package com.scalper.bot.trading
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ForexAutoTradePolicyTest {
+    @Test fun allowsForexPairsOnlyDuringLondonAndNewYork() {
+        assertNull(ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "LONDON"))
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSD.s", "FOREX:SCALP_EMA_MOMENTUM", "NEW_YORK"))
+        assertNull(ForexAutoTradePolicy.refusal("USDJPYUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
+    }
+
+    @Test fun blocksCryptoMetalsIndicesAndOtherNonForexAssets() {
+        for (symbol in listOf("BTCUSDT", "ETHUSDT", "XAUTUSDT", "SOLUSDT", "SPXUSDT")) {
+            assertEquals(true, ForexAutoTradePolicy.refusal(symbol, "DEPT:SCALPING:breakout", "LONDON") != null)
+        }
+    }
+
+    @Test fun blocksAsiaClosedAndMissingSessions() {
+        assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "ASIA") != null)
+        assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", null) != null)
+    }
+
+    @Test fun manualOrdersAreNotChangedByTheAutomatedPolicy() {
+        assertNull(ForexAutoTradePolicy.refusal("BTCUSDT", null, "ASIA"))
+    }
+}
