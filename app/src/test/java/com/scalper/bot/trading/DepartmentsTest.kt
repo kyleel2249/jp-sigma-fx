@@ -57,7 +57,8 @@ class DepartmentsTest {
             assertEquals(listOf("EURUSDUSDT"), TradingDept.DAY.pairs)
             assertTrue(TradingUniverse.allows("GBPUSDT") && TradingUniverse.allows("EURUSDUSDT"))
             assertFalse(TradingUniverse.allows("SOLUSDT"))
-            assertTrue(TradingDept.DAY.extraPair("EURUSDUSDT") && !TradingDept.DAY.extraPair("BTCUSDT") && !TradingDept.DAY.extraPair("DOGEUSDT"))
+            assertFalse(TradingDept.DAY.extraPair("EURUSDUSDT")) // Core Forex pair; selected, but not an extra promotion pair.
+            assertTrue(TradingDept.DAY.extraPair("NZDUSDUSDT") && !TradingDept.DAY.extraPair("BTCUSDT") && !TradingDept.DAY.extraPair("DOGEUSDT"))
             TradingUniverse.select(PairSelection(emptyList(), emptyList()))
             assertTrue(TradingDept.allPairs.isEmpty())
             assertFalse(TradingUniverse.allows("SOLUSDT"))
@@ -243,11 +244,11 @@ class DepartmentsTest {
         assertTrue("expected the day-trading engine to produce signals, got $found", found > 0)
     }
 
-    @Test fun goldIsAlwaysAvailableToGoldAgentsInDemoOnly() {
+    @Test fun goldContractsCannotBypassTheForexOnlyPairSelection() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
-        assertTrue(TradingUniverse.allowsGold("XAUTUSDT", demo = true))
-        assertFalse("XAUUSDT is not listed on Bitget and is never allowed", TradingUniverse.allowsGold("XAUUSDT", demo = true))
-        assertFalse("XAUUSDT is not listed on Bitget and is never allowed", TradingUniverse.allowsGold("XAUUSDT", demo = false))
+        assertFalse("Gold is not a Forex currency pair and must not be paper-traded as an exception", TradingUniverse.allowsGold("XAUTUSDT", demo = true))
+        assertFalse("Gold is not a supported Forex contract", TradingUniverse.allowsGold("XAUUSDT", demo = true))
+        assertFalse("Gold is not a supported Forex contract", TradingUniverse.allowsGold("XAUUSDT", demo = false))
         assertFalse(TradingUniverse.allowsGold("BTCUSDT", demo = true))
     }
 }
