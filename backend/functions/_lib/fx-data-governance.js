@@ -120,7 +120,13 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const latest=Number(merged?.last_at)||0, barMs=INTERVAL_MS[timeframe];
   const marketOpen=isFxMarketOpen(now);
   const staleAfter=barMs*2+60_000;
-  const missingEstimate=merged?.first_at==null?null:Math.max(0,Math.floor((latest-Number(merged.first_at))/barMs)+1-Number(merged.candles||0));
+  let expectedBars=0;
+  if(merged?.first_at!=null && latest>=Number(merged.first_at)) {
+    // Count expected bars only while the FX market is open; weekend closure is not a missing-data incident.
+    for(let t=Number(merged.first_at),steps=0;t<=latest && steps<1_000_000;t+=barMs,steps++)
+      if(isFxMarketOpen(t)) expectedBars++;
+  }
+  const missingEstimate=merged?.first_at==null?null:Math.max(0,expectedBars-Number(merged.candles||0));
   const observations=providers.reduce((n,p)=>n+p.candles,0), failures=providers.reduce((n,p)=>n+p.failures,0);
   const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
