@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { allowedSymbolsFor, normalizeSymbols, TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
+import { allowedSymbolsFor, normalizeSymbols, TRADING_SYMBOLS, isForexPerpetualSymbol } from '../functions/_lib/trading-universe.js';
 import { onRequestPost, onRequestGet } from '../functions/api/settings/pairs.js';
 import { validateOrder, limitsFromEnv } from '../functions/_lib/risk.js';
 import { withDemoGold } from '../functions/_lib/trading-universe.js';
@@ -15,23 +15,29 @@ function d1() {
 }
 
 test('selection is validated; an empty one means trade nothing', () => {
-  assert.deepEqual(normalizeSymbols(['btcusdt', 'BTCUSDT']), ['BTCUSDT']);
+  assert.deepEqual(normalizeSymbols(['gbpusdt', 'GBPUSDT']), ['GBPUSDT']);
+  assert.deepEqual(normalizeSymbols(['GBPUSDUSDT']), ['GBPUSDUSDT']);
+  assert.equal(normalizeSymbols(['BTCUSDT']), null);
+  assert.equal(isForexPerpetualSymbol('EURUSDUSDT'), true);
+  assert.equal(isForexPerpetualSymbol('SOLUSDT'), false);
   assert.deepEqual(normalizeSymbols([]), []);
-  assert.equal(normalizeSymbols(Array(100).fill('BTCUSDT')).length, 1);
-  for (const bad of [null, 'BTCUSDT', ['BTCUSD'], ['A;DROP USDT'], Array(101).fill('BTCUSDT')]) assert.equal(normalizeSymbols(bad), null);
+  assert.equal(normalizeSymbols(Array(100).fill('GBPUSDT')).length, 1);
+  for (const bad of [null, 'BTCUSDT', ['BTCUSD'], ['A;DROP USDT'], Array(101).fill('GBPUSDT')]) assert.equal(normalizeSymbols(bad), null);
 });
 
 test('saved selection replaces the default and failures never widen it', async () => {
   const env = { LEDGER_DB: d1() };
-  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), [...TRADING_SYMBOLS]);
-  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["BTCUSDT"]');
-  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), ['BTCUSDT']);
-  assert.deepEqual(await allowedSymbolsFor(env, 'u2'), [...TRADING_SYMBOLS]);
+  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), []);
+  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["GBPUSDT"]');
+  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), ['GBPUSDT']);
+  env.LEDGER_DB.raw.prepare('UPDATE user_trading_pairs SET symbols_json=? WHERE uid=?').run('["BTCUSDT"]', 'u1');
+  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), []);
+  assert.deepEqual(await allowedSymbolsFor(env, 'u2'), []);
   assert.deepEqual(await allowedSymbolsFor({ LEDGER_DB: { prepare: () => { throw new Error('d1 down'); } } }, 'u1'), []);
 });
 
 test('the pairs endpoint requires sign-in', async () => {
-  const request = new Request('https://x/api/settings/pairs', { method: 'POST', body: '{"symbols":["BTCUSDT"]}' });
+  const request = new Request('https://x/api/settings/pairs', { method: 'POST', body: '{"symbols":["GBPUSDT"]}' });
   assert.equal((await onRequestPost({ request, env: {} })).status, 401);
   assert.equal((await onRequestGet({ request: new Request('https://x/api/settings/pairs'), env: {} })).status, 401);
 });
@@ -46,12 +52,13 @@ test('runner signals follow the owner selection', () => {
 test('order validation follows the selection', () => {
   const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
   assert.equal(validateOrder(order, limitsFromEnv({})).ok, false);
-  assert.equal(validateOrder(order, { ...limitsFromEnv({}), allowedSymbols: ['BTCUSDT'] }).ok, true);
+  assert.equal(validateOrder(order, { ...limitsFromEnv({}), allowedSymbols: ['BTCUSDT'] }).ok, false);
+  assert.equal(validateOrder({ ...order, symbol: 'GBPUSDT' }, { ...limitsFromEnv({}), allowedSymbols: ['GBPUSDT'] }).ok, true);
 });
 
-test('Demo gold agents may trade gold; nothing else is widened', () => {
-  const base = ['SOLUSDT'];
-  assert.ok(withDemoGold(base, { requestedMode: 'demo', strategyId: 'GOLD:XAUUSD' }).includes('XAUTUSDT'));
+test('Forex-only universe never widens for legacy Gold agents', () => {
+  const base = ['GBPUSDT'];
+  assert.deepEqual(withDemoGold(base, { requestedMode: 'demo', strategyId: 'GOLD:XAUUSD' }), base);
   assert.deepEqual(withDemoGold(base, { requestedMode: 'live', strategyId: 'GOLD:XAUUSD' }), base);
   assert.deepEqual(withDemoGold(base, { requestedMode: 'demo', strategyId: 'DEPT:DAY' }), base);
   assert.deepEqual(withDemoGold(base, { strategyId: 'GOLD:XAUUSD' }), base);
