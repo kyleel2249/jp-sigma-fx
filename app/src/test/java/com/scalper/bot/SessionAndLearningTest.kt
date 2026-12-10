@@ -100,11 +100,13 @@ class SessionAndLearningTest {
         assertEquals(1, LossQueue.size())
     }
 
-    @Test fun everyAgentIsLimitedToTheTradingUniverse() {
+    @Test fun everyAgentIsLimitedToTheSelectedForexTradingUniverse() {
+        TradingUniverse.select(TradingUniverse.defaultSelection)
         val ny = com.scalper.bot.agents.TradingSession.NEW_YORK
         for (agent in listOf("day_atlas", "bot_vega", "Vega")) {
-            listOf("XAUTUSDT", "SOLUSDT", "SOPHUSDT").forEach { assertTrue(SessionRuntime.allowedSymbol(agent, it, ny)) }
-            listOf("BTCUSDT", "XRPUSDT", "ETHUSDT", "XAUUSDT").forEach { assertFalse(SessionRuntime.allowedSymbol(agent, it, ny)) }
+            assertTrue(SessionRuntime.allowedSymbol(agent, "GBPUSDT", ny))
+            listOf("BTCUSDT", "XRPUSDT", "ETHUSDT", "XAUTUSDT", "SOLUSDT", "SOPHUSDT", "XAUUSDT", "EURUSDUSDT")
+                .forEach { assertFalse("$agent must reject non-selected/non-Forex $it", SessionRuntime.allowedSymbol(agent, it, ny)) }
         }
     }
 }
