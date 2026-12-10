@@ -168,9 +168,14 @@ object ValidationRegistry {
         val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
         if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
         if (!r.passed) return "validation failed: ${r.reasons.first()}"
-        val forward = trades.filter { it.dept == dept && it.symbol == symbol && !it.live && it.atMs >= r.atMs - MAX_AGE_MS }.sortedBy { it.atMs }.takeLast(60)
+        // Only post-validation Demo outcomes count; incomplete forward evidence must not pass Live promotion.
+        val forward = trades.filter { it.dept == dept && it.symbol == symbol && !it.live && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60)
         val check = ForwardCheck.compare(r.expectation, forward.map { it.netPct })
-        return if (check.state == ForwardState.DIVERGING) "forward test diverges from validation: ${check.message}" else null
+        return when (check.state) {
+            ForwardState.PENDING -> "forward Demo evidence incomplete: ${check.message}; ${ForwardCheck.MIN_TRADES} post-validation closed trades required"
+            ForwardState.DIVERGING -> "forward test diverges from validation: ${check.message}"
+            ForwardState.ON_TRACK -> null
+        }
     }
 
     /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
@@ -183,7 +188,7 @@ object ValidationRegistry {
 
     fun describe(trades: List<DeptTrade>, dept: TradingDept, symbol: String): String {
         val r = get(dept, symbol) ?: return "Validation: not run yet"
-        val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
+        val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
         val head = if (r.passed) "Validation: PASSED in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}" else "Validation: FAILED (${r.reasons.first()})"
         return "$head • ${fwd.message}"
     }
