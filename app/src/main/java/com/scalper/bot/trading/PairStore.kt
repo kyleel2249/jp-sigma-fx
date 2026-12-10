@@ -31,8 +31,17 @@ object PairStore {
         val scalping = TradingSettings.scalpPairs
         val day = TradingSettings.dayPairs
         if (scalping != null && day != null) {
-            apply(PairSelection(scalping.split(','), day.split(',')))
-            // Only a selection the user actually made is pushed, so a fresh install cannot overwrite the saved one.
+            val requested = PairSelection(scalping.split(','), day.split(','))
+            val cleaned = PairSelection(TradingUniverse.clean(requested.scalping), TradingUniverse.clean(requested.day))
+            // Migrate a legacy selection containing only crypto/metals to the Forex default. An intentional empty selection stays empty.
+            val legacyOnlyNonForex = requested.all.isNotEmpty() && cleaned.all.isEmpty()
+            val next = if (legacyOnlyNonForex) TradingUniverse.defaultSelection else cleaned
+            apply(next)
+            if (legacyOnlyNonForex) {
+                TradingSettings.scalpPairs = selection.scalping.joinToString(",")
+                TradingSettings.dayPairs = selection.day.joinToString(",")
+            }
+            // Only a selection the user actually made is pushed; legacy non-Forex selections are migrated above.
             sync()
         }
     }
