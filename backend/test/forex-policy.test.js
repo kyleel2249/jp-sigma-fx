@@ -5,6 +5,7 @@ import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateFo
 test('Forex spot whitelist includes GBPUSD and excludes crypto, gold and synthetic GBPUSDT', () => {
   assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
   assert.ok(FOREX_SPOT_PAIRS.includes('EURUSD'));
+  for (const pair of ['AUDCAD','EURGBP','EURJPY']) assert.ok(FOREX_SPOT_PAIRS.includes(pair), pair);
   assert.ok(!FOREX_SPOT_PAIRS.includes('GBPUSDT'));
   assert.ok(!FOREX_SPOT_PAIRS.includes('XAUTUSDT'));
   assert.ok(!FOREX_SPOT_PAIRS.includes('BTCUSDT'));
