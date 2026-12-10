@@ -95,23 +95,27 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
 export async function persistEconomicReleaseVintages(env, events, observedAt = Date.now()) {
   const database=db(env);
   if(!database || !Array.isArray(events)) return 0;
-  const statements=[];
+  const rows=[];
   for(const event of events) {
     const releaseAt=Date.parse(event.time || event.releaseAt || '');
     if(!Number.isFinite(releaseAt) || !event.title) continue;
     const source=String(event.source || 'unknown').slice(0,80);
-    const title=String(event.title).trim().toLowerCase().replace(/\s+/g,' ').slice(0,240);
+    const title=String(event.title).trim().toLowerCase().replace(/\\s+/g,' ').slice(0,240);
     const eventKey=`${source}:${title}:${releaseAt}`;
-    statements.push(database.prepare(`INSERT OR IGNORE INTO economic_release_vintages
-      (event_key,source,event_title,currency,importance,release_at,observed_at,actual,forecast,previous,raw_json)
-      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`).bind(
-      eventKey,source,String(event.title).slice(0,240),String(event.currency||'').slice(0,8),
+    rows.push([eventKey,source,String(event.title).slice(0,240),String(event.currency||'').slice(0,8),
       Math.max(0,Math.min(3,Number(event.importance)||0)),releaseAt,Number(observedAt),
       event.actual==null?null:String(event.actual),event.forecast==null?null:String(event.forecast),
-      event.previous==null?null:String(event.previous),safeJson(event)));
+      event.previous==null?null:String(event.previous),safeJson(event)]);
   }
-  for(let i=0;i<statements.length;i+=50) await database.batch(statements.slice(i,i+50));
-  return statements.length;
+  for(let i=0;i<rows.length;i+=200) {
+    await database.prepare(`INSERT OR IGNORE INTO economic_release_vintages
+      (event_key,source,event_title,currency,importance,release_at,observed_at,actual,forecast,previous,raw_json)
+      SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
+        json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),
+        json_extract(value,'$[6]'),json_extract(value,'$[7]'),json_extract(value,'$[8]'),
+        json_extract(value,'$[9]'),json_extract(value,'$[10]') FROM json_each(?1)`).bind(JSON.stringify(rows.slice(i,i+200))).run();
+  }
+  return rows.length;
 }
 
 export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86400000, asOf = Date.now(), currency = null, limit = 500 } = {}) {
