@@ -21,7 +21,7 @@ test('policy accepts explicit owner-controlled modes', () => {
 });
 
 test('advisory exposure mode reports breaches as warnings and allows the order', () => {
-  const big = [{ symbol: 'XAUUSDT', size: 1, notionalUsd: 990 }];
+  const big = [{ symbol: 'GBPUSDT', size: 1, notionalUsd: 990 }];
   assert.equal(validatePortfolioExposure(order, big, limits).ok, false);
   const advisory = validatePortfolioExposure(order, big, limits, 'advisory');
   assert.equal(advisory.ok, true);
