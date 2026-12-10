@@ -89,7 +89,6 @@ fun TradeScreen(
     val openPositions = AutoTradeController.openPositions
     val activePosition = openPositions.firstOrNull()?.position
     val liveOrderNotice = AutoTradeController.liveOrderNotice
-    val logs = AutoTradeController.logs
 
     // Editable settings start from what the running bot is actually using, never from fresh defaults, so coming back to
     // this tab cannot silently change a bot that is already trading.
@@ -277,8 +276,7 @@ fun TradeScreen(
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders($workingOrderCount)",
-                        "Bots" to "Bots($botCount)",
-                        "Logs" to "Logs"
+                        "Bots" to "Bots($botCount)"
                     ).forEach { (key, label) ->
                         val sel = bottomPanelTab == key
                         Surface(
@@ -394,19 +392,7 @@ fun TradeScreen(
                 }
             }
 
-            else -> {
-                item { TradeHistoryCard() }
-                items(logs) { line ->
-                    Text(
-                        text = line,
-                        color = if (line.contains("OPEN") || line.contains("TP HIT") || line.contains("READY")) BullCyan
-                        else if (line.contains("WEEKEND") || line.contains("SL") || line.contains("CLOSE")) BearRed
-                        else TextSecondary,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
+            else -> Unit
         }
 
         item {
@@ -499,24 +485,13 @@ fun TradeScreen(
 
         item { SessionCard() }
 
-        item { WhyNoTradeCard(executionMode) }
-        item { AgentControlsCard() }
 
-        item { DepartmentCard() }
-        item { DayStyleCard() }
-        item { GovernanceCard() }
-        item { StrategyLabCard() }
         item { PairPickerCard() }
-        item { BitgetForexCard() }
 
-        item { GoldCard() }
 
-        item { DeptDashboard() }
 
-        item { CouncilCard() }
 
         if (executionMode == TradingModeStore.DEMO) {
-            item { PureStrategyCard(canChange = !isAutoRunning && activePosition == null && !submittingManual) }
         }
 
         item {
@@ -535,7 +510,7 @@ fun TradeScreen(
                     }
                     Text(
                         text = if (openPositions.isNotEmpty()) "${openPositions.size} open: " + openPositions.joinToString(", ") { it.position.symbol.removeSuffix("USDT") }
-                        else "Profit-first ranked perpetual scalper • Asia, London and New York",
+                        else "Automated execution status and selected market",
                         color = BullCyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
@@ -730,24 +705,11 @@ fun TradeScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Column(Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Bolt, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("PROFIT-FIRST AGGRESSIVE SCALPING", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Text(
-                            "No daily drawdown or losing-streak stop. Trade sizing follows setup confidence and never exceeds your configured capital. Exchange-side TP/SL and execution-integrity checks remain mandatory.",
-                            color = TextSecondary,
-                            fontSize = 10.sp
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Bolt, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("AUTO EXECUTION", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-
-                    Text(
-                        "Manual orders use these percentages. Auto bots calculate targets from opposing POC, value-area, HVN/LVN and liquidity levels, with ATR-buffered swing stops (minimum 1.2R).",
-                        color = TextSecondary,
-                        fontSize = 10.sp
-                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
@@ -920,14 +882,6 @@ private fun OrderLedgerRow(entry: LedgerEntry) {
                 color = TextSecondary,
                 fontSize = 10.sp
             )
-            Text(
-                "Bot ${entry.botName} • ${entry.strategyId ?: "Manual"} • ${entry.route}",
-                color = TextSecondary,
-                fontSize = 10.sp
-            )
-            if (entry.exchangeOrderId != null) {
-                Text("Exchange ID: ${entry.exchangeOrderId}", color = TextSecondary, fontSize = 9.sp)
-            }
             if (entry.entryPrice != null) {
                 Text("Entry: ${String.format(Locale.US, "%.6f", entry.entryPrice)}", color = TextSecondary, fontSize = 10.sp)
             }
@@ -942,7 +896,6 @@ private fun OrderLedgerRow(entry: LedgerEntry) {
             entry.trailingStopPrice?.let { stop ->
                 Text("Trailing profit stop: ${String.format(Locale.US, "%.6f", stop)}", color = BullCyan, fontSize = 10.sp)
             }
-            if (entry.note.isNotBlank()) Text(entry.note, color = TextSecondary, fontSize = 10.sp)
         }
     }
 }
