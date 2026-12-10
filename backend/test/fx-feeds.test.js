@@ -64,8 +64,12 @@ test('provider payloads are parsed oldest-first and bad payloads are refused', (
   assert.deepEqual(parseTwelveData(twelve(c)).map((b) => b.t), c.map((b) => b.t));
   assert.throws(() => parseTwelveData({ status: 'error', message: 'You have run out of API credits' }), /provider_error/);
   assert.throws(() => parseTwelveData({}), /invalid_payload/);
-  const av = { 'Time Series FX (60min)': { '2026-12-02 09:00:00': { '1. open': '1', '2. high': '1.1', '3. low': '0.9', '4. close': '1.05' }, '2026-12-02 08:00:00': { '1. open': '1', '2. high': '1', '3. low': '1', '4. close': '1' } } };
-  assert.deepEqual(parseAlphaVantage(av, '1h').map((b) => b.c), [1, 1.05]);
+  const av = { 'Meta Data': { '6. Time Zone': 'US/Eastern' }, 'Time Series FX (60min)': { '2026-12-02 09:00:00': { '1. open': '1', '2. high': '1.1', '3. low': '0.9', '4. close': '1.05' }, '2026-12-02 08:00:00': { '1. open': '1', '2. high': '1', '3. low': '1', '4. close': '1' } } };
+  const parsedAv=parseAlphaVantage(av,'1h');
+  assert.deepEqual(parsedAv.map((b) => b.c), [1, 1.05]);
+  assert.equal(parsedAv[0].t,Date.UTC(2026,11,2,13,0));
+  const summer=parseAlphaVantage({'Meta Data':{'6. Time Zone':'US/Eastern'},'Time Series FX (60min)':{'2026-07-02 09:00:00':{'1. open':'1','2. high':'1','3. low':'1','4. close':'1'}}},'1h');
+  assert.equal(summer[0].t,Date.UTC(2026,6,2,13,0));
   assert.throws(() => parseAlphaVantage({ Note: 'premium endpoint' }, '1h'), /provider_error/);
 });
 
@@ -83,7 +87,7 @@ test('FX feed uses the primary provider, caches, and shares concurrent requests'
 
 test('FX feed falls back automatically when the primary fails or returns an invalid feed', async () => {
   reset();
-  const av = { 'Time Series FX (15min)': Object.fromEntries(bars(60, M15, { price: 154 }).map((b) => [new Date(b.t).toISOString().slice(0, 19).replace('T', ' '), { '1. open': b.o, '2. high': b.h, '3. low': b.l, '4. close': b.c }])) };
+  const av = { 'Meta Data': { '6. Time Zone': 'UTC' }, 'Time Series FX (15min)': Object.fromEntries(bars(60, M15, { price: 154 }).map((b) => [new Date(b.t).toISOString().slice(0, 19).replace('T', ' '), { '1. open': b.o, '2. high': b.h, '3. low': b.l, '4. close': b.c }])) };
   const seen = [];
   const fetchImpl = async (url) => {
     seen.push(String(url).includes('twelvedata') ? 'twelve' : 'alpha');
