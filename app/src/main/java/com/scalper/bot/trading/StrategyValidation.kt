@@ -100,6 +100,7 @@ object StrategyValidation {
             Expectation(fitFree.size, mean, fitFreeStats.winRatePct, sqrt(variance))
         }
         expectation?.let { lines += "Expected per trade: ${fmt(it.averagePct)}% at ${it.winRatePct.toInt()}% wins (${it.trades} fit-free trades)" }
+        lines += BacktestEvidence.lines(report)
         return ValidationReport(report.dept, report.symbol, nowMs, reasons.isEmpty(), reasons, if (reasons.isEmpty()) allowed else emptySet(), expectation, lines)
     }
 }

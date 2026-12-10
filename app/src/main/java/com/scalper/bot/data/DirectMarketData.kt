@@ -21,6 +21,12 @@ object DirectMarketData {
         }
     }
 
+    /** Candles that opened before [endTime], 200 per request: how history older than the 1000 recent candles is read. */
+    fun historyUrl(exchange: String, symbol: String, interval: String, endTime: Long): String? {
+        if (exchange != "bitget" || !isValidSymbol(symbol) || endTime <= 0L) return null
+        return bitgetIv[interval]?.let { "https://api.bitget.com/api/v2/mix/market/history-candles?symbol=$symbol&productType=USDT-FUTURES&granularity=$it&endTime=$endTime&limit=200" }
+    }
+
     /** Public exchange contract catalogues. Only active USDT-settled perpetual contracts are returned. */
     fun instrumentsUrl(exchange: String): String? = when (exchange) {
         "bitget" -> "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES"

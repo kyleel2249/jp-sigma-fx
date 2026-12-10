@@ -9,6 +9,7 @@ import com.scalper.bot.AppGraph
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.DeptBacktester
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ExchangePolicy
@@ -197,7 +198,7 @@ object StrategyLab {
         for (symbol in symbols) {
             for (interval in chosen.intervals) {
                 status = "Fetching $symbol $interval candles..."
-                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, chosen.bars)
+                val klines = BacktestData.perpetual(symbol, interval, chosen.bars)
                 if (klines.size < 250) { step("$symbol $interval: only ${klines.size} candles, skipped"); continue }
                 status = "Testing the strategy library on $symbol $interval..."
                 val batch = withContext(Dispatchers.Default) {
@@ -249,11 +250,10 @@ object StrategyLab {
         for (dept in departments) {
             for (symbol in dept.pairs) {
                 status = "Testing ${dept.label} on $symbol..."
-                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, 1000)
+                val klines = BacktestData.department(dept, symbol)
                 if (klines.size < 500) { step("${dept.label} $symbol: only ${klines.size} candles, skipped"); continue }
                 val (report, hold) = withContext(Dispatchers.Default) {
-                    val whole = Series.from(klines)
-                    val s = whole.slice(0, whole.size - 1)
+                    val s = Series.from(klines)
                     DeptBacktester.run(dept, symbol, s, sessionsOnly) to LabBenchmark.holdPct(s)
                 }
                 // The same record the Department backtest keeps: it feeds the Live gate with unseen-data and regime validation.
@@ -269,12 +269,11 @@ object StrategyLab {
 
         for (agent in retestAgents) {
             status = "Testing FX retest agent ${agent.symbol}..."
-            val m15 = MarketRepository.klines(agent.contract, ExchangePolicy.LABEL, "15m", 1000)
-            val h1 = MarketRepository.klines(agent.contract, ExchangePolicy.LABEL, "1h", 500)
+            val m15 = BacktestData.perpetual(agent.contract, "15m", BacktestData.DAY_BARS)
+            val h1 = BacktestData.perpetual(agent.contract, "1h", BacktestData.RETEST_H1_BARS)
             if (m15.size < 250 || h1.size < 210) { step("Retest ${agent.symbol}: not enough candles (${m15.size} 15m, ${h1.size} 1h)"); continue }
             val result = withContext(Dispatchers.Default) {
-                val whole = Series.from(m15)
-                val s = whole.slice(0, whole.size - 1)
+                val s = Series.from(m15)
                 val trades = LabRunner.retestTrades(s, Series.from(h1)) { ensureActive() }
                 if (trades.isEmpty()) null
                 else LabAnalyzer.analyze(LabTarget(LabKind.RETEST, agent.id, "Retest ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())

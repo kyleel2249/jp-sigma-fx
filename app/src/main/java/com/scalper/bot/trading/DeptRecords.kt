@@ -5,8 +5,9 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.scalper.bot.agents.ForexValidationRunner
 import com.scalper.bot.data.ApiClient
-import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.CandleHistory
 import com.scalper.bot.strategy.Series
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,10 @@ object DeptRecords {
     var backtests by mutableStateOf<List<BacktestReport>>(emptyList())
         private set
     var backtestStatus by mutableStateOf("")
+        private set
+    var forexBacktests by mutableStateOf<List<ForexBacktestReport>>(emptyList())
+        private set
+    var forexBacktestStatus by mutableStateOf("")
         private set
     var newsText by mutableStateOf("")
         private set
@@ -51,6 +56,7 @@ object DeptRecords {
         val app = context.applicationContext
         val f = File(app.filesDir, "departments/trades.tsv")
         file = f
+        CandleHistory.init(File(app.filesDir, "candles"))
         trades = try { if (f.isFile) f.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else emptyList() } catch (_: Exception) { emptyList() }
         val p = app.getSharedPreferences("jp_sigma_news", Context.MODE_PRIVATE)
         prefs = p
@@ -128,7 +134,28 @@ object DeptRecords {
         }
     }
 
-    /** Replays every enabled department pair on the latest candles the market feed returns. */
+    /** Runs the Forex H4/H1/M5 backtest on every supported pair. */
+    fun runForexBacktests() {
+        if (forexBacktestStatus.startsWith("Running")) return
+        forexBacktestStatus = "Running Forex backtest..."
+        scope.launch {
+            try {
+                val out = ForexValidationRunner.backtestAll { pair, done ->
+                    forexBacktests = done
+                    forexBacktestStatus = "Running Forex $pair..."
+                }
+                forexBacktests = out
+                forexBacktestStatus = "Done: ${out.count { it.status != "DATA_UNAVAILABLE" }} of ${out.size} pair(s) had data."
+            } catch (e: CancellationException) {
+                forexBacktestStatus = ""
+                throw e
+            } catch (e: Exception) {
+                forexBacktestStatus = "Forex backtest failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    /** Replays every enabled department pair on its long candle history. */
     fun runBacktests() {
         if (backtestStatus.startsWith("Running")) return
         scope.launch {
@@ -138,14 +165,12 @@ object DeptRecords {
                 for (dept in TradingDept.values().filter { cfg.enabled(it) }) {
                     for (symbol in dept.pairs) {
                         backtestStatus = "Running ${dept.label} $symbol..."
-                        val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, 1000)
+                        val klines = BacktestData.department(dept, symbol)
                         if (klines.size < 500) continue
                         val sessionsOnly = SessionStore.sessionsOnly
-                        out += withContext(Dispatchers.Default) {
-                            val s = Series.from(klines)
-                            DeptBacktester.run(dept, symbol, s.slice(0, s.size - 1), sessionsOnly)
-                        }
-                        ValidationRegistry.record(StrategyValidation.assess(out.last(), System.currentTimeMillis()))
+                        out += withContext(Dispatchers.Default) { DeptBacktester.run(dept, symbol, Series.from(klines), sessionsOnly) }
+                        val verdict = withContext(Dispatchers.Default) { StrategyValidation.assess(out.last(), System.currentTimeMillis()) }
+                        ValidationRegistry.record(verdict)
                         backtests = out.toList()
                     }
                 }

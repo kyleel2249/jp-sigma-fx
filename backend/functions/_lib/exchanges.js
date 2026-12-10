@@ -17,6 +17,10 @@ const num = (v) => {
 export function bitgetTickersUrl() {
   return 'https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES';
 }
+/** Candles that opened before `endTime`; Bitget serves at most 200 per history request. */
+export function bitgetHistoryKlinesUrl({ symbol, interval, limit, endTime }) {
+  return `https://api.bitget.com/api/v2/mix/market/history-candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=${BITGET_INTERVALS[interval]}&endTime=${endTime}&limit=${Math.min(limit, 200)}`;
+}
 export function bitgetKlinesUrl({ symbol, interval, limit }) {
   return `https://api.bitget.com/api/v2/mix/market/candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=${BITGET_INTERVALS[interval]}&limit=${limit}`;
 }

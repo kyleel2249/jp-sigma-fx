@@ -144,6 +144,40 @@ object MarketRepository {
         ) ?: emptyList()
     }
 
+    /** One page of older candles. The exchange is asked first so a long download does not use the backend's rate limit. */
+    suspend fun klinesBefore(symbol: String, broker: String, interval: String, endTime: Long): List<Kline> {
+        val ex = exchangeParam(broker) ?: return emptyList()
+        val url = DirectMarketData.historyUrl(ex, symbol, interval, endTime) ?: return emptyList()
+        val direct = try {
+            val r = ApiClient.getUrl(url)
+            if (r.code == 200) DirectMarketData.parseKlines(ex, r.body) else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        if (direct.isNotEmpty() || !backendWorthTrying()) return direct
+        return try {
+            val r = ApiClient.get("/api/market/klines?exchange=$ex&symbol=$symbol&interval=$interval&limit=200&endTime=$endTime")
+            if (r.code == 200) MarketParsers.parseKlines(r.body) else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+    }
+
+    /** Spot FX candles from the backend provider chain. */
+    suspend fun spotFxKlines(pair: String, interval: String, limit: Int): List<Kline> =
+        backendKlines("/api/market/fx?pair=$pair&interval=$interval&limit=${limit.coerceIn(1, 5000)}")
+
+    /** Up to 500 Bitget forex CFD candles, the newest ones or those before [endTime]. */
+    suspend fun cfdKlines(symbol: String, interval: String, endTime: Long?): List<Kline> =
+        backendKlines("/api/market/forex-candles?pair=$symbol&interval=$interval&limit=500" + (endTime?.let { "&endTime=$it" } ?: ""))
+
+    private suspend fun backendKlines(path: String): List<Kline> {
+        if (!backendWorthTrying()) return emptyList()
+        return try {
+            val response = ApiClient.get(path)
+            if (response.code == 200) MarketParsers.parseKlines(response.body) else emptyList()
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            BackendHealthMonitor.kick()
+            emptyList()
+        }
+    }
+
     /** Recent public trades, read directly from the exchange. Empty when unavailable; callers then fall back to candle proxies. */
     suspend fun recentTrades(symbol: String, broker: String): List<com.scalper.bot.trading.TapePrint> {
         val ex = exchangeParam(broker) ?: return emptyList()

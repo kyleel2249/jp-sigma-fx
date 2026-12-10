@@ -7,11 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.AppGraph
-import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.history.SessionBundle
 import com.scalper.bot.history.SessionWindow
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.DeptBacktester
@@ -39,7 +39,7 @@ import java.io.File
 object CouncilStore {
     private const val TAG = "TradeCouncil"
     private const val KEEP_MINUTES = 60
-    private const val BACKTEST_TIMEOUT_MS = 30_000L
+    private const val BACKTEST_TIMEOUT_MS = 120_000L
     private const val DAY_MS = 86_400_000L
 
     private var dir: File? = null
@@ -175,16 +175,13 @@ object CouncilStore {
             for (symbol in dept.pairs) {
                 setStatus("Backtesting ${dept.label} $symbol...")
                 try {
-                    val klines = withTimeoutOrNull(BACKTEST_TIMEOUT_MS) { MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, 1000) }
+                    val klines = withTimeoutOrNull(BACKTEST_TIMEOUT_MS) { BacktestData.department(dept, symbol) }
                     if (klines == null || klines.size < 500) {
                         notes += "Backtest skipped for ${dept.label} $symbol: not enough candles."
                         continue
                     }
                     val sessionsOnly = SessionStore.sessionsOnly
-                    val report = withContext(Dispatchers.Default) {
-                        val s = Series.from(klines)
-                        DeptBacktester.run(dept, symbol, s.slice(0, s.size - 1), sessionsOnly)
-                    }
+                    val report = withContext(Dispatchers.Default) { DeptBacktester.run(dept, symbol, Series.from(klines), sessionsOnly) }
                     ValidationRegistry.record(StrategyValidation.assess(report, System.currentTimeMillis()))
                     out += CouncilBacktest(CouncilSubjects.department(dept, symbol), report.trades.map { it.netPct })
                 } catch (c: CancellationException) {

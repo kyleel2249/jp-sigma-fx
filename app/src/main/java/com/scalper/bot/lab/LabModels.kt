@@ -65,5 +65,6 @@ data class MarketView(
 /** How much history a run uses. */
 enum class LabDepth(val label: String, val bars: Int, val intervals: List<String>) {
     QUICK("Quick: 15m, 500 candles", 500, listOf("15m")),
-    FULL("Full: 5m and 15m, 1000 candles", 1000, listOf("5m", "15m"))
+    FULL("Full: 5m and 15m, 1000 candles", 1000, listOf("5m", "15m")),
+    DEEP("Deep: 5m and 15m, 5000 candles (slower)", 5000, listOf("5m", "15m"))
 }
