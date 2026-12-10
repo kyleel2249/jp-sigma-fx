@@ -60,17 +60,30 @@ class StrategyValidationTest {
         val now = 10_000_000_000L
         val demo = List(30) { DeptTrade(now - 1000L * (30 - it), day, "BTCUSDT", false, 0.4, listOf("bos"), "LONDON") }
         assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
-        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 1000L)
+        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 31_000L)
         ValidationRegistry.record(good)
         assertNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
         val bad = demo.map { it.copy(netPct = -0.05) }
         assertNotNull(ValidationRegistry.refusal(bad, day, "BTCUSDT", now))
         assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now + ValidationRegistry.MAX_AGE_MS + 5000L))
         assertNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.TRENDING))
+        assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", null))
+        assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.UNKNOWN))
         assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.VOLATILE))
         ValidationRegistry.clear()
     }
 
+    @Test fun livePromotionWaitsForTwentyPostValidationDemoTrades() {
+        ValidationRegistry.attach(null) { }
+        val now = 20_000_000_000L
+        val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now)
+        ValidationRegistry.record(validation)
+        val preValidation = List(30) { i -> DeptTrade(now - 60_000L + i, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
+        assertTrue(ValidationRegistry.refusal(preValidation, day, "BTCUSDT", now)!!.contains("forward Demo evidence incomplete"))
+        val postValidation = List(20) { i -> DeptTrade(now + i + 1, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
+        assertNull(ValidationRegistry.refusal(postValidation, day, "BTCUSDT", now + 100L))
+        ValidationRegistry.clear()
+    }
     @Test fun savedValidationReadsBack() {
         val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), 5L)
         val back = ValidationRegistry.decode(ValidationRegistry.encode(listOf(v)))!!.values.single()

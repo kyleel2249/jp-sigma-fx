@@ -129,7 +129,7 @@ fun DeptDashboard() {
             }
 
             TradingDept.values().forEach { dept ->
-                val mine = trades.filter { it.dept == dept }
+                val mine = DeptRecords.journal(dept)
                 Heading(dept.label.uppercase(Locale.US))
                 Text("Demo: " + TradeStats.of(mine.filter { !it.live }.map { it.netPct }).describe(), color = TextPrimary, fontSize = 11.sp)
                 Text("Live: " + TradeStats.of(mine.filter { it.live }.map { it.netPct }).describe(), color = TextPrimary, fontSize = 11.sp)

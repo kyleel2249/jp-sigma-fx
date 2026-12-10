@@ -155,6 +155,11 @@ class LiveAccountingTest {
         assertIdentity(rows, a)
     }
 
+    @Test fun provisionalPositivePnlCannotIncreaseTheLiveRiskBudget() {
+        assertEquals(0.0, LiveAccounting.realisedForRisk(125.0, feeIncomplete = true), 1e-9)
+        assertEquals(-25.0, LiveAccounting.realisedForRisk(-25.0, feeIncomplete = true), 1e-9)
+        assertEquals(125.0, LiveAccounting.realisedForRisk(125.0, feeIncomplete = false), 1e-9)
+    }
     @Test fun closedTradeMarksMissingExchangeFeeDetailsAsProvisional() {
         val rows = listOf(
             row("1", "LONG", false, "BUY", 100.0, 1.0, 0.0, 0.05, t0).copy(feeKnown = false),

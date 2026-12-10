@@ -21,10 +21,17 @@ import java.io.File
 object DeptRecords {
     private const val CAP = 3000
     private var file: File? = null
+    private var scalpingJournalFile: File? = null
+    private var dayJournalFile: File? = null
     private var prefs: SharedPreferences? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** Combined compatibility view; the two department journals are independently persisted. */
     var trades by mutableStateOf<List<DeptTrade>>(emptyList())
+        private set
+    var scalpingTrades by mutableStateOf<List<DeptTrade>>(emptyList())
+        private set
+    var dayTrades by mutableStateOf<List<DeptTrade>>(emptyList())
         private set
     var backtests by mutableStateOf<List<BacktestReport>>(emptyList())
         private set
@@ -54,10 +61,20 @@ object DeptRecords {
     fun init(context: Context) {
         if (file != null) return
         val app = context.applicationContext
-        val f = File(app.filesDir, "departments/trades.tsv")
+        val dir = File(app.filesDir, "departments")
+        val f = File(dir, "trades.tsv")
+        val sf = File(dir, "scalping_journal.tsv")
+        val df = File(dir, "day_trading_journal.tsv")
         file = f
+        scalpingJournalFile = sf
+        dayJournalFile = df
         CandleHistory.init(File(app.filesDir, "candles"))
-        trades = try { if (f.isFile) f.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else emptyList() } catch (_: Exception) { emptyList() }
+        val legacy = try { if (f.isFile) f.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else emptyList() } catch (_: Exception) { emptyList() }
+        scalpingTrades = try { if (sf.isFile) sf.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else legacy.filter { it.dept == TradingDept.SCALPING } } catch (_: Exception) { legacy.filter { it.dept == TradingDept.SCALPING } }
+        dayTrades = try { if (df.isFile) df.readLines().mapNotNull { DeptTradeCodec.decode(it) }.takeLast(CAP) else legacy.filter { it.dept == TradingDept.DAY } } catch (_: Exception) { legacy.filter { it.dept == TradingDept.DAY } }
+        trades = (scalpingTrades + dayTrades).sortedBy { it.atMs }.takeLast(CAP)
+        if (!sf.isFile) persistJournal(sf, scalpingTrades)
+        if (!df.isFile) persistJournal(df, dayTrades)
         val p = app.getSharedPreferences("jp_sigma_news", Context.MODE_PRIVATE)
         prefs = p
         RejectedRegistry.attach(p.getString("rejected_v1", null)) { text -> p.edit().putString("rejected_v1", text).apply() }
@@ -73,12 +90,30 @@ object DeptRecords {
     @Synchronized
     fun add(t: DeptTrade) {
         if (!t.netPct.isFinite()) return
-        trades = (trades + t).takeLast(CAP)
-        val f = file ?: return
+        when (t.dept) {
+            TradingDept.SCALPING -> {
+                scalpingTrades = (scalpingTrades + t).takeLast(CAP)
+                scalpingJournalFile?.let { persistJournal(it, scalpingTrades) }
+            }
+            TradingDept.DAY -> {
+                dayTrades = (dayTrades + t).takeLast(CAP)
+                dayJournalFile?.let { persistJournal(it, dayTrades) }
+            }
+        }
+        trades = (scalpingTrades + dayTrades).sortedBy { it.atMs }.takeLast(CAP)
+        file?.let { persistJournal(it, trades) }
+    }
+
+    /** Returns the independently persisted journal for a department. */
+    fun journal(dept: TradingDept): List<DeptTrade> = if (dept == TradingDept.SCALPING) scalpingTrades else dayTrades
+
+    private fun persistJournal(target: File, rows: List<DeptTrade>) {
         try {
-            f.parentFile?.mkdirs()
-            f.writeText(trades.joinToString("") { DeptTradeCodec.encode(it) + "\n" })
-        } catch (_: Exception) { /* kept in memory for this run */ }
+            target.parentFile?.mkdirs()
+            val tmp = File(target.parentFile, target.name + ".tmp")
+            tmp.writeText(rows.joinToString("") { DeptTradeCodec.encode(it) + "\n" })
+            if (!tmp.renameTo(target)) { target.writeText(rows.joinToString("") { DeptTradeCodec.encode(it) + "\n" }); tmp.delete() }
+        } catch (_: Exception) { /* next write retries persistence */ }
     }
 
     fun setNews(text: String) {
