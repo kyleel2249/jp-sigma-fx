@@ -67,6 +67,8 @@ class StrategyValidationTest {
         assertNotNull(ValidationRegistry.refusal(bad, day, "BTCUSDT", now))
         assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now + ValidationRegistry.MAX_AGE_MS + 5000L))
         assertNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.TRENDING))
+        assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", null))
+        assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.UNKNOWN))
         assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.VOLATILE))
         ValidationRegistry.clear()
     }
