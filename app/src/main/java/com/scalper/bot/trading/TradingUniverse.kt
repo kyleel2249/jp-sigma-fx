@@ -11,7 +11,7 @@ data class PairSelection(val scalping: List<String>, val day: List<String>) {
  * already open on other symbols are still managed and can be closed. Pure Kotlin; [PairStore] persists it in the app.
  */
 object TradingUniverse {
-    val defaultSymbols: List<String> = listOf("XAUTUSDT", "SOLUSDT", "SOPHUSDT")
+    val defaultSymbols: List<String> = listOf("GBPUSDT")
     val defaultSelection = PairSelection(scalping = defaultSymbols, day = defaultSymbols)
     const val MAX_PER_DEPARTMENT = 20
     private val FORMAT = Regex("^[A-Z0-9]{2,16}USDT$")
@@ -23,7 +23,7 @@ object TradingUniverse {
     val label: String get() = symbols.joinToString(", ") { it.removeSuffix("USDT") }.ifEmpty { "no pairs (none selected)" }
 
     fun clean(list: List<String>): List<String> =
-        list.map { it.trim().uppercase() }.filter(FORMAT::matches).distinct().take(MAX_PER_DEPARTMENT)
+        list.map { it.trim().uppercase() }.filter { FORMAT.matches(it) && com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it) }.distinct().take(MAX_PER_DEPARTMENT)
 
     fun select(next: PairSelection) { selection = PairSelection(clean(next.scalping), clean(next.day)) }
 
@@ -33,8 +33,7 @@ object TradingUniverse {
     // XAUUSDT is not listed on Bitget and is never requested; every Gold agent orders the XAUT contract.
     val demoGoldContracts: List<String> = listOf("XAUTUSDT")
 
-    fun allowsGold(contract: String, demo: Boolean): Boolean =
-        allows(contract) || (demo && contract.trim().uppercase() in demoGoldContracts)
+    fun allowsGold(contract: String, demo: Boolean): Boolean = allows(contract)
 
     fun rejection(symbol: String): String = "${symbol.take(24)} is not selected for trading. Selected: $label."
 }

@@ -31,11 +31,9 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
     val p = managed.position
     val initialNotional = managed.initialCapitalUsd * managed.leverage
     val remainingNotional = managed.notionalUsd
-    val feeRatePct = TakeProfitLadder.FEE_ROUND_TRIP_PCT
-    val remainingFeeEstimate = remainingNotional * feeRatePct / 100.0
+    val estimatedTotalCosts = initialNotional * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
     val remainingTpGross = remainingNotional * managed.tpPercent / 100.0
-    val projectedNetAtFinalTp = managed.bankedUsd + remainingTpGross - remainingFeeEstimate
-    val feeEstimate = initialNotional * feeRatePct / 100.0
+    val projectedNetAtFinalTp = managed.bankedUsd + remainingTpGross - estimatedTotalCosts
     val pnlColor = if (p.unrealizedPnlUsd >= 0.0) BullCyan else BearRed
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -46,8 +44,8 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
             Text("${p.broker} • ${managed.leverage}x • Entry ${String.format(Locale.US, "%.5f", p.entryPrice)} • Mark ${String.format(Locale.US, "%.5f", p.currentPrice)}",
                 color = TextSecondary, fontSize = 10.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Est. round-trip fees", color = TextSecondary, fontSize = 10.sp)
-                Text(String.format(Locale.US, "%.4f USD", feeEstimate), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text("Est. fees + execution/funding costs", color = TextSecondary, fontSize = 10.sp)
+                Text(String.format(Locale.US, "%.4f USD", estimatedTotalCosts), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("TP target", color = TextSecondary, fontSize = 10.sp)
@@ -64,7 +62,7 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
                 Text(String.format(Locale.US, "%+.4f USD", projectedNetAtFinalTp), color = if (projectedNetAtFinalTp >= 0.0) BullCyan else BearRed,
                     fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-            Text("Estimates use the app's 0.12% round-trip taker-fee assumption; actual broker fees, swaps and execution costs may differ.",
+            Text("Estimates include the app's fee, spread, slippage and funding buffers; actual broker charges may differ.",
                 color = TextSecondary, fontSize = 9.sp)
         }
     }
@@ -73,7 +71,7 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
 /** Fee and target estimate for a confirmed Live order tracked by the local execution ledger. */
 @Composable
 internal fun LivePositionFeeCard(entry: com.scalper.bot.trading.LedgerEntry) {
-    val fee = entry.notionalUsd * TakeProfitLadder.FEE_ROUND_TRIP_PCT / 100.0
+    val fee = entry.notionalUsd * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
     val grossAtTp = entry.notionalUsd * entry.tpPercent / 100.0
     val netAtTp = grossAtTp - fee
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -85,7 +83,7 @@ internal fun LivePositionFeeCard(entry: com.scalper.bot.trading.LedgerEntry) {
             Text("${entry.exchange.uppercase(Locale.US)} • ${entry.leverage}x • Notional ${String.format(Locale.US, "%.2f USD", entry.notionalUsd)}",
                 color = TextSecondary, fontSize = 10.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Est. round-trip fees", color = TextSecondary, fontSize = 10.sp)
+                Text("Est. fees + execution/funding costs", color = TextSecondary, fontSize = 10.sp)
                 Text(String.format(Locale.US, "%.4f USD", fee), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

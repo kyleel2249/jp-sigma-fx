@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.scalper.bot.accounting.LiveAccounting
+import com.scalper.bot.accounting.LedgerTrade
+import com.scalper.bot.agents.TradeReport
 import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
@@ -44,7 +47,9 @@ import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.OrderState
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
@@ -114,9 +119,19 @@ fun TradeScreen(
 
     // The order ledger is a plain in-memory/file store, not observable, so refresh it on a short poll.
     var ledgerOrders by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
+    var closedDemoReports by remember { mutableStateOf<List<TradeReport>>(emptyList()) }
+    var liveClosedTrades by remember { mutableStateOf<List<LedgerTrade>>(emptyList()) }
+    var liveAccountingProblem by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         while (true) {
             ledgerOrders = OrderLedger.all().sortedByDescending { it.createdAt }.take(30)
+            closedDemoReports = withContext(Dispatchers.IO) {
+                AppGraph.hub.fullJournal().filter { it.executionMode.equals("DEMO", true) }
+                    .sortedByDescending { it.atMs }.take(30)
+            }
+            val liveSnapshot = LiveAccounting.snapshot()
+            liveClosedTrades = liveSnapshot.closedTradeDetails.sortedByDescending { it.closedAtMs }.take(30)
+            liveAccountingProblem = liveSnapshot.problem
             delay(2000)
         }
     }
@@ -330,6 +345,26 @@ fun TradeScreen(
                 val confirmedLivePositions = ledgerOrders.filter { it.mode.equals("live", true) && it.state == OrderState.CONFIRMED }
                 if (confirmedLivePositions.isNotEmpty()) {
                     items(confirmedLivePositions, key = { "live-" + it.clientOrderId }) { entry -> LivePositionFeeCard(entry) }
+                }
+                if (closedDemoReports.isNotEmpty() || liveClosedTrades.isNotEmpty()) {
+                    item {
+                        Text("CLOSED POSITIONS • NET AFTER COSTS", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    }
+                }
+                if (closedDemoReports.isEmpty() && liveClosedTrades.isEmpty()) {
+                    item {
+                        Text("Closed-trade net results will appear here after positions close. Live results are populated from Bitget fills, fees and funding.",
+                            color = TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+                if (closedDemoReports.isNotEmpty()) {
+                    item { Text("Demo trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
+                    items(closedDemoReports, key = { "demo-closed-" + it.id }) { report -> DemoClosedTradeCard(report) }
+                }
+                if (liveClosedTrades.isNotEmpty()) {
+                    item { Text("Live trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
+                    items(liveClosedTrades, key = { "live-closed-" + it.id }) { trade -> LiveClosedTradeCard(trade, liveAccountingProblem) }
                 }
             }
 

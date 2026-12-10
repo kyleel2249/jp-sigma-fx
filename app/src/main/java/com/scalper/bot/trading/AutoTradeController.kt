@@ -1896,23 +1896,15 @@ object AutoTradeController {
         log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
     }
 
-    /** Books a closed position into the account ledgers and returns the realised PnL (net of fees for pure-test trades). */
-    private fun bookRealized(m: ManagedPosition, grossUsd: Double, mode: String, liquidated: Boolean): Double {
-        val pos = m.position
-        val id = m.strategyId
-        val pure = mode == TradingModeStore.DEMO && id != null && id.startsWith(PureStrategy.ID_PREFIX)
-        // A liquidation can never lose more than the posted margin.
-        var realized = if (liquidated) maxOf(grossUsd, -pos.allocatedCapitalUsd) else grossUsd
-        if (pure) {
-            val fees = PureStrategy.fees(pos.allocatedCapitalUsd, m.leverage)
-            realized = PureStrategy.netPnl(grossUsd, pos.allocatedCapitalUsd, m.leverage)
-            PureStrategyStore.record(pos.botName, PureStrategy.strategiesOf(id.orEmpty()), realized, fees, liquidated)
-            log("[PURE RESULT] ${pos.symbol}: gross ${String.format(Locale.US, "%+.4f", grossUsd)}, est. fees ${String.format(Locale.US, "%.4f", fees)}, net ${String.format(Locale.US, "%+.4f", realized)} USDT")
-        }
-        AppGraph.riskGuardFor(mode).recordRealized(realized)
-        if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(realized)
-        return realized
-    }
+    private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): DemoClosedCosts =
+        DemoTradeAccounting.close(
+            grossRemainingUsd = grossUsd,
+            bankedUsd = m.bankedUsd,
+            initialCapitalUsd = m.initialCapitalUsd,
+            leverage = m.leverage,
+            remainingMarginUsd = m.position.allocatedCapitalUsd,
+            liquidated = liquidated
+        )
 
     private fun close(m: ManagedPosition, grossUsd: Double, movePct: Double, exitPrice: Double, reason: String, mode: String, liquidated: Boolean) {
         val p = m.position
@@ -1922,13 +1914,23 @@ object AutoTradeController {
         openPositions = openPositions.filterNot { it.position.id == p.id }
         staleLogged.remove(p.id)
         if (m.dept != null) deptCooldown["${m.dept.name}:${p.symbol}"] = System.currentTimeMillis() + m.dept.scanEveryMs
-        val realized = bookRealized(m, grossUsd, mode, liquidated)
-        val total = realized + m.bankedUsd
+        val breakdown = bookRealized(m, grossUsd, liquidated)
+        // Partial TP slices were booked earlier at gross; book only the remaining net now.
+        AppGraph.riskGuardFor(mode).recordRealized(breakdown.netRemainingUsd)
+        if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(breakdown.netRemainingUsd)
+        val total = breakdown.totalNetUsd
+        val openingNotional = m.initialCapitalUsd * m.leverage
+        val netPct = if (openingNotional > 0.0) total / openingNotional * 100.0 else movePct
+        if (m.strategyId.orEmpty().startsWith(PureStrategy.ID_PREFIX)) {
+            PureStrategyStore.record(p.botName, PureStrategy.strategiesOf(m.strategyId.orEmpty()), total, breakdown.feesUsd - breakdown.fundingUsd, liquidated)
+        }
         recordDepartment(m, total, mode)
         recordDayStyle(m, total, mode)
         val closedCycle = cycles.remove(p.id)
-        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, exitPrice, movePct, total, reason,
-            closedCycle, bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id)
+        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, exitPrice, netPct, total, reason,
+            closedCycle, bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id,
+            grossPnlUsd = breakdown.grossRemainingUsd + m.bankedUsd, feesUsd = breakdown.feesUsd, fundingUsd = breakdown.fundingUsd)
+        log("[CLOSED NET] ${p.symbol}: gross ${String.format(Locale.US, "%+.4f", breakdown.grossRemainingUsd + m.bankedUsd)} USD, fees/charges ${String.format(Locale.US, "%.4f", breakdown.feesUsd)} USD, funding ${String.format(Locale.US, "%+.4f", breakdown.fundingUsd)} USD, net ${String.format(Locale.US, "%+.4f", total)} USD.")
         log("[REPORT] " + rep.notes.joinToString(" "))
         queueIfLost(p, total, m.strategyId, closedCycle?.session?.name ?: rep.entrySession)
         if (openPositions.isEmpty()) pickedPair = null
@@ -1939,19 +1941,17 @@ object AutoTradeController {
         val id = m.strategyId?.takeIf { DayStyle.owns(it) } ?: return
         val notional = m.initialCapitalUsd * m.leverage
         if (mode != TradingModeStore.DEMO || notional <= 0.0) return
-        DayStyleStore.record(id.removePrefix(DayStyle.PREFIX), totalUsd / notional * 100.0 - 2 * DeptBacktester.FEE_PCT_PER_SIDE)
+        DayStyleStore.record(id.removePrefix(DayStyle.PREFIX), totalUsd / notional * 100.0)
     }
 
-    /** Net result as a percentage of the opening notional, after estimated fees on both sides. */
+    /** Department results receive the already net-of-costs percentage from the close ledger. */
     private fun recordDepartment(m: ManagedPosition, totalUsd: Double, mode: String) {
         val (dept, tags) = DeptTradeCodec.parseStrategyId(m.strategyId) ?: return
         val notional = m.initialCapitalUsd * m.leverage
         if (mode != TradingModeStore.DEMO || notional <= 0.0) return
-        // Pure Test results already include fees.
-        val fees = if (m.strategyId.orEmpty().startsWith(PureStrategy.ID_PREFIX)) 0.0 else 2 * DeptBacktester.FEE_PCT_PER_SIDE
         val now = System.currentTimeMillis()
-        TelegramBridge.alert("DEMO CLOSE: ${m.position.symbol} ${m.position.side} ${String.format(Locale.US, "%+.4f", totalUsd)} USDT")
-        DeptRecords.add(DeptTrade(now, dept, m.position.symbol, false, totalUsd / notional * 100.0 - fees, tags,
+        TelegramBridge.alert("DEMO CLOSE: ${m.position.symbol} ${m.position.side} ${String.format(Locale.US, "%+.4f", totalUsd)} USDT net")
+        DeptRecords.add(DeptTrade(now, dept, m.position.symbol, false, totalUsd / notional * 100.0, tags,
             DeptBacktester.sessionLabel(m.openedAtMs.takeIf { it > 0L } ?: now)))
     }
 

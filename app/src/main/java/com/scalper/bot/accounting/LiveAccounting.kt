@@ -44,9 +44,11 @@ data class LiveAccountSnapshot(
     val lastSyncAtMs: Long,
     val syncing: Boolean,
     /** Empty when the last sync was clean, otherwise why it was not. */
-    val problem: String
+    val problem: String,
+    /** Per-position closed-trade breakdown assembled from unique Bitget fills and funding rows. */
+    val closedTradeDetails: List<LedgerTrade> = emptyList()
 ) {
-    companion object { val EMPTY = LiveAccountSnapshot(null, null, null, null, 0, 0.0, 0.0, 0L, 0L, false, "") }
+    companion object { val EMPTY = LiveAccountSnapshot(null, null, null, null, 0, 0.0, 0.0, 0L, 0L, false, "", emptyList()) }
 }
 
 /**
@@ -165,12 +167,14 @@ object LiveAccounting {
             val recon = EquityEngine.reconcile(
                 ReconInput(result.account, result.positions, rows, result.state.anchor, result.state.coverageStartMs, synced - BILL_MARGIN_MS, result.state.skippedRows, result.state.conflicts), now
             )
-            val problem = result.errors.firstOrNull()?.let { "Bitget history: $it" }.orEmpty()
+            val problem = result.errors.firstOrNull()?.let { "Bitget history: $it" }
+                ?: if (recon.status != CheckStatus.OK) "Bitget accounting reconciliation: ${recon.status}" else ""
             snapshot = LiveAccountSnapshot(
                 equity = EquityEngine.snapshot(lastAccount, lastPositions, rows, result.state.anchor, now),
                 reconciliation = recon, allTime = PortfolioAccounting.totals(rows), today = today,
                 closedTrades = assembly.trades.size, closedTradesNet = assembly.tradesNet, openPositionNet = assembly.openNet + assembly.unallocatedFunding,
-                coverageStartMs = result.state.coverageStartMs, lastSyncAtMs = now, syncing = false, problem = problem
+                coverageStartMs = result.state.coverageStartMs, lastSyncAtMs = now, syncing = false, problem = problem,
+                closedTradeDetails = assembly.trades
             )
             logIfChanged(result, recon)
             return result.errors.isEmpty()
@@ -213,7 +217,8 @@ object LiveAccounting {
                 val pct = ClosedPositions.movePct(t.side, t.entryAvg, t.exitAvg)
                 withContext(Dispatchers.Main.immediate) {
                     AppGraph.hub.onTradeClosed(t.symbol, ExchangePolicy.LABEL, t.side, t.entryAvg, t.exitAvg, pct, t.net,
-                        "EXCHANGE CLOSE (imported from Bitget fills)", null, null, "LIVE", t.closedAtMs, t.openedAtMs, t.id)
+                        "EXCHANGE CLOSE (imported from Bitget fills)", null, null, "LIVE", t.closedAtMs, t.openedAtMs, t.id,
+                        grossPnlUsd = t.grossPnl, feesUsd = t.fees, fundingUsd = t.funding)
                     if (t.net < 0.0) LossQueue.add(PendingLoss(t.symbol, ExchangePolicy.LABEL, null))
                 }
                 TradeHistory.event(JournalEvent(t.closedAtMs, EventType.REPORT, t.symbol,
@@ -226,7 +231,7 @@ object LiveAccounting {
             }
             val id = reportId
             val note = "P&L set to the Bitget ledger: net ${f(t.net, 4)} USDT (gross ${f(t.grossPnl, 4)}, fees ${f(t.fees, 4)}, funding ${f(t.funding, 4)})."
-            withContext(Dispatchers.Main.immediate) { AppGraph.hub.amendReportPnl(id, t.net, note) }
+            withContext(Dispatchers.Main.immediate) { AppGraph.hub.amendReportPnl(id, t.net, note, grossPnlUsd = t.grossPnl, feesUsd = t.fees, fundingUsd = t.funding) }
         }
     }
 }

@@ -155,6 +155,16 @@ class LiveAccountingTest {
         assertIdentity(rows, a)
     }
 
+    @Test fun closedTradeMarksMissingExchangeFeeDetailsAsProvisional() {
+        val rows = listOf(
+            row("1", "LONG", false, "BUY", 100.0, 1.0, 0.0, 0.05, t0).copy(feeKnown = false),
+            row("2", "LONG", true, "SELL", 110.0, 1.0, 10.0, 0.055, t0 + 60_000)
+        )
+        val trade = TradeAssembler.assemble(rows, t0 + 3_600_000).trades.single()
+        assertFalse(trade.feesKnown)
+        assertTrue(near(9.895, trade.net))
+    }
+
     @Test fun aCloseSplitAcrossSeveralFillsIsOneTradeAndAPartialCloseWaits() {
         val rows = listOf(
             row("1", "LONG", false, "BUY", 100.0, 2.0, 0.0, 0.1, t0, order = "a"),

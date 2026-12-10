@@ -24,21 +24,21 @@ enum class TradingDept(
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        listOf("BTCUSDT", "SOLUSDT", "XRPUSDT")
+        listOf("GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
         "Higher-timeframe liquidity, session ranges, BOS/CHoCH, FVG, volume profile, VWAP",
-        (listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT") + SolanaEcosystemUniverse.pairs).distinct()
+        listOf("GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT", "NZDUSDUSDT", "EURGBPUSDT", "GBPJPYUSDT")
     );
 
     val pairs: List<String> get() = if (this == SCALPING) TradingUniverse.selection.scalping else TradingUniverse.selection.day
 
     /** Live Day entries on a pair outside the original core list must earn promotion first. */
-    fun extraPair(symbol: String): Boolean = SolanaEcosystemUniverse.contains(symbol) || symbol !in CORE_PAIRS
+    fun extraPair(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(symbol) && symbol !in CORE_PAIRS
 
     companion object {
-        private val CORE_PAIRS = setOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT", "XAUTUSDT", "SOPHUSDT")
+        private val CORE_PAIRS = setOf("GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
         val allPairs: List<String> get() = values().flatMap { it.pairs }.distinct()
     }
 }
