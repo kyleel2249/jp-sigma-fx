@@ -32,7 +32,7 @@ object ForexMarketUniverse {
     fun displayPair(symbol: String): String {
         val head = symbol.trim().uppercase().removeSuffix("USDT")
         return when {
-            head.length == 6 && isBitgetForexPerpetual(symbol) -> head.take(3) + "/" + head.takeLast(3)
+            head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS) -> head.take(3) + "/" + head.takeLast(3)
             head.length == 3 && isBitgetForexPerpetual(symbol) -> "$head/USD"
             else -> symbol
         }
