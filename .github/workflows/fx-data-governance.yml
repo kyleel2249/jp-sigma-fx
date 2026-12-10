@@ -1,0 +1,33 @@
+name: FX data governance health
+
+on:
+  schedule:
+    - cron: "*/15 * * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fx-data-governance
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
+    steps:
+      - name: Check durable FX data health
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail-with-body --max-time 60 "${BACKEND_BASE_URL%/}/api/market/data-health")"
+          printf '%s' "$response" | node -e '
+            let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+              const r=JSON.parse(s);if(r.ok!==true)process.exit(1);
+              const bad=r.reports.filter(x=>x.status!=="available" || x.freshness?.stale || (x.coverage?.estimatedMissingCandles||0)>0 || (x.sourceReliabilityPercent!==null && x.sourceReliabilityPercent<95));
+              console.log(JSON.stringify({priority:r.priority,reportCount:r.reports.length,issues:bad.map(x=>({pair:x.pair,status:x.status,missing:x.coverage?.estimatedMissingCandles,reliability:x.sourceReliabilityPercent}))}));
+              if(bad.length) console.log("::warning::FX history completeness, freshness or provider reliability requires attention; inspect data-health.");
+            });'

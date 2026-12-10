@@ -1,0 +1,67 @@
+const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\\/$/,'');
+const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
+const token=String(process.env.GOLD_SCHEDULER_TOKEN||'').trim();
+if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and GOLD_SCHEDULER_TOKEN are required');
+const pairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
+const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
+const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
+async function json(url,init){const r=await fetch(url,init);const data=await r.json().catch(()=>null);if(!r.ok)throw new Error('http_'+r.status);return data;}
+async function providerRange(pair,interval,apiInterval,range,now){
+  const params=new URLSearchParams({symbol:pair.replace(/([A-Z]{3})([A-Z]{3})/,'$1/$2'),interval:apiInterval,timezone:'UTC',outputsize:'5000',apikey:apiKey});
+  if(range.from!=null) params.set('start_date',stamp(range.from));
+  params.set('end_date',stamp(range.to??(now-ms[interval])));
+  let payload;
+  try{payload=await json('https://api.twelvedata.com/time_series?'+params);}finally{await sleep(8000);}
+  if(payload.status==='error'||!Array.isArray(payload.values)) throw new Error(String(payload.message||'invalid_provider_payload'));
+  return payload.values.map(r=>({t:Date.parse(r.datetime.includes('T')?r.datetime:r.datetime.replace(' ','T')+'Z'),o:Number(r.open),h:Number(r.high),l:Number(r.low),c:Number(r.close),v:Number(r.volume)||0}))
+    .filter(c=>Number.isFinite(c.t)&&c.t+ms[interval]<=now&&(range.from==null||c.t>=range.from)&&(range.to==null||c.t<=range.to))
+    .sort((a,b)=>a.t-b.t);
+}
+async function ingest(pair,timeframe,candles,historyComplete=false,oldestAt=null){
+  return json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},
+    body:JSON.stringify({pair,timeframe,provider:'twelve_data',candles,historyComplete,oldestAt})});
+}
+let stored=0,skipped=0,failed=0,historyCompleteCount=0;
+for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
+  try{
+    const health=await json(base+'/api/market/data-health?'+new URLSearchParams({pair,timeframe}));
+    const report=health.report,now=Date.now(),provider=report?.providers?.find(p=>p.provider==='twelve_data');
+    const last=Number(provider?.lastAt)||0,oldest=Number(provider?.historicalBackfill?.oldestAt)||Number(provider?.firstAt)||0;
+    const complete=provider?.historicalBackfill?.complete===true;
+    const ranges=[];
+    if(!last){
+      if(!complete) ranges.push({kind:'initial',from:null,to:now-ms[timeframe]});
+    }else{
+      if(!complete&&oldest){
+        const width=5000*ms[timeframe];
+        ranges.push({kind:'older',from:Math.max(0,oldest-width),to:oldest-ms[timeframe]});
+      }
+      for(const gap of (report?.missingRanges||[]).slice(0,10)) ranges.push({kind:'gap',from:Number(gap.from),to:Number(gap.to)});
+      if(now-(last+ms[timeframe])>=2*ms[timeframe]) ranges.push({kind:'incremental',from:last+ms[timeframe],to:now-ms[timeframe]});
+    }
+    if(!ranges.length){skipped++;continue;}
+    let pairStored=0,pairCalls=0;
+    for(const range of ranges){
+      if(range.from!=null&&range.to<range.from) continue;
+      const candles=await providerRange(pair,timeframe,apiInterval,range,now);pairCalls++;
+      if(!candles.length){
+        if(range.kind==='initial'||range.kind==='older'){
+          const state=await ingest(pair,timeframe,[],true,oldest||null);
+          if(!state.ok) throw new Error('backfill_state_rejected');
+          historyCompleteCount++;
+        }
+        continue;
+      }
+      const result=await ingest(pair,timeframe,candles,false);
+      if(!result.ok) throw new Error('ingest_rejected');
+      pairStored+=result.stored;
+    }
+    stored+=pairStored;
+    if(pairStored||pairCalls) console.log(JSON.stringify({pair,timeframe,stored:pairStored,providerCalls:pairCalls,oldestAt:oldest||null,historyComplete:complete}));
+    else skipped++;
+  }catch(error){failed++;console.log(JSON.stringify({pair,timeframe,error:String(error.message||error).slice(0,160)}));}
+}
+console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount}));
+if(failed) process.exitCode=1;

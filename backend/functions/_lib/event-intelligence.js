@@ -4,6 +4,7 @@ const FF_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
 const FJ_URL = "https://www.financialjuice.com/feed.ashx?xy=rss";
 const CMC_URL = "https://api.coinmarketcal.com/v2/events";
 const FINNHUB_URL = "https://finnhub.io/api/v1/calendar/economic";
+import { persistEconomicReleaseVintages, economicRefreshDue } from './fx-data-governance.js';
 const timeoutMs = 9000;
 const num = (v,d=0) => Number.isFinite(Number(v)) ? Number(v) : d;
 const iso = d => d.toISOString().slice(0,10);
@@ -74,7 +75,12 @@ const cache=new Map(), TTL=5*60_000;
 export function resetEventCache() { cache.clear(); }
 export async function fetchEventIntelligence(env,now=new Date()) {
   const key=[Boolean(env.FINNHUB_API_KEY),Boolean(env.COINMARKETCAL_API_KEY),iso(now)].join(":");
-  const old=cache.get(key); if(old&&Date.now()-old.at<TTL) return {...old.value,cached:true};
+  const old=cache.get(key);
+  if(old) {
+    const nextRelease=old.value?.economicEvents?.events?.map(e=>Date.parse(e.time)).filter(Number.isFinite).filter(t=>t>=Date.now()-30*60_000).sort((a,b)=>a-b)[0] ?? null;
+    const due=economicRefreshDue({now:Date.now(),lastFetchAt:old.at,nextReleaseAt:nextRelease});
+    if(!due.due) return {...old.value,cached:true};
+  }
   const tasks=await Promise.allSettled([fetchForexFactory(now),fetchFinnhub(env,now),fetchCoinMarketCal(env,now),fetchFinancialJuice()]);
   const [ff,fh,cmc,fj]=tasks.map(x=>x.status==="fulfilled"?x.value:{status:"error",events:[],items:[],freshness:"unknown",error:String(x.reason?.message||x.reason)});
   const eventMap=new Map();
@@ -85,6 +91,7 @@ export async function fetchEventIntelligence(env,now=new Date()) {
   }
   const economicEvents={provider:"forex_factory+finnhub",status:(ff.status==="ok"||fh.status==="ok")?"ok":"error",events:[...eventMap.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)),sources:{forexFactory:ff.status,finnhub:fh.status},sourceErrors:{...(ff.error?{forexFactory:ff.error}:{}),...(fh.error?{finnhub:fh.error}:{})},fetchedAt:new Date().toISOString(),freshness:(ff.status==="ok"||fh.status==="ok")?"current":"unknown"};
   const value={economicEvents,cryptoEvents:cmc,financialNews:fj,providerHealth:{forexFactory:ff.status,finnhub:fh.status,coinMarketCal:cmc.status,financialJuice:fj.status},fetchedAt:new Date().toISOString()};
+  await persistEconomicReleaseVintages(env,economicEvents.events,Date.now()).catch(()=>0);
   if(cache.size>=50) cache.delete(cache.keys().next().value);
   cache.set(key,{at:Date.now(),value});
   return {...value,cached:false};

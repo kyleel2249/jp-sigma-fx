@@ -165,7 +165,7 @@ test('the per-minute budget skips a provider without penalising it', async () =>
   assert.equal((await getFxCandles(env, 'USDJPY', '5m', { now: NOW + 61_000, fetchImpl: server })).ok, true);
 });
 
-test('Bitget forex CFD candles take over when the data vendors cannot answer', async () => {
+test('Bitget CFD prices never silently replace spot FX references', async () => {
   reset();
   const env = { ...key, BITGET_API_KEY: 'k1234', BITGET_SECRET_KEY: 's1234', BITGET_API_PASSPHRASE: 'p1234' };
   const fetchImpl = async (url) => {
@@ -176,10 +176,15 @@ test('Bitget forex CFD candles take over when the data vendors cannot answer', a
     const newest = Math.floor(end / H1) * H1;
     return reply({ code: '00000', data: Array.from({ length: 100 }, (_, i) => [String(newest - i * H1), '1.1', '1.101', '1.099', '1.1']) });
   };
-  const r = await getFxCandles(env, 'EURUSD', '1h', { now: NOW, fetchImpl });
-  assert.equal(r.ok, true, JSON.stringify(r.attempts));
-  assert.equal(r.provider, 'bitget_cfd');
-  assert.ok(r.candles.length >= 201);
+  const blocked = await getFxCandles(env, 'EURUSD', '1h', { now: NOW, fetchImpl });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.attempts.at(-1).status, 'incompatible_price_basis');
+  reset();
+  const optedIn = await getFxCandles({ ...env, FX_ALLOW_CFD_PRICE_FALLBACK: 'true' }, 'EURUSD', '1h', { now: NOW, fetchImpl });
+  assert.equal(optedIn.ok, true, JSON.stringify(optedIn.attempts));
+  assert.equal(optedIn.provider, 'bitget_cfd');
+  assert.equal(optedIn.priceBasis, 'venue_cfd');
+  assert.ok(optedIn.candles.length >= 201);
 });
 
 test('open spot FX Demo positions are priced and closed by the scheduled mark pass', async () => {
