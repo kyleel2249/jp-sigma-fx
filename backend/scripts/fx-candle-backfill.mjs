@@ -1,6 +1,7 @@
 const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\/$/,'');
 const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
 const alphaKey=String(process.env.ALPHAVANTAGE_API_KEY||'').trim();
+const alphaPremium=String(process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM||'').toLowerCase()==='true';
 const token=String(process.env.GOLD_SCHEDULER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and GOLD_SCHEDULER_TOKEN are required');
 const defaultPairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
@@ -51,10 +52,16 @@ async function alphaVantageFull(pair,now) {
   return Object.entries(series).map(([time,r])=>({t:alphaTimeToUtc(time,timeZone),o:Number(r['1. open']),h:Number(r['2. high']),l:Number(r['3. low']),c:Number(r['4. close']),v:0}))
     .filter(c=>Number.isFinite(c.t)&&c.t+ms['1h']<=now).sort((a,b)=>a.t-b.t);
 }
+async function pauseProvider(provider,retryAt,reason){
+  return json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},
+    body:JSON.stringify({provider,pauseUntil:retryAt,reason})});
+}
 async function ingest(pair,timeframe,provider,candles,historyComplete=false,oldestAt=null){
   return json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},
     body:JSON.stringify({pair,timeframe,provider,candles,historyComplete,oldestAt})});
 }
+const schedule=await json(base+'/api/market/data-backfill?provider=twelve_data',{headers:{'x-gold-scheduler-token':token}});
+const providerPaused=schedule.paused===true;
 const healthByFrame={},pairs=new Set(defaultPairs);
 for(const timeframe of Object.keys(frames)) {
   const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}));
@@ -62,7 +69,9 @@ for(const timeframe of Object.keys(frames)) {
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
   for(const report of health.reports) pairs.add(report.pair);
 }
-let stored=0,skipped=0,failed=0,historyCompleteCount=0,rateLimited=false;
+let stored=0,skipped=0,failed=0,historyCompleteCount=0,rateLimited=providerPaused;
+if(providerPaused) console.log(JSON.stringify({provider:'twelve_data',paused:true,retryAt:schedule.retryAt,reason:schedule.reason}));
+if(!providerPaused) {
 pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
   try{
     const report=healthByFrame[timeframe]?.get(pair);
@@ -109,15 +118,19 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
   }catch(error){
     if(error?.status===429){
       rateLimited=true;
-      console.log(JSON.stringify({pair,timeframe,rateLimited:true,retryAfterSeconds:error.retryAfterSeconds,error:String(error.message||error).slice(0,200)}));
-      console.log("::warning::Twelve Data quota/rate limit reached. Backfill stopped safely; persisted cursors will resume on the next scheduled run.");
+      const message=String(error.message||error).slice(0,200),dailyQuota=/for the day|per day|daily (api )?limit|credits.*day/i.test(message);
+      const retryAt=dailyQuota?(Math.floor(Date.now()/86400000)+1)*86400000:Date.now()+Math.max(60_000,(Number(error.retryAfterSeconds)||300)*1000);
+      await pauseProvider('twelve_data',retryAt,message).catch(e=>console.log('::warning::Could not persist Twelve Data backfill cooldown: '+String(e.message||e).slice(0,120)));
+      console.log(JSON.stringify({pair,timeframe,rateLimited:true,dailyQuota,retryAt,error:message}));
+      console.log("::warning::Twelve Data quota/rate limit reached. Backfill paused persistently; no further candles will be requested until the provider cooldown expires.");
       break pairsLoop;
     }
     failed++;console.log(JSON.stringify({pair,timeframe,error:String(error.message||error).slice(0,200)}));
   }
 }
+}
 
-if(rateLimited&&alphaKey) {
+if(rateLimited&&alphaKey&&alphaPremium) {
   for(const pair of pairs) {
     try {
       const report=healthByFrame['1h']?.get(pair);
@@ -136,13 +149,18 @@ if(rateLimited&&alphaKey) {
       if(!completed.ok) throw new Error('alpha_history_completion_rejected');
       console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',stored:result.stored,historyComplete:true}));
     } catch(error) {
-      console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',error:String(error.message||error).slice(0,200)}));
+      const message=String(error.message||error).slice(0,200);
+      console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',error:message}));
+      if(/premium endpoint/i.test(message)){
+        console.log('::warning::Alpha Vantage FX_INTRADAY requires a premium plan. This provider is disabled for backfill until ALPHAVANTAGE_FX_INTRADAY_PREMIUM=true is backed by an eligible plan.');
+        break;
+      }
       if(error?.status===429){console.log('::warning::Alpha Vantage quota reached; remaining alternate-provider history will resume after quota reset.');break;}
       failed++;
     }
   }
-} else if(rateLimited&&!alphaKey) {
-  console.log('::warning::No Alpha Vantage key is configured; Twelve Data backfill will resume after its daily credit reset.');
+} else if(rateLimited&&(!alphaKey||!alphaPremium)) {
+  console.log('::warning::No eligible premium Alpha Vantage intraday fallback is enabled; Twelve Data backfill will resume when its persisted provider cooldown expires.');
 }
 console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount,rateLimited,alphaFallback:rateLimited&&!!alphaKey}));
 if(failed) process.exitCode=1;
