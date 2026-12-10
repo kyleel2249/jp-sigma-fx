@@ -19,6 +19,7 @@ sourceSets {
         kotlin.include(
             "com/scalper/bot/runner/**",
             "com/scalper/bot/engine/AgentSquadModels.kt",
+            "com/scalper/bot/trading/AgentVoting.kt",
             "com/scalper/bot/engine/AlphaAgentEngine.kt",
             "com/scalper/bot/desk/intel/Auction.kt",
             "com/scalper/bot/trading/AuctionMarketStrategyEngine.kt",

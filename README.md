@@ -194,6 +194,7 @@ One gate (`Governance`) sits in front of every strategy order from every bot and
 * **Rejected registry:** a strategy that fails the Breaker or is demoted on real results is rejected for good, on every symbol and regime. A pair that fails validation on real evidence is rejected for Live. Nothing lifts a rejection except **Release** on the Trade screen.
 * **Critic check:** demoted strategies, and strategies on a losing streak the Critic has not yet diagnosed, are held.
 * **Evidence-family vote:** at least two independent directional families (structure, liquidity, momentum/volume, order flow) plus the execution and risk gates. Candle-only proxies do not count. Each vote is written to the decision audit.
+* **Independent agent vote:** six agents judge each strategy order from market data alone, with recorded evidence and per-agent scoring ([details](docs/AGENT_VOTING.md)).
 * **Live only:** promotion for every department and pair, out-of-sample profit that survives 2x costs, a passing forward test; agent strategies need a passing Breaker on a sealed holdout.
 
 

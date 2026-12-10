@@ -5,6 +5,10 @@ import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayCouncilMinutes
 import com.scalper.bot.trading.DayTradingSquad
+import com.scalper.bot.trading.MarketEvidence
+import com.scalper.bot.trading.QuoteEvidence
+import com.scalper.bot.trading.VoteCount
+import com.scalper.bot.trading.VotingAgents
 import com.scalper.bot.trading.TradingDept
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,16 +69,22 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
                 continue
             }
             read++
-            val decision = DayTradingSquad.evaluate(Series.from(closed))
+            val series = Series.from(closed)
+            val decision = DayTradingSquad.evaluate(series)
             val s = decision.signal
             if (s == null) {
                 println("$symbol: no setup\n${DayCouncilMinutes.of(decision)}")
                 rows += ScanRow(symbol, "No setup")
                 continue
             }
+            // The same independent agents the app polls. The runner has candles only, so order flow abstains and there is no quote.
+            val vote = VoteCount.tally(s.direction, VotingAgents.poll(MarketEvidence(series), QuoteEvidence(series.c[series.size - 1]), s.slPercent))
             println("$symbol: ${s.side} by ${s.botName}, score ${s.score}\n${DayCouncilMinutes.of(decision)}")
-            rows += ScanRow(symbol, "${s.side} by ${s.botName}, score ${s.score}")
+            println("Independent agent vote: ${vote.outcome}: ${vote.reason}")
+            vote.ballots.forEach { println("  ${it.agent}: ${it.gate?.let { ok -> if (ok) "PASS" else "FAIL" } ?: when (it.direction) { 1 -> "LONG"; -1 -> "SHORT"; else -> "ABSTAIN" }} - ${it.evidence}") }
+            rows += ScanRow(symbol, "${s.side} by ${s.botName}, score ${s.score}; agent vote ${vote.outcome}")
             signals.put(JSONObject().put("symbol", symbol).put("side", s.side).put("botId", s.botId).put("score", s.score)
+                .put("agentVote", vote.outcome.name)
                 .put("barT", s.barT).put("tpPercent", s.tpPercent).put("slPercent", s.slPercent).put("tags", JSONArray(s.tags))
                 .apply {
                     decision.council?.let { c ->

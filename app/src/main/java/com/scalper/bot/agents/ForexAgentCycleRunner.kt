@@ -9,6 +9,7 @@ import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.AgentVoteGate
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.ForexCfdGovernance
@@ -99,6 +100,10 @@ object ForexAgentCycleRunner {
                 put("m5Rejection", true)
             }
             val mode = TradingModeStore.current()
+            ForexCfdGovernance.attach(pair, "FOREX:MTF_BREAK_RETEST",
+                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
+                "M5 retest and rejection of the broken H4 structural zone",
+                "Directional H1 close plus M5 rejection confirms momentum")
             val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "forex",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
                 session = session, sessionEvidence = evidence)
@@ -115,6 +120,10 @@ object ForexAgentCycleRunner {
         }
         val token = AuthRepository.idToken()
             ?: return ForexCycleReport(pair, decision, session, "AUTH_REQUIRED", "Sign in to submit the Forex Demo intent to server approval.", h1.size, m5.size)
+        AgentVoteGate.review(OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent),
+            "FOREX:MTF_BREAK_RETEST", TradingModeStore.DEMO)?.let {
+            return ForexCycleReport(pair, decision, session, "VOTE_REJECTED", it, h1.size, m5.size)
+        }
         val payload = JSONObject().apply {
             put("requestedMode", "demo")
             put("clientOrderId", UUID.randomUUID().toString())

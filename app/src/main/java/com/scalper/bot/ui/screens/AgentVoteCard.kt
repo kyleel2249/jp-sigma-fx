@@ -1,0 +1,102 @@
+package com.scalper.bot.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.scalper.bot.trading.AgentBallot
+import com.scalper.bot.trading.AgentVoteStore
+import com.scalper.bot.trading.VoteEnforcement
+import com.scalper.bot.trading.VoteOutcome
+import com.scalper.bot.trading.VoteScorecard
+import com.scalper.bot.ui.theme.BearRed
+import com.scalper.bot.ui.theme.BullCyan
+import com.scalper.bot.ui.theme.CardDark
+import com.scalper.bot.ui.theme.SurfacePill
+import com.scalper.bot.ui.theme.TextPrimary
+import com.scalper.bot.ui.theme.TextSecondary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val VoteGold = Color(0xFFF0B90B)
+
+@Composable
+private fun VoteButton(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { onClick() }) {
+        Text(text, color = if (selected) CardDark else BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
+    }
+}
+
+private fun stance(b: AgentBallot) = b.gate?.let { if (it) "PASS" else "FAIL" }
+    ?: when { b.direction > 0 -> "LONG"; b.direction < 0 -> "SHORT"; else -> "ABSTAIN" }
+
+/** The independent agent vote: where it applies, recent votes with each agent's evidence, and how often each was right. */
+@Composable
+fun AgentVoteCard() {
+    var open by remember { mutableStateOf(false) }
+    var detail by remember { mutableStateOf<String?>(null) }
+    val records = AgentVoteStore.records
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("INDEPENDENT AGENT VOTE", color = VoteGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (records.isEmpty()) "Six agents judge every strategy order from market data alone. No votes yet."
+                else "${records.size} recorded • ${records.count { it.outcome == VoteOutcome.APPROVED }} approved • " +
+                    "${records.count { it.outcome == VoteOutcome.REJECTED }} rejected • ${records.count { it.outcome == VoteOutcome.NO_DATA }} without data • " +
+                    "${records.count { it.stopped }} order(s) stopped",
+                color = TextPrimary, fontSize = 11.sp
+            )
+            VoteButton(if (open) "Hide agent votes" else "Show agent votes") { open = !open }
+            if (!open) return@Column
+            Text("A FAILED VOTE SHOULD", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            VoteEnforcement.values().forEach { mode ->
+                val selected = AgentVoteStore.enforcement == mode
+                VoteButton(mode.label + if (selected) " (selected)" else "", selected) { AgentVoteStore.enforcement = mode }
+            }
+            Text("A Demo order that is stopped is not mirrored to Live.", color = TextSecondary, fontSize = 10.sp)
+
+            val scores = VoteScorecard.accuracy(records)
+            if (scores.isNotEmpty()) {
+                Text("HOW OFTEN EACH AGENT WAS RIGHT (${VoteScorecard.HORIZON_BARS} candles later)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                scores.forEach { (agent, s) -> Text("$agent: ${s.first}/${s.second}", color = TextPrimary, fontSize = 11.sp) }
+            }
+
+            val time = SimpleDateFormat("d MMM HH:mm", Locale.US)
+            records.takeLast(20).asReversed().forEach { r ->
+                val color = when (r.outcome) {
+                    VoteOutcome.APPROVED -> BullCyan
+                    VoteOutcome.REJECTED -> BearRed
+                    VoteOutcome.NO_DATA -> VoteGold
+                }
+                val key = r.fingerprint
+                Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { detail = if (detail == key) null else key }.padding(vertical = 6.dp)) {
+                    Text("${time.format(Date(r.atMs))} • ${if (r.live) "LIVE" else "DEMO"} ${r.symbol} ${if (r.side > 0) "LONG" else "SHORT"} • ${r.outcome}" +
+                        if (r.stopped) " • stopped" else "", color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(r.reason, color = TextSecondary, fontSize = 10.sp)
+                    if (detail == key) {
+                        r.ballots.forEach { Text("${it.agent}: ${stance(it)} — ${it.evidence}", color = TextPrimary, fontSize = 10.sp) }
+                        Text("${r.strategyId} • ${r.interval} candles • record ${key.take(12)}", color = TextSecondary, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
+    }
+}

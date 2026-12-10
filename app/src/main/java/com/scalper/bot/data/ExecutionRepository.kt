@@ -17,6 +17,7 @@ import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.AgentVoteGate
 import com.scalper.bot.trading.DeptApproval
 import com.scalper.bot.trading.DeptApprovals
 import com.scalper.bot.trading.EvidenceBallot
@@ -161,6 +162,8 @@ object ExecutionRepository {
         val verdict = if (blocked == null && mismatch == null && ExchangePolicy.allowed(intent.broker))
             Governance.review(intent, strategyId, requestedMode) else null
         if (verdict != null) Governance.audit(intent, strategyId, requestedMode, verdict)
+        val voteRefusal = if (verdict != null) AgentVoteGate.review(intent, strategyId, requestedMode) else null
+        val switched = if (mirrored) null else accountMismatch(requestedMode, TradingModeStore.current())
         val result = when {
             !ExchangePolicy.allowed(intent.broker) -> OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
             blocked != null -> OrderResult(false, "none", blocked, null)
@@ -168,6 +171,8 @@ object ExecutionRepository {
             requestedMode !in setOf(TradingModeStore.DEMO, TradingModeStore.LIVE) -> OrderResult(false, "none", "Unknown execution mode.", null)
             verdict != null && !verdict.passed && requestedMode != TradingModeStore.LIVE ->
                 OrderResult(false, "none", "Governance refused the Forex CFD order: ${verdict.reasons.joinToString(" | ")}", null)
+            voteRefusal != null -> OrderResult(false, "none", voteRefusal, null)
+            switched != null -> OrderResult(false, "none", switched, null)
             else -> {
                 val token = AuthRepository.idToken()
                 if (token == null) OrderResult(false, "bitget-cfd", "Sign in before submitting a Forex CFD order.", null)
@@ -244,10 +249,17 @@ object ExecutionRepository {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         // Every strategy order passes the same approval gate: rejected registry, Critic check and evidence-family vote.
-        Governance.review(intent, strategyId, requestedMode)?.let { verdict ->
+        val verdict = Governance.review(intent, strategyId, requestedMode)
+        if (verdict != null) {
             Governance.audit(intent, strategyId, requestedMode, verdict)
+            // The independent agents judge the same order from fresh market data. Governance above has already taken the ballot,
+            // so waiting here cannot hand it to another order.
+            val voteRefusal = AgentVoteGate.review(intent, strategyId, requestedMode)
             // Owner decision: strategy criteria no longer stop Live orders (the verdict is still written to the audit above). Demo keeps the gate.
             if (!verdict.passed && requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
+            if (voteRefusal != null) return OrderResult(false, "none", voteRefusal, null)
+            // Reading the market takes seconds; the account may have been switched meanwhile.
+            if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence)

@@ -100,6 +100,8 @@ fun AgentsScreen() {
     ) {
         item { SessionCard() }
         item { SessionReportList() }
+        item { AgentVoteCard() }
+        item { CouncilCard() }
         item { CompactAgentRoster() }
 
         item {
