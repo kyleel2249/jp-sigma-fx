@@ -35,6 +35,14 @@ export async function onRequestPost({request,env,nowMs}) {
         VALUES(?1,?2,?3,?4,?2) ON CONFLICT(task) DO UPDATE SET last_started_at=excluded.last_started_at,
         next_due_at=excluded.next_due_at,last_status=excluded.last_status,updated_at=excluded.updated_at`)
         .bind('fx_backfill_'+provider,now,retryAt,body.clearPause===true?'ready':String(body.reason||'provider_quota_pause').slice(0,120)).run();
+      if(body.clearPause===true) await env.LEDGER_DB.prepare('DELETE FROM fx_provider_holds WHERE provider=?1').bind(provider).run();
+      else {
+        const rawReason=String(body.reason||'').toLowerCase();
+        const holdReason=/for the day|per day|daily|credits?.*(used|limit)|(used|limit).*credits?/.test(rawReason)?'daily_quota':/premium endpoint/.test(rawReason)?'plan':'rate_limit';
+        await env.LEDGER_DB.prepare(`INSERT INTO fx_provider_holds(provider,reason,until_ms) VALUES(?1,?2,?3)
+          ON CONFLICT(provider) DO UPDATE SET reason=excluded.reason,until_ms=MAX(fx_provider_holds.until_ms,excluded.until_ms)`)
+          .bind(provider,holdReason,retryAt).run();
+      }
       return Response.json({ok:true,provider,paused:retryAt>now,retryAt:retryAt||null},{headers:{'cache-control':'no-store',...cors}});
     } catch { return error(502,'backfill_schedule_not_saved'); }
   }

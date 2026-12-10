@@ -103,7 +103,7 @@ export const PROVIDERS = Object.freeze({
     },
   },
   alpha_vantage: {
-    configured: (env) => Boolean(String(env?.ALPHAVANTAGE_API_KEY || '').trim()),
+    configured: (env) => String(env?.ALPHAVANTAGE_FX_INTRADAY_PREMIUM || '').toLowerCase() === 'true' && Boolean(String(env?.ALPHAVANTAGE_API_KEY || '').trim()),
     candles: async (env, pair, interval, size, { fetchImpl }) => {
       const url = 'https://www.alphavantage.co/query?' + new URLSearchParams({
         function: 'FX_INTRADAY', from_symbol: FX_PAIRS[pair].av[0], to_symbol: FX_PAIRS[pair].av[1],

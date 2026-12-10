@@ -127,7 +127,7 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
   }catch(error){
     if(error?.status===429){
       rateLimited=true;
-      const message=String(error.message||error).slice(0,200),dailyQuota=/for the day|per day|daily (api )?limit|credits.*day/i.test(message);
+      const message=String(error.message||error).slice(0,200),dailyQuota=/for the day|per day|daily (api )?limit|(?:api )?credits?.{0,40}(?:limit|used)|(?:limit|used).{0,40}(?:api )?credits?/i.test(message);
       const retryAt=dailyQuota?(Math.floor(Date.now()/86400000)+1)*86400000:Date.now()+Math.max(60_000,(Number(error.retryAfterSeconds)||300)*1000);
       await pauseProvider('twelve_data',retryAt,message).catch(e=>console.log('::warning::Could not persist Twelve Data backfill cooldown: '+String(e.message||e).slice(0,120)));
       console.log(JSON.stringify({pair,timeframe,rateLimited:true,dailyQuota,retryAt,error:message}));

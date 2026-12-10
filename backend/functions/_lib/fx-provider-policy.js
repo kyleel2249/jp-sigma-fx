@@ -11,7 +11,7 @@ const nextUtcMidnight = (now) => (Math.floor(now / 86_400_000) + 1) * 86_400_000
 export function classifyFailure(message, httpStatus, now = Date.now()) {
   const text = String(message || '').toLowerCase();
   const provider = (kind, until) => ({ kind, scope: 'provider', until });
-  if (/for the day|per day|daily (api )?(rate )?limit|requests per day/.test(text)) return provider('daily_quota', nextUtcMidnight(now));
+  if (/for the day|per day|daily (api )?(rate )?limit|requests per day|(?:api )?credits?.{0,40}(?:limit|used)|(?:limit|used).{0,40}(?:api )?credits?/.test(text)) return provider('daily_quota', nextUtcMidnight(now));
   if (httpStatus === 429 || /rate limit|too many requests|api credits|call frequency|per minute/.test(text)) return provider('rate_limit', now + MINUTE);
   if (httpStatus === 401 || httpStatus === 403 || /api ?key.*(invalid|incorrect|not valid)|invalid api ?key|apikey.*(invalid|incorrect|missing)|uta_access_denied|credentials/.test(text)) return provider('auth', now + 10 * MINUTE);
   if (/premium endpoint/.test(text)) return provider('plan', now + 6 * 60 * MINUTE);
