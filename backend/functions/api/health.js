@@ -76,6 +76,10 @@ export async function liveReadiness(env, fetchImpl = fetch) {
 }
 
 export async function onRequestGet({ env, request }) {
+  // Public endpoint that can trigger a signed Bitget request: throttle it so it cannot be used to exhaust the exchange's rate limit.
+  if (request && !rateLimit(`health:${clientKey(request)}`, 30, 60_000)) {
+    return json({ ok: false, error: 'rate_limited' }, 429);
+  }
   const readiness = await liveReadiness(env);
   const body = {
     ok: true,
