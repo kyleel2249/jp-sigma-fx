@@ -1,6 +1,6 @@
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { bitgetCfdRequest, getBitgetCfdCandles, isForexCfdInstrument, isEnabledCfdInstrument } from '../../_lib/bitget-cfd.js';
-import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
+import { FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { persistCandleObservations } from '../../_lib/fx-data-governance.js';
 export async function onRequestGet({request,env,fetchImpl=fetch}) {
  const cors=corsHeaders(request,env);if(!rateLimit('fxcc:'+clientKey(request),30,60000))return error(429,'rate_limited');
@@ -17,7 +17,7 @@ export async function onRequestGet({request,env,fetchImpl=fetch}) {
   endTime??Date.now(),{fetchImpl,cache:endTime===null});
  let historyPersisted=false;
  const pair=String(instrument.symbolCategory||symbol).toUpperCase();
- if(result.ok&&env?.LEDGER_DB?.prepare&&FX_PAIRS[pair]&&FX_INTERVALS[interval]) {
+ if(result.ok&&env?.LEDGER_DB?.prepare&&FX_INTERVALS[interval]) {
   try { await persistCandleObservations(env,pair,interval,'bitget_cfd',result.candles,Date.now()); historyPersisted=true; }
   catch { historyPersisted=false; }
  }
