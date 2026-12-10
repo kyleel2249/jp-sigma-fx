@@ -127,11 +127,39 @@ object ForexBacktester {
         trades.forEach { t -> equity += t.netPct; peak = max(peak, equity); drawdown = max(drawdown, peak - equity) }
         val expectancy = trades.map { it.netPct }.average().takeIf { it.isFinite() } ?: 0.0
         val pf = if (negative > 0.0) positive / negative else if (positive > 0.0) Double.POSITIVE_INFINITY else 0.0
+        val isCoreMajor = symbol.equals("GBPUSD", true) || symbol.equals("EURUSD", true)
+        val firstAt = m5.firstOrNull()?.t ?: 0L
+        val span = (m5.lastOrNull()?.t ?: 0L) - firstAt
+        val validationStart = firstAt + (span * 0.60).toLong()
+        val unseenStart = firstAt + (span * 0.80).toLong()
+        val validationTrades = trades.filter { it.entryAt >= validationStart && it.entryAt < unseenStart }
+        val unseenTrades = trades.filter { it.entryAt >= unseenStart }
+        val outOfSample = trades.filter { it.entryAt >= validationStart }
+        val validationNotes = ArrayList<String>()
+        if (isCoreMajor) {
+            if (validationTrades.size < 3) validationNotes += "validation segment has fewer than 3 trades"
+            if (unseenTrades.size < 3) validationNotes += "unseen segment has fewer than 3 trades"
+            if (outOfSample.size < 8) validationNotes += "out-of-sample sample has fewer than 8 trades"
+            if (validationTrades.sumOf { it.netPct } <= 0.0) validationNotes += "validation segment is not profitable after costs"
+            val unseenNet = unseenTrades.sumOf { it.netPct }
+            val unseenLoss = -unseenTrades.filter { it.netPct < 0.0 }.sumOf { it.netPct }
+            val unseenGain = unseenTrades.filter { it.netPct > 0.0 }.sumOf { it.netPct }
+            val unseenPf = if (unseenLoss > 0.0) unseenGain / unseenLoss else if (unseenGain > 0.0) Double.POSITIVE_INFINITY else 0.0
+            if (unseenNet <= 0.0 || unseenPf < 1.05) validationNotes += "unseen segment fails net-profit/profit-factor gate"
+            if (outOfSample.sumOf { it.netPct - roundTripCostPct } <= 0.0) validationNotes += "out-of-sample fails doubled-cost stress"
+        }
+        val status = when {
+            trades.size < 30 -> "INSUFFICIENT_SAMPLE"
+            isCoreMajor && validationNotes.isNotEmpty() -> "MAJOR_VALIDATION_FAILED"
+            expectancy > 0 && pf >= 1.2 && drawdown <= 10.0 -> "PROMISING_REQUIRES_FORWARD_TEST"
+            else -> "NOT_PROMISING"
+        }
         return ForexBacktestReport(symbol, h1.size, m5.size, trades, wins, losses,
             if (trades.isEmpty()) 0.0 else wins.toDouble() / trades.size * 100.0,
             pf, expectancy, trades.sumOf { it.netPct }, drawdown,
             h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L,
-            if (trades.size < 30) "INSUFFICIENT_SAMPLE" else if (expectancy > 0 && pf >= 1.2 && drawdown <= 10.0) "PROMISING_REQUIRES_FORWARD_TEST" else "NOT_PROMISING",
-            if (trades.isEmpty()) 0.0 else trades.sumOf { it.grossPct } / trades.size, roundTripCostPct)
+            status,
+            if (trades.isEmpty()) 0.0 else trades.sumOf { it.grossPct } / trades.size, roundTripCostPct,
+            "FOREX:MTF_BREAK_RETEST", validationNotes)
     }
 }
