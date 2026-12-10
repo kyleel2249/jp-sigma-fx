@@ -18,7 +18,7 @@ export function validateAutomatedForexOrder(body, currentSession) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
   if (body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'automated_forex_only' };
-  if (!isForexBitgetPerpetual(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
+  if (!isForexCurrencyPairContract(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
   if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
   return { ok: true, symbol, session };
@@ -54,6 +54,15 @@ export const FOREX_FIAT_BASES = Object.freeze([
   'USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY',
   'TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB'
 ]);
+
+/** Strict six-letter fiat cross contract; a single fiat base quoted in USDT is not a forex pair. */
+export function isForexCurrencyPairContract(symbol) {
+  const value = String(symbol || '').trim().toUpperCase();
+  if (!value.endsWith('USDT')) return false;
+  const pair = value.slice(0, -4);
+  return pair.length === 6 && pair.slice(0, 3) !== pair.slice(3) &&
+    FOREX_FIAT_BASES.includes(pair.slice(0, 3)) && FOREX_FIAT_BASES.includes(pair.slice(3));
+}
 
 /** A candidate FX-linked USDT perpetual. The order route still verifies its active Bitget contract catalogue. */
 export function isForexBitgetPerpetual(symbol) {
