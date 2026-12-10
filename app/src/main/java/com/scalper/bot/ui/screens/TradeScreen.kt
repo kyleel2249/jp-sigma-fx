@@ -352,6 +352,12 @@ fun TradeScreen(
                             modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
                     }
                 }
+                if (closedDemoReports.isEmpty() && liveClosedTrades.isEmpty()) {
+                    item {
+                        Text("Closed-trade net results will appear here after positions close. Live results are populated from Bitget fills, fees and funding.",
+                            color = TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
                 if (closedDemoReports.isNotEmpty()) {
                     item { Text("Demo trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
                     items(closedDemoReports, key = { "demo-closed-" + it.id }) { report -> DemoClosedTradeCard(report) }
