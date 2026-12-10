@@ -46,8 +46,8 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
     Number(c.l) <= Math.min(Number(c.o),Number(c.c)) && Number(c.l) > 0);
   if (!valid.length) return 0;
   const safe=[];
-  for(let i=0;i<valid.length;i+=11) {
-    const chunk=valid.slice(i,i+11), params=[];
+  for(let i=0;i<valid.length;i+=10) {
+    const chunk=valid.slice(i,i+10), params=[];
     const tuples=chunk.map(c=>{params.push(pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt));return '(?,?,?,?,?,?,?,?,?,?)';}).join(',');
     safe.push(database.prepare(`INSERT INTO fx_candle_observations
       (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at) VALUES ${tuples}
