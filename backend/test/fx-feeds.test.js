@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validateCandles, closedCandles, newestBarsAligned, INTERVAL_MS } from '../functions/_lib/feed-validation.js';
 import { cooldown, recordFailure, shouldReport, resetBreakers, BREAKER } from '../functions/_lib/feed-breaker.js';
-import { getFxCandles, resetFxFeed, parseTwelveData, parseAlphaVantage, providerOrder } from '../functions/_lib/fx-feed.js';
+import { getFxCandles, resetFxFeed, parseTwelveData, parseAlphaVantage, providerOrder, FX_PAIRS } from '../functions/_lib/fx-feed.js';
 import { crossSeries, ALL_RETEST_AGENTS, FX_RETEST_AGENTS, retestDependencies } from '../functions/_lib/fx-break-retest.js';
 import { onRequestGet as fxEndpoint } from '../functions/api/market/fx.js';
 import { onRequestPost as goldScan } from '../functions/api/strategy/fx-scan.js';
@@ -16,6 +16,12 @@ const bars = (n, ms, { end = NOW, price = 1 } = {}) => {
 const twelve = (candles) => ({ status: 'ok', values: [...candles].reverse().map((b) => ({ datetime: new Date(b.t).toISOString().slice(0, 19).replace('T', ' '), open: String(b.o), high: String(b.h), low: String(b.l), close: String(b.c) })) });
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
 const reset = () => { resetBreakers(); resetFxFeed(); };
+
+test('requested AUDCAD, EURGBP and EURJPY crosses have both provider mappings', () => {
+  assert.deepEqual(FX_PAIRS.AUDCAD, { twelve: 'AUD/CAD', av: ['AUD', 'CAD'] });
+  assert.deepEqual(FX_PAIRS.EURGBP, { twelve: 'EUR/GBP', av: ['EUR', 'GBP'] });
+  assert.deepEqual(FX_PAIRS.EURJPY, { twelve: 'EUR/JPY', av: ['EUR', 'JPY'] });
+});
 
 test('validateCandles rejects every kind of bad feed with a specific reason', () => {
   const good = bars(50, M15);
