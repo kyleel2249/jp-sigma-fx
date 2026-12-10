@@ -35,6 +35,19 @@ const sizeFor = (limit) => (limit <= STANDARD_SIZE ? STANDARD_SIZE : FULL_SIZE);
 
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : NaN; };
 const utc = (s) => Date.parse(String(s).includes('T') ? String(s) : `${String(s).replace(' ', 'T')}Z`);
+function localDateTimeToUtc(value, timeZone) {
+  const raw=String(value);
+  if(raw.includes('T') || /Z$|[+-]\\d{2}:?\\d{2}$/.test(raw)) return Date.parse(raw);
+  const m=raw.match(/^(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2})(?::(\\d{2}))?$/);
+  if(!m) return utc(raw);
+  const naive=Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]),Number(m[5]),Number(m[6]||0));
+  try {
+    const parts=new Intl.DateTimeFormat('en-US',{timeZone:timeZone||'US/Eastern',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(naive));
+    const p=Object.fromEntries(parts.filter(x=>x.type!=='literal').map(x=>[x.type,Number(x.value)]));
+    const represented=Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second);
+    return naive-(represented-naive);
+  } catch { return utc(raw); }
+}
 
 /** Twelve Data lists newest first; candles are returned oldest first and timestamped at the bar open. */
 export function parseTwelveData(payload) {
@@ -52,7 +65,9 @@ export function parseAlphaVantage(payload, interval) {
     const note = payload?.Note || payload?.Information || payload?.['Error Message'];
     throw new Error(note ? `provider_error:${String(note).slice(0, 200)}` : 'invalid_payload');
   }
-  return Object.entries(series).map(([time, r]) => ({ t: utc(time), o: num(r['1. open']), h: num(r['2. high']), l: num(r['3. low']), c: num(r['4. close']), v: 0 }))
+  const metadata=payload?.['Meta Data']||{};
+  const timeZone=metadata['6. Time Zone']||metadata['5. Time Zone']||'US/Eastern';
+  return Object.entries(series).map(([time, r]) => ({ t: localDateTimeToUtc(time,timeZone), o: num(r['1. open']), h: num(r['2. high']), l: num(r['3. low']), c: num(r['4. close']), v: 0 }))
     .sort((a, b) => a.t - b.t);
 }
 
