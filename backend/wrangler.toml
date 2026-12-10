@@ -59,8 +59,9 @@ PORTFOLIO_RISK_MODE = "advisory"
 # Cloudflare Workers Free allows 64 variables + secrets per deployment. The settings below are not read by any
 # backend code yet, so they are not deployed. When a feature starts reading one, uncomment it here and add it back
 # to the "Apply GitHub repository variables" step in .github/workflows/ci.yml.
-ALPACA_BASE_URL = "https://paper-api.alpaca.markets/v2"
-ALPACA_PAPER = "true"
+# Legacy Alpaca integration is not part of the Forex-only backend and is intentionally excluded from deployment.
+# ALPACA_BASE_URL = "https://paper-api.alpaca.markets/v2"
+# ALPACA_PAPER = "true"
 # DATA_MAX_AGE_SECONDS = "60"
 DEFAULT_TIMEZONE = "UTC"
 # EVENT_FEED_URL = ""
