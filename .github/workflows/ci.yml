@@ -12,9 +12,9 @@ permissions:
   contents: read
 
 concurrency:
-  # Only the newest commit per branch/PR needs a full build and deployment.
+  # PR runs may be superseded, but never interrupt an in-flight main deployment or release build.
   group: android-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
