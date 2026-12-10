@@ -1,21 +1,58 @@
 import { bitgetHeaders } from './sign.js';
 import { bitgetFetch, classifyBitgetFailure } from './bitget-net.js';
 const HOSTS=new Set(['api.bitget.com','capi.bitget.com']);
-export const FX_CURRENCIES=new Set(['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY','TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB','CLP','COP','ILS','IDR','INR','TWD','AED','ARS','BGN','BHD','EGP','ISK','KRW','KWD','MYR','PHP','QAR','RUB','SAR','UAH','UYU','VND','GHS','NGN','KES','PEN','MAD','PKR','BDT','LKR','OMR','JOD']);
+// Every active ISO 4217 fiat currency (plus offshore CNH). Metals (XAU, XAG, XPT, XPD), SDR and test codes are not
+// forex, so they are deliberately absent. The list is complete so that no Bitget forex CFD is hidden for using a
+// currency a shorter hand-picked list did not anticipate.
+export const FX_CURRENCIES=new Set(('AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD '+
+ 'CAD CDF CHF CLP CNH CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD '+
+ 'HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD '+
+ 'MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR '+
+ 'RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS '+
+ 'UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWG ZWL').split(' '));
 const INTERVAL_MS={'1m':60000,'5m':300000,'15m':900000,'1h':3600000,'4h':14400000,'1d':86400000};
 export function bitgetCfdBase(env={}) { try { const u=new URL(env.BITGET_BASE_URL||'https://api.bitget.com'); return u.protocol==='https:'&&HOSTS.has(u.hostname)?u.origin:null; } catch { return null; } }
-export function isForexCfdInstrument(x) { const s=String(x?.symbolCategory||x?.symbol||'').trim().toUpperCase().replace(/\.(S|PRO|P)$/,''); return /^[A-Z]{6}$/.test(s)&&FX_CURRENCIES.has(s.slice(0,3))&&FX_CURRENCIES.has(s.slice(3)); }
-export function isEnabledCfdInstrument(x) { const state=String(x?.enable??x?.status??'').trim().toLowerCase();
-  // Bitget: 0=disabled, 1=close-only, 2=trading enabled. Unknown explicit states fail closed.
-  return ['2','true','enabled','normal'].includes(state); }
+/** Bitget's symbol without the account-mode suffix (.s zero-fee, .pro, none for ECN, or any future short suffix). */
+export function cfdSymbolCategory(x) { return String(x?.symbolCategory||x?.symbol||'').trim().toUpperCase().replace(/\.[A-Z0-9]{1,6}$/,''); }
+export function isForexCfdInstrument(x) {
+ const s=cfdSymbolCategory(x);
+ if(!/^[A-Z]{6}$/.test(s)||s.slice(0,3)===s.slice(3)||!FX_CURRENCIES.has(s.slice(0,3))||!FX_CURRENCIES.has(s.slice(3)))return false;
+ // When Bitget states the instrument's base/quote currencies, they must agree with the name (guards against a
+ // non-forex product whose 6-letter name happens to combine two currency codes).
+ const base=String(x?.currency||'').trim().toUpperCase(),quote=String(x?.priceCurrency||'').trim().toUpperCase();
+ return (!base||base===s.slice(0,3))&&(!quote||quote===s.slice(3));
+}
+/** Bitget `enable`: 0=disabled, 1=close-only, 2=trading enabled. Anything else is reported as unknown. */
+export function cfdTradingState(x) { const state=String(x?.enable??x?.status??'').trim().toLowerCase();
+ if(['2','true','enabled','normal'].includes(state))return 'enabled';
+ if(['1','close_only','closeonly','close-only','reduce_only'].includes(state))return 'close_only';
+ if(['0','false','disabled','suspended'].includes(state))return 'disabled';
+ return 'unknown'; }
+export function isEnabledCfdInstrument(x) {
+  // Only trading-enabled instruments may receive new orders. Unknown explicit states fail closed.
+  return cfdTradingState(x)==='enabled'; }
 export function normaliseCfdInstrument(x) {
  const n=v=>Number.isFinite(Number(v))?Number(v):null, symbol=String(x?.symbol||'').trim();
- return {symbol,symbolCategory:String(x?.symbolCategory||symbol.replace(/\.(S|PRO|P)$/,'')),digits:n(x?.digits),spread:n(x?.spread),
+ return {symbol,symbolCategory:cfdSymbolCategory(x),digits:n(x?.digits),spread:n(x?.spread),
  contractSize:n(x?.contractSize),marginCurrency:x?.marginCurrency||null,profitCurrency:x?.profitCurrency||null,stopLevel:n(x?.stopLevel),
  leverage:n(x?.leverage),tradeTime:x?.tradeTime||null,commissionType:x?.commissionType||null,commissionRate:n(x?.commissionRate),
  enable:x?.enable??null,marginPercent:n(x?.marginPercent),initialMarginRateBuy:n(x?.initialMarginRateBuy),initialMarginRateSell:n(x?.initialMarginRateSell),
  marginUsdRate:n(x?.marginUsdRate),exchangeRate:n(x?.exchangeRate),minVolume:n(x?.minVolume),maxVolume:n(x?.maxVolume),
  stepVolume:n(x?.stepVolume),tickSize:n(x?.tickSize),tickValue:n(x?.tickValue),onlineTime:n(x?.onlineTime),currentTimezone:x?.currentTimezone||null};
+}
+/**
+ * One row of the app's forex CFD list. Every forex CFD in the account catalogue is listed, including close-only,
+ * disabled or incompletely described instruments, so nothing is silently hidden; `tradable` says whether new
+ * orders may be sent, and `note` says why not. Order routes still accept only enabled instruments.
+ */
+export function cfdListingRow(x) {
+ const row=normaliseCfdInstrument(x),tradingState=cfdTradingState(x);
+ const lotRules=row.minVolume>0&&row.stepVolume>0&&row.tickSize>0&&(row.maxVolume??0)>=row.minVolume;
+ const tradable=tradingState==='enabled'&&lotRules&&!!row.symbol;
+ const note=tradable?null:tradingState==='close_only'?'Close-only on Bitget: existing positions can be closed, no new entries.'
+  :tradingState==='disabled'?'Trading disabled on Bitget.':tradingState==='unknown'?'Bitget did not report a trading status; no new entries.'
+  :'Bitget did not supply complete lot and price rules; no new entries.';
+ return {...row,base:row.symbolCategory.slice(0,3),quote:row.symbolCategory.slice(3),tradingState,tradable,note};
 }
 export function normaliseCfdTicker(x) { const bid=Number(x?.bid1),ask=Number(x?.ask1),quoteTime=Number(x?.quoteTime); if(!(bid>0&&ask>=bid&&quoteTime>0))return null; return {symbol:String(x.symbol||'').trim(),bid,ask,mid:(bid+ask)/2,spread:ask-bid,spreadBps:(ask-bid)/((ask+bid)/2)*10000,quoteTime}; }
 export function floorCfdVolume(v,s) { if(!(v>0&&s>0))return 0; const d=Math.max(0,(String(s).split('.')[1]||'').length); return Number((Math.floor(v/s+1e-10)*s).toFixed(d)); }

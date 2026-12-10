@@ -1,6 +1,8 @@
 package com.scalper.bot.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,14 +79,23 @@ fun BitgetForexCard() {
         }
     }
     fun toggle(list:List<String>,symbol:String)=if(symbol in list) list-symbol else list+symbol
-    fun matches(symbol:String,label:String):Boolean {
-        val q=query.trim().uppercase()
-        val text=q.isBlank() || q in symbol.uppercase() || q in label.uppercase()
+    fun matches(symbol:String,label:String,tradable:Boolean=true):Boolean {
+        val q=query.trim().uppercase().replace("/","")
+        val text=q.isBlank() || q in symbol.uppercase() || q in label.uppercase().replace("/","")
         val chosen=symbol in selection.all || symbol in perpSelection.all
-        return text && when(filter) { "Major"->ForexMarketUniverse.isMajor(symbol); "Selected"->chosen; else->true }
+        val legs=ForexMarketUniverse.legs(symbol)
+        return text && when(filter) {
+            "Major"->ForexMarketUniverse.isMajor(symbol)
+            "Cross"->legs!=null && legs.first!="USD" && legs.second!="USD"
+            "Tradable"->tradable
+            "Selected"->chosen
+            else->true
+        }
     }
     val shownPerps=perps.filter { matches(it,ForexMarketUniverse.displayPair(it)) }
-    val instruments=snapshot?.instruments.orEmpty().filter { matches(it.symbol,it.category) }
+    val allCfds=snapshot?.instruments.orEmpty()
+    val tradableCfds=allCfds.count { it.tradable }
+    val instruments=allCfds.filter { matches(it.symbol,it.displayName+" "+it.category,it.tradable) }
     Surface(color=CardDark,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
@@ -94,15 +105,15 @@ fun BitgetForexCard() {
             Text(status,color=if(snapshot?.quotes?.isNotEmpty()==true) BullCyan else TextSecondary,fontSize=10.sp)
             val perpScalp=perpSelection.scalping.count { ForexMarketUniverse.isBitgetForexPerpetual(it) }
             val perpDay=perpSelection.day.count { ForexMarketUniverse.isBitgetForexPerpetual(it) }
-            Text("${perps.size} USDT forex perpetual(s) and ${snapshot?.instruments?.size ?: 0} CFD pair(s) listed. " +
+            Text("${perps.size} USDT forex perpetual(s) and ${allCfds.size} CFD pair(s) listed (${tradableCfds} open for new entries, ${allCfds.count { it.isCross }} crosses). " +
                 "Scalp: ${selection.scalping.size+perpScalp} selected • Day: ${selection.day.size+perpDay} selected. " +
                 "Each scan covers up to ${DepartmentStore.config.maxScalping} Scalp / ${DepartmentStore.config.maxDay} Day pairs, least recently scanned first, so every selected pair gets a turn.",
                 color=TextSecondary,fontSize=10.sp)
             if(ForexPairStore.serverStatus.isNotBlank()) Text(ForexPairStore.serverStatus,color=TextSecondary,fontSize=10.sp)
             if(!expanded) return@Column
             OutlinedTextField(value=query,onValueChange={query=it},label={Text("Search forex pair")},singleLine=true,modifier=Modifier.fillMaxWidth())
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                listOf("All","Major","Selected").forEach { name -> ForexChip(name,filter==name) { filter=name } }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf("All","Major","Cross","Tradable","Selected").forEach { name -> ForexChip(name,filter==name) { filter=name } }
             }
             // --- Bitget USDT-margined forex perpetuals: tradable by the same Scalp and Day departments as every other perpetual.
             Text("USDT PERPETUALS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
@@ -134,17 +145,21 @@ fun BitgetForexCard() {
             }
             // --- Bitget CFD forex: the full account catalogue.
             Text("CFD PAIRS",color=TextPrimary,fontSize=11.sp,fontWeight=FontWeight.Bold)
-            if(snapshot?.instruments.isNullOrEmpty()) Text("No live Bitget forex CFD instruments returned. Check CFD API permissions and account access.",color=TextSecondary,fontSize=11.sp)
+            if(snapshot==null) Text("Loading the Bitget forex CFD catalogue...",color=TextSecondary,fontSize=11.sp)
+            else if(allCfds.isEmpty()) Text("Bitget returned no forex CFD instruments for this account. Check the API key's CFD read permission and the CFD account.",color=TextSecondary,fontSize=11.sp)
+            else if(instruments.isEmpty()) Text("No CFD pair matches this search or filter.",color=TextSecondary,fontSize=11.sp)
             instruments.forEach { instrument ->
                 ForexInstrumentRow(instrument,snapshot,selection,
                     onScalp={ForexPairStore.update(ForexPairSelection(toggle(selection.scalping,instrument.symbol),selection.day))},
                     onDay={ForexPairStore.update(ForexPairSelection(selection.scalping,toggle(selection.day,instrument.symbol)))})
             }
             if(instruments.isNotEmpty()) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                val symbols=instruments.map { it.symbol }
+                // Bulk selection takes only pairs that can take new entries.
+                val symbols=instruments.filter { it.tradable }.map { it.symbol }
+                val shown=instruments.map { it.symbol }
                 ForexChip("All Scalp",false) { ForexPairStore.update(ForexPairSelection((selection.scalping+symbols).distinct(),selection.day)) }
                 ForexChip("All Day",false) { ForexPairStore.update(ForexPairSelection(selection.scalping,(selection.day+symbols).distinct())) }
-                ForexChip("Clear",false) { ForexPairStore.update(ForexPairSelection(selection.scalping-symbols.toSet(),selection.day-symbols.toSet())) }
+                ForexChip("Clear",false) { ForexPairStore.update(ForexPairSelection(selection.scalping-shown.toSet(),selection.day-shown.toSet())) }
             }
         }
     }
@@ -155,7 +170,12 @@ private fun ForexInstrumentRow(instrument:ForexCfdInstrument,snapshot:ForexCfdSn
     Column(Modifier.fillMaxWidth().padding(vertical=4.dp)) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(instrument.category,color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text(instrument.displayName,color=TextPrimary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+                    Text(instrument.symbol,color=TextSecondary,fontSize=9.sp)
+                    if(instrument.isCross) Text("CROSS",color=Color(0xFFF0B90B),fontSize=8.sp,fontWeight=FontWeight.Bold)
+                    if(!instrument.tradable) Text(if(instrument.tradingState=="close_only") "CLOSE-ONLY" else "NO NEW ENTRIES",color=Color(0xFFFF6B6B),fontSize=8.sp,fontWeight=FontWeight.Bold)
+                }
                 Text(if(quote!=null) "Bid ${format(quote.bid,instrument.digits)}  Ask ${format(quote.ask,instrument.digits)}" else "Waiting for quote...",color=TextSecondary,fontSize=10.sp)
             }
             Column(horizontalAlignment=Alignment.End) {
@@ -164,9 +184,13 @@ private fun ForexInstrumentRow(instrument:ForexCfdInstrument,snapshot:ForexCfdSn
             }
         }
         ForexScanStatus.note(instrument.symbol)?.let { Text(it,color=TextSecondary,fontSize=9.sp) }
+        instrument.note?.let { Text(it,color=TextSecondary,fontSize=9.sp) }
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            ForexChip("Scalp",instrument.symbol in selection.scalping,onScalp)
-            ForexChip("Day",instrument.symbol in selection.day,onDay)
+            val inScalp=instrument.symbol in selection.scalping
+            val inDay=instrument.symbol in selection.day
+            // A pair that cannot take new entries can still be deselected, never newly selected.
+            if(instrument.tradable || inScalp) ForexChip("Scalp",inScalp,onScalp)
+            if(instrument.tradable || inDay) ForexChip("Day",inDay,onDay)
             Text(instrument.tradeTime ?: "Market hours vary",color=TextSecondary,fontSize=9.sp,modifier=Modifier.padding(top=8.dp))
         }
     }

@@ -20,7 +20,7 @@ data class ForexPairSelection(val scalping:List<String>,val day:List<String>) {
 object ForexPairStore {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private fun clean(values:List<String>)=values.map{ForexMarketUniverse.normaliseBitgetForexCfdSymbol(it)}
-        .filter{it.matches(Regex("^[A-Z]{6}(?:\\.(?:s|pro|p))?$"))}.distinct().take(200)
+        .filter{it.matches(ForexMarketUniverse.CFD_SYMBOL) && ForexMarketUniverse.isBitgetForexCfd(it)}.distinct().take(200)
     private fun saved(value:String?)=value?.split(',')?.filter{it.isNotBlank()}?.let(::clean) ?: emptyList()
     var selection by mutableStateOf(ForexPairSelection(saved(TradingSettings.forexScalpPairs),saved(TradingSettings.forexDayPairs)))
         private set

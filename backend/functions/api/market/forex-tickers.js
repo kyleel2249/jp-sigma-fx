@@ -1,5 +1,5 @@
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
-import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdTicker, normaliseCfdInstrument } from '../../_lib/bitget-cfd.js';
+import { bitgetCfdRequest, isForexCfdInstrument, normaliseCfdTicker, normaliseCfdInstrument } from '../../_lib/bitget-cfd.js';
 export async function onRequestGet({request,env}) {
  const cors=corsHeaders(request,env);if(!rateLimit('fxct:'+clientKey(request),60,60000))return error(429,'rate_limited');
  const [tickerResult,catalogResult]=await Promise.all([
@@ -9,7 +9,7 @@ export async function onRequestGet({request,env}) {
  if(!tickerResult.ok||!catalogResult.ok)return new Response(JSON.stringify({ok:false,error:!tickerResult.ok?tickerResult.error:catalogResult.error}),{
   status:!tickerResult.ok?tickerResult.status:catalogResult.status,headers:{'content-type':'application/json','cache-control':'no-store',...cors}});
  const instruments=(Array.isArray(catalogResult.payload.data)?catalogResult.payload.data:[])
-  .filter(isForexCfdInstrument).filter(isEnabledCfdInstrument).map(normaliseCfdInstrument);
+  .filter(isForexCfdInstrument).map(normaliseCfdInstrument); // prices for every listed forex CFD, close-only included
  const exact=new Map(instruments.map(i=>[i.symbol,i]));
  const category=new Map(instruments.map(i=>[i.symbolCategory.toUpperCase(),i]));
  const rows=Array.isArray(tickerResult.payload.data)?tickerResult.payload.data:[];

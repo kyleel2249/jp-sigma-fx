@@ -72,7 +72,21 @@ object ForexMarketUniverse {
         return (if (head.length == 3 && head != "USD") head + "USD" else head) in MAJORS
     }
 
-    private val CFD_CURRENCIES = FIAT_BASE_CURRENCIES + setOf("CLP", "COP", "ILS", "IDR", "INR", "TWD", "AED", "ARS", "BGN", "BHD", "EGP", "ISK", "KRW", "KWD", "MYR", "PHP", "QAR", "RUB", "SAR", "UAH", "UYU", "VND", "GHS", "NGN", "KES", "PEN", "MAD", "PKR", "BDT", "LKR", "OMR", "JOD")
+    /**
+     * Every active ISO 4217 fiat currency plus offshore CNH (same list as backend/functions/_lib/bitget-cfd.js), so no
+     * Bitget forex CFD is hidden. Metals (XAU, XAG, XPT, XPD), SDR and test codes are not forex and are absent.
+     */
+    val CFD_CURRENCIES: Set<String> = (
+        "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD " +
+        "CAD CDF CHF CLP CNH CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD " +
+        "HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD " +
+        "MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR " +
+        "RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS " +
+        "UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWG ZWL"
+    ).split(' ').toSet()
+
+    /** Bitget CFD account-mode suffix: .s (zero-fee), .pro, none (ECN), or another short suffix Bitget may add. */
+    val CFD_SYMBOL = Regex("^[A-Z]{6}(?:\\.[a-z0-9]{1,6})?$")
 
     /** Bitget CFD symbols retain the account's mode suffix (.s / .pro); they are not crypto futures. */
     /** Preserve Bitget's case-sensitive account suffix while normalising the ISO currency codes. */
@@ -80,18 +94,16 @@ object ForexMarketUniverse {
         val raw = symbol.trim()
         val base = raw.substringBefore('.').uppercase()
         val suffix = raw.substringAfter('.', "").lowercase()
-        return when (suffix) {
-            "s" -> "$base.s"
-            "pro" -> "$base.pro"
-            "p" -> "$base.p"
-            "" -> base
+        return when {
+            suffix.isEmpty() -> base
+            suffix.matches(Regex("^[a-z0-9]{1,6}$")) -> "$base.$suffix"
             else -> raw
         }
     }
 
     fun isBitgetForexCfd(symbol: String): Boolean {
         val pair = normaliseBitgetForexCfdSymbol(symbol).substringBefore('.')
-        return pair.length == 6 && pair.take(3) in CFD_CURRENCIES && pair.takeLast(3) in CFD_CURRENCIES
+        return pair.length == 6 && pair.take(3) != pair.takeLast(3) && pair.take(3) in CFD_CURRENCIES && pair.takeLast(3) in CFD_CURRENCIES
     }
 
     fun canonicalForexPair(symbol: String): String =

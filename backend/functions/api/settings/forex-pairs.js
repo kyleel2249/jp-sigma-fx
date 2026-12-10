@@ -1,6 +1,7 @@
 import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, error, rateLimit } from '../../_lib/http.js';
-function clean(values){if(!Array.isArray(values))return null;return [...new Set(values.map(x=>{const raw=String(x).trim();const base=raw.split('.')[0].toUpperCase();const suffix=raw.includes('.')?raw.split('.').pop().toLowerCase():'';return suffix==='s'?base+'.s':suffix==='pro'?base+'.pro':suffix==='p'?base+'.p':suffix===''?base:'';}).filter(x=>/^[A-Z]{6}(?:\.(?:s|pro|p))?$/.test(x)))].slice(0,200);}
+// Bitget CFD symbols keep the account-mode suffix (.s, .pro, none for ECN, or another short suffix Bitget may add).
+function clean(values){if(!Array.isArray(values))return null;return [...new Set(values.map(x=>{const raw=String(x).trim();const base=raw.split('.')[0].toUpperCase();const suffix=raw.includes('.')?raw.split('.').pop().toLowerCase():'';return suffix?base+'.'+suffix:base;}).filter(x=>/^[A-Z]{6}(?:\.[a-z0-9]{1,6})?$/.test(x)))].slice(0,200);}
 export async function onRequestGet({request,env}) {
  const cors=corsHeaders(request,env),auth=await requireUser(request,env);if(auth.error)return json({ok:false,error:auth.error},401,cors);
  if(!env.LEDGER_DB)return json({ok:false,error:'ledger_not_configured'},503,cors);

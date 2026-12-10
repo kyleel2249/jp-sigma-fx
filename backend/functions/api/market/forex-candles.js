@@ -4,7 +4,7 @@ export async function onRequestGet({request,env}) {
  const cors=corsHeaders(request,env);if(!rateLimit('fxcc:'+clientKey(request),30,60000))return error(429,'rate_limited');
  const p=new URL(request.url).searchParams,symbol=String(p.get('pair')||'').trim(),interval=p.get('interval')||'1h';
  const limit=Math.min(Math.max(parseInt(p.get('limit')||'400',10)||400,1),500);
- if(!/^[A-Z]{6}(?:\.(?:s|pro|p))?$/i.test(symbol))return error(400,'invalid_forex_cfd_symbol');
+ if(!/^[A-Z]{6}(?:\.[A-Z0-9]{1,6})?$/i.test(symbol))return error(400,'invalid_forex_cfd_symbol');
  const catalog=await bitgetCfdRequest(env,'/api/v3/cfd/account/instruments');
  if(!catalog.ok)return new Response(JSON.stringify({ok:false,error:catalog.error}),{status:catalog.status,headers:{'content-type':'application/json',...cors}});
  const instrument=(catalog.payload.data||[]).find(x=>String(x.symbol||'')===symbol);
