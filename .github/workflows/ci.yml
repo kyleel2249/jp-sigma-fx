@@ -280,8 +280,6 @@ jobs:
       LIQUID_API_KEY: ${{ secrets.LIQUID_API_KEY }}
       NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
       QUIVER_API_KEY: ${{ secrets.QUIVER_API_KEY }}
-      ALPACA_BASE_URL: ${{ vars.ALPACA_BASE_URL }}
-      ALPACA_PAPER: ${{ vars.ALPACA_PAPER }}
       DATA_MAX_AGE_SECONDS: ${{ vars.DATA_MAX_AGE_SECONDS }}
       DEFAULT_TIMEZONE: ${{ vars.DEFAULT_TIMEZONE }}
       EVENT_FEED_URL: ${{ vars.EVENT_FEED_URL }}
