@@ -20,11 +20,13 @@ test('malformed heartbeats are refused', () => {
     { running: true, mode: 'live', livePositions: -1 }]) assert.equal(parseHeartbeat(bad), null);
 });
 
-test('heartbeat needs a signed-in user and check needs the scheduler token', async () => {
+test('heartbeat needs a signed-in user, and check needs no scheduler token', async () => {
   const hb = await heartbeat({ request: new Request('https://x/api/watchdog/heartbeat', { method: 'POST' }), env: {} });
   assert.equal(hb.status, 401);
-  const res = await check({ request: new Request('https://x/api/watchdog/check', { method: 'POST' }), env: { GOLD_SCHEDULER_TOKEN: 't'.repeat(32) } });
-  assert.equal(res.status, 401);
+  // The token gate is gone: with no database the check now answers 503 instead of 401.
+  const res = await check({ request: new Request('https://x/api/watchdog/check', { method: 'POST' }), env: {} });
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).error, 'database_unavailable');
 });
 
 test('a silent phone is alerted once, and not marked when Telegram fails', async () => {
@@ -33,8 +35,8 @@ test('a silent phone is alerted once, and not marked when Telegram fails', async
     all: async () => ({ results: [row()] }),
     bind: (...args) => ({ run: async () => { updates.push([sql, args]); } }),
   }) };
-  const env = { LEDGER_DB: db, GOLD_SCHEDULER_TOKEN: 't'.repeat(32), TELEGRAM_BOT_TOKEN: 'b', TELEGRAM_CHAT_ID: '1' };
-  const request = () => new Request('https://x', { method: 'POST', headers: { 'x-gold-scheduler-token': 't'.repeat(32) } });
+  const env = { LEDGER_DB: db, TELEGRAM_BOT_TOKEN: 'b', TELEGRAM_CHAT_ID: '1' };
+  const request = () => new Request('https://x', { method: 'POST' });
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async () => new Response('{}', { status: 500 });

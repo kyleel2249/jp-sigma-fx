@@ -4,7 +4,7 @@ import { getFxCandles } from '../../_lib/fx-feed.js';
 import { cooldown, recordFailure, recordSuccess, shouldReport } from '../../_lib/feed-breaker.js';
 import { normalizeBitgetKlines } from '../../_lib/exchanges.js';
 import { bitgetFetch as boundedFetch } from '../../_lib/bitget-net.js';
-import { log } from '../../_lib/http.js';
+import { clientKey, log, rateLimit } from '../../_lib/http.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { weekendResearchWindow } from '../../_lib/trading-calendar.js';
 
@@ -14,12 +14,6 @@ const fetch = (url, init) => boundedFetch(url, init);
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
-function safeEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || !a || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 function dbReady(env) {
   return env?.LEDGER_DB && typeof env.LEDGER_DB.prepare === 'function';
 }
@@ -152,11 +146,12 @@ async function scanAgent(env, base, agent, scanAt) {
 /**
  * POST /api/strategy/fx-scan. Called by the scheduled GitHub Actions job. Scans the FX retest agents and journals their
  * signals; it never places an order. Nothing is scanned while the FX market is closed for the weekend.
+ *
+ * No scheduler token is required: the scan only reads public market data and writes journal rows, so it carries no
+ * trading authority. It is throttled per client instead, and a legacy x-gold-scheduler-token header is ignored.
  */
 export async function onRequestPost({ request, env, nowMs }) {
-  const expected = env.GOLD_SCHEDULER_TOKEN;
-  const supplied = request.headers.get('x-gold-scheduler-token') || '';
-  if (!expected || expected.length < 32 || !safeEqual(supplied, expected)) return json({ ok: false, error: 'unauthorized_scheduler' }, 401);
+  if (!rateLimit(`fxscan:${clientKey(request)}`, 10, 60_000)) return json({ ok: false, error: 'rate_limited' }, 429);
   if (!dbReady(env)) return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
 
   const base = 'https://api.bitget.com';

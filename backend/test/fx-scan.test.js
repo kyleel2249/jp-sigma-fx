@@ -5,25 +5,24 @@ import { onRequestPost, recordRetestSignal } from '../functions/api/strategy/fx-
 // A Wednesday (UTC): the weekday path is exercised regardless of the day the suite runs.
 const WEEKDAY = Date.UTC(2026, 11, 2, 10);
 
-test('scheduled FX scan rejects a missing or invalid scheduler secret', async () => {
-  const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST' });
-  const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: 'x'.repeat(32) } });
-  assert.equal(response.status, 401);
-  assert.equal((await response.json()).error, 'unauthorized_scheduler');
+test('scheduled FX scan needs no scheduler token and ignores a legacy token header', async () => {
+  for (const headers of [undefined, { 'x-gold-scheduler-token': 'wrong' }]) {
+    const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST', headers });
+    const response = await onRequestPost({ request, env: {} });
+    // It gets past the (removed) token check and stops only because durable state is missing.
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, 'strategy_state_database_unavailable');
+  }
 });
 
 test('scheduled FX scan fails closed when durable D1 state is unavailable', async () => {
-  const token = 'scheduler-token-'.padEnd(40, 'x');
-  const request = new Request('https://example.test/api/strategy/fx-scan', {
-    method: 'POST', headers: { 'x-gold-scheduler-token': token },
-  });
-  const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token } });
+  const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST' });
+  const response = await onRequestPost({ request, env: {} });
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, 'strategy_state_database_unavailable');
 });
 
-test('an authorised weekday scan reads only FX contracts and never posts to the exchange', async () => {
-  const token = 'scheduler-token-'.padEnd(40, 'x');
+test('a weekday scan reads only FX contracts and never posts to the exchange', async () => {
   const original = globalThis.fetch;
   const urls = [];
   globalThis.fetch = async (url, init) => {
@@ -33,8 +32,8 @@ test('an authorised weekday scan reads only FX contracts and never posts to the 
   };
   try {
     const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}) }) }) };
-    const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
-    const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
+    const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST' });
+    const response = await onRequestPost({ request, env: { LEDGER_DB: db }, nowMs: WEEKDAY });
     const body = await response.json();
     assert.deepEqual(body.results.map((r) => r.symbol), ['EURUSD', 'GBPUSD', 'USDJPY', 'EURGBP', 'EURJPY']);
     assert.equal(body.mode, 'observation');
@@ -46,9 +45,8 @@ test('an authorised weekday scan reads only FX contracts and never posts to the 
 });
 
 test('nothing is scanned over the FX weekend', async () => {
-  const token = 'scheduler-token-'.padEnd(40, 'x');
-  const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'live' } });
-  const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: { prepare: () => ({}) }, TRADING_MODE: 'live' }, nowMs: Date.parse('2026-12-05T12:00:00Z') });
+  const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST', headers: { 'x-jp-execution-mode': 'live' } });
+  const response = await onRequestPost({ request, env: { LEDGER_DB: { prepare: () => ({}) }, TRADING_MODE: 'live' }, nowMs: Date.parse('2026-12-05T12:00:00Z') });
   const body = await response.json();
   assert.equal(body.reason, 'fx_market_closed_weekend');
   assert.deepEqual(body.results, []);
