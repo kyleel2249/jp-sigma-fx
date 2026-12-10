@@ -39,7 +39,7 @@ object ForexValidationRunner {
                 out += ForexBacktestReport(pair, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
                     h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L, "DATA_UNAVAILABLE")
             } else {
-                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true) }
+                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = if (pair == "USDBRL") ForexBacktester.USDBRL_STRESS_COST_PCT else ForexBacktester.ROUND_TRIP_COST_PCT) }
                 if (pair == "USDBRL") {
                     // Independent regime-specific replay; BacktestData falls back to the Bitget CFD history route.
                     val regimeBars = BacktestData.forex(pair, "5m", BacktestData.FOREX_M5_BARS)
