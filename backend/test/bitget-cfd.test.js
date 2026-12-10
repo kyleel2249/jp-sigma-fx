@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bitgetCfdBase,bitgetCfdRequest,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,normaliseCfdInstrument,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
+import {validForexCfdSessionEvidence} from '../functions/api/orders/forex-cfd.js';
 const instrument={symbol:'EURUSD.s',symbolCategory:'EURUSD',digits:'5',contractSize:'100000',leverage:'100',stopLevel:'10',minVolume:'0.01',maxVolume:'100',stepVolume:'0.01',tickSize:'0.00001',tickValue:'1',exchangeRate:'1',marginUsdRate:'1',initialMarginRateBuy:'0.01',initialMarginRateSell:'0.01',enable:'2'};
 const ticker={symbol:'EURUSD.s',bid1:'1.08000',ask1:'1.08002',quoteTime:String(Date.now())};
 const account={balance:'10000',marginFree:'9000',leverage:'100',status:'normal'};
@@ -95,4 +96,18 @@ test('CFD order write network timeout is ambiguous and sent only once',async()=>
  assert.equal(calls,1);
  assert.equal(result.ok,false);
  assert.equal(result.error,'bitget_cfd_write_outcome_unknown');
+});
+
+test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/out-of-session requests',()=>{
+ const now=Date.now();
+ const day={strategyId:'FOREX:MTF_BREAK_RETEST',symbol:'EURUSD.s',side:'LONG',session:'LONDON',
+  sessionEvidence:{observedAtMs:now,h4Bias:'LONG',h1CloseBreakout:true,m5Retest:true,m5Rejection:true}};
+ const scalp={strategyId:'FOREX:SCALP_EMA_MOMENTUM',symbol:'EURUSD.s',side:'SHORT',session:'NEW_YORK',
+  sessionEvidence:{observedAtMs:now,h1Bias:'SHORT',m1Pullback:true,m1Momentum:true,rsiConfirmed:true}};
+ for(const requestedMode of ['demo','live']){
+  assert.equal(validForexCfdSessionEvidence({...day,requestedMode},'LONG','LONDON',now),true);
+  assert.equal(validForexCfdSessionEvidence({...scalp,requestedMode},'SHORT','NEW_YORK',now),true);
+  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'ASIA'},'LONG','ASIA',now),false);
+  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'LONDON'},'LONG','NEW_YORK',now),false);
+ }
 });

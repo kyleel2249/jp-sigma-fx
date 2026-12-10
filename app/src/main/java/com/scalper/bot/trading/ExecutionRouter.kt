@@ -227,14 +227,12 @@ object ExecutionRouter {
 
     @Suppress("UNUSED_PARAMETER")
     suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
-        if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
-        // The London/New York window stays in force for every automated Live order (Asia and the gaps between sessions are closed).
-        if (strategyId != null) {
-            val openSession = SessionRuntime.current()
-            if (openSession != com.scalper.bot.agents.TradingSession.LONDON && openSession != com.scalper.bot.agents.TradingSession.NEW_YORK) {
-                return fail("Automated Live orders are accepted only in the London and New York sessions.")
-            }
+        // This is the final device-side execution boundary. Device execution bypasses Pages Functions,
+        // so it must independently enforce the same forex-only and London/New York policy as the server.
+        ForexAutoTradePolicy.refusal(requested.symbol, strategyId, SessionRuntime.current()?.name)?.let {
+            return fail(it)
         }
+        if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
         // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
         // Owner decision: council rulings no longer refuse Live orders.
         val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))

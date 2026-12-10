@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { onRequestPost } from '../functions/api/strategy/gold-scan.js';
+import { onRequestPost, executeGoldSignal } from '../functions/api/strategy/gold-scan.js';
 
 // A Wednesday (UTC): the weekday path is exercised regardless of the day the suite runs.
 const WEEKDAY = Date.UTC(2026, 11, 2, 10);
@@ -85,4 +85,26 @@ test('a Live-configured weekend run is skipped, never switched to Demo', async (
   const body = await response.json();
   assert.equal(body.mode, 'live-skipped');
   assert.deepEqual(body.results, []);
+});
+
+test('Gold scheduler stays observation-only even when legacy auto-execute flag is true', async () => {
+  const writes = [];
+  const db = { prepare: (sql) => ({ bind: (...args) => ({ run: async () => { writes.push({sql,args}); return {}; } }) }) };
+  const original = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => { networkCalls++; throw new Error('Gold order route must not call the exchange'); };
+  try {
+    const result = await executeGoldSignal(
+      { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', GOLD_AUTO_EXECUTE: 'true',
+        BITGET_API_KEY: 'present', BITGET_SECRET_KEY: 'present', BITGET_API_PASSPHRASE: 'present' },
+      db, { decision: 'BUY' }, { contract: 'XAUTUSDT' }, WEEKDAY, 'gold-signal-1'
+    );
+    assert.deepEqual(result, { status: 'signal_only', reason: 'forex_only_auto_trading_policy' });
+    assert.equal(networkCalls, 0);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].args[0], 'signal_only');
+    assert.equal(writes[0].args[1], 'non_forex_auto_trading_disabled');
+  } finally {
+    globalThis.fetch = original;
+  }
 });

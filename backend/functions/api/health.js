@@ -92,7 +92,10 @@ export async function onRequestGet({ env, request }) {
     finnhubConfigured: Boolean(env.FINNHUB_API_KEY),
     coinMarketCalConfigured: Boolean(env.COINMARKETCAL_API_KEY),
     liveGoldOwner: riskPolicyFromEnv(env).goldOwner,
-    goldAutoExecute: String(env.GOLD_AUTO_EXECUTE ?? 'true').trim().toLowerCase() !== 'false',
+    // Gold is research/monitoring only under the global Forex-only autonomous-entry policy.
+    goldAutoExecute: false,
+    automatedInstrumentPolicy: 'forex_only',
+    nonForexAutoEntriesEnabled: false,
     executionPolicy: riskPolicyFromEnv(env),
     automatedSessions: ['LONDON', 'NEW_YORK'],
     stopLossEnabled: stopLossEnabled(env),

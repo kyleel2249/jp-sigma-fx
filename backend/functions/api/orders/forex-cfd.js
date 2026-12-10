@@ -8,9 +8,9 @@ import { currentTradingSession, marketIntelligence } from '../../_lib/session-in
 
 const DAY_STRATEGY='FOREX:MTF_BREAK_RETEST';
 const SCALP_STRATEGY='FOREX:SCALP_EMA_MOMENTUM';
-function validEvidence(body,side,session) {
+export function validForexCfdSessionEvidence(body,side,session,now=Date.now()) {
  const e=body?.sessionEvidence||{},common=String(body?.session||'').toUpperCase()===session&&
-  ['LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(Date.now()-Number(e.observedAtMs))<=60000;
+  ['LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(now-Number(e.observedAtMs))<=60000;
  if(!common||e.h1Bias&&e.h1Bias!==side)return false;
  if(body?.strategyId===DAY_STRATEGY)return e.h4Bias===side&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
  if(body?.strategyId===SCALP_STRATEGY)return e.h1Bias===side&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
@@ -42,7 +42,7 @@ export async function onRequestPost({request,env}) {
  const selectedPairs=strategyId===SCALP_STRATEGY?scalpPairs:strategyId===DAY_STRATEGY?dayPairs:[];
  if(!selectedPairs.includes(symbol))return json({ok:false,mode,error:'forex_pair_not_selected_for_strategy'},403,cors);
  const session=currentTradingSession(new Date());
- if(!validEvidence(body,side,session))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
+ if(!validForexCfdSessionEvidence(body,side,session))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
  let intelligence;try{intelligence=await marketIntelligence(env);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}
  if(intelligence.economicEvents?.status!=='ok')return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
  if(intelligence.highImpactEventBlocked)return json({ok:false,mode,error:'forex_high_impact_event_block',events:intelligence.blockingEvents||[]},403,cors);
