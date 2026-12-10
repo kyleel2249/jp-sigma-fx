@@ -3,7 +3,7 @@ const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
 const alphaKey=String(process.env.ALPHAVANTAGE_API_KEY||'').trim();
 const token=String(process.env.GOLD_SCHEDULER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and GOLD_SCHEDULER_TOKEN are required');
-const pairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
+const defaultPairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
 const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
 const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -55,11 +55,12 @@ async function ingest(pair,timeframe,provider,candles,historyComplete=false,olde
   return json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},
     body:JSON.stringify({pair,timeframe,provider,candles,historyComplete,oldestAt})});
 }
-const healthByFrame={};
+const healthByFrame={},pairs=new Set(defaultPairs);
 for(const timeframe of Object.keys(frames)) {
   const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}));
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
+  for(const report of health.reports) pairs.add(report.pair);
 }
 let stored=0,skipped=0,failed=0,historyCompleteCount=0,rateLimited=false;
 pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
