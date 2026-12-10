@@ -30,7 +30,7 @@ test('legacy Gold orders are refused by the Forex-only instrument boundary', asy
   for (const db of [dbWith(ranking), dbWith(null)]) {
     const { response, reached } = await run(db, goldLive);
     assert.equal(response.status, 422);
-    assert.equal((await response.json()).error, 'non_forex_instrument');
+    assert.equal((await response.json()).error, 'symbol_not_in_trading_universe');
     assert.equal(reached, false);
   }
   const demo = await run(dbWith(null), { ...goldLive, requestedMode: 'demo' });
