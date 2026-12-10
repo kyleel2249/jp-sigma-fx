@@ -102,7 +102,7 @@ test('FX feed falls back automatically when the primary fails or returns an inva
   // A provider that answers 200 with a stale or malformed feed is rejected, then the next provider is used.
   const stale = twelve(bars(250, H1, { end: NOW - 20 * 3600_000 }));
   const f2 = async (url) => String(url).includes('twelvedata') ? reply(stale) : reply({ Information: 'premium endpoint' });
-  const r2 = await getFxCandles({ TWELVE_DATA_API_KEY: 'a', ALPHAVANTAGE_API_KEY: 'b' }, 'EURUSD', '1h', { fetchImpl: f2, now: NOW });
+  const r2 = await getFxCandles({ TWELVE_DATA_API_KEY: 'a', ALPHAVANTAGE_API_KEY: 'b', ALPHAVANTAGE_FX_INTRADAY_PREMIUM: 'true' }, 'EURUSD', '1h', { fetchImpl: f2, now: NOW });
   assert.equal(r2.ok, false); assert.equal(r2.status, 'data_unavailable');
   assert.match(r2.attempts[0].reason, /rejected:stale_feed/);
   assert.match(r2.attempts[1].reason, /provider_error/);
