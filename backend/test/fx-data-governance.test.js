@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './helpers-d1.js';
-import { marketDataPriority,economicRefreshDue,persistCandleObservations,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,compareSpotProviderCandles } from '../functions/_lib/fx-data-governance.js';
+import { marketDataPriority,economicRefreshDue,persistCandleObservations,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,compareSpotProviderCandles,isFxPairCode } from '../functions/_lib/fx-data-governance.js';
 import { onRequestGet as health } from '../functions/api/market/data-health.js';
 import { onRequestGet as forexCfdCandles } from '../functions/api/market/forex-candles.js';
 
@@ -74,4 +74,20 @@ test('live Bitget CFD candle retrieval persists venue-specific history without b
   assert.equal(stored.provider,'bitget_cfd');
   assert.equal(stored.n,25);
   assert.equal(env.LEDGER_DB._raw.prepare("SELECT COUNT(*) AS n FROM fx_candle_observations WHERE provider='twelve_data'").get().n,0);
+});
+
+
+test('data governance accepts and reports additional selected fiat FX pairs',async()=>{
+  assert.equal(isFxPairCode('GHSJPY'),true);
+  assert.equal(isFxPairCode('BTCUSD'),false);
+  const env={LEDGER_DB:makeD1()};
+  const candles=[{t:Date.UTC(2026,11,10,8),o:180,h:181,l:179,c:180.5,v:0}];
+  await persistCandleObservations(env,'GHSJPY','1h','bitget_cfd',candles,Date.UTC(2026,11,10,9));
+  const response=await health({request:new Request('https://x/api/market/data-health?timeframe=1h'),env,nowMs:Date.UTC(2026,11,10,10)});
+  assert.equal(response.status,200);
+  const reports=(await response.json()).reports;
+  const report=reports.find(x=>x.pair==='GHSJPY');
+  assert.ok(report);
+  assert.equal(report.providers[0].provider,'bitget_cfd');
+  assert.equal(report.coverage.candles,1);
 });
