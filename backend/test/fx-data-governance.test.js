@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { makeD1 } from './helpers-d1.js';
 import { marketDataPriority,economicRefreshDue,persistCandleObservations,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,compareSpotProviderCandles } from '../functions/_lib/fx-data-governance.js';
 import { onRequestGet as health } from '../functions/api/market/data-health.js';
+import { onRequestGet as forexCfdCandles } from '../functions/api/market/forex-candles.js';
 
 test('session scheduler increases market-data priority during London/New York overlap',()=>{
   const overlap=marketDataPriority(new Date('2026-12-10T14:00:00Z'));
@@ -50,4 +51,27 @@ test('pair health endpoint returns all reports without touching upstream APIs',a
   const env={LEDGER_DB:makeD1()};
   const r=await health({request:new Request('https://x/api/market/data-health?pair=EURUSD&timeframe=1h'),env,nowMs:Date.UTC(2026,11,10)});
   assert.equal(r.status,200); assert.equal((await r.json()).report.status,'no_history');
+});
+
+
+test('live Bitget CFD candle retrieval persists venue-specific history without blending spot prices',async()=>{
+  const env={LEDGER_DB:makeD1(),BITGET_BASE_URL:'https://api.bitget.com',BITGET_API_KEY:'test-key',
+    BITGET_SECRET_KEY:'test-secret',BITGET_API_PASSPHRASE:'test-passphrase'};
+  const now=Date.now(),step=3600000,last=Math.floor(now/step)*step-step;
+  const rows=Array.from({length:25},(_,i)=>{const t=last-(24-i)*step;return [String(t),'1.1000','1.1010','1.0990','1.1005'];});
+  const fetchImpl=async(url)=>{
+    const path=new URL(url).pathname;
+    if(path.endsWith('/api/v3/cfd/account/instruments')) return new Response(JSON.stringify({code:'00000',data:[{symbol:'EURUSD.s',symbolCategory:'EURUSD',enable:'2'}]}));
+    if(path.endsWith('/api/v3/cfd/market/history-candlestick')) return new Response(JSON.stringify({code:'00000',data:rows}));
+    throw new Error('unexpected_bitget_endpoint:'+path);
+  };
+  const response=await forexCfdCandles({request:new Request('https://x/api/market/forex-candles?pair=EURUSD.s&interval=1h&limit=25&endTime='+now),env,fetchImpl});
+  assert.equal(response.status,200);
+  const payload=await response.json();
+  assert.equal(payload.historyPersisted,true);
+  assert.equal(payload.provider,'bitget-cfd');
+  const stored=env.LEDGER_DB._raw.prepare("SELECT provider,COUNT(*) AS n FROM fx_candle_observations WHERE pair='EURUSD' GROUP BY provider").get();
+  assert.equal(stored.provider,'bitget_cfd');
+  assert.equal(stored.n,25);
+  assert.equal(env.LEDGER_DB._raw.prepare("SELECT COUNT(*) AS n FROM fx_candle_observations WHERE provider='twelve_data'").get().n,0);
 });
