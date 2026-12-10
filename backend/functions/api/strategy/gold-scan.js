@@ -76,7 +76,7 @@ async function updateExecution(db, signalKey, status, details = {}) {
  * Automated execution is an explicit, separately gated feature. It uses the existing live-order
  * adapter and risk checks; missing configuration or any uncertain state fails closed.
  */
-async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
+export async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
   // This scheduler is intentionally observation-only under the Forex-only automated-entry policy.
   // Keep signal persistence and research output, but never submit a Demo or Live Gold order.
   await updateExecution(db, signalKey, 'signal_only', { error: 'non_forex_auto_trading_disabled' });
