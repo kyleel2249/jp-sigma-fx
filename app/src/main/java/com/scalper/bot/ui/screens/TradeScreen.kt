@@ -28,7 +28,10 @@ import androidx.core.content.ContextCompat
 import com.scalper.bot.accounting.LiveAccounting
 import com.scalper.bot.accounting.LedgerTrade
 import com.scalper.bot.agents.TradeReport
+import com.scalper.bot.trading.ClosedCost
 import com.scalper.bot.trading.EntryStopPolicy
+import com.scalper.bot.trading.PairNet
+import com.scalper.bot.trading.PairNetSummary
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.InstrumentRepository
@@ -122,15 +125,25 @@ fun TradeScreen(
     var closedDemoReports by remember { mutableStateOf<List<TradeReport>>(emptyList()) }
     var liveClosedTrades by remember { mutableStateOf<List<LedgerTrade>>(emptyList()) }
     var liveAccountingProblem by remember { mutableStateOf("") }
+    var pairNets by remember { mutableStateOf<List<PairNet>>(emptyList()) }
     LaunchedEffect(Unit) {
         while (true) {
             ledgerOrders = OrderLedger.all().sortedByDescending { it.createdAt }.take(30)
-            closedDemoReports = withContext(Dispatchers.IO) {
-                AppGraph.hub.fullJournal().filter { it.executionMode.equals("DEMO", true) }
-                    .sortedByDescending { it.atMs }.take(30)
+            val demoAll = withContext(Dispatchers.IO) {
+                AppGraph.hub.fullJournal().filter { it.executionMode.equals("DEMO", true) }.sortedByDescending { it.atMs }
             }
+            closedDemoReports = demoAll.take(30)
             val liveSnapshot = LiveAccounting.snapshot()
-            liveClosedTrades = liveSnapshot.closedTradeDetails.sortedByDescending { it.closedAtMs }.take(30)
+            val liveAll = liveSnapshot.closedTradeDetails.sortedByDescending { it.closedAtMs }
+            liveClosedTrades = liveAll.take(30)
+            // Totals per pair cover every closed trade, not only the 30 listed below.
+            pairNets = PairNetSummary.summarize(
+                demoAll.map { r ->
+                    val itemised = r.grossPnlUsd != null && r.feesUsd != null && r.fundingUsd != null
+                    ClosedCost(r.symbol, "DEMO", if (itemised) r.grossPnlUsd else null, if (itemised) r.feesUsd else null,
+                        if (itemised) r.fundingUsd else null, r.pnlUsd)
+                } + liveAll.map { ClosedCost(it.symbol, "LIVE", it.grossPnl, it.fees, it.funding, it.net, !it.feesKnown) }
+            )
             liveAccountingProblem = liveSnapshot.problem
             delay(2000)
         }
@@ -340,7 +353,9 @@ fun TradeScreen(
                         }
                     }
                 } else {
-                    items(openPositions, key = { it.position.id }) { managed -> ForexOpenPositionCard(managed) }
+                    items(openPositions, key = { it.position.id }) { managed ->
+                        ForexOpenPositionCard(managed, PairNetSummary.forPair(pairNets, managed.position.symbol, executionMode))
+                    }
                 }
                 val confirmedLivePositions = ledgerOrders.filter { it.mode.equals("live", true) && it.state == OrderState.CONFIRMED }
                 if (confirmedLivePositions.isNotEmpty()) {
@@ -357,6 +372,11 @@ fun TradeScreen(
                         Text("Closed-trade net results will appear here after positions close. Live results are populated from Bitget fills, fees and funding.",
                             color = TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
                     }
+                }
+                val modeNets = pairNets.filter { it.mode.equals(executionMode, true) }
+                if (modeNets.isNotEmpty()) {
+                    item { Text("Net profit by pair (${executionMode.uppercase()})", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
+                    items(modeNets, key = { "pair-net-" + it.mode + it.symbol }) { pair -> PairNetSummaryCard(pair) }
                 }
                 if (closedDemoReports.isNotEmpty()) {
                     item { Text("Demo trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }

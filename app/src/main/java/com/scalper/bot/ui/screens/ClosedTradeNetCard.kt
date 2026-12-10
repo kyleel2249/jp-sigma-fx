@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.accounting.LedgerTrade
 import com.scalper.bot.agents.TradeReport
+import com.scalper.bot.trading.PairNet
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
@@ -75,6 +76,32 @@ internal fun LiveClosedTradeCard(trade: LedgerTrade, syncProblem: String) {
             } else {
                 Text("Calculated from exchange-reported fills, fees and funding. Amounts may update if Bitget supplies later history records.",
                     color = TextSecondary, fontSize = 9.sp)
+            }
+        }
+    }
+}
+
+/** Net profit per pair, after fees, execution charges and funding, over every closed trade in that account ledger. */
+@Composable
+internal fun PairNetSummaryCard(pair: PairNet) {
+    val color = if (pair.net >= 0.0) BullCyan else BearRed
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(pair.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(String.format(Locale.US, "%+.4f USD", pair.net), color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            Text("${pair.mode} • ${pair.trades} closed trade(s) • ${pair.wins} profitable after costs", color = TextSecondary, fontSize = 9.sp)
+            CostLine("Gross P&L", pair.gross)
+            CostLine("Fees + charges", -pair.fees)
+            CostLine("Funding", pair.funding)
+            CostLine("NET PROFIT AFTER COSTS", pair.net, strong = true)
+            if (pair.unverified > 0) {
+                Text("${pair.unverified} older trade(s) did not record a cost breakdown: their result is in the net but not in the lines above.",
+                    color = TextSecondary, fontSize = 9.sp)
+            }
+            if (pair.provisional > 0) {
+                Text("${pair.provisional} live trade(s) have incomplete exchange fee detail; the net is provisional.", color = BearRed, fontSize = 9.sp)
             }
         }
     }

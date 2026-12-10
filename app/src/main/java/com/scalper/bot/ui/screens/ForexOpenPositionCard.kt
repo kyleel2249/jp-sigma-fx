@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.ManagedPosition
+import com.scalper.bot.trading.PairNet
 import com.scalper.bot.trading.TakeProfitLadder
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
@@ -27,7 +28,7 @@ import java.util.Locale
  * broker-reported fills/commissions must replace them when an exchange position feed is available.
  */
 @Composable
-internal fun ForexOpenPositionCard(managed: ManagedPosition) {
+internal fun ForexOpenPositionCard(managed: ManagedPosition, pairNet: PairNet? = null) {
     val p = managed.position
     val initialNotional = managed.initialCapitalUsd * managed.leverage
     val remainingNotional = managed.notionalUsd
@@ -46,6 +47,14 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Est. fees + execution/funding costs", color = TextSecondary, fontSize = 10.sp)
                 Text(String.format(Locale.US, "%.4f USD", estimatedTotalCosts), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Closed net on this pair, after fees + funding", color = TextSecondary, fontSize = 10.sp)
+                Text(
+                    pairNet?.let { String.format(Locale.US, "%+.4f USD (%d trades)", it.net, it.trades) } ?: "No closed trades yet",
+                    color = if (pairNet == null) TextSecondary else if (pairNet.net >= 0.0) BullCyan else BearRed,
+                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold
+                )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("TP target", color = TextSecondary, fontSize = 10.sp)
