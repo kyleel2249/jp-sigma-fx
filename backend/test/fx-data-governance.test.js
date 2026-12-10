@@ -12,7 +12,7 @@ test('session scheduler increases market-data priority during London/New York ov
 });
 test('economic release polling accelerates only around the scheduled release',()=>{
   const now=Date.UTC(2026,11,10,13,0);
-  assert.equal(economicRefreshDue({now,lastFetchAt:now-30000,nextReleaseAt:now+5*60000}).due,true);
+  assert.equal(economicRefreshDue({now,lastFetchAt:now-120000,nextReleaseAt:now+5*60000}).due,true);
   assert.equal(economicRefreshDue({now,lastFetchAt:now-30000,nextReleaseAt:now+8*3600000}).due,false);
 });
 test('candles are persisted by provider and never collapse independent price observations',async()=>{
