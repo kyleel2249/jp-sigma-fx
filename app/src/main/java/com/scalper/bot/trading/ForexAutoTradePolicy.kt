@@ -11,7 +11,7 @@ object ForexAutoTradePolicy {
     fun refusal(symbol: String, strategyId: String?, session: String?): String? {
         // A null strategy id is a user-initiated/manual order, not an autonomous entry.
         if (strategyId == null) return null
-        if (!ForexMarketUniverse.isForexStrategyPair(symbol)) {
+        if (!ForexMarketUniverse.isForexCurrencyPair(symbol)) {
             return "Automated trading is restricted to Forex pairs; $symbol is not an eligible Forex instrument."
         }
         if (session?.uppercase() !in setOf("LONDON", "NEW_YORK")) {
