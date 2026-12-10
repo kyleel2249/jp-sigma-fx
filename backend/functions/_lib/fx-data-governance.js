@@ -92,8 +92,8 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
   params.push(Math.min(2000,Math.max(1,Number(limit)||500)));
   const {results=[]}=await database.prepare(`SELECT event_key,source,event_title,currency,importance,release_at,
     MIN(observed_at) AS first_observed_at,MAX(observed_at) AS last_observed_at,
-    (SELECT actual FROM economic_release_vintages v2 WHERE v2.event_key=v.event_key AND v2.observed_at<=?3 ORDER BY v2.observed_at ASC LIMIT 1) AS original_actual,
-    (SELECT actual FROM economic_release_vintages v3 WHERE v3.event_key=v.event_key AND v3.observed_at<=?3 ORDER BY v3.observed_at DESC LIMIT 1) AS asof_actual,
+    (SELECT actual FROM economic_release_vintages v2 WHERE v2.event_key=v.event_key AND v2.observed_at<=?3 AND v2.actual IS NOT NULL ORDER BY v2.observed_at ASC LIMIT 1) AS original_actual,
+    (SELECT actual FROM economic_release_vintages v3 WHERE v3.event_key=v.event_key AND v3.observed_at<=?3 AND v3.actual IS NOT NULL ORDER BY v3.observed_at DESC LIMIT 1) AS asof_actual,
     COUNT(*) AS vintages FROM economic_release_vintages v WHERE ${filters.join(' AND ')}
     GROUP BY event_key ORDER BY release_at DESC LIMIT ?${params.length}`).bind(...params).all();
   return results.map(r=>({...r,release_at:Number(r.release_at),first_observed_at:Number(r.first_observed_at),last_observed_at:Number(r.last_observed_at),vintages:Number(r.vintages)}));
@@ -110,6 +110,13 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
     reliabilityPercent:(Number(r.candles)+Number(r.failures||0))>0?Math.round(Number(r.candles)/(Number(r.candles)+Number(r.failures||0))*100):null}));
   const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
     MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
+  const comparison=await database.prepare(`SELECT a.provider AS provider_a,b.provider AS provider_b,COUNT(*) AS overlap,
+    AVG(ABS(a.close-b.close)/((a.close+b.close)/2)*10000) AS avg_abs_bps,
+    MAX(ABS(a.close-b.close)/((a.close+b.close)/2)*10000) AS max_abs_bps
+    FROM fx_candle_observations a JOIN fx_candle_observations b
+    ON a.pair=b.pair AND a.timeframe=b.timeframe AND a.candle_at=b.candle_at AND a.provider<b.provider
+    WHERE a.pair=?1 AND a.timeframe=?2 AND a.provider<>'bitget_cfd' AND b.provider<>'bitget_cfd'
+    GROUP BY a.provider,b.provider`).bind(pair,timeframe).all();
   const latest=Number(merged?.last_at)||0, barMs=INTERVAL_MS[timeframe];
   const marketOpen=isFxMarketOpen(now);
   const staleAfter=barMs*2+60_000;
@@ -119,5 +126,6 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
     lastUpdate:Number(merged?.last_update)||null,estimatedMissingCandles:missingEstimate},providers,
     freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
+    providerComparisons:(comparison.results||[]).map(r=>({providerA:r.provider_a,providerB:r.provider_b,overlappingCandles:Number(r.overlap),averageAbsoluteDifferenceBps:Number(r.avg_abs_bps)||0,maximumAbsoluteDifferenceBps:Number(r.max_abs_bps)||0})),
     sourceReliabilityPercent:reliability,status:!latest?'no_history':(marketOpen&&now-latest>staleAfter)?'stale':'available'};
 }
