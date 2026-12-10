@@ -12,7 +12,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
-import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -248,6 +248,20 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  const automated = body.agentExecution === true || Boolean(body.strategyId);
+  // This check applies equally to Demo and Live, before either execution path can be reached.
+  // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
+  if (automated) {
+    const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
+    if (!autoPolicy.ok) {
+      log('automated_non_forex_or_out_of_session_rejected', {
+        uid: auth.uid, mode, symbol: String(body.symbol || '').slice(0, 24),
+        strategyId: String(body.strategyId || '').slice(0, 80), reason: autoPolicy.error
+      });
+      return json({ ok: false, mode, error: autoPolicy.error,
+        message: 'Automated entries are restricted to approved Forex instruments during London and New York sessions. Manual orders are not changed.' }, 403, cors);
+    }
+  }
   if (body.strategyId === FOREX_STRATEGY_ID) {
     const forex = validateForexContractSession(body);
     if (!forex.ok) return json({ok:false,mode,error:forex.errors.join('; ')},422,cors);
@@ -299,7 +313,6 @@ export async function onRequestPost({ request, env }) {
       message: 'Live Gold orders on this contract are placed by the server scheduler (GOLD_EXECUTION_OWNER=server).' }, 409, cors);
   }
 
-  const automated = body.agentExecution === true || Boolean(body.strategyId);
   if (automated) {
     // The Critic reviews every strategy order from every bot, in Demo and Live; the evidence ballot is stored for audit.
     const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
