@@ -58,7 +58,7 @@ fun TradeScreen(
 ) {
     val context = LocalContext.current
 
-    var topMode by remember { mutableStateOf("Perps") }
+    var topMode by remember { mutableStateOf("Forex") }
     var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
@@ -439,7 +439,7 @@ fun TradeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    listOf("Perps", "Spot", "AutoBot").forEach { mode ->
+                    listOf("Forex", "AutoBot").forEach { mode ->
                         val active = topMode == mode
                         Text(
                             text = mode,
