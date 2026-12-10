@@ -30,8 +30,8 @@ async function providerRange(pair,interval,apiInterval,range,now){
 }
 function alphaTimeToUtc(value,timeZone) {
   const raw=String(value);
-  if(raw.includes('T')||/Z$|[+-]\\d{2}:?\\d{2}$/.test(raw)) return Date.parse(raw);
-  const m=raw.match(/^(\\d{4})-(\\d{2})-(\\d{2}) (\\d{2}):(\\d{2})(?::(\\d{2}))?$/);
+  if(raw.includes('T')||/Z$|[+-]\d{2}:?\d{2}$/.test(raw)) return Date.parse(raw);
+  const m=raw.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/);
   if(!m) return Date.parse(raw+'Z');
   const naive=Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3]),Number(m[4]),Number(m[5]),Number(m[6]||0));
   const parts=new Intl.DateTimeFormat('en-US',{timeZone:timeZone||'US/Eastern',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date(naive));
