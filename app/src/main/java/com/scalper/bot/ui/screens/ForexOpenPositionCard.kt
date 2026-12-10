@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.ManagedPosition
 import com.scalper.bot.trading.ExchangePosition
 import com.scalper.bot.trading.LedgerEntry
+import com.scalper.bot.trading.NetProfitTpsl
 import com.scalper.bot.trading.OpenPnl
 import com.scalper.bot.trading.OpenPositionPnl
 import com.scalper.bot.trading.TakeProfitLadder
@@ -42,13 +43,13 @@ import java.util.Locale
 @Composable
 internal fun ForexOpenPositionCard(
     managed: ManagedPosition, markPrice: Double? = null,
-    closing: Boolean = false, closeNote: String? = null, onClose: () -> Unit
+    closing: Boolean = false, closeNote: String? = null, onEditTpsl: () -> Unit, onClose: () -> Unit
 ) {
     val p = managed.position
     val fresh = markPrice != null
     val now = OpenPositionPnl.demo(managed, markPrice ?: p.currentPrice)
     val estimatedTotalCosts = managed.initialCapitalUsd * managed.leverage * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
-    val projectedNetAtFinalTp = managed.bankedUsd + managed.notionalUsd * managed.tpPercent / 100.0 - estimatedTotalCosts
+    val projectedNetAtFinalTp = managed.bankedUsd + managed.notionalUsd * NetProfitTpsl.takeProfitPct(managed.tpPercent) / 100.0 - estimatedTotalCosts
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             PositionHeader("${p.symbol} ${p.side}", now)
@@ -56,12 +57,16 @@ internal fun ForexOpenPositionCard(
                 color = TextSecondary, fontSize = 10.sp)
             if (now != null) PnlLines(now)
             if (managed.tpLevel > 0 || managed.bankedUsd > 0.0) Line("Of which TP${managed.tpLevel} already booked", signed(managed.bankedUsd))
-            Line("TP target", String.format(Locale.US, "%.3f%%", managed.tpPercent))
+            val tpPct = NetProfitTpsl.takeProfitPct(managed.tpPercent)
+            val tpPrice = NetProfitTpsl.price(p.side, p.entryPrice, tpPct)
+            Line("TP target", String.format(Locale.US, "%.3f%%", tpPct))
+            TpslLines(p.side, p.entryPrice, tpPrice, managed.profitStopPrice, managed.wantedStopPrice) { OpenPositionPnl.demo(managed, it)?.netUsd }
             Line("Projected net at final TP", signed(projectedNetAtFinalTp))
             Text(if (fresh) "Net at the current price, after estimated fees, spread, slippage and funding."
                 else "Waiting for a current quote; showing the last price received.",
                 color = if (fresh) TextSecondary else BearRed, fontSize = 9.sp)
-            CloseTrade("${p.symbol} ${p.side} Demo", closing, closeNote, onClose)
+            Text("Demo TP/SL are checked while Auto is on.", color = TextSecondary, fontSize = 9.sp)
+            TradeActions("${p.symbol} ${p.side} Demo", closing, closeNote, onEditTpsl, onClose)
         }
     }
 }
@@ -70,7 +75,7 @@ internal fun ForexOpenPositionCard(
 @Composable
 internal fun LivePositionFeeCard(
     entry: LedgerEntry, position: ExchangePosition? = null, markPrice: Double? = null,
-    sharedOrders: Int = 1, closing: Boolean = false, closeNote: String? = null, onClose: () -> Unit
+    sharedOrders: Int = 1, closing: Boolean = false, closeNote: String? = null, onEditTpsl: () -> Unit, onClose: () -> Unit
 ) {
     val entryPrice = position?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
     val now = if (position != null && entryPrice != null && markPrice != null)
@@ -88,9 +93,16 @@ internal fun LivePositionFeeCard(
                 Text(if (position == null) "Waiting for Bitget to report this position's size; no figure is guessed from the order amount."
                     else "Waiting for a current quote.", color = BearRed, fontSize = 9.sp)
             }
+            if (entryPrice != null) {
+                TpslLines(entry.side, entryPrice, position?.takeProfit ?: entry.tpPrice, entry.trailingStopPrice ?: position?.stopLoss, entry.wantedStopPrice) {
+                    position?.let { held -> OpenPositionPnl.live(entry.side, held.size, entryPrice, it)?.netUsd }
+                }
+                Text("The app places and moves the stop while it is running; Bitget then holds it. A fast market can fill worse than the stop.",
+                    color = TextSecondary, fontSize = 9.sp)
+            }
             if (sharedOrders > 1) Text("Bitget holds $sharedOrders orders as one ${entry.symbol} ${entry.side} position; the figures and Close trade cover all of it.",
                 color = TextSecondary, fontSize = 9.sp)
-            CloseTrade("${entry.symbol} ${entry.side} Live", closing, closeNote, onClose)
+            TradeActions("${entry.symbol} ${entry.side} Live", closing, closeNote, onEditTpsl, onClose)
         }
     }
 }
@@ -113,18 +125,44 @@ internal fun LiveMirrorCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
+/** The take-profit and stop of one position, each with the estimated net result if it fills there. */
 @Composable
-private fun CloseTrade(what: String, closing: Boolean, note: String?, onClose: () -> Unit) {
-    if (note != null) Text(note, color = BearRed, fontSize = 10.sp,
+private fun TpslLines(side: String, entry: Double, tp: Double?, stop: Double?, chosen: Double?, netAt: (Double) -> Double?) {
+    fun described(at: Double) = price(at) + (netAt(at)?.let { " (net ${signed(it)})" } ?: "")
+    Line("Take-profit", tp?.let { described(it) } ?: "not reported yet")
+    Line("Stop", when {
+        stop != null -> described(stop)
+        else -> "waiting: price must reach ${price(NetProfitTpsl.armPrice(side, entry, chosen))}"
+    })
+    if (chosen != null && (stop == null || !NetProfitTpsl.near(stop, chosen))) {
+        Line("Your stop, not placed yet", described(chosen))
+    }
+    if (stop == null) Text("No stop until the price is in net profit; the trade can still lose.", color = BearRed, fontSize = 9.sp)
+}
+
+@Composable
+private fun TradeActions(what: String, closing: Boolean, note: String?, onEditTpsl: () -> Unit, onClose: () -> Unit) {
+    if (note != null) Text(note, color = TextPrimary, fontSize = 10.sp,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    OutlinedButton(
-        onClick = onClose,
-        enabled = !closing,
-        border = BorderStroke(1.dp, BearRed),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = BearRed),
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Close trade $what" }
-    ) {
-        Text(if (closing) "Closing…" else "Close trade", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = onEditTpsl,
+            enabled = !closing,
+            border = BorderStroke(1.dp, BullCyan),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = BullCyan),
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Edit take-profit and stop for $what" }
+        ) {
+            Text("TP/SL", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(
+            onClick = onClose,
+            enabled = !closing,
+            border = BorderStroke(1.dp, BearRed),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = BearRed),
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Close trade $what" }
+        ) {
+            Text(if (closing) "Working…" else "Close trade", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

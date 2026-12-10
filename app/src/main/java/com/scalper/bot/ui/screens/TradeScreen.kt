@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.trading.ExecutionRouter
+import com.scalper.bot.trading.NetProfitTpsl
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.InstrumentRepository
@@ -157,6 +158,29 @@ fun TradeScreen(
                 closingIds = closingIds - id
             }
         }
+    }
+    var editDemo by remember { mutableStateOf<String?>(null) }
+    var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
+    openPositions.firstOrNull { it.position.id == editDemo }?.let { managed ->
+        val pos = managed.position
+        TpslDialog(
+            "TP/SL ${pos.symbol} ${pos.side} (Demo)", pos.side, pos.entryPrice, marks[pos.symbol],
+            NetProfitTpsl.price(pos.side, pos.entryPrice, NetProfitTpsl.takeProfitPct(managed.tpPercent)), managed.wantedStopPrice,
+            "Save",
+            onSave = { tp, stop -> editDemo = null; runClose(pos.id) { AutoTradeController.setDemoTpsl(pos.id, tp, stop) } },
+            onDismiss = { editDemo = null }
+        )
+    }
+    editLive?.let { entry ->
+        val held = livePositions[entry.clientOrderId]
+        val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
+        if (entryPrice != null) TpslDialog(
+            "TP/SL ${entry.symbol} ${entry.side} (Live)", entry.side, entryPrice, marks[entry.symbol],
+            held?.takeProfit ?: entry.tpPrice, entry.wantedStopPrice,
+            "Send to Bitget",
+            onSave = { tp, stop -> editLive = null; runClose(entry.clientOrderId) { ExecutionRouter.setLiveTpsl(entry.clientOrderId, tp, stop).message } },
+            onDismiss = { editLive = null }
+        )
     }
     confirmClose?.let { entry ->
         AlertDialog(
@@ -382,7 +406,7 @@ fun TradeScreen(
                 }
                 items(openPositions, key = { it.position.id }) { managed ->
                     val id = managed.position.id
-                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id]) {
+                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id], { editDemo = id }) {
                         runClose(id) { AutoTradeController.closePositionManually(id) }
                     }
                 }
@@ -390,7 +414,7 @@ fun TradeScreen(
                     val id = entry.clientOrderId
                     val shared = openLiveOrders.count { it.symbol == entry.symbol && it.side == entry.side &&
                         it.route.startsWith("direct") == entry.route.startsWith("direct") }
-                    LivePositionFeeCard(entry, livePositions[id], marks[entry.symbol], shared, id in closingIds, closeNotes[id]) {
+                    LivePositionFeeCard(entry, livePositions[id], marks[entry.symbol], shared, id in closingIds, closeNotes[id], { editLive = entry }) {
                         confirmClose = entry
                     }
                 }

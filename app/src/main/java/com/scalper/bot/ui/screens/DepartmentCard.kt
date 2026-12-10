@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
-import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.trading.ManagedPosition
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.PairUniverse
@@ -126,8 +125,8 @@ fun OpenPositionCard(m: ManagedPosition) {
             }
             Text("Cap: $${String.format(Locale.US, "%.2f", p.allocatedCapitalUsd)} x${m.leverage} | Entry: ${price(p.entryPrice)} | Mark: ${price(p.currentPrice)}", color = TextSecondary, fontSize = 11.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                val profitLock = EntryStopPolicy.isProfitLock(p.side, p.entryPrice, p.stopLossPrice)
-                Text((if (profitLock) "Trailing profit SL: ${price(p.stopLossPrice)}" else "SL: none (trailing arms in profit)") + " | TP: ${price(p.takeProfitPrice)}", color = BullCyan, fontSize = 11.sp)
+                val stop = m.profitStopPrice
+                Text((if (stop != null) "Profit SL: ${price(stop)}" else "SL: none until in net profit") + " | TP: ${price(p.takeProfitPrice)}", color = BullCyan, fontSize = 11.sp)
                 Chip("Close", false) { scope.launch { closeNote = AutoTradeController.closePositionManually(p.id) } }
             }
             closeNote?.let { Text(it, color = BearRed, fontSize = 11.sp) }

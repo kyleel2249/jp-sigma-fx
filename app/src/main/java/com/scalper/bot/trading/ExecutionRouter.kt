@@ -608,7 +608,7 @@ object ExecutionRouter {
         if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) {
             // Take-profit only by design: nothing to place or repair, and no position is closed for lacking a stop.
             if (!e.protectionVerified || e.stopFailures > 0) {
-                OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "Take-profit only: no stop-loss by design") }
+                OrderLedger.update(e.clientOrderId) { it.copy(protectionVerified = true, stopFailures = 0, note = "No loss-side stop by design; a net-profit stop follows once the price allows") }
             }
         } else if (p.stopLoss != null) {
             if (!e.protectionVerified || e.stopFailures > 0) {
@@ -621,6 +621,117 @@ object ExecutionRouter {
         val current = OrderLedger.get(e.clientOrderId) ?: return
         if (exitIfDue(current, p, now, isDirect, creds, token)) return
         if (p.entryPrice > 0.0 && !managePartial(current, p, isDirect, creds, token)) updateLiveTrailingStop(current, p, isDirect, creds, token)
+        if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) manageProfitTpsl(OrderLedger.get(e.clientOrderId) ?: return, p, isDirect, creds, token)
+    }
+
+    /**
+     * Keeps a net-profit take-profit on the exchange and, once the price is far enough, a net-profit stop. Returns what
+     * could not be done, or null. Nothing is recorded as set unless the exchange accepted it.
+     */
+    private suspend fun manageProfitTpsl(entry: LedgerEntry, position: ExchangePosition, isDirect: Boolean, creds: VenueCredentials?, token: String?): String? {
+        if (entry.exchange != "bitget" || entry.partialState == "closing") return null
+        val entryPx = position.entryPrice.takeIf { it > 0.0 } ?: return "the entry price is not known"
+        val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return "instrument rules unavailable"
+        val mark = MarketRepository.lastPrice(entry.symbol, entry.exchange) ?: return "no current price"
+        val side = entry.side
+        var failure: String? = null
+
+        val target = NetProfitTpsl.takeProfitToPlace(side, entryPx, mark, position.takeProfit, entry.tpPrice, entry.wantedTpPrice, entry.tpPercent)
+        if (target != null) {
+            val rounded = OrderMath.roundToTick(target, instrument.tickSize)
+            val (ok, detail) = sendTpsl(entry, "pos_profit", OrderMath.format(rounded, instrument.tickSize), isDirect, creds, token)
+            if (ok) {
+                OrderLedger.update(entry.clientOrderId) { it.copy(tpPrice = rounded) }
+                AgentActivityBus.operation(entry.symbol, "TAKE-PROFIT SET", "Bitget accepted a take-profit at $rounded.", side)
+            } else failure = "take-profit not set ($detail)"
+        }
+
+        // Automatic mode compares against the tighter of the two, so a stop tightened at Bitget is never loosened.
+        val held = if (entry.wantedStopPrice != null) entry.trailingStopPrice ?: position.stopLoss
+            else listOfNotNull(entry.trailingStopPrice, position.stopLoss).maxByOrNull { NetProfitTpsl.pct(side, entryPx, it) }
+        val lock = if (entry.tpLevel > 0) TakeProfitLadder.lockStop(side, entryPx, entry.tpPercent, TradingSettings.takeProfitLevels, entry.tpLevel) else null
+        val stop = NetProfitTpsl.stop(side, entryPx, mark, held, entry.wantedStopPrice, lock)
+        if (stop != null && NetProfitTpsl.pct(side, entryPx, stop) > TakeProfitLadder.ROUND_TRIP_PCT) {
+            val rounded = OrderMath.roundToTick(stop, instrument.tickSize)
+            val behindMark = if (side == "SHORT") rounded > mark else rounded < mark
+            if (behindMark && (held == null || !NetProfitTpsl.near(held, rounded))) {
+                val (ok, detail) = sendTpsl(entry, "pos_loss", OrderMath.format(rounded, instrument.tickSize), isDirect, creds, token)
+                if (ok) {
+                    OrderLedger.update(entry.clientOrderId) { it.copy(trailingStopPrice = rounded, note = "Net-profit stop on Bitget at $rounded") }
+                    AgentActivityBus.operation(entry.symbol, "PROFIT STOP SET", "Bitget accepted a stop at $rounded, on the net-profit side of the entry.", side)
+                    TelegramBridge.alert("${entry.symbol} $side: net-profit stop set at $rounded.")
+                } else failure = "stop not set ($detail)"
+            }
+        }
+        failure?.let { why ->
+            val note = "TP/SL: $why".take(200)
+            if (OrderLedger.get(entry.clientOrderId)?.note != note) {
+                OrderLedger.update(entry.clientOrderId) { it.copy(note = note) }
+                AgentActivityBus.operation(entry.symbol, "TP/SL FAILED", why, side)
+            }
+        }
+        return failure
+    }
+
+    private suspend fun sendTpsl(entry: LedgerEntry, planType: String, price: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): Pair<Boolean, String> {
+        if (isDirect) {
+            if (creds == null) return false to "no device API keys"
+            val r = direct.setPositionTpsl(creds, entry.symbol, entry.side, planType, price)
+            return (r.status == DirectStatus.ACCEPTED) to r.message
+        }
+        if (token == null) return false to "not signed in"
+        return try {
+            val body = JSONObject().put("exchange", entry.exchange).put("symbol", entry.symbol).put("side", entry.side)
+                .put("planType", planType).put("triggerPrice", price).toString()
+            val r = ApiClient.postJson("/api/positions/set-tpsl", body, token)
+            val j = try { JSONObject(r.body) } catch (_: Exception) { null }
+            (r.code in 200..299 && j?.optBoolean("ok", false) == true) to j?.optString("error").orEmpty().ifEmpty { "HTTP ${r.code}" }
+        } catch (c: CancellationException) { throw c } catch (e: Exception) { false to DirectExchange.describe(e) }
+    }
+
+    /**
+     * The TP/SL editor for a Live position. Null [tp] keeps the take-profit; null [stop] makes the stop automatic.
+     * The choice covers every order Bitget holds in the same position.
+     */
+    suspend fun setLiveTpsl(clientOrderId: String, tp: Double?, stop: Double?): ManualClose =
+        scope.async { maintenance.withLock { setLiveTpslLocked(clientOrderId, tp, stop) } }.await()
+
+    private suspend fun setLiveTpslLocked(clientOrderId: String, tp: Double?, stop: Double?): ManualClose {
+        val entry = OrderLedger.get(clientOrderId)
+        ManualClosePolicy.refusal(entry, null, System.currentTimeMillis())?.let { return ManualClose(false, it) }
+        val open = entry!!
+        val isDirect = open.route.startsWith("direct")
+        val creds = if (isDirect) credentialsFor(open.exchange) else null
+        val token = if (!isDirect) AuthRepository.idToken() else null
+        val position = fetchPositions(open.exchange, isDirect, creds, token)
+            ?.firstOrNull { it.symbol == open.symbol && it.side == open.side }
+            ?: return ManualClose(false, "Bitget's position could not be read; nothing was changed.")
+        val instrument = InstrumentRepository.resolve(open.exchange, open.symbol) ?: return ManualClose(false, "Instrument rules unavailable; nothing was changed.")
+        val mark = MarketRepository.lastPrice(open.symbol, open.exchange) ?: return ManualClose(false, "No current price; nothing was changed.")
+        val newTp = tp?.let { OrderMath.roundToTick(it, instrument.tickSize) }
+        val newStop = stop?.let { OrderMath.roundToTick(it, instrument.tickSize) }
+        NetProfitTpsl.refusal(open.side, position.entryPrice, mark, newTp, newStop, position.takeProfit ?: open.tpPrice)
+            ?.let { return ManualClose(false, it) }
+        val siblings = OrderLedger.openLive().filter {
+            it.symbol == open.symbol && it.side == open.side && it.route.startsWith("direct") == isDirect
+        }
+        siblings.forEach { s ->
+            OrderLedger.update(s.clientOrderId) {
+                it.copy(
+                    wantedTpPrice = newTp ?: it.wantedTpPrice, wantedStopPrice = newStop,
+                    tpPercent = if (newTp == null) it.tpPercent else NetProfitTpsl.pct(open.side, position.entryPrice, newTp)
+                )
+            }
+        }
+        val failure = manageProfitTpsl(OrderLedger.get(clientOrderId) ?: open, position, isDirect, creds, token)
+        val done = OrderLedger.get(clientOrderId) ?: open
+        // The exchange holds one TP and one stop per position, so the other orders in it share what was accepted.
+        siblings.filter { it.clientOrderId != clientOrderId }.forEach { s ->
+            OrderLedger.update(s.clientOrderId) { it.copy(tpPrice = done.tpPrice, trailingStopPrice = done.trailingStopPrice) }
+        }
+        if (failure != null) return ManualClose(false, "Saved, but Bitget did not take it: $failure. The app will try again.")
+        val waiting = newStop != null && done.trailingStopPrice?.let { NetProfitTpsl.near(it, newStop) } != true
+        return ManualClose(true, if (waiting) "Saved. The stop goes to Bitget once the price passes it, while the app is running." else "TP/SL updated.")
     }
 
     /** Places the missing structural stop. If the exchange refuses it repeatedly, the unprotected position is closed. */

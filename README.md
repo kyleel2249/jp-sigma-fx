@@ -222,6 +222,14 @@ moment. A Live position asks for confirmation, reads the size Bitget currently h
 on the account that opened it. It stays on the page until Bitget stops reporting it. Demo and Live copies of a trade are
 closed separately.
 
+## Take-profit and stop (TP/SL)
+
+Every open position has a take-profit and, once the price allows, a stop, **both on the net-profit side**: past the entry
+by more than the estimated round-trip cost (above for a long, below for a short). Until the price has moved that far there
+is no stop and the trade can still lose. The automatic stop arms at +0.33%, starts at +0.23% and follows half the move.
+**TP/SL** on a position sets your own prices. Demo levels are checked while Auto is on. Live levels are placed and moved
+by the app while it runs, then held by Bitget. The loss-side stop-loss switch (`STOP_LOSS_ENABLED`) is unchanged.
+
 ### Device execution safety boundary
 
 The Android direct-exchange route is a separate execution path and cannot rely on Pages Functions validation. Before any autonomous Live order is routed to the device, `ForexAutoTradePolicy` independently rejects non-Forex symbols and any session other than the active London or New York session. Manual orders (which have no strategy identifier) are not changed by this automated-entry guard. The production health endpoint reports `automatedInstrumentPolicy=forex_only`, `nonForexAutoEntriesEnabled=false`, and `goldAutoExecute=false`; the deployment workflow requires these values before passing runtime verification.

@@ -341,6 +341,29 @@ class DirectExchange(
     }
 
     /**
+     * Sets the position's take-profit ("pos_profit") or stop ("pos_loss") trigger. The caller has checked that the price
+     * is on the net-profit side. Hedge mode names the position long/short; one-way mode names it buy/sell.
+     */
+    suspend fun setPositionTpsl(c: VenueCredentials, symbol: String, side: String, planType: String, price: String): DirectOutcome {
+        if (!SYMBOL.matches(symbol) || c.extra.isBlank() || planType !in setOf("pos_profit", "pos_loss")) return DirectOutcome(DirectStatus.REJECTED, null, "Invalid TP/SL request.")
+        var last = DirectOutcome(DirectStatus.REJECTED, null, "TP/SL refused.")
+        for (hold in if (side == "LONG") listOf("long", "buy") else listOf("short", "sell")) {
+            val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", symbol).put("marginCoin", "USDT")
+                .put("planType", planType).put("holdSide", hold).put("triggerPrice", price).put("triggerType", "mark_price")
+                .put("executePrice", "0").put("clientOid", "tpsl_" + java.util.UUID.randomUUID().toString().replace("-", "").take(24)).toString()
+            when (val reply = signedPost(c, "/api/v2/mix/order/place-tpsl-order", body)) {
+                is Reply.Failed -> return DirectOutcome(if (definitelyNotSent(reply.e)) DirectStatus.NOT_SENT else DirectStatus.AMBIGUOUS, null, describe(reply.e))
+                is Reply.Got -> {
+                    val j = json(reply.r.body) ?: return DirectOutcome(DirectStatus.AMBIGUOUS, null, "HTTP ${reply.r.code}")
+                    if (j.optString("code") == "00000") return DirectOutcome(DirectStatus.ACCEPTED, j.optJSONObject("data")?.optString("orderId"), "Accepted.")
+                    if (last.message == "TP/SL refused.") last = DirectOutcome(DirectStatus.REJECTED, null, "${j.optString("code")} ${j.optString("msg")}".trim())
+                }
+            }
+        }
+        return last
+    }
+
+    /**
      * Places the first profit-locking stop, or tightens an existing one, without touching take-profit.
      * Caller must verify the stop locks profit and only tightens.
      */

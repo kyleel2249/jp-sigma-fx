@@ -338,7 +338,7 @@ fun AssetsScreen(
                     ) {
                         Column {
                             Text(position.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("${position.side} • ${if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) "take-profit only" else if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY || position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
+                            Text("${position.side} • ${if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) { if (position.stopLoss != null) "take-profit and stop" else "take-profit only" } else if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY || position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)

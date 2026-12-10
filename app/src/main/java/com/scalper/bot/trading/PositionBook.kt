@@ -19,7 +19,10 @@ data class ManagedPosition(
     val initialCapitalUsd: Double = position.allocatedCapitalUsd,
     /** Take-profit levels already booked, and the level whose breach ends the trade. */
     val tpLevel: Int = 0,
-    val invalidationPrice: Double? = null
+    val invalidationPrice: Double? = null,
+    /** The net-profit stop in force (null until the price has moved far enough), and the user's own choice for it. */
+    val profitStopPrice: Double? = null,
+    val wantedStopPrice: Double? = null
 ) {
     val notionalUsd: Double get() = position.allocatedCapitalUsd * leverage
 

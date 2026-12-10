@@ -2066,7 +2066,8 @@ object AutoTradeController {
         }
         // One stop: the entry stop-loss trails (tightens only) and becomes a profit lock as price moves in favour.
         val currentStop = trailing?.stopPrice?.takeIf { t -> if (pos.side == "SHORT") t <= pos.stopLossPrice else t >= pos.stopLossPrice } ?: pos.stopLossPrice
-        val hitTp = deltaPct >= m.tpPercent
+        val hitTp = deltaPct >= NetProfitTpsl.takeProfitPct(m.tpPercent)
+        val hitProfitStop = NetProfitTpsl.hit(pos.side, live, m.profitStopPrice)
         val hitSl = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
         val hitTrailingSl = hitSl && EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
         val hitTightenedSl = hitSl && !hitTrailingSl && (trailing?.stage ?: "INITIAL") != "INITIAL"
@@ -2077,10 +2078,11 @@ object AutoTradeController {
         val maxHold = m.dept?.maxHoldMs ?: TakeProfitLadder.maxHoldMs(m.strategyId)
         val expired = maxHold != null && TakeProfitLadder.timeExitDue(m.openedAtMs, System.currentTimeMillis(), maxHold, deltaPct)
 
-        if (hitTp || hitSl || liquidated || invalid || expired) {
+        if (hitTp || hitProfitStop || hitSl || liquidated || invalid || expired) {
             val reason = when {
                 liquidated -> "LIQUIDATED"
                 hitTp -> "TP HIT"
+                hitProfitStop -> "PROFIT SL HIT"
                 hitTrailingSl -> "TRAILING PROFIT SL HIT"
                 hitTightenedSl -> "TRAILING SL HIT (reduced loss)"
                 hitSl -> "STOP LOSS HIT"
@@ -2098,9 +2100,40 @@ object AutoTradeController {
                 val level = TakeProfitLadder.due(deltaPct, m.tpPercent, levels, m.tpLevel)
                 if (level != null && m.initialCapitalUsd / levels >= MIN_PART_CAPITAL_USD) next = takeProfitLevel(next, level, levels, deltaPct, live)
             }
+            next = next.copy(profitStopPrice = demoProfitStop(next, live))
             openPositions = openPositions.map { if (it.position.id == pos.id) next else it }
         }
     }
+
+    private fun demoProfitStop(m: ManagedPosition, live: Double): Double? {
+        val p = m.position
+        val lock = if (m.tpLevel > 0) TakeProfitLadder.lockStop(p.side, p.entryPrice, m.tpPercent, TradingSettings.takeProfitLevels, m.tpLevel) else null
+        val stop = NetProfitTpsl.stop(p.side, p.entryPrice, live, m.profitStopPrice, m.wantedStopPrice, lock)
+        if (stop != null && stop != m.profitStopPrice) {
+            log("[PROFIT SL] ${p.symbol} ${p.side}: stop set at ${String.format(Locale.US, "%.5f", stop)}, on the net-profit side of the entry.")
+        }
+        return stop
+    }
+
+    /** The TP/SL editor for a Demo position. Null [tp] keeps the take-profit; null [stop] makes the stop automatic. */
+    suspend fun setDemoTpsl(id: String, tp: Double?, stop: Double?): String? = scope.async {
+        val target = openPositions.firstOrNull { it.position.id == id } ?: return@async "This position is no longer open."
+        val mark = MarketRepository.lastPrice(target.position.symbol, target.position.broker)?.takeIf { it.isFinite() && it > 0.0 }
+            ?: return@async "No current price for ${target.position.symbol}; nothing was changed."
+        val m = openPositions.firstOrNull { it.position.id == id } ?: return@async "This position is no longer open."
+        val p = m.position
+        val heldTp = NetProfitTpsl.price(p.side, p.entryPrice, NetProfitTpsl.takeProfitPct(m.tpPercent))
+        NetProfitTpsl.refusal(p.side, p.entryPrice, mark, tp, stop, heldTp)?.let { return@async it }
+        var next = m.copy(
+            position = if (tp == null) p else p.copy(takeProfitPrice = tp),
+            tpPercent = if (tp == null) m.tpPercent else NetProfitTpsl.pct(p.side, p.entryPrice, tp),
+            wantedStopPrice = stop
+        )
+        next = next.copy(profitStopPrice = demoProfitStop(next, mark))
+        openPositions = openPositions.map { if (it.position.id == id) next else it }
+        persist()
+        null
+    }.await()
 
     private fun averageTrueRange(bars: List<MarketCandle>): Double {
         if (bars.size < 2) return 0.0

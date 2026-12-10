@@ -99,6 +99,7 @@ internal data class AutoTradeSnapshot(
                     .put("leverage", m.leverage).put("openedAt", m.openedAtMs)
                     .put("banked", m.bankedUsd).put("partial", m.partialTaken).put("initialCapital", m.initialCapitalUsd)
                     .put("tpLevel", m.tpLevel).put("invalid", m.invalidationPrice ?: JSONObject.NULL)
+                    .put("profitStop", m.profitStopPrice ?: JSONObject.NULL).put("wantedStop", m.wantedStopPrice ?: JSONObject.NULL)
                 m.strategyId?.let { j.put("strategyId", it) }
                 m.dept?.let { j.put("dept", it.name) }
                 m.trailing?.let { j.put("trailing", trailingJson(it)) }
@@ -156,7 +157,9 @@ internal data class AutoTradeSnapshot(
                 TradingDept.values().firstOrNull { it.name == j.optString("dept") }, j.optLong("openedAt", 0L),
                 j.optDouble("banked", 0.0), j.optBoolean("partial", false), j.optDouble("initialCapital", p.allocatedCapitalUsd),
                 j.optInt("tpLevel", if (j.optBoolean("partial", false)) 1 else 0),
-                if (j.isNull("invalid")) null else j.optDouble("invalid").takeIf { it.isFinite() && it > 0.0 }
+                if (j.isNull("invalid")) null else j.optDouble("invalid").takeIf { it.isFinite() && it > 0.0 },
+                if (j.isNull("profitStop")) null else j.optDouble("profitStop").takeIf { it.isFinite() && it > 0.0 },
+                if (j.isNull("wantedStop")) null else j.optDouble("wantedStop").takeIf { it.isFinite() && it > 0.0 }
             )
         }
 

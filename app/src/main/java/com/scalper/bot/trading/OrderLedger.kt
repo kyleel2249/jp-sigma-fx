@@ -44,7 +44,11 @@ data class LedgerEntry(
     val initialSize: Double? = null,
     val stopFailures: Int = 0,
     /** A closed 15m candle beyond this price ends the trade (the setup is no longer valid). */
-    val invalidationPrice: Double? = null
+    val invalidationPrice: Double? = null,
+    /** The user's own take-profit and stop, and the take-profit the exchange last accepted from the app. */
+    val wantedTpPrice: Double? = null,
+    val wantedStopPrice: Double? = null,
+    val tpPrice: Double? = null
 ) {
     /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
@@ -197,6 +201,7 @@ object OrderLedger {
         .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
         .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", e.holdoutFingerprint ?: JSONObject.NULL).put("partial", e.partialState ?: JSONObject.NULL)
         .put("tpLevel", e.tpLevel).put("initSize", e.initialSize ?: JSONObject.NULL).put("stopFails", e.stopFailures).put("invalid", e.invalidationPrice ?: JSONObject.NULL)
+        .put("wantTp", e.wantedTpPrice ?: JSONObject.NULL).put("wantStop", e.wantedStopPrice ?: JSONObject.NULL).put("tpPx", e.tpPrice ?: JSONObject.NULL)
 
     private fun fromJson(o: JSONObject): LedgerEntry? = try {
         LedgerEntry(
@@ -218,7 +223,10 @@ object OrderLedger {
             o.optInt("tpLevel", if (o.optString("partial") in setOf("stop", "done", "pending")) 1 else 0),
             if (o.isNull("initSize")) null else o.optDouble("initSize").takeIf { it.isFinite() && it > 0.0 },
             o.optInt("stopFails", 0),
-            if (o.isNull("invalid")) null else o.optDouble("invalid").takeIf { it.isFinite() && it > 0.0 }
+            if (o.isNull("invalid")) null else o.optDouble("invalid").takeIf { it.isFinite() && it > 0.0 },
+            if (o.isNull("wantTp")) null else o.optDouble("wantTp").takeIf { it.isFinite() && it > 0.0 },
+            if (o.isNull("wantStop")) null else o.optDouble("wantStop").takeIf { it.isFinite() && it > 0.0 },
+            if (o.isNull("tpPx")) null else o.optDouble("tpPx").takeIf { it.isFinite() && it > 0.0 }
         )
     } catch (_: Exception) { null }
 }
