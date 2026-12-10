@@ -2,7 +2,7 @@ import { corsHeaders, error } from '../../_lib/http.js';
 import { schedulerAuthorised } from '../../_lib/fx-history.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { INTERVAL_MS, validateCandles, closedCandles } from '../../_lib/feed-validation.js';
-import { persistCandleObservations } from '../../_lib/fx-data-governance.js';
+import { persistCandleObservations, isFxPairCode } from '../../_lib/fx-data-governance.js';
 
 export async function onRequestPost({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
@@ -11,7 +11,7 @@ export async function onRequestPost({request,env,nowMs}) {
   let body;try{body=await request.json();}catch{return error(400,'invalid_json');}
   const pair=String(body?.pair||'').toUpperCase(),timeframe=String(body?.timeframe||'');
   const provider=String(body?.provider||'twelve_data');
-  if(!FX_PAIRS[pair]||!FX_INTERVALS[timeframe]) return error(400,'unsupported_pair_or_timeframe');
+  if(!isFxPairCode(pair)||!FX_INTERVALS[timeframe]) return error(400,'unsupported_pair_or_timeframe');
   if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
   const now=Number(nowMs)||Date.now();
   if(body?.historyComplete===true && (!Array.isArray(body?.candles)||body.candles.length===0)) {
