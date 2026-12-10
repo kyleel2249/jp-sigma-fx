@@ -1952,16 +1952,14 @@ object AutoTradeController {
         DayStyleStore.record(id.removePrefix(DayStyle.PREFIX), totalUsd / notional * 100.0)
     }
 
-    /** Net result as a percentage of the opening notional, after estimated fees on both sides. */
+    /** Department results receive the already net-of-costs percentage from the close ledger. */
     private fun recordDepartment(m: ManagedPosition, totalUsd: Double, mode: String) {
         val (dept, tags) = DeptTradeCodec.parseStrategyId(m.strategyId) ?: return
         val notional = m.initialCapitalUsd * m.leverage
         if (mode != TradingModeStore.DEMO || notional <= 0.0) return
-        // Pure Test results already include fees.
-        val fees = if (m.strategyId.orEmpty().startsWith(PureStrategy.ID_PREFIX)) 0.0 else 2 * DeptBacktester.FEE_PCT_PER_SIDE
         val now = System.currentTimeMillis()
-        TelegramBridge.alert("DEMO CLOSE: ${m.position.symbol} ${m.position.side} ${String.format(Locale.US, "%+.4f", totalUsd)} USDT")
-        DeptRecords.add(DeptTrade(now, dept, m.position.symbol, false, totalUsd / notional * 100.0 - fees, tags,
+        TelegramBridge.alert("DEMO CLOSE: ${m.position.symbol} ${m.position.side} ${String.format(Locale.US, "%+.4f", totalUsd)} USDT net")
+        DeptRecords.add(DeptTrade(now, dept, m.position.symbol, false, totalUsd / notional * 100.0, tags,
             DeptBacktester.sessionLabel(m.openedAtMs.takeIf { it > 0L } ?: now)))
     }
 
