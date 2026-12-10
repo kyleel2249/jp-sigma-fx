@@ -33,10 +33,11 @@ export async function onRequestPost({request,env,nowMs}) {
   try {
     const stored=await persistCandleObservations(env,pair,timeframe,provider,closed,now);
     const oldestAt=Math.min(...closed.map(c=>Number(c.t)));
+    const historyComplete=body?.historyComplete===true?1:0;
     await env.LEDGER_DB.prepare(`INSERT INTO fx_history_backfill_state(pair,timeframe,provider,oldest_at,complete,updated_at)
-      VALUES(?1,?2,?3,?4,0,?5) ON CONFLICT(pair,timeframe,provider) DO UPDATE SET
+      VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(pair,timeframe,provider) DO UPDATE SET
       oldest_at=MIN(COALESCE(fx_history_backfill_state.oldest_at,excluded.oldest_at),excluded.oldest_at),
-      updated_at=excluded.updated_at`).bind(pair,timeframe,provider,oldestAt,now).run();
+      complete=MAX(fx_history_backfill_state.complete,excluded.complete),updated_at=excluded.updated_at`).bind(pair,timeframe,provider,oldestAt,historyComplete,now).run();
     return Response.json({ok:true,pair,timeframe,provider,stored,firstAt:oldestAt,lastAt:Math.max(...closed.map(c=>Number(c.t)))},{headers:{'cache-control':'no-store',...cors}});
   }catch{return error(502,'historical_candles_not_saved');}
 }
