@@ -94,7 +94,7 @@ test('FX feed falls back automatically when the primary fails or returns an inva
     seen.push(String(url).includes('twelvedata') ? 'twelve' : 'alpha');
     return String(url).includes('twelvedata') ? reply({ status: 'error', message: 'rate limit' }, 200) : reply(av);
   };
-  const r = await getFxCandles({ TWELVE_DATA_API_KEY: 'a', ALPHAVANTAGE_API_KEY: 'b' }, 'USDJPY', '15m', { fetchImpl, now: NOW, limit: 60 });
+  const r = await getFxCandles({ TWELVE_DATA_API_KEY: 'a', ALPHAVANTAGE_API_KEY: 'b', ALPHAVANTAGE_FX_INTRADAY_PREMIUM: 'true' }, 'USDJPY', '15m', { fetchImpl, now: NOW, limit: 60 });
   // Alpha Vantage has 60 bars, the 15m minimum is 40.
   assert.equal(r.ok, true); assert.equal(r.provider, 'alpha_vantage');
   assert.deepEqual(r.attempts.map((x) => [x.provider, x.status]), [['twelve_data', 'failed'], ['alpha_vantage', 'ok']]);
