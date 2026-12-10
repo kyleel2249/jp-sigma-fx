@@ -201,6 +201,13 @@ export async function onRequestPost({ request, env, nowMs }) {
       phase: weekend ? 'weekend_research' : 'weekday_trading', mode: 'live-skipped', reason,
       note: 'Live was requested and is not available now, so nothing was scanned or traded. The account is never switched to Demo automatically; set GOLD_SCHEDULER_MODE=demo to run the Demo forward test.' });
   }
+  // Gold and metals are excluded from the Forex-only product scope. Return before quotes, reconciliation,
+  // strategy scans or execution so no legacy non-Forex symbol is requested or managed here.
+  return json({ ok: true, scannedAt: scanAt, results: [], demoReconciliation: null,
+    phase: weekend ? 'weekend_research' : 'weekday_trading', mode: 'forex_only_disabled',
+    reason: 'non_forex_instrument_disabled',
+    note: 'Gold and metal instruments are disabled. JP SIGMA FX scans and trades currency pairs only.' });
+
   // The scheduler workflow asks for Demo by default. Live still requires every existing server-side gate.
   const executionEnv = requestedMode === 'demo' || weekend ? { ...env, TRADING_MODE:'demo' } : env;
   const isDemo = executionEnv.TRADING_MODE === 'demo';

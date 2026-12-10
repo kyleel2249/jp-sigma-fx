@@ -4,11 +4,11 @@ import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../func
 
 const weekday = new Date('2026-12-02T10:00:00Z'); // Wednesday
 const saturday = new Date('2026-12-05T10:00:00Z');
-const limits = limitsFromEnv({});
-const base = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.45, slPercent: 0.2 };
+const limits = { ...limitsFromEnv({}), allowedSymbols: ['GBPUSDT'] };
+const base = { clientOrderId: 'abcd-1234-efgh', symbol: 'GBPUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.45, slPercent: 0.2 };
 
 test('valid order passes', () => assert.equal(validateOrder(base, limits, weekday).ok, true));
-test('crypto perpetual orders remain eligible on weekends', () => assert.equal(validateOrder(base, limits, saturday).ok, true));
+test('Forex contract risk sizing remains deterministic on weekend timestamps', () => assert.equal(validateOrder(base, limits, saturday).ok, true));
 test('bad fields collected', () => {
   const r = validateOrder({ ...base, symbol: 'btc usdt', side: 'X', capitalUsd: 0.5, leverage: 100, slPercent: 9 }, limits, weekday);
   assert.equal(r.ok, false);
@@ -45,8 +45,8 @@ test('server-side per-order notional ceiling is enforced', () => {
 
 test('server-side portfolio exposure checks open positions, total and symbol limits', () => {
   const current = [
-    { symbol: 'SOLUSDT', size: 1, notionalUsd: 300 },
-    { symbol: 'ETHUSDT', size: 1, notionalUsd: 400 },
+    { symbol: 'GBPUSDT', size: 1, notionalUsd: 300 },
+    { symbol: 'EURUSD', size: 1, notionalUsd: 400 },
   ];
   const ok = validatePortfolioExposure({ ...base, capitalUsd: 10, leverage: 5 }, current, limits);
   assert.equal(ok.ok, true);
@@ -58,7 +58,7 @@ test('server-side portfolio exposure checks open positions, total and symbol lim
 });
 
 test('portfolio exposure fails closed when an open position has unknown notional', () => {
-  const result = validatePortfolioExposure(base, [{ symbol: 'SOLUSDT', size: 1, notionalUsd: null }], limits);
+  const result = validatePortfolioExposure(base, [{ symbol: 'GBPUSDT', size: 1, notionalUsd: null }], limits);
   assert.equal(result.ok, false);
   assert.ok(result.errors[0].includes('unknown notional'));
 });

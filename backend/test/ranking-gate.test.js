@@ -25,18 +25,15 @@ const run = async (db, body) => {
 
 const goldLive = { symbol: 'XAUTUSDT', requestedMode: 'live', agentId: 'gold-xautusdt' };
 
-test('live Gold orders are refused when the strategy is not in the latest weekend ranking', async () => {
-  const ranking = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'gold-breakout-retest', symbol: 'SOLUSDT', score: 1 }], benched: [] };
-  const { response, reached } = await run(dbWith(ranking), goldLive);
-  assert.equal(response.status, 403);
-  assert.equal((await response.json()).error, 'strategy_not_among_best_ranked');
-  assert.equal(reached, false);
-});
-
-test('live Gold orders pass when ranked best, before any ranking exists, and for demo orders', async () => {
-  const ranked = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'gold-breakout-retest', symbol: 'XAUTUSDT', score: 1 }], benched: [] };
-  assert.equal((await run(dbWith(ranked), goldLive)).reached, true);
-  assert.equal((await run(dbWith(null), goldLive)).reached, true);
-  const notRanked = { generatedAt: MONDAY - 86_400_000, eligible: [], benched: [] };
-  assert.equal((await run(dbWith(notRanked), { ...goldLive, requestedMode: 'demo' })).reached, true);
+test('legacy Gold orders are refused by the Forex-only instrument boundary', async () => {
+  const ranking = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'gold-breakout-retest', symbol: 'GBPUSDT', score: 1 }], benched: [] };
+  for (const db of [dbWith(ranking), dbWith(null)]) {
+    const { response, reached } = await run(db, goldLive);
+    assert.equal(response.status, 422);
+    assert.equal((await response.json()).error, 'symbol_not_in_trading_universe');
+    assert.equal(reached, false);
+  }
+  const demo = await run(dbWith(null), { ...goldLive, requestedMode: 'demo' });
+  assert.equal(demo.response.status, 422);
+  assert.equal(demo.reached, false);
 });

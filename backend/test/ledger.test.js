@@ -21,7 +21,7 @@ function fakeD1({ migrate = true } = {}) {
   return { prepare: (sql) => stmt(sql), raw: db };
 }
 
-const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bybit', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
+const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'GBPUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
 
 test('migration creates the ledger and ledgerStatus reports it', async () => {
   assert.equal(await ledgerStatus({}), 'not_bound');
@@ -42,7 +42,7 @@ test('intent then outcome is stored; a retry bumps attempts; another user cannot
   await recordOutcome(env, 'u1', order.clientOrderId, { status: 'accepted', mode: 'live', httpStatus: 200, exchangeOrderId: 'ex-1' }, 5000);
   row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
   assert.deepEqual([row.status, row.mode, row.exchange_order_id], ['accepted', 'live', 'ex-1']);
-  assert.equal(JSON.parse(row.details_json).symbol, 'BTCUSDT');
+  assert.equal(JSON.parse(row.details_json).symbol, 'GBPUSDT');
   assert.equal(JSON.parse(row.result_json).exchangeOrderId, 'ex-1');
 });
 
@@ -94,7 +94,7 @@ test('listOrders is per-user, newest first, and paginates', async () => {
 
 test('middleware adds CORS/security headers, passes unauthenticated orders through untouched and never records them', async () => {
   const env = { LEDGER_DB: fakeD1(), ALLOWED_ORIGINS: 'https://app.example', FIREBASE_PROJECT_ID: 'p' };
-  const request = new Request('https://x/api/orders', { method: 'POST', headers: { origin: 'https://app.example' }, body: JSON.stringify({ ...order, symbol: 'SOLUSDT', side: 'LONG' }) });
+  const request = new Request('https://x/api/orders', { method: 'POST', headers: { origin: 'https://app.example' }, body: JSON.stringify({ ...order, symbol: 'GBPUSDT', side: 'LONG' }) });
   const res = await middleware({ request, env, next: async () => new Response('{"ok":false,"error":"missing_bearer_token"}', { status: 401 }) });
   assert.equal(res.status, 401);
   assert.equal(res.headers.get('access-control-allow-origin'), 'https://app.example');
@@ -129,7 +129,7 @@ test('middleware records intent and outcome for an authenticated order (real RS2
   resetJwksCache();
   try {
     const env = { LEDGER_DB: fakeD1(), FIREBASE_PROJECT_ID: 'proj' };
-    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'SOLUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'demo' };
+    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'GBPUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'demo' };
     const request = new Request('https://x/api/orders', { method: 'POST', headers: { authorization: `Bearer ${head}.${claims}.${sig}` }, body: JSON.stringify(body) });
     const pending = [];
     const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"demo","exchangeOrderId":null}', { status: 200 }) });
@@ -138,13 +138,13 @@ test('middleware records intent and outcome for an authenticated order (real RS2
     const pairs = await import('../functions/api/settings/pairs.js');
     const auth = { authorization: `Bearer ${head}.${claims}.${sig}` };
     const saved = await pairs.onRequestPost({ env, request: new Request('https://x/api/settings/pairs', { method: 'POST', headers: auth, body: '{"symbols":["BTCUSDT"]}' }) });
-    assert.equal(saved.status, 200);
+    assert.equal(saved.status, 400, 'non-Forex symbols cannot be saved');
     const post = (symbol) => middleware({ env, waitUntil: () => {}, next: async () => new Response('{"ok":true}', { status: 200 }),
       request: new Request('https://x/api/orders', { method: 'POST', headers: auth, body: JSON.stringify({ ...body, clientOrderId: `pair-${symbol}`, symbol }) }) });
-    assert.equal((await post('BTCUSDT')).status, 200);
-    assert.equal((await post('SOLUSDT')).status, 422, 'a deselected default pair is refused');
+    assert.equal((await post('GBPUSDT')).status, 200);
+    assert.equal((await post('BTCUSDT')).status, 422, 'non-Forex pairs are refused');
     const row = env.LEDGER_DB.raw.prepare("SELECT * FROM order_ledger WHERE client_order_id = 'abcd-1234-efgh'").get();
-    // USDT perpetuals trade 24/7, so the intent is recorded on weekends too.
+    // The selected Forex-linked contract intent is recorded in the ledger.
     assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'demo', 'simulated', 'demo', 200]);
   } finally {
     globalThis.fetch = realFetch;

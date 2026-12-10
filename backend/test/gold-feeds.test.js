@@ -163,41 +163,27 @@ const demoScan = async (env, fetchImpl, nowMs) => {
   } finally { globalThis.fetch = original; }
 };
 
-test('an unavailable feed is data_unavailable, never NO_TRADE, and repeats are not re-requested or re-reported', async () => {
+test('legacy Gold scheduler is disabled and never requests non-Forex feeds', async () => {
   reset();
   const urls = [];
   const dead = async (url) => { urls.push(String(url)); return new Response(JSON.stringify({ code: '40404', msg: 'not found', data: [] }), { status: 200 }); };
   const first = await demoScan({}, dead, NOW);
-  assert.ok(first.results.every((r) => r.dataStatus === 'data_unavailable' && r.decision === undefined), 'no agent reports a trading decision without data');
-  assert.equal(first.dataHealth.agentsWithoutData.length, 5);
-  assert.ok(urls.every((u) => !/XAUUSDT|AUDUSD|EURUSD|USDJPY/.test(u)), 'no unavailable symbol is requested from Bitget');
-  const before = urls.length;
-  for (let i = 1; i <= 100; i++) await demoScan({}, dead, NOW + i * 100);
-  assert.equal(urls.length, before, 'one hundred more scans during the cooldown made no requests');
-  const cooled = await demoScan({}, dead, NOW + 200);
-  assert.ok(cooled.results.every((r) => r.coolingDown === true));
+  assert.deepEqual(first.results, []);
+  assert.equal(first.reason, 'non_forex_instrument_disabled');
+  assert.equal(urls.length, 0);
+  for (let i = 1; i <= 100; i++) {
+    const next = await demoScan({}, dead, NOW + i * 100);
+    assert.deepEqual(next.results, []);
+  }
+  assert.equal(urls.length, 0);
 });
 
-test('a healthy feed with no setup is reported as NO_TRADE with data ok (a real absence of opportunity)', async () => {
+test('legacy Gold scheduler never reports or trades a metal setup even when feeds are healthy', async () => {
   reset();
-  const m15 = bars(220, M15, { price: 4000 }), h1 = bars(400, H1, { price: 4000 });
-  const bitget = async (url) => {
-    const u = String(url);
-    if (u.includes('/contracts')) return new Response(JSON.stringify({ code: '00000', data: [{ symbol: 'XAUTUSDT', symbolStatus: 'normal' }] }));
-    if (u.includes('/candles')) {
-      const series = u.includes('granularity=15m') ? m15 : h1;
-      return new Response(JSON.stringify({ code: '00000', data: series.map((b) => [String(b.t), String(b.o), String(b.h), String(b.l), String(b.c), '1', '1']) }));
-    }
-    return new Response(JSON.stringify({ code: '00000', data: [{ lastPr: '4000' }] }));
-  };
+  const bitget = async () => new Response(JSON.stringify({ code: '00000', data: [] }));
   const out = await demoScan({}, bitget, NOW);
-  const xaut = out.results.find((r) => r.agentId === 'gold-xautusdt');
-  assert.equal(xaut.dataStatus, 'ok');
-  assert.equal(xaut.error, undefined);
-  assert.equal(xaut.decision, 'NO_TRADE');
-  const spot = out.results.find((r) => r.agentId === 'gold-xauusd');
-  assert.equal(spot.dataStatus, 'data_unavailable'); assert.equal(spot.error, 'fx_data_unavailable');
-  assert.ok(out.dataHealth.agentsWithoutData.every((a) => a.agentId !== 'gold-xautusdt'));
+  assert.deepEqual(out.results, []);
+  assert.equal(out.reason, 'non_forex_instrument_disabled');
 });
 
 import { onRequestGet as feedsEndpoint } from '../functions/api/market/feeds.js';
