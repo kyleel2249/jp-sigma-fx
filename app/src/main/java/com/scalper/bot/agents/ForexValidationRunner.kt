@@ -20,7 +20,7 @@ data class ForexForwardTestReport(
 /** Runs each supported Forex pair independently. Missing feeds are reported, never replaced with synthetic history. */
 object ForexValidationRunner {
     /** Pairs under test; the legacy "GBPUSDT" name is the GBPUSDUSDT contract. */
-    fun backtestPairs(): List<String> = (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day)
+    fun backtestPairs(): List<String> = (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day + "USDBRL")
         .map { if (it == ForexMarketUniverse.GBP_USDT_CONTRACT) ForexMarketUniverse.GBP_PERPETUAL else it }
         .distinct().sorted()
 
@@ -34,7 +34,17 @@ object ForexValidationRunner {
             if (h1.isEmpty() || m5.isEmpty()) {
                 out += ForexBacktestReport(pair, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
                     h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L, "DATA_UNAVAILABLE")
-            } else out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true) }
+            } else {
+                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true) }
+                if (pair == "USDBRL") {
+                    // Independent regime-specific replay; BacktestData falls back to the Bitget CFD history route.
+                    val regimeBars = BacktestData.forex(pair, "5m", BacktestData.FOREX_M5_BARS)
+                    if (regimeBars.isNotEmpty()) out += withContext(Dispatchers.Default) {
+                        ForexBacktester.runRegimeAware(pair, regimeBars, sessionsOnly = true,
+                            roundTripCostPct = ForexBacktester.USDBRL_STRESS_COST_PCT)
+                    }
+                }
+            }
         }
         return out
     }
@@ -43,7 +53,7 @@ object ForexValidationRunner {
         val now = System.currentTimeMillis()
         val session = SessionRuntime.current()?.name
         val out = ArrayList<ForexForwardTestReport>()
-        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day).distinct().sorted()) {
+        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day + "USDBRL").distinct().sorted()) {
             val h1 = MarketRepository.forexKlines(pair, "1h", 420)
             val m5 = MarketRepository.forexKlines(pair, "5m", 300)
             if (h1.isEmpty() || m5.isEmpty()) {
