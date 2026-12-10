@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,7 +81,7 @@ fun TradeScreen(
         )
     }
 
-    // The autonomous loop, its open position, its log and the Live-order notice live in AutoTradeController (app-wide,
+    // The autonomous loop, its open position and the Live-order notice live in AutoTradeController (app-wide,
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
     // observes them and sends commands.
     val isAutoRunning = AutoTradeController.isRunning
