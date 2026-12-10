@@ -11,6 +11,9 @@ class ForexMarketUniverseTest {
         assertTrue(ForexMarketUniverse.isForexStrategyPair("AUDCAD"))
         assertTrue(ForexMarketUniverse.isForexStrategyPair("EURGBP"))
         assertTrue(ForexMarketUniverse.isForexStrategyPair("EURJPY"))
+        assertEquals("AUD/CAD", ForexMarketUniverse.displayPair("AUDCAD"))
+        assertEquals("EUR/GBP", ForexMarketUniverse.displayPair("EURGBP"))
+        assertEquals("EUR/JPY", ForexMarketUniverse.displayPair("EURJPY"))
     }
 
     @Test fun recognisesBitgetUsdtForexPerpetualsInBothNamingStyles() {
