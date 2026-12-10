@@ -1,18 +1,13 @@
-import { json, log } from '../../_lib/http.js';
+import { clientKey, json, log, rateLimit } from '../../_lib/http.js';
 import { alertText, isSilent, sendTelegram } from '../../_lib/watchdog.js';
 
-function safeEqual(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string' || !a || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-/** Called by the scheduled workflow. Alerts once per silence; a failed send is retried on the next run. */
+/**
+ * Called by the scheduled workflow. Alerts once per silence; a failed send is retried on the next run.
+ * No scheduler token is required: the check places no order and only alerts the owner's own Telegram chat, so it is
+ * throttled per client instead. A legacy x-gold-scheduler-token header is ignored.
+ */
 export async function onRequestPost({ request, env }) {
-  if (!safeEqual(request.headers.get('x-gold-scheduler-token') || '', env.GOLD_SCHEDULER_TOKEN || '')) {
-    return json({ ok: false, error: 'unauthorized' }, 401);
-  }
+  if (!rateLimit(`wdcheck:${clientKey(request)}`, 10, 60_000)) return json({ ok: false, error: 'rate_limited' }, 429);
   if (!env.LEDGER_DB?.prepare) return json({ ok: false, error: 'database_unavailable' }, 503);
   const telegramConfigured = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
   const now = Date.now();
