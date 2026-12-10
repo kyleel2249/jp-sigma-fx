@@ -1,5 +1,5 @@
 import { stopLossEnabled } from './stop-policy.js';
-import { getFxCandles, FX_PAIRS } from './fx-feed.js';
+import { getFxCandles, isFreshForExecution, FX_PAIRS } from './fx-feed.js';
 import { bitgetCfdRequest, normaliseCfdTicker } from './bitget-cfd.js';
 const jsonSafe = (value) => JSON.stringify(value ?? {});
 const round = (n, places = 8) => Number(Number(n).toFixed(places));
@@ -127,7 +127,7 @@ export async function markAllDemoPositions(env, base = 'https://api.bitget.com',
       let price = NaN;
       if (exchange === 'fx' && FX_PAIRS[symbol]) {
         const feed = await getFxCandles(env,symbol,'5m',{limit:80,fetchImpl,now});
-        if (feed.ok && feed.candles?.length && now - feed.lastBarAt <= 6 * 60_000) price = Number(feed.candles[feed.candles.length - 1].c);
+        if (isFreshForExecution(feed,'5m',now)) price = Number(feed.candles[feed.candles.length - 1].c);
       } else if (exchange === 'bitget') {
         const response=await fetchImpl(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(symbol)}`);
         const payload=await response.json().catch(()=>null);

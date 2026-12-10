@@ -108,7 +108,7 @@ test('with no configured provider the FX feed says data_unavailable and makes no
   let calls = 0;
   const r = await getFxCandles({}, 'AUDUSD', '15m', { fetchImpl: async () => { calls += 1; return reply({}); }, now: NOW });
   assert.equal(r.ok, false); assert.equal(r.status, 'data_unavailable');
-  assert.deepEqual(r.attempts.map((x) => x.status), ['not_configured', 'not_configured']);
+  assert.deepEqual(r.attempts.map((x) => x.status), ['not_configured', 'not_configured', 'not_configured']);
   assert.equal(calls, 0);
   assert.deepEqual(providerOrder({ FX_PROVIDER_ORDER: 'alpha_vantage,bogus,twelve_data' }), ['alpha_vantage', 'twelve_data']);
 });
@@ -197,5 +197,6 @@ test('feed health reports blocked agents up front and cooling feeds without call
     assert.equal(aud.state, 'data_unavailable'); assert.equal(aud.reason, 'fx_data_unavailable'); assert.ok(aud.retryInMs > 0);
     assert.equal(after.agents.find((a) => a.agentId === 'fx-eurjpy').state, 'ready_to_scan');
     assert.equal(fxFeedHealth({ TWELVE_DATA_API_KEY: 'k' }).providers[0].configured, true);
+    assert.equal(fxFeedHealth({}).providers.length, 3);
   } finally { globalThis.fetch = original; }
 });

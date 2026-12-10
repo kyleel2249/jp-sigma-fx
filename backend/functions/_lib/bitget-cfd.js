@@ -104,15 +104,15 @@ export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=
  return {ok:true,payload};
 }
 const candleCache=new Map();
-export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date.now()) {
+export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date.now(),{fetchImpl=fetch}={}) {
  const cacheKey=symbol+'|'+interval+'|'+Math.min(Math.max(Number(limit)||400,1),500);
  const cached=candleCache.get(cacheKey),ttl=interval==='1m'?15000:interval==='5m'?30000:60000;
- if(cached&&now-cached.at<ttl)return cached.value;
+ if(cached&&now>=cached.at&&now-cached.at<ttl)return cached.value;
  const src=interval==='5m'?'1m':interval;if(!INTERVAL_MS[interval]||!['1m','15m','1h','4h','1d'].includes(src))return {ok:false,error:'unsupported_cfd_interval'};
  const wanted=Math.min(Math.max(Number(limit)||400,1),500),needed=interval==='5m'?wanted*5:wanted,rows=[];let end=now,pages=0;
  while(rows.length<needed&&pages<Math.ceil(needed/100)+1) {
   const q=new URLSearchParams({symbol,interval:src,side:'buy',endTime:String(end),limit:'100'}),path='/api/v3/cfd/market/history-candlestick?'+q;
-  const result=await bitgetCfdRequest(env,path);if(!result.ok)return result;
+  const result=await bitgetCfdRequest(env,path,{fetchImpl});if(!result.ok)return result;
   const page=Array.isArray(result.payload?.data)?result.payload.data:[ ];if(!page.length)break;
   const parsed=page.map(r=>({t:Number(r?.[0]),o:Number(r?.[1]),h:Number(r?.[2]),l:Number(r?.[3]),c:Number(r?.[4]),v:0}))
    .filter(x=>Number.isFinite(x.t)&&[x.o,x.h,x.l,x.c].every(v=>Number.isFinite(v)&&v>0)&&x.h>=Math.max(x.o,x.c,x.l)&&x.l<=Math.min(x.o,x.c,x.h));

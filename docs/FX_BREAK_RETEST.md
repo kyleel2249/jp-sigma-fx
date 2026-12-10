@@ -27,5 +27,6 @@ Code: `app/src/main/java/com/scalper/bot/trading/FxBreakoutRetest.kt` and `backe
 `GOLD_SCHEDULER_TOKEN` secret (name unchanged so configured deployments keep working).
 
 ## Data
-Cross agents need `TWELVE_DATA_API_KEY` or `ALPHAVANTAGE_API_KEY`. A missing or invalid feed is reported as
-`data_unavailable`, never as "no opportunity". `GET /api/market/feeds` shows feed health.
+Cross agents need `TWELVE_DATA_API_KEY`, `ALPHAVANTAGE_API_KEY` or Bitget CFD access. A missing or invalid feed is
+reported as `data_unavailable`, never as "no opportunity". `GET /api/market/feeds` shows feed health. See
+[FX data reliability](FX_DATA_RELIABILITY.md).

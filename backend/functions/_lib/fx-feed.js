@@ -1,32 +1,36 @@
-// Spot currency rates for the synthetic retest crosses and the Forex strategies. These rates
-// come from approved external providers, tried in order, every answer validated before it is returned.
+// Currency rates for the synthetic retest crosses and the Forex strategies. Providers are tried in order and every answer
+// is validated before it is returned.
 //
-//   1. Twelve Data  (TWELVE_DATA_API_KEY)  primary
-//   2. Alpha Vantage (ALPHAVANTAGE_API_KEY) fallback; FX_INTRADAY needs a plan that includes it
+//   1. Twelve Data   (TWELVE_DATA_API_KEY)   primary
+//   2. Alpha Vantage (ALPHAVANTAGE_API_KEY)  FX_INTRADAY needs a plan that includes it
+//   3. Bitget CFD    (BITGET_* credentials)  forex CFD candles from the execution venue
 //
-// A provider without a key is `not_configured` (skipped, not an error). A failing provider is put on cooldown so it is not
-// hammered. When nothing valid is available the answer is `data_unavailable`: a DATA state that agents must treat as
-// "cannot decide", never as "no opportunity".
+// A provider without a key is `not_configured` (skipped, not an error). A failing feed is put on cooldown; a rate limit,
+// exhausted quota or rejected key holds the whole provider. When nothing valid is available the answer is
+// `data_unavailable`: a DATA state that agents must treat as "cannot decide", never as "no opportunity".
 import { closedCandles, validateCandles, INTERVAL_MS } from './feed-validation.js';
 import { cooldown, recordFailure, recordSuccess, shouldReport, snapshot } from './feed-breaker.js';
+import { classifyFailure, redact, providerBlock, blockProvider, takeBudget, requestsPerMinute, resetProviderPolicy } from './fx-provider-policy.js';
+import { fxOpenMsBetween, isFxMarketOpen } from './fx-market-hours.js';
+import { loadCandles, saveCandles, loadHolds, saveHold } from './fx-store.js';
+import { getBitgetCfdCandles, bitgetCfdBase } from './bitget-cfd.js';
 import { log } from './http.js';
 
+const pairOf = (base, quote) => ({ twelve: `${base}/${quote}`, av: [base, quote] });
 export const FX_PAIRS = Object.freeze({
-  AUDUSD: { twelve: 'AUD/USD', av: ['AUD', 'USD'] },
-  EURUSD: { twelve: 'EUR/USD', av: ['EUR', 'USD'] },
-  GBPUSD: { twelve: 'GBP/USD', av: ['GBP', 'USD'] },
-  NZDUSD: { twelve: 'NZD/USD', av: ['NZD', 'USD'] },
-  USDCAD: { twelve: 'USD/CAD', av: ['USD', 'CAD'] },
-  USDCHF: { twelve: 'USD/CHF', av: ['USD', 'CHF'] },
-  USDJPY: { twelve: 'USD/JPY', av: ['USD', 'JPY'] },
-  GBPJPY: { twelve: 'GBP/JPY', av: ['GBP', 'JPY'] },
-  EURGBP: { twelve: 'EUR/GBP', av: ['EUR', 'GBP'] },
-  EURJPY: { twelve: 'EUR/JPY', av: ['EUR', 'JPY'] },
-  AUDCAD: { twelve: 'AUD/CAD', av: ['AUD', 'CAD'] },
+  AUDUSD: pairOf('AUD', 'USD'), EURUSD: pairOf('EUR', 'USD'), GBPUSD: pairOf('GBP', 'USD'), NZDUSD: pairOf('NZD', 'USD'),
+  USDCAD: pairOf('USD', 'CAD'), USDCHF: pairOf('USD', 'CHF'), USDJPY: pairOf('USD', 'JPY'), GBPJPY: pairOf('GBP', 'JPY'),
+  EURGBP: pairOf('EUR', 'GBP'), EURJPY: pairOf('EUR', 'JPY'), AUDCAD: pairOf('AUD', 'CAD'),
 });
-export const FX_INTERVALS = Object.freeze({ '5m': { twelve: '5min', av: '5min' }, '15m': { twelve: '15min', av: '15min' }, '1h': { twelve: '1h', av: '60min' } });
+export const FX_INTERVALS = Object.freeze({ '1m': { twelve: '1min', av: '1min' }, '5m': { twelve: '5min', av: '5min' }, '15m': { twelve: '15min', av: '15min' }, '1h': { twelve: '1h', av: '60min' } });
 // H4 candles are aggregated from validated closed H1 candles by the consuming strategy.
-export const MIN_BARS = Object.freeze({ '5m': 80, '15m': 40, '1h': 60 });
+export const MIN_BARS = Object.freeze({ '1m': 80, '5m': 80, '15m': 40, '1h': 60 });
+
+// Only two request sizes, so callers cannot multiply upstream requests by varying `limit`. The two extra bars cover the
+// forming candle, which is removed before validation.
+const STANDARD_SIZE = 400;
+const FULL_SIZE = 5000;
+const sizeFor = (limit) => (limit <= STANDARD_SIZE ? STANDARD_SIZE : FULL_SIZE);
 
 const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : NaN; };
 const utc = (s) => Date.parse(String(s).includes('T') ? String(s) : `${String(s).replace(' ', 'T')}Z`);
@@ -34,7 +38,7 @@ const utc = (s) => Date.parse(String(s).includes('T') ? String(s) : `${String(s)
 /** Twelve Data lists newest first; candles are returned oldest first and timestamped at the bar open. */
 export function parseTwelveData(payload) {
   if (!payload || payload.status === 'error' || !Array.isArray(payload.values)) {
-    throw new Error(payload?.message ? `provider_error:${String(payload.message).slice(0, 80)}` : 'invalid_payload');
+    throw new Error(payload?.message ? `provider_error:${String(payload.message).slice(0, 160)}` : 'invalid_payload');
   }
   return payload.values.map((r) => ({ t: utc(r.datetime), o: num(r.open), h: num(r.high), l: num(r.low), c: num(r.close), v: Number.isFinite(num(r.volume)) ? num(r.volume) : 0 }))
     .sort((a, b) => a.t - b.t);
@@ -45,26 +49,61 @@ export function parseAlphaVantage(payload, interval) {
   const series = payload?.[key];
   if (!series || typeof series !== 'object') {
     const note = payload?.Note || payload?.Information || payload?.['Error Message'];
-    throw new Error(note ? `provider_error:${String(note).slice(0, 80)}` : 'invalid_payload');
+    throw new Error(note ? `provider_error:${String(note).slice(0, 200)}` : 'invalid_payload');
   }
   return Object.entries(series).map(([time, r]) => ({ t: utc(time), o: num(r['1. open']), h: num(r['2. high']), l: num(r['3. low']), c: num(r['4. close']), v: 0 }))
     .sort((a, b) => a.t - b.t);
 }
 
+/** One HTTP GET. A dropped connection or a gateway error is retried once; timeouts and other statuses are not. */
+async function getJson(url, fetchImpl) {
+  for (let attempt = 0; ; attempt += 1) {
+    let response;
+    try {
+      response = await fetchImpl(url, { signal: AbortSignal.timeout(8_000) });
+    } catch (e) {
+      if (attempt === 0 && !['AbortError', 'TimeoutError'].includes(e?.name)) continue;
+      throw e;
+    }
+    if (attempt === 0 && [502, 503, 504].includes(response.status)) continue;
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = payload?.message ? `:${String(payload.message).slice(0, 120)}` : '';
+      throw Object.assign(new Error(`http_${response.status}${detail}`), { httpStatus: response.status });
+    }
+    return payload;
+  }
+}
+
 export const PROVIDERS = Object.freeze({
   twelve_data: {
     configured: (env) => Boolean(String(env?.TWELVE_DATA_API_KEY || env?.TWELVE_DATA_API || '').trim()),
-    url: (env, pair, interval, limit) => 'https://api.twelvedata.com/time_series?' + new URLSearchParams({
-      symbol: FX_PAIRS[pair].twelve, interval: FX_INTERVALS[interval].twelve, outputsize: String(limit), timezone: 'UTC',
-      apikey: env.TWELVE_DATA_API_KEY || env.TWELVE_DATA_API }),
-    parse: (payload) => parseTwelveData(payload),
+    candles: async (env, pair, interval, size, { fetchImpl }) => {
+      const url = 'https://api.twelvedata.com/time_series?' + new URLSearchParams({
+        symbol: FX_PAIRS[pair].twelve, interval: FX_INTERVALS[interval].twelve, outputsize: String(Math.min(size + 2, FULL_SIZE)), timezone: 'UTC',
+        apikey: String(env.TWELVE_DATA_API_KEY || env.TWELVE_DATA_API).trim() });
+      const payload = await getJson(url, fetchImpl);
+      try { return parseTwelveData(payload); } catch (e) { throw Object.assign(e, { httpStatus: Number(payload?.code) || undefined }); }
+    },
   },
   alpha_vantage: {
     configured: (env) => Boolean(String(env?.ALPHAVANTAGE_API_KEY || '').trim()),
-    url: (env, pair, interval) => 'https://www.alphavantage.co/query?' + new URLSearchParams({
-      function: 'FX_INTRADAY', from_symbol: FX_PAIRS[pair].av[0], to_symbol: FX_PAIRS[pair].av[1],
-      interval: FX_INTERVALS[interval].av, outputsize: 'full', apikey: env.ALPHAVANTAGE_API_KEY }),
-    parse: (payload, interval) => parseAlphaVantage(payload, interval),
+    candles: async (env, pair, interval, size, { fetchImpl }) => {
+      const url = 'https://www.alphavantage.co/query?' + new URLSearchParams({
+        function: 'FX_INTRADAY', from_symbol: FX_PAIRS[pair].av[0], to_symbol: FX_PAIRS[pair].av[1],
+        interval: FX_INTERVALS[interval].av, outputsize: 'full', apikey: String(env.ALPHAVANTAGE_API_KEY).trim() });
+      return parseAlphaVantage(await getJson(url, fetchImpl), interval).slice(-(size + 2));
+    },
+  },
+  bitget_cfd: {
+    configured: (env) => Boolean(bitgetCfdBase(env || {}) && env?.BITGET_API_KEY && env?.BITGET_SECRET_KEY && env?.BITGET_API_PASSPHRASE),
+    candles: async (env, pair, interval, size, { fetchImpl, now }) => {
+      // 5m bars are built from 1m pages, so fewer are requested to stay within the Worker subrequest limit.
+      const wanted = interval === '5m' ? 100 : Math.min(size, 500);
+      const result = await getBitgetCfdCandles(env, pair, interval, wanted, now, { fetchImpl });
+      if (!result.ok) throw Object.assign(new Error(`provider_error:${result.error}`), { httpStatus: result.status });
+      return result.candles;
+    },
   },
 });
 
@@ -73,66 +112,140 @@ export const providerOrder = (env) => {
   return wanted.length ? wanted : Object.keys(PROVIDERS);
 };
 
-const cache = new Map();      // key -> { at, value }
-const inflight = new Map();   // key -> Promise
-const CACHE_MS = { '5m': 20_000, '15m': 60_000, '1h': 180_000 };
+const cache = new Map();      // pair:interval -> { at, size, provider, candles }
+const inflight = new Map();   // pair:interval:size -> Promise
 
-/**
- * Returns { ok:true, provider, candles, attempts } with closed, validated candles, or
- * { ok:false, status:'data_unavailable', attempts } listing why every provider was skipped or rejected.
- */
-export async function getFxCandles(env, pair, interval, { limit = 400, fetchImpl = fetch, now = Date.now() } = {}) {
-  if (!FX_PAIRS[pair]) return { ok: false, status: 'unsupported_pair', attempts: [] };
-  if (!FX_INTERVALS[interval]) return { ok: false, status: 'unsupported_interval', attempts: [] };
-  const cacheKey = `${pair}:${interval}:${limit}`;
-  const hit = cache.get(cacheKey);
-  if (hit && now - hit.at < CACHE_MS[interval]) return { ...hit.value, cached: true };
-  if (inflight.has(cacheKey)) return inflight.get(cacheKey);   // concurrent callers share one upstream request
-  const run = (async () => {
-    const attempts = [];
-    for (const name of providerOrder(env)) {
-      const provider = PROVIDERS[name];
-      if (!provider.configured(env)) { attempts.push({ provider: name, status: 'not_configured' }); continue; }
-      const key = `fx:${name}:${cacheKey}`;
-      const wait = cooldown(key, now);
-      if (wait) { attempts.push({ provider: name, status: 'cooling_down', reason: wait.reason, retryInMs: wait.retryInMs }); continue; }
-      try {
-        const response = await fetchImpl(provider.url(env, pair, interval, limit), { signal: AbortSignal.timeout(8_000) });
-        if (!response.ok) throw new Error(`http_${response.status}`);
-        const closed = closedCandles(provider.parse(await response.json(), interval), interval, now);
-        const verdict = validateCandles(closed, { interval, minBars: MIN_BARS[interval], now });
-        if (!verdict.ok) throw new Error(`rejected:${verdict.reason}`);
-        recordSuccess(key);
-        attempts.push({ provider: name, status: 'ok' });
-        const value = { ok: true, pair, interval, provider: name, candles: closed, lastBarAt: verdict.lastBarAt, attempts };
-        cache.set(cacheKey, { at: now, value });
-        return value;
-      } catch (e) {
-        const reason = String(e?.message || e).slice(0, 100);
-        recordFailure(key, reason, now);
-        const r = shouldReport(key, now);
-        if (r.report) log('fx_feed_provider_failed', { provider: name, pair, interval, reason, repeatsSuppressed: r.suppressed });
-        attempts.push({ provider: name, status: 'failed', reason });
-      }
-    }
-    return { ok: false, status: 'data_unavailable', pair, interval, attempts };
-  })().finally(() => inflight.delete(cacheKey));
-  inflight.set(cacheKey, run);
-  return run;
+const validate = (candles, interval, now) => validateCandles(candles, { interval, minBars: MIN_BARS[interval], now, ageOf: fxOpenMsBetween });
+
+/** A cached series needs no refresh until the bar after its newest one can have closed. */
+function isCurrent(entry, interval, now) {
+  const barMs = INTERVAL_MS[interval];
+  const sinceFetch = now - entry.at;
+  if (sinceFetch < 0) return false;
+  if (!isFxMarketOpen(now)) return sinceFetch < 15 * 60_000;
+  const lastBarAt = entry.candles[entry.candles.length - 1].t;
+  return now < lastBarAt + 2 * barMs || sinceFetch < 15_000;   // a lagging provider is asked again after 15s
 }
 
-export const resetFxFeed = () => { cache.clear(); inflight.clear(); };
+const answer = (pair, interval, entry, limit, attempts, extra = {}) => {
+  const candles = entry.candles.slice(-limit);
+  return { ok: true, pair, interval, provider: entry.provider, candles, lastBarAt: candles[candles.length - 1].t, attempts, ...extra };
+};
 
 /**
- * What the rate feeds look like right now, without making any request: which providers have keys, which feeds are cooling
- * down and why, and the newest validated answer per pair. Used by /api/market/feeds.
+ * True when the newest closed bar is recent enough to price a new Demo order: the market is open and the bar closed no
+ * longer ago than one bar plus a minute of publication delay.
  */
+export function isFreshForExecution(feed, interval, now = Date.now()) {
+  const barMs = INTERVAL_MS[interval];
+  if (!feed?.ok || !barMs || !Number.isFinite(feed.lastBarAt) || !isFxMarketOpen(now)) return false;
+  return now - (feed.lastBarAt + barMs) <= barMs + 60_000;
+}
+
+/**
+ * Returns { ok:true, provider, candles, lastBarAt, attempts } with closed, validated candles (newest `limit`), or
+ * { ok:false, status:'data_unavailable', attempts, retryInMs? } listing why every provider was skipped or rejected.
+ * `cached` marks a reused answer; `servedFromLastGood` marks one returned because every provider failed just now.
+ */
+export async function getFxCandles(env, pair, interval, { limit = STANDARD_SIZE, fetchImpl = fetch, now = Date.now() } = {}) {
+  if (!FX_PAIRS[pair]) return { ok: false, status: 'unsupported_pair', attempts: [] };
+  if (!FX_INTERVALS[interval]) return { ok: false, status: 'unsupported_interval', attempts: [] };
+  const wanted = Math.min(Math.max(Math.trunc(Number(limit)) || STANDARD_SIZE, 1), FULL_SIZE);
+  const size = sizeFor(wanted);
+  const feedKey = `${pair}:${interval}`;
+  const hit = cache.get(feedKey);
+  if (hit && hit.size >= size && isCurrent(hit, interval, now)) return answer(pair, interval, hit, wanted, [{ provider: hit.provider, status: 'cached' }], { cached: true });
+
+  const flightKey = `${feedKey}:${size}`;
+  let run = inflight.get(flightKey);   // concurrent callers share one upstream request
+  if (!run) {
+    run = refresh(env, pair, interval, size, fetchImpl, now).finally(() => inflight.delete(flightKey));
+    inflight.set(flightKey, run);
+  }
+  const { entry, attempts, ...extra } = await run;
+  if (entry) return answer(pair, interval, entry, wanted, attempts, extra);
+  return { ok: false, status: 'data_unavailable', pair, interval, attempts, ...extra };
+}
+
+async function refresh(env, pair, interval, size, fetchImpl, now) {
+  const feedKey = `${pair}:${interval}`;
+  const [shared, holds] = await Promise.all([loadCandles(env, pair, interval), loadHolds(env, now)]);
+  if (shared && shared.size >= size && isCurrent(shared, interval, now) && validate(shared.candles, interval, now).ok) {
+    cache.set(feedKey, shared);
+    return { entry: shared, attempts: [{ provider: shared.provider, status: 'cached' }], cached: true };
+  }
+  for (const hold of holds) blockProvider(hold.provider, hold.reason, hold.until);
+
+  const attempts = [];
+  for (const name of providerOrder(env)) {
+    const provider = PROVIDERS[name];
+    if (!provider.configured(env)) { attempts.push({ provider: name, status: 'not_configured' }); continue; }
+    const held = providerBlock(name, now);
+    if (held) { attempts.push({ provider: name, status: 'cooling_down', reason: held.reason, retryInMs: held.retryInMs }); continue; }
+    const key = `fx:${name}:${feedKey}`;
+    const wait = cooldown(key, now);
+    if (wait) { attempts.push({ provider: name, status: 'cooling_down', reason: wait.reason, retryInMs: wait.retryInMs }); continue; }
+    if (!takeBudget(name, env, now)) { attempts.push({ provider: name, status: 'throttled', reason: 'per_minute_budget', retryInMs: 60_000 }); continue; }
+    try {
+      const closed = closedCandles(await provider.candles(env, pair, interval, size, { fetchImpl, now }), interval, now);
+      const verdict = validate(closed, interval, now);
+      if (!verdict.ok) throw new Error(`rejected:${verdict.reason}`);
+      recordSuccess(key);
+      attempts.push({ provider: name, status: 'ok' });
+      const entry = { at: now, size, provider: name, candles: closed.slice(-size) };
+      cache.set(feedKey, entry);
+      await saveCandles(env, pair, interval, entry);
+      return { entry, attempts };
+    } catch (e) {
+      const full = redact(e?.message || e, env);
+      const failure = classifyFailure(full, e?.httpStatus, now);
+      const reason = full.slice(0, 100);
+      let retryInMs;
+      if (failure.scope === 'provider') {
+        blockProvider(name, failure.kind, failure.until);
+        await saveHold(env, name, failure.kind, failure.until);
+        retryInMs = failure.until - now;
+      } else {
+        retryInMs = recordFailure(key, reason, now).until - now;
+      }
+      const reportKey = failure.scope === 'provider' ? `fxp:${name}` : key;
+      const r = shouldReport(reportKey, now);
+      if (r.report) log('fx_feed_provider_failed', { provider: name, pair, interval, kind: failure.kind, reason, repeatsSuppressed: r.suppressed });
+      attempts.push({ provider: name, status: 'failed', reason, retryInMs });
+    }
+  }
+
+  // Every provider failed: an earlier answer is still usable if it passes the same validation now.
+  const previous = [cache.get(feedKey), shared].filter((e) => e && validate(e.candles, interval, now).ok)
+    .sort((a, b) => b.candles[b.candles.length - 1].t - a.candles[a.candles.length - 1].t)[0];
+  if (previous) return { entry: previous, attempts, servedFromLastGood: true };
+  const waits = attempts.map((a) => a.retryInMs).filter((ms) => ms > 0);
+  return { entry: null, attempts, ...(waits.length ? { retryInMs: Math.min(...waits) } : {}) };
+}
+
+export const resetFxFeed = () => { cache.clear(); inflight.clear(); resetProviderPolicy(); };
+
+/**
+ * What the rate feeds look like right now, without making any request: which providers have keys, which providers are held
+ * and which feeds are cooling down, and the newest validated answer per pair. Used by /api/market/feeds.
+ */
+export async function fxFeedHealthShared(env, now = Date.now()) {
+  for (const hold of await loadHolds(env, now)) blockProvider(hold.provider, hold.reason, hold.until);
+  return fxFeedHealth(env, now);
+}
+
 export function fxFeedHealth(env, now = Date.now()) {
+  const providers = providerOrder(env).map((name) => {
+    const held = providerBlock(name, now);
+    return { name, configured: PROVIDERS[name].configured(env), requestsPerMinute: requestsPerMinute(name, env),
+      ...(held ? { held: held.reason, retryInMs: held.retryInMs } : {}) };
+  });
   return {
-    providers: providerOrder(env).map((name) => ({ name, configured: PROVIDERS[name].configured(env) })),
+    marketOpen: isFxMarketOpen(now),
+    providers,
     cooling: snapshot(now).filter((f) => f.key.startsWith('fx:') && f.retryInMs > 0),
-    lastGood: [...cache.entries()].map(([key, v]) => ({ feed: key, provider: v.value.provider, lastBarAt: v.value.lastBarAt, answeredAgoMs: now - v.at })),
-    anyProviderConfigured: providerOrder(env).some((name) => PROVIDERS[name].configured(env)),
+    lastGood: [...cache.entries()].map(([key, v]) => ({ feed: key, provider: v.provider, lastBarAt: v.candles[v.candles.length - 1].t, answeredAgoMs: now - v.at })),
+    anyProviderConfigured: providers.some((p) => p.configured),
   };
 }
 export { INTERVAL_MS };

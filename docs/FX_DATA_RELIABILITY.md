@@ -1,0 +1,33 @@
+# FX data reliability
+
+Used by `/api/market/fx`, the FX retest crosses, spot FX Demo orders and Demo position pricing.
+Code: `backend/functions/_lib/fx-feed.js`.
+
+## Providers, in order
+| Name | Needs | Notes |
+|---|---|---|
+| `twelve_data` | `TWELVE_DATA_API_KEY` | Primary |
+| `alpha_vantage` | `ALPHAVANTAGE_API_KEY` | Intraday FX needs a paid plan; a refusal holds it for 6 hours |
+| `bitget_cfd` | `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE` | Forex CFD candles, at most 500 bars (5m: 100) |
+
+## Rules
+- Only closed candles that pass validation are returned. Age is counted in market-open time (Sunday 17:00 to Friday 17:00
+  New York). Public holidays are not modelled and show as stale.
+- A new Demo order or exit needs an open market and a newest bar that closed within one bar plus one minute.
+- One upstream request per pair and timeframe per bar, shared between instances through D1 (migration `0015`).
+- Rate limit: provider held 1 minute. Daily quota: until 00:00 UTC. Rejected key: 10 minutes. Other errors: that pair backs
+  off from 30 seconds up to 10 minutes. A dropped connection or HTTP 502/503/504 is retried once.
+- When every provider fails, the last series is served only if it still passes validation (`servedFromLastGood`).
+- Keys are removed from provider messages before they are logged or returned.
+
+## Settings
+| Variable | Default | Meaning |
+|---|---|---|
+| `FX_TWELVE_DATA_RPM` | 8 | Per instance; set to your plan (GitHub repository variable works), `0` = no limit |
+| `FX_ALPHAVANTAGE_RPM` | 5 | Per instance |
+| `FX_BITGET_CFD_RPM` | 60 | Per instance |
+| `FX_PROVIDER_ORDER` | all, as above | Comma-separated names; set in Cloudflare Pages |
+
+## Checking
+`GET /api/market/feeds` shows market state, configured and held providers, cooling feeds and last good answers without
+calling any provider.

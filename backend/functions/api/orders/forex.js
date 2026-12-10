@@ -1,7 +1,7 @@
 import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, error, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
-import { getFxCandles, FX_PAIRS } from '../../_lib/fx-feed.js';
+import { getFxCandles, isFreshForExecution, FX_PAIRS } from '../../_lib/fx-feed.js';
 import { currentTradingSession, marketIntelligence } from '../../_lib/session-intelligence.js';
 import { FOREX_STRATEGY_ID, validateForexSpotIntent } from '../../_lib/forex-policy.js';
 
@@ -28,7 +28,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok:false, mode:'demo', error:'forex_session_not_approved', message:'Forex breakout/retest execution is limited to the active London or New York session.' }, 403, cors);
   }
   const feed = await getFxCandles(env, symbol, '5m', { limit: 120 });
-  if (!feed.ok || !feed.candles?.length || Date.now() - feed.lastBarAt > 6 * 60_000) {
+  if (!isFreshForExecution(feed, '5m')) {
     return json({ ok:false, mode:'demo', error:'forex_market_data_stale_or_unavailable' }, 503, cors);
   }
   const intelligence = await marketIntelligence(env);

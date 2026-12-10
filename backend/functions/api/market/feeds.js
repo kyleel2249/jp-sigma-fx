@@ -1,5 +1,5 @@
 import { corsHeaders, rateLimit, clientKey, error } from '../../_lib/http.js';
-import { fxFeedHealth } from '../../_lib/fx-feed.js';
+import { fxFeedHealthShared } from '../../_lib/fx-feed.js';
 import { snapshot } from '../../_lib/feed-breaker.js';
 import { ALL_RETEST_AGENTS, retestDependencies } from '../../_lib/fx-break-retest.js';
 
@@ -12,7 +12,7 @@ export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`feeds:${clientKey(request)}`, 60, 60_000)) return error(429, 'rate_limited');
   const now = Date.now();
-  const fx = fxFeedHealth(env, now);
+  const fx = await fxFeedHealthShared(env, now);
   const failing = new Map(snapshot(now).filter((f) => f.retryInMs > 0).map((f) => [f.key, f]));
   const agents = ALL_RETEST_AGENTS.map((agent) => {
     const deps = retestDependencies(agent);

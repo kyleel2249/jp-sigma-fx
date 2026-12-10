@@ -1,5 +1,6 @@
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { FX_INTERVALS, FX_PAIRS, getFxCandles } from '../../_lib/fx-feed.js';
+import { isFxMarketOpen } from '../../_lib/fx-market-hours.js';
 
 /**
  * GET /api/market/fx?pair=AUDUSD&interval=15m&limit=400
@@ -16,10 +17,14 @@ export async function onRequestGet({ request, env, fetchImpl }) {
   if (!FX_PAIRS[pair]) return error(400, `pair must be one of ${Object.keys(FX_PAIRS).join(',')}`);
   if (!FX_INTERVALS[interval]) return error(400, `interval must be one of ${Object.keys(FX_INTERVALS).join(',')}`);
   const result = await getFxCandles(env, pair, interval, { limit, ...(fetchImpl ? { fetchImpl } : {}) });
+  const marketOpen = isFxMarketOpen();
   const body = JSON.stringify(result.ok
-    ? { ok: true, pair, interval, provider: result.provider, candles: result.candles, attempts: result.attempts }
-    : { ok: false, status: result.status, pair, interval, attempts: result.attempts });
-  return new Response(body, { status: result.ok ? 200 : 503, headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=30', ...cors } });
+    ? { ok: true, pair, interval, provider: result.provider, marketOpen, lastBarAt: result.lastBarAt,
+      servedFromLastGood: Boolean(result.servedFromLastGood), candles: result.candles, attempts: result.attempts }
+    : { ok: false, status: result.status, pair, interval, marketOpen, attempts: result.attempts });
+  const headers = { 'content-type': 'application/json', 'cache-control': result.ok ? 'public, max-age=15' : 'no-store', ...cors };
+  if (!result.ok && result.retryInMs) headers['retry-after'] = String(Math.ceil(result.retryInMs / 1000));
+  return new Response(body, { status: result.ok ? 200 : 503, headers });
 }
 
 export function onRequestOptions({ request, env }) {

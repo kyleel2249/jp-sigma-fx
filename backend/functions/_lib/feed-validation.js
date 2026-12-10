@@ -6,10 +6,10 @@ const finite = (x) => typeof x === 'number' && Number.isFinite(x);
 
 /**
  * Validates completed OHLCV candles: finite, positive, ordered, internally consistent, enough history and fresh.
- * `now` and `maxStaleBars` make the freshness check deterministic in tests. Weekend FX/gold closures are real, so staleness
- * is measured against `maxStaleBars` whole bars (default 3), not wall-clock luck.
+ * `now` and `maxStaleBars` make the freshness check deterministic in tests. Staleness is measured against `maxStaleBars`
+ * whole bars (default 3). Session markets pass `ageOf` to leave closed hours out (see fx-market-hours.js).
  */
-export function validateCandles(candles, { interval, minBars = 1, maxStaleBars = 3, now = Date.now(), requirePositive = true } = {}) {
+export function validateCandles(candles, { interval, minBars = 1, maxStaleBars = 3, now = Date.now(), requirePositive = true, ageOf = (t, at) => at - t } = {}) {
   const barMs = INTERVAL_MS[interval];
   if (!barMs) return { ok: false, reason: 'unsupported_interval' };
   if (!Array.isArray(candles) || candles.length === 0) return { ok: false, reason: 'no_candles' };
@@ -23,7 +23,8 @@ export function validateCandles(candles, { interval, minBars = 1, maxStaleBars =
   }
   if (candles.length < minBars) return { ok: false, reason: 'insufficient_history', have: candles.length, need: minBars };
   const last = candles[candles.length - 1];
-  if (now - last.t > (maxStaleBars + 1) * barMs) return { ok: false, reason: 'stale_feed', lastBarAt: last.t, ageMs: now - last.t };
+  const ageMs = ageOf(last.t, now);
+  if (ageMs > (maxStaleBars + 1) * barMs) return { ok: false, reason: 'stale_feed', lastBarAt: last.t, ageMs };
   return { ok: true, count: candles.length, lastBarAt: last.t };
 }
 

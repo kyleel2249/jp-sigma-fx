@@ -72,4 +72,6 @@ INVESTOR_MONITOR_INTERVAL_SECONDS = "300"
 MTM_INTERVAL_SECONDS = "5"
 RECONCILE_INTERVAL_SECONDS = "30"
 REQUIRE_FRESH_DATA_FOR_TRADING = "true"
-TWELVE_DATA_API = "ca297a68751d4cdf87e0fdd4f29b8974"
+# API keys are never written here: the deploy job uploads TWELVE_DATA_API_KEY as a Cloudflare secret.
+# Twelve Data requests per minute allowed by your plan (free plan: 8). "0" removes the limit.
+FX_TWELVE_DATA_RPM = "8"

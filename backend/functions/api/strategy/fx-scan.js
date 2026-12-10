@@ -7,6 +7,7 @@ import { bitgetFetch as boundedFetch } from '../../_lib/bitget-net.js';
 import { clientKey, log, rateLimit } from '../../_lib/http.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { weekendResearchWindow } from '../../_lib/trading-calendar.js';
+import { markAllDemoPositions } from '../../_lib/demo-execution.js';
 
 // Bounded Bitget requests (timeout, GET-only retries). POSTs are never retried: an ambiguous order is reconciled, not resent.
 const fetch = (url, init) => boundedFetch(url, init);
@@ -145,10 +146,11 @@ async function scanAgent(env, base, agent, scanAt) {
 
 /**
  * POST /api/strategy/fx-scan. Called by the scheduled GitHub Actions job. Scans the FX retest agents and journals their
- * signals; it never places an order. Nothing is scanned while the FX market is closed for the weekend.
+ * signals; it never places an order, and it prices open Demo
+ * positions. Nothing is scanned while the FX market is closed for the weekend.
  *
- * No scheduler token is required: the scan only reads public market data and writes journal rows, so it carries no
- * trading authority. It is throttled per client instead, and a legacy x-gold-scheduler-token header is ignored.
+ * No scheduler token is required: the scan reads market data, writes journal rows and marks simulated positions, so it
+ * carries no trading authority. It is throttled per client instead, and a legacy x-gold-scheduler-token header is ignored.
  */
 export async function onRequestPost({ request, env, nowMs }) {
   if (!rateLimit(`fxscan:${clientKey(request)}`, 10, 60_000)) return json({ ok: false, error: 'rate_limited' }, 429);
@@ -165,8 +167,11 @@ export async function onRequestPost({ request, env, nowMs }) {
   for (const agent of ALL_RETEST_AGENTS) results.push(await scanAgent(env, base, agent, scanAt));
   const unavailable = results.filter((r) => r.dataStatus === 'data_unavailable').map((r) => ({ agentId: r.agentId, reason: r.error, coolingDown: Boolean(r.coolingDown) }));
   const ok = results.some((r) => !r.error);
+  // Open Demo positions are priced on the same schedule. Only fresh data closes one; a failure never fails the scan.
+  const demoMarks = await markAllDemoPositions(env, base, scanAt, (url, init) => globalThis.fetch(url, init))
+    .catch(() => ({ ok: false, error: 'demo_mark_failed', marked: 0, closed: 0 }));
   return json({
-    ok, scannedAt: scanAt, results,
+    ok, scannedAt: scanAt, results, demoMarks,
     // Missing data is not the same as no opportunity: an agent listed here could not decide at all.
     dataHealth: { agentsWithData: results.length - unavailable.length, agentsWithoutData: unavailable },
     phase: 'weekday_trading', mode: 'observation',
