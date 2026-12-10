@@ -29,6 +29,11 @@ jobs:
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
       GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
       RESEARCH_DAYS: ${{ vars.RESEARCH_DAYS || '90' }}
+      # Optional. Leave unset to keep the defaults; see docs/WEEKEND_RESEARCH.md.
+      RESEARCH_SYMBOLS: ${{ vars.RESEARCH_SYMBOLS }}
+      RESEARCH_ENTRY_MODEL: ${{ vars.RESEARCH_ENTRY_MODEL }}
+      RESEARCH_FOLDS: ${{ vars.RESEARCH_FOLDS }}
+      RESEARCH_ENFORCE_CHECKS: ${{ vars.RESEARCH_ENFORCE_CHECKS }}
       RESEARCH_OUT: weekend-research
     steps:
       - uses: actions/checkout@v7
