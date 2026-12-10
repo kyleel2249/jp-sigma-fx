@@ -1,6 +1,6 @@
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
-import { dataCompletenessReport, marketDataPriority, isFxPairCode } from '../../_lib/fx-data-governance.js';
+import { dataCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
 
 export async function onRequestGet({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
@@ -13,12 +13,12 @@ export async function onRequestGet({request,env,nowMs}) {
     const pairs=new Set(Object.keys(FX_PAIRS));
     try {
       const observed=await env.LEDGER_DB.prepare('SELECT DISTINCT pair FROM fx_candle_observations').all();
-      for(const row of observed.results||[]) if(isFxPairCode(row.pair)) pairs.add(String(row.pair).toUpperCase());
+      for(const row of observed.results||[]) if(isFxPairCode(row.pair)) pairs.add(normaliseFxPairCode(row.pair));
     } catch {}
     try {
       const selected=await env.LEDGER_DB.prepare('SELECT scalp_json,day_json FROM user_forex_pair_selection').all();
       for(const row of selected.results||[]) for(const raw of [row.scalp_json,row.day_json]) {
-        try { for(const symbol of JSON.parse(raw||'[]')) if(isFxPairCode(symbol)) pairs.add(String(symbol).toUpperCase()); } catch {}
+        try { for(const symbol of JSON.parse(raw||'[]')) if(isFxPairCode(symbol)) pairs.add(normaliseFxPairCode(symbol)); } catch {}
       }
     } catch {}
     const reports=[];
