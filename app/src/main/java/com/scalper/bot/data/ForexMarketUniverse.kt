@@ -69,6 +69,16 @@ object ForexMarketUniverse {
     fun canonicalForexPair(symbol: String): String =
         normaliseBitgetForexCfdSymbol(symbol).substringBefore('.')
 
+    /** Strict FX-pair predicate for autonomous entries; a single fiat-vs-USDT contract is not a forex pair. */
+    fun isForexCurrencyPair(symbol: String): Boolean {
+        val pair = normaliseBitgetForexCfdSymbol(symbol).uppercase()
+        if (pair in SPOT_PAIRS || isBitgetForexCfd(pair)) return true
+        val head = pair.removeSuffix("USDT")
+        return pair.endsWith("USDT") && head.length == 6 &&
+            head.take(3) != head.takeLast(3) &&
+            head.take(3) in FIAT_BASE_CURRENCIES && head.takeLast(3) in FIAT_BASE_CURRENCIES
+    }
+
     fun isForexStrategyPair(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()
         return pair in SPOT_PAIRS || isBitgetForexPerpetual(pair) || isBitgetForexCfd(pair)
