@@ -35,8 +35,9 @@ fun DayStyleCard() {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Bot style: Scalp or Day test", color = TextPrimary, fontSize = 14.sp)
             Text(
-                "Demo only. Switching a bot on adds a 15m day version (1h/4h trend filter, 2R target, up to 24h) beside its " +
-                    "scalping behaviour, which does not change. Live trading is not affected. Day tests share the Demo balance. " +
+                "Switching a bot on adds a 15m day version (1h/4h trend filter, 2R target, up to 24h) beside its " +
+                    "scalping behaviour, which does not change. Day tests share the Demo balance. With \"Also trade LIVE\" on, their orders go to Live too; " +
+                    "set a bot to Demo in agent permissions to keep it paper-only. " +
                     "Auto-trading must be running with Demo selected.",
                 color = TextSecondary, fontSize = 10.sp
             )

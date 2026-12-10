@@ -14,7 +14,22 @@ import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.RankingPolicy
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.TradingUniverse
+import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.agents.SessionRuntime
+import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.DeptApproval
+import com.scalper.bot.trading.DeptApprovals
+import com.scalper.bot.trading.EvidenceBallot
+import com.scalper.bot.trading.FundingFilter
+import com.scalper.bot.trading.LiveMirrorPolicy
+import com.scalper.bot.trading.OrderBallots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.UUID
 
@@ -26,6 +41,8 @@ import java.util.UUID
  * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
  * Live FX retest orders must also be ranked best by the latest weekend research ([RankingPolicy]).
  * An order is only ever sent for the account that is selected when it is sent: one prepared for the other account is refused.
+ * The one exception is the Demo mirror ([TradingSettings.mirrorDemoToLive]): a copy of an agent's accepted Demo order is also
+ * sent to Live while Demo stays selected, through the same Live gates as any other Live agent order.
  */
 object ExecutionRepository {
     /** Backend answers that mean "the service cannot take this order right now" rather than "the order is invalid". */
@@ -52,11 +69,68 @@ object ExecutionRepository {
         Audit.note(intent.symbol, strategyId ?: "Manual order", AuditOutcome.PASSED,
             "Order requested: ${intent.side}, ${intent.capitalUsd} USDT x${intent.leverage}, TP ${intent.tpPercent}% SL ${intent.slPercent}%", AuditStage.ORDER, requestedMode, flowId = flow)
         val blocked = agent?.let { AgentControls.refusal(it, requestedMode) }
+        // Read before the Demo gate consumes it, so the Live copy carries the same evidence.
+        val ballot = OrderBallots.peek(intent.symbol)
         val result = if (blocked != null) OrderResult(false, "none", blocked, null)
             else dispatch(intent, clientOrderId, requestedMode, botName, strategyId, session, sessionEvidence)
         if (result.accepted && agent != null) AgentControls.opened(agent, requestedMode, intent.symbol, intent.side)
         Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
+        if (result.accepted && agent != null && mirrorWanted(requestedMode, agent)) {
+            mirrorToLive(intent, agent, strategyId, botName, ballot, sessionEvidence)
+        }
         return result
+    }
+
+    private val mirrorScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
+    /** Mirrored orders go one at a time, so each one sees the exposure of the one before it. */
+    private val mirrorLock = Mutex()
+
+    private fun mirrorWanted(requestedMode: String, agent: String): Boolean = LiveMirrorPolicy.applies(
+        TradingSettings.mirrorDemoToLive, requestedMode, TradingModeStore.current(), agent)
+
+    /**
+     * Sends the Live copy of an agent's accepted Demo order. It never delays or changes the Demo order: it is sent in the
+     * background and its result is logged as [LIVE MIRROR]. Auto must still be on, Demo still selected and the switch still
+     * on when it is sent.
+     */
+    fun mirrorToLive(
+        intent: OrderIntent, agent: String, strategyId: String?, botName: String = TradingSettings.botName,
+        ballot: EvidenceBallot? = null, sessionEvidence: JSONObject? = null
+    ) {
+        if (!mirrorWanted(TradingModeStore.DEMO, agent)) return
+        mirrorScope.launch {
+            mirrorLock.withLock {
+                if (!AutoTradeController.isRunning || !mirrorWanted(TradingModeStore.DEMO, agent)) return@withLock
+                try {
+                    val live = intent.copy(capitalUsd = LiveMirrorPolicy.capital(intent.capitalUsd, AutoTradeController.config.capitalUsd))
+                    val id = LiveMirrorPolicy.strategyId(strategyId, agent)
+                    val refusal = AgentControls.refusal(agent, TradingModeStore.LIVE)
+                        ?: AutoTradeController.liveMirrorRefusal(live, agent)
+                        ?: FundingFilter.refusal(live.side, MarketRepository.ticker(live.symbol, live.broker)?.fundingRate)
+                    val flow = DecisionAudit.flowFor(live.symbol) ?: DecisionAudit.newFlow(live.symbol)
+                    val result = if (refusal != null) OrderResult(false, "none", refusal, null) else {
+                        if (ballot != null) OrderBallots.put(live.symbol, ballot)
+                        if (DeptApprovals.isDepartmentId(id)) SessionRuntime.current()?.let {
+                            DeptApprovals.put(live.symbol, DeptApproval(id, live.side, it, System.currentTimeMillis()))
+                        }
+                        dispatch(live, UUID.randomUUID().toString(), TradingModeStore.LIVE, botName, id, null, sessionEvidence, mirrored = true)
+                    }
+                    if (result.accepted) AgentControls.opened(agent, TradingModeStore.LIVE, live.symbol, live.side)
+                    Audit.order(live.symbol, TradingModeStore.LIVE, live.side, id, result.accepted, result.message, result.exchangeOrderId, flow)
+                    reportMirror(live, agent, result)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AutoTradeController.log("[LIVE MIRROR] ${intent.symbol} ${intent.side}: failed with ${e.message ?: e.javaClass.simpleName}. Check Bitget before assuming nothing was sent.")
+                }
+            }
+        }
+    }
+
+    private fun reportMirror(intent: OrderIntent, agent: String, result: OrderResult) {
+        val outcome = if (result.accepted) "accepted ${result.exchangeOrderId ?: "(ID unavailable)"}" else "not placed: ${result.message}"
+        AutoTradeController.log("[LIVE MIRROR] $agent ${intent.symbol} ${intent.side} $outcome")
+        AgentActivityBus.operation(intent.symbol, if (result.accepted) "LIVE MIRROR ACCEPTED" else "LIVE MIRROR REFUSED", "$agent: $outcome", intent.side)
     }
 
     /**
@@ -72,7 +146,9 @@ object ExecutionRepository {
         strategyId: String,
         session: String,
         sessionEvidence: JSONObject,
-        agent: String
+        agent: String,
+        /** True only for the Live copy of a Demo order; see [mirrorToLive]. */
+        mirrored: Boolean = false
     ): OrderResult {
         val flow = DecisionAudit.flowFor(intent.symbol) ?: DecisionAudit.newFlow(intent.symbol)
         DecisionAudit.bind(clientOrderId, flow)
@@ -80,7 +156,8 @@ object ExecutionRepository {
             "Forex CFD order requested: ${intent.side}, capital ${intent.capitalUsd}, TP ${intent.tpPercent}% SL ${intent.slPercent}%",
             AuditStage.ORDER, requestedMode, flowId = flow)
         val blocked = AgentControls.refusal(agent, requestedMode)
-        val mismatch = accountMismatch(requestedMode, TradingModeStore.current())
+        val mismatch = if (mirrored) null else accountMismatch(requestedMode, TradingModeStore.current())
+        val ballot = OrderBallots.peek(intent.symbol)
         val verdict = if (blocked == null && mismatch == null && ExchangePolicy.allowed(intent.broker))
             Governance.review(intent, strategyId, requestedMode) else null
         if (verdict != null) Governance.audit(intent, strategyId, requestedMode, verdict)
@@ -131,6 +208,23 @@ object ExecutionRepository {
         }
         if (result.accepted) AgentControls.opened(agent, requestedMode, intent.symbol, intent.side)
         Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
+        if (mirrored) reportMirror(intent, agent, result)
+        else if (result.accepted && mirrorWanted(requestedMode, agent)) {
+            mirrorScope.launch {
+                mirrorLock.withLock {
+                    if (!AutoTradeController.isRunning || !mirrorWanted(TradingModeStore.DEMO, agent)) return@withLock
+                    try {
+                        if (ballot != null) OrderBallots.put(intent.symbol, ballot)
+                        placeForexCfdOrder(intent, UUID.randomUUID().toString(), TradingModeStore.LIVE, botName, botId, strategyId,
+                            session, sessionEvidence, agent, mirrored = true)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AutoTradeController.log("[LIVE MIRROR] ${intent.symbol} ${intent.side}: failed with ${e.message ?: e.javaClass.simpleName}. Check Bitget before assuming nothing was sent.")
+                    }
+                }
+            }
+        }
         return result
     }
 
@@ -145,10 +239,10 @@ object ExecutionRepository {
 
     private suspend fun dispatch(
         intent: OrderIntent, clientOrderId: String, requestedMode: String, botName: String, strategyId: String?,
-        session: String?, sessionEvidence: JSONObject?
+        session: String?, sessionEvidence: JSONObject?, mirrored: Boolean = false
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
-        accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
+        if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         // Every strategy order passes the same approval gate: rejected registry, Critic check and evidence-family vote.
         Governance.review(intent, strategyId, requestedMode)?.let { verdict ->
             Governance.audit(intent, strategyId, requestedMode, verdict)
@@ -159,7 +253,7 @@ object ExecutionRepository {
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         // Owner decision: the weekend ranking no longer restricts Live orders.
-        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent))
+        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent), sessionEvidence)
     }
 
     /** Why a Demo order is malformed, or null when it can be simulated. The same basics the server checks. */

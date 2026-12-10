@@ -7,14 +7,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.ManagedPosition
-import com.scalper.bot.trading.PairNet
+import com.scalper.bot.trading.ExchangePosition
+import com.scalper.bot.trading.LedgerEntry
+import com.scalper.bot.trading.OpenPnl
+import com.scalper.bot.trading.OpenPositionPnl
 import com.scalper.bot.trading.TakeProfitLadder
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
@@ -24,84 +29,96 @@ import com.scalper.bot.ui.theme.TextSecondary
 import java.util.Locale
 
 /**
- * Compact open-position card. Fee and TP values are explicitly estimates for the paper position model;
- * broker-reported fills/commissions must replace them when an exchange position feed is available.
+ * An open Demo position. The headline is the net result if it were closed at the pair's current price. Fee and funding
+ * values are estimates for the paper position model.
  */
 @Composable
-internal fun ForexOpenPositionCard(managed: ManagedPosition, pairNet: PairNet? = null) {
+internal fun ForexOpenPositionCard(managed: ManagedPosition, markPrice: Double? = null) {
     val p = managed.position
-    val initialNotional = managed.initialCapitalUsd * managed.leverage
-    val remainingNotional = managed.notionalUsd
-    val estimatedTotalCosts = initialNotional * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
-    val remainingTpGross = remainingNotional * managed.tpPercent / 100.0
-    val projectedNetAtFinalTp = managed.bankedUsd + remainingTpGross - estimatedTotalCosts
-    val pnlColor = if (p.unrealizedPnlUsd >= 0.0) BullCyan else BearRed
+    val fresh = markPrice != null
+    val now = OpenPositionPnl.demo(managed, markPrice ?: p.currentPrice)
+    val estimatedTotalCosts = managed.initialCapitalUsd * managed.leverage * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
+    val projectedNetAtFinalTp = managed.bankedUsd + managed.notionalUsd * managed.tpPercent / 100.0 - estimatedTotalCosts
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${p.symbol} ${p.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(String.format(Locale.US, "%+.4f USD", p.unrealizedPnlUsd), color = pnlColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-            Text("${p.broker} • ${managed.leverage}x • Entry ${String.format(Locale.US, "%.5f", p.entryPrice)} • Mark ${String.format(Locale.US, "%.5f", p.currentPrice)}",
+            PositionHeader("${p.symbol} ${p.side}", now)
+            Text("DEMO • ${p.broker} • ${managed.leverage}x • Entry ${price(p.entryPrice)} • Current ${price(now?.markPrice ?: p.currentPrice)}",
                 color = TextSecondary, fontSize = 10.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Est. fees + execution/funding costs", color = TextSecondary, fontSize = 10.sp)
-                Text(String.format(Locale.US, "%.4f USD", estimatedTotalCosts), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Closed net on this pair, after fees + funding", color = TextSecondary, fontSize = 10.sp)
-                Text(
-                    pairNet?.let { String.format(Locale.US, "%+.4f USD (%d trades)", it.net, it.trades) } ?: "No closed trades yet",
-                    color = if (pairNet == null) TextSecondary else if (pairNet.net >= 0.0) BullCyan else BearRed,
-                    fontSize = 10.sp, fontWeight = FontWeight.SemiBold
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("TP target", color = TextSecondary, fontSize = 10.sp)
-                Text(String.format(Locale.US, "%.3f%%", managed.tpPercent), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-            }
-            if (managed.tpLevel > 0 || managed.bankedUsd > 0.0) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("TP${managed.tpLevel} profit already booked", color = TextSecondary, fontSize = 10.sp)
-                    Text(String.format(Locale.US, "%+.4f USD", managed.bankedUsd), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Projected net profit at final TP", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(String.format(Locale.US, "%+.4f USD", projectedNetAtFinalTp), color = if (projectedNetAtFinalTp >= 0.0) BullCyan else BearRed,
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Text("Estimates include the app's fee, spread, slippage and funding buffers; actual broker charges may differ.",
-                color = TextSecondary, fontSize = 9.sp)
+            if (now != null) PnlLines(now)
+            if (managed.tpLevel > 0 || managed.bankedUsd > 0.0) Line("Of which TP${managed.tpLevel} already booked", signed(managed.bankedUsd))
+            Line("TP target", String.format(Locale.US, "%.3f%%", managed.tpPercent))
+            Line("Projected net at final TP", signed(projectedNetAtFinalTp))
+            Text(if (fresh) "Net at the current price, after estimated fees, spread, slippage and funding."
+                else "Waiting for a current quote; showing the last price received.",
+                color = if (fresh) TextSecondary else BearRed, fontSize = 9.sp)
         }
     }
 }
 
-/** Fee and target estimate for a confirmed Live order tracked by the local execution ledger. */
+/** A confirmed Live position. Size and entry come from the exchange; the current price is the pair's latest quote. */
 @Composable
-internal fun LivePositionFeeCard(entry: com.scalper.bot.trading.LedgerEntry) {
-    val fee = entry.notionalUsd * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
-    val grossAtTp = entry.notionalUsd * entry.tpPercent / 100.0
-    val netAtTp = grossAtTp - fee
+internal fun LivePositionFeeCard(entry: LedgerEntry, position: ExchangePosition? = null, markPrice: Double? = null) {
+    val entryPrice = position?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
+    val now = if (position != null && entryPrice != null && markPrice != null)
+        OpenPositionPnl.live(entry.side, position.size, entryPrice, markPrice) else null
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${entry.symbol} ${entry.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("LIVE • CONFIRMED", color = BullCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-            }
-            Text("${entry.exchange.uppercase(Locale.US)} • ${entry.leverage}x • Notional ${String.format(Locale.US, "%.2f USD", entry.notionalUsd)}",
+            PositionHeader("${entry.symbol} ${entry.side}", now)
+            Text("LIVE • ${entry.exchange.uppercase(Locale.US)} • ${entry.leverage}x • Entry ${entryPrice?.let { price(it) } ?: "—"} • Current ${markPrice?.let { price(it) } ?: "—"}",
                 color = TextSecondary, fontSize = 10.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Est. fees + execution/funding costs", color = TextSecondary, fontSize = 10.sp)
-                Text(String.format(Locale.US, "%.4f USD", fee), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            if (now != null) {
+                PnlLines(now)
+                Text("Net on the size Bitget reports as still open, after estimated fees. Funding actually charged is settled in the closed-trade ledger.",
+                    color = TextSecondary, fontSize = 9.sp)
+            } else {
+                Text(if (position == null) "Waiting for Bitget to report this position's size; no figure is guessed from the order amount."
+                    else "Waiting for a current quote.", color = BearRed, fontSize = 9.sp)
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Projected net at TP", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(String.format(Locale.US, "%+.4f USD", netAtTp), color = if (netAtTp >= 0.0) BullCyan else BearRed,
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Text("Estimate only; exchange-confirmed fees, funding, current mark P&L and TP fill status are not returned by this order-ledger record.",
-                color = TextSecondary, fontSize = 9.sp)
         }
     }
 }
+
+/** The Demo-to-Live switch. */
+@Composable
+internal fun LiveMirrorCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Also trade LIVE", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(
+                    if (enabled) "Real money: each order an agent opens on Demo is also sent to Bitget while Auto is on. Live applies its own limits and may refuse a copy; the reason is logged as LIVE MIRROR."
+                    else "Off: Demo agent orders stay on the paper account.",
+                    color = if (enabled) BearRed else TextSecondary, fontSize = 10.sp
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onChange)
+        }
+    }
+}
+
+@Composable
+private fun PositionHeader(title: String, now: OpenPnl?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text(now?.let { "Net ${signed(it.netUsd)}" } ?: "Net —",
+            color = if (now == null) TextSecondary else if (now.netUsd >= 0.0) BullCyan else BearRed,
+            fontWeight = FontWeight.Bold, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun PnlLines(now: OpenPnl) {
+    Line("Gross at current price", signed(now.grossUsd))
+    Line("Est. fees + execution/funding costs", signed(-now.costsUsd))
+}
+
+@Composable
+private fun Line(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = TextSecondary, fontSize = 10.sp)
+        Text(value, color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun price(v: Double) = String.format(Locale.US, "%.5f", v)
+private fun signed(v: Double) = String.format(Locale.US, "%+.4f USD", v)

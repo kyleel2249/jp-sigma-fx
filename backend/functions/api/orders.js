@@ -252,7 +252,9 @@ export async function onRequestPost({ request, env }) {
   // This check applies equally to Demo and Live, before either execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
   if (automated) {
-    const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
+    // Owner decision: every agent may trade Live. Demo keeps the single-strategy rule, so the app goes on filling other
+    // agents' Demo orders on the phone as before.
+    const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()), { anyStrategy: mode === 'live' });
     if (!autoPolicy.ok) {
       log('automated_non_forex_or_out_of_session_rejected', {
         uid: auth.uid, mode, symbol: String(body.symbol || '').slice(0, 24),
@@ -268,7 +270,8 @@ export async function onRequestPost({ request, env }) {
     if (currentTradingSession(new Date()) !== forex.session) {
       return json({ok:false,mode,error:'forex_server_session_mismatch'},403,cors);
     }
-    if (mode === 'live' && (!body.strategyVersion || !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || body.strategyApproval !== 'live_approved')) {
+    // self_approve: the UID allow-list is the owner's approval, here as for every other automated Live order.
+    if (mode === 'live' && riskPolicyFromEnv(env).governance !== 'self_approve' && (!body.strategyVersion || !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || body.strategyApproval !== 'live_approved')) {
       return json({ok:false,mode,error:'forex_live_strategy_validation_required',
         message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
     }

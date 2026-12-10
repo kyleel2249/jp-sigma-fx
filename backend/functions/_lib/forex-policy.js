@@ -13,11 +13,12 @@ export function isAutomatedOrderIntent(body) {
  * Hard server-side boundary for automated entries routed through the generic Bitget order API.
  * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,
  * which independently validates its instrument catalogue and London/New York session evidence.
+ * `anyStrategy` (Live) lets every agent strategy order: the instrument and session limits below still apply.
  */
-export function validateAutomatedForexOrder(body, currentSession) {
+export function validateAutomatedForexOrder(body, currentSession, { anyStrategy = false } = {}) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
-  if (body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'automated_forex_only' };
+  if (!anyStrategy && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'automated_forex_only' };
   if (!isForexCurrencyPairContract(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
   if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };

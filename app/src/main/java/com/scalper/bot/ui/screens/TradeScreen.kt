@@ -25,13 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.scalper.bot.accounting.LiveAccounting
-import com.scalper.bot.accounting.LedgerTrade
-import com.scalper.bot.agents.TradeReport
-import com.scalper.bot.trading.ClosedCost
 import com.scalper.bot.trading.EntryStopPolicy
-import com.scalper.bot.trading.PairNet
-import com.scalper.bot.trading.PairNetSummary
+import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.InstrumentRepository
@@ -50,9 +45,7 @@ import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.OrderState
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.ui.theme.*
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
@@ -122,32 +115,30 @@ fun TradeScreen(
 
     // The order ledger is a plain in-memory/file store, not observable, so refresh it on a short poll.
     var ledgerOrders by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
-    var closedDemoReports by remember { mutableStateOf<List<TradeReport>>(emptyList()) }
-    var liveClosedTrades by remember { mutableStateOf<List<LedgerTrade>>(emptyList()) }
-    var liveAccountingProblem by remember { mutableStateOf("") }
-    var pairNets by remember { mutableStateOf<List<PairNet>>(emptyList()) }
+    var openLiveOrders by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
     LaunchedEffect(Unit) {
         while (true) {
-            ledgerOrders = OrderLedger.all().sortedByDescending { it.createdAt }.take(30)
-            val demoAll = withContext(Dispatchers.IO) {
-                AppGraph.hub.fullJournal().filter { it.executionMode.equals("DEMO", true) }.sortedByDescending { it.atMs }
-            }
-            closedDemoReports = demoAll.take(30)
-            val liveSnapshot = LiveAccounting.snapshot()
-            val liveAll = liveSnapshot.closedTradeDetails.sortedByDescending { it.closedAtMs }
-            liveClosedTrades = liveAll.take(30)
-            // Totals per pair cover every closed trade, not only the 30 listed below.
-            pairNets = PairNetSummary.summarize(
-                demoAll.map { r ->
-                    val itemised = r.grossPnlUsd != null && r.feesUsd != null && r.fundingUsd != null
-                    ClosedCost(r.symbol, "DEMO", if (itemised) r.grossPnlUsd else null, if (itemised) r.feesUsd else null,
-                        if (itemised) r.fundingUsd else null, r.pnlUsd)
-                } + liveAll.map { ClosedCost(it.symbol, "LIVE", it.grossPnl, it.fees, it.funding, it.net, !it.feesKnown) }
-            )
-            liveAccountingProblem = liveSnapshot.problem
+            // Closed positions are not shown here; their history is on the Assets tab.
+            ledgerOrders = OrderLedger.all().filter { it.state != OrderState.CLOSED }.sortedByDescending { it.createdAt }.take(30)
+            openLiveOrders = OrderLedger.openLive().sortedByDescending { it.createdAt }
             delay(2000)
         }
     }
+    // The current price of every pair with an open position, read here so the net figures move even while Auto is off.
+    var marks by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
+    val markedPairs = (AutoTradeController.openPositions.map { it.position.symbol to it.position.broker } +
+        openLiveOrders.map { it.symbol to it.exchange }).distinctBy { it.first }
+    LaunchedEffect(markedPairs) {
+        while (markedPairs.isNotEmpty()) {
+            val fresh = markedPairs.mapNotNull { (symbol, broker) ->
+                MarketRepository.lastPrice(symbol, broker)?.takeIf { it.isFinite() && it > 0.0 }?.let { symbol to it }
+            }.toMap()
+            marks = fresh
+            delay(2000)
+        }
+    }
+    val livePositions by ExecutionRouter.livePositions.collectAsState()
+    var mirrorLive by remember { mutableStateOf(TradingSettings.mirrorDemoToLive) }
     val workingOrderCount = ledgerOrders.count { it.unresolved }
     val botCount = ScalperBotPersona.entries.size + AlphaAgentPersona.entries.size
 
@@ -268,8 +259,9 @@ fun TradeScreen(
     if (confirmLiveStart) {
         AlertDialog(
             onDismissRequest = { confirmLiveStart = false },
-            title = { Text("Start Live auto-trading?") },
+            title = { Text(if (executionMode == TradingModeStore.DEMO) "Start Demo + Live auto-trading?" else "Start Live auto-trading?") },
             text = { Text(
+                (if (executionMode == TradingModeStore.DEMO) "Demo-to-Live mirroring is on: orders the agents open on Demo are also sent to Live with real money. " else "") +
                 "Allow Live orders to go from this phone to Bitget with your saved keys when Bitget blocks the server, and for department bots always. " +
                     "The server does not validate orders sent this way. ${EntryStopPolicy.entryProtection} Without phone orders, " +
                     "department orders are not sent and other orders fail while the server is blocked."
@@ -303,7 +295,7 @@ fun TradeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val posCount = openPositions.size
+                    val posCount = openPositions.size + openLiveOrders.size
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders($workingOrderCount)",
@@ -340,7 +332,7 @@ fun TradeScreen(
 
         when (bottomPanelTab) {
             "Positions" -> {
-                if (openPositions.isEmpty()) {
+                if (openPositions.isEmpty() && openLiveOrders.isEmpty()) {
                     item {
                         Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -352,39 +344,12 @@ fun TradeScreen(
                             )
                         }
                     }
-                } else {
-                    items(openPositions, key = { it.position.id }) { managed ->
-                        ForexOpenPositionCard(managed, PairNetSummary.forPair(pairNets, managed.position.symbol, executionMode))
-                    }
                 }
-                val confirmedLivePositions = ledgerOrders.filter { it.mode.equals("live", true) && it.state == OrderState.CONFIRMED }
-                if (confirmedLivePositions.isNotEmpty()) {
-                    items(confirmedLivePositions, key = { "live-" + it.clientOrderId }) { entry -> LivePositionFeeCard(entry) }
+                items(openPositions, key = { it.position.id }) { managed ->
+                    ForexOpenPositionCard(managed, marks[managed.position.symbol])
                 }
-                if (closedDemoReports.isNotEmpty() || liveClosedTrades.isNotEmpty()) {
-                    item {
-                        Text("CLOSED POSITIONS • NET AFTER COSTS", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp,
-                            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
-                    }
-                }
-                if (closedDemoReports.isEmpty() && liveClosedTrades.isEmpty()) {
-                    item {
-                        Text("Closed-trade net results will appear here after positions close. Live results are populated from Bitget fills, fees and funding.",
-                            color = TextSecondary, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
-                val modeNets = pairNets.filter { it.mode.equals(executionMode, true) }
-                if (modeNets.isNotEmpty()) {
-                    item { Text("Net profit by pair (${executionMode.uppercase()})", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
-                    items(modeNets, key = { "pair-net-" + it.mode + it.symbol }) { pair -> PairNetSummaryCard(pair) }
-                }
-                if (closedDemoReports.isNotEmpty()) {
-                    item { Text("Demo trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
-                    items(closedDemoReports, key = { "demo-closed-" + it.id }) { report -> DemoClosedTradeCard(report) }
-                }
-                if (liveClosedTrades.isNotEmpty()) {
-                    item { Text("Live trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp) }
-                    items(liveClosedTrades, key = { "live-closed-" + it.id }) { trade -> LiveClosedTradeCard(trade, liveAccountingProblem) }
+                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
+                    LivePositionFeeCard(entry, livePositions[entry.clientOrderId], marks[entry.symbol])
                 }
             }
 
@@ -462,7 +427,7 @@ fun TradeScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())}" else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())}" + (if (mirrorLive) " • agent orders also go LIVE" else "") else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
                         if (executionMode == TradingModeStore.DEMO) DemoRefillLink()
                         if (liveOrderNotice.isNotBlank()) {
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
@@ -485,6 +450,16 @@ fun TradeScreen(
                         }
                     }
                 }
+            }
+        }
+        if (executionMode == TradingModeStore.DEMO) {
+            item {
+                LiveMirrorCard(enabled = mirrorLive, onChange = { on ->
+                    TradingSettings.mirrorDemoToLive = on
+                    mirrorLive = on
+                    AutoTradeController.log(if (on) "[LIVE MIRROR] ON: agent orders opened on Demo are also sent to Live with real money."
+                    else "[LIVE MIRROR] OFF: Demo agent orders stay on Demo. Live positions already open stay open and managed.")
+                })
             }
         }
         item {
@@ -524,7 +499,7 @@ fun TradeScreen(
                                 ) {
                                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                                if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
+                                if ((TradingModeStore.current() == TradingModeStore.LIVE || mirrorLive) && !TradingSettings.deviceExecution) confirmLiveStart = true
                                 else AutoTradeController.start()
                             } else {
                                 AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")

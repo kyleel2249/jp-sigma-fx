@@ -177,9 +177,9 @@ Trade > **Live readiness** (under the Demo/Live buttons) lists everything a depa
 * Only the Demo/Live buttons on the Trade screen change the account, after a confirmation. Nothing switches it automatically.
 * Every session package has part 10, **Decision audit**: each evaluation (repeats counted), the agent or rule that refused it, failed conditions, no-opportunity versus technical failure, and each order's lifecycle to exchange confirmation. It is also exportable on its own. Records are kept on the phone for 30 days. The server scheduler's decisions are not part of it.
 
-## Bot style (Demo only)
+## Bot style
 
-Each scalping bot or agent can also run a 15m day version in Demo ("Bot style" card on the Trade screen). It is off by default, never trades Live and keeps its own results.
+Each scalping bot or agent can also run a 15m day version in Demo ("Bot style" card on the Trade screen). It is off by default and keeps its own results. Its orders follow the Demo-to-Live mirror below.
 ## Live accounting
 Bitget fill/bill import, trade ledger, equity engine and reconciliation: see [docs/LIVE_ACCOUNTING.md](docs/LIVE_ACCOUNTING.md).
 
@@ -202,10 +202,18 @@ Server-side Critic governance (order review, independent OOS and cost-stress aud
 
 ## Forex-only automated execution policy
 
-The server is the final authority for automated entries. The generic Bitget perpetual order route accepts automated entries only when the strategy is the approved Forex strategy, the symbol is a recognized FX-linked contract, and the request's session matches the server-resolved London/New York session. This is enforced before Demo or Live execution. The dedicated Forex CFD route separately validates the enabled CFD instrument, user pair selection, fresh session evidence, current session, quote/spread, economic calendar, margin and exposure limits. Forex spot remains Demo-only until a production FX spot broker is integrated.
+The server is the final authority for automated entries. The generic Bitget perpetual order route accepts automated entries only when the symbol is a recognized FX currency-pair contract and the request's session matches the server-resolved London/New York session, in Demo and Live. Live accepts any agent strategy; server-side Demo recording still accepts only the approved Forex strategy (the app fills other Demo orders on the phone). The dedicated Forex CFD route separately validates the enabled CFD instrument, user pair selection, fresh session evidence, current session, quote/spread, economic calendar, margin and exposure limits. Forex spot remains Demo-only until a production FX spot broker is integrated.
 
 Non-Forex scanners may continue collecting data and recording research signals. They cannot create new automated positions. Existing positions remain eligible for normal risk management and exits; this policy is an entry restriction, not a liquidation command. The existing Live enablement flags, UID authorization, strategy governance, exchange protections, ledger and reconciliation controls are unchanged.
 
+
+## Demo-to-Live mirror
+
+With **Also trade LIVE** on (Trade page, Demo selected; on by default), each order an agent opens on Demo is also sent to Live with real money while Auto is on. Manual orders are never copied, and the selected account does not change.
+
+The copy passes the Live gates: the agent's own Demo/Live switch, Forex-only London/New York weekday entry, capital capped at the configured amount, the Live risk guard, correlation and funding filters, one position per symbol, the safety gate and the server (or Device execution for department bots). A refusal leaves the Demo order in place and is logged as `[LIVE MIRROR]`. Demo and Live positions are then managed independently: closing one does not close the other.
+
+The Trade page lists open positions only, valued net of estimated costs at the current price. Closed positions and net profit by pair are on the Assets tab.
 
 ### Device execution safety boundary
 

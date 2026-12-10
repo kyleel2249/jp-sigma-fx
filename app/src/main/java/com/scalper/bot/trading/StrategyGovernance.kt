@@ -103,6 +103,11 @@ object OrderBallots {
 
     @Synchronized fun put(symbol: String, ballot: EvidenceBallot, nowMs: Long = System.currentTimeMillis()) { held[symbol] = Held(ballot, nowMs) }
 
+    /** The held ballot without consuming it. */
+    @Synchronized
+    fun peek(symbol: String, nowMs: Long = System.currentTimeMillis()): EvidenceBallot? =
+        held[symbol]?.takeIf { nowMs - it.atMs <= ApprovalStandard.BALLOT_TTL_MS }?.ballot
+
     @Synchronized
     fun take(symbol: String, nowMs: Long = System.currentTimeMillis()): EvidenceBallot? =
         held.remove(symbol)?.takeIf { nowMs - it.atMs <= ApprovalStandard.BALLOT_TTL_MS }?.ballot

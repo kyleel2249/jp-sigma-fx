@@ -55,6 +55,16 @@ test('automated generic order policy allows only FX contracts in the matching Lo
   assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
 });
 
+test('live accepts any agent strategy but keeps the FX instrument and session limits', () => {
+  const live = { anyStrategy: true };
+  const body = { strategyId: 'DEPT:SCALPING:bot:tag', symbol: 'EURUSDUSDT', session: 'LONDON' };
+  assert.equal(validateAutomatedForexOrder(body, 'LONDON', live).ok, true);
+  assert.equal(validateAutomatedForexOrder(body, 'LONDON').error, 'automated_forex_only');
+  assert.equal(validateAutomatedForexOrder({ ...body, symbol: 'XAUTUSDT' }, 'LONDON', live).error, 'automated_forex_instrument_required');
+  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA', live).error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK', live).error, 'automated_session_mismatch');
+});
+
 test('agent metadata cannot bypass automated-order classification by omitting strategyId', () => {
   for (const body of [
     { agentExecution: true }, { agentId: 'agent_atlas' }, { botId: 'forex_scalper' },

@@ -220,7 +220,9 @@ object AutoTradeController {
         val text = if (to == TradingModeStore.LIVE) {
             "LIVE selected: no Live auto order is placed until you switch Auto on. Open Demo positions stay Demo and never touch the Live account."
         } else {
-            "DEMO selected: every agent and bot now trades the paper account only and no exchange order is sent. ${EntryStopPolicy.openPositionProtection}"
+            "DEMO selected: every agent and bot trades the paper account. " +
+                (if (TradingSettings.mirrorDemoToLive) "Demo-to-Live mirroring is ON, so their orders are also sent to Live with real money while Auto is on. "
+                else "Demo-to-Live mirroring is off, so no exchange order is sent. ") + EntryStopPolicy.openPositionProtection
         }
         log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
         AgentActivityBus.operation(stage = "ACCOUNT SWITCH", detail = text)
@@ -257,7 +259,10 @@ object AutoTradeController {
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] ${universeLine()} Multiple positions may be open at once (min $1 capital). Keeps running in the background.")
         begin()
-        if (TradingModeStore.current() == TradingModeStore.LIVE) reportLiveReadiness()
+        if (TradingSettings.mirrorDemoToLive && TradingModeStore.current() == TradingModeStore.DEMO) {
+            log("[LIVE MIRROR] ON: agent orders opened on Demo are also sent to Live with real money. Switch it off on the Trade page.")
+        }
+        if (TradingModeStore.current() == TradingModeStore.LIVE || TradingSettings.mirrorDemoToLive) reportLiveReadiness()
         return true
     }
 
@@ -269,7 +274,7 @@ object AutoTradeController {
                 AppGraph.hub.marketContext(TradingUniverse.symbols.firstOrNull() ?: "GBPUSDUSDT", ExchangePolicy.LABEL).oracleMarketStatus == "ok"
             } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             val blockers = LiveAutoPolicy.blockers(System.currentTimeMillis(), TradingSettings.deviceExecution, hasKeys, marketOk)
-            if (blockers.isEmpty()) log("[LIVE CHECK] Auto is on for Live. Orders are sent when a signal passes the strategy and risk checks.")
+            if (blockers.isEmpty()) log("[LIVE CHECK] Auto is on and Live orders are allowed. Orders are sent when a signal passes the strategy and risk checks.")
             else blockers.forEach { log("[LIVE CHECK] $it") }
         }
     }
@@ -1078,6 +1083,11 @@ object AutoTradeController {
         Audit.order(opened.symbol, TradingModeStore.DEMO, side, strategyId, true, "Pure Test paper position.", null, flow)
         add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
         AgentControls.opened(agent, TradingModeStore.DEMO, opened.symbol, side)
+        // Pure Test entries do not pass through the order repository, so their Live copy is requested here. Live keeps its gates.
+        ExecutionRepository.mirrorToLive(
+            OrderIntent(candidate.symbol, candidate.broker, side, capital, cfg.leverage, tp, sl), agent,
+            strategyId, agent
+        )
         log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
         return opened
     }
@@ -1106,6 +1116,19 @@ object AutoTradeController {
     // ---- Departments -------------------------------------------------------------------------------------------------
 
     /** Same-direction correlated positions may use at most half of the total exposure ceiling. Pure Test skips this. */
+    /** The Live-only checks the agent loops run in Live mode, applied to the Live copy of a Demo order. */
+    internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
+        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
+        if (!verdict.allowed) return verdict.reasons.joinToString(" ")
+        if (OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == intent.symbol }) {
+            return "${intent.symbol} already has a Live order or position open"
+        }
+        DayTradingBotPersona.values().firstOrNull { it.botId == agent }
+            ?.let { dayBotDailyLossBlock(it, TradingModeStore.LIVE, intent.capitalUsd, intent.leverage, intent.slPercent) }
+            ?.let { return it }
+        return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
+    }
+
     private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
         if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) return null
         val open = if (mode == TradingModeStore.LIVE) {

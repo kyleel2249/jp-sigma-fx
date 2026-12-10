@@ -90,8 +90,6 @@ object ForexAgentCycleRunner {
         if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
-            if (TradingModeStore.current() == TradingModeStore.LIVE) return ForexCycleReport(pair, decision, session, "LIVE_APPROVAL_REQUIRED",
-                "GBPUSDUSDT can use the existing Bitget contract adapter only after its strategy/session approval metadata is validated. No live order was sent.", h1.size, m5.size)
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
@@ -100,11 +98,16 @@ object ForexAgentCycleRunner {
                 put("m5Retest", true)
                 put("m5Rejection", true)
             }
-            val result = ExecutionRepository.placeOrder(intent, requestedMode = TradingModeStore.DEMO, agent = "forex",
+            val mode = TradingModeStore.current()
+            val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "forex",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
                 session = session, sessionEvidence = evidence)
-            return ForexCycleReport(pair, decision, session, if (result.accepted) "DEMO_OPENED" else "SERVER_REJECTED",
-                result.message, h1.size, m5.size)
+            val status = when {
+                !result.accepted -> "SERVER_REJECTED"
+                mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
+                else -> "DEMO_OPENED"
+            }
+            return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
         }
         if (TradingModeStore.current() == TradingModeStore.LIVE) {
             return ForexCycleReport(pair, decision, session, "PAPER_ONLY",

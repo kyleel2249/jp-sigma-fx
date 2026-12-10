@@ -137,6 +137,9 @@ object ExecutionRouter {
     private val maintenance = Mutex()
     private val _status = MutableStateFlow(RouteStatus())
     val status: StateFlow<RouteStatus> = _status.asStateFlow()
+    private val _livePositions = MutableStateFlow<Map<String, ExchangePosition>>(emptyMap())
+    /** The exchange's own size and entry price for each open Live order, by client order id. Refreshed on reconciliation. */
+    val livePositions: StateFlow<Map<String, ExchangePosition>> = _livePositions.asStateFlow()
 
     @Volatile private var started = false
     @Volatile private var lastReconcileAt: Long? = null
@@ -226,7 +229,7 @@ object ExecutionRouter {
     // ---------------------------------------------------------------------------------------------------------------
 
     @Suppress("UNUSED_PARAMETER")
-    suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
+    suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null, callerEvidence: JSONObject? = null): OrderResult {
         // This is the final device-side execution boundary. Device execution bypasses Pages Functions,
         // so it must independently enforce the same forex-only and London/New York policy as the server.
         ForexAutoTradePolicy.refusal(requested.symbol, strategyId, SessionRuntime.current()?.name, System.currentTimeMillis())?.let {
@@ -258,7 +261,8 @@ object ExecutionRouter {
             // Owner decision: Retest session evidence is recorded, not enforced. The London/New York window still applies.
             Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.PASSED, "Overridden for Live: no fresh session-approved evidence", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
         }
-        if (strategyId != null && !deptOrder && !strategyId.startsWith("FXBR:")) {
+        // A caller with its own evidence (the Forex multi-timeframe agent) is not a product of the 15m strategy cycle.
+        if (strategyId != null && !deptOrder && !strategyId.startsWith("FXBR:") && callerEvidence == null) {
             var report = AppGraph.hub.lastReport
             val current = SessionRuntime.current()
             val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
@@ -304,7 +308,7 @@ object ExecutionRouter {
         if (device) {
             backendNote = if (deptOrder) "Department order: device execution is on." else "Bitget is refusing the server; device execution is on."
         } else if (backendUsable) {
-            when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval)) {
+            when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval, callerEvidence)) {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
                     if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true)) {
@@ -336,9 +340,11 @@ object ExecutionRouter {
         return runDirect(entry, intent, ex, price, backendNote, device)
     }
 
-    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, retestApproval: RetestSessionApproval? = null): BackendAttempt {
+    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, retestApproval: RetestSessionApproval? = null, callerEvidence: JSONObject? = null): BackendAttempt {
         val token = AuthRepository.idToken() ?: return BackendAttempt.NotSent("Not signed in to the backend.", backendFault = false)
-        val report = if (retestApproval == null) AppGraph.hub.lastReport else null
+        // Only a cycle for this symbol and side may describe the order; an unrelated one would mislabel it.
+        val report = if (retestApproval == null && callerEvidence == null)
+            AppGraph.hub.lastReport?.takeIf { it.intent?.symbol == intent.symbol && it.side == intent.side } else null
         val x = retestApproval?.gate?.evidence ?: report?.sessionGate?.evidence
         val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
@@ -365,16 +371,17 @@ object ExecutionRouter {
             sessionEvidence.put("vwapDistancePct", x.vwapDistancePct ?: JSONObject.NULL)
             sessionEvidence.put("fvgLower", x.fvgLower ?: JSONObject.NULL).put("fvgUpper", x.fvgUpper ?: JSONObject.NULL)
         }
+        callerEvidence?.let { extra -> extra.keys().forEach { sessionEvidence.put(it, extra.get(it)) } }
         val body = JSONObject().put("clientOrderId", entry.clientOrderId).put("requestedMode", TradingModeStore.LIVE)
             .put("symbol", intent.symbol).put("exchange", ex).put("side", intent.side)
             .put("capitalUsd", intent.capitalUsd).put("leverage", intent.leverage).put("tpPercent", intent.tpPercent)
             .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
             .put("strategyId", report?.strategyVersion ?: strategyId ?: JSONObject.NULL)
             .put("botId", strategyId ?: JSONObject.NULL)
-            .put("session", retestApproval?.session?.name ?: report?.session?.name ?: JSONObject.NULL)
+            .put("session", retestApproval?.session?.name ?: report?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
             .put("strategyVersion", retestApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
             .put("holdoutFingerprint", retestApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
-            .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA || TradingModeStore.current() != TradingModeStore.LIVE) "paper_approved" else "live_approved")
+            .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA) "paper_approved" else "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
             .put("setupType", if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
             .toString()
@@ -541,6 +548,7 @@ object ExecutionRouter {
             .forEach { OrderLedger.update(it.clientOrderId) { e -> e.copy(state = OrderState.REJECTED, note = "Never sent (app restarted before submission)") } }
 
         val active = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
+        _livePositions.value = _livePositions.value.filterKeys { id -> active.any { it.clientOrderId == id } }
         if (active.isEmpty()) { lastReconcileAt = now; return }
         var allOk = true
         for ((key, list) in active.groupBy { it.exchange to it.route.startsWith("direct") }) {
@@ -572,6 +580,7 @@ object ExecutionRouter {
             for (e in list.mapNotNull { OrderLedger.get(it.clientOrderId) }.filter { it.state == OrderState.CONFIRMED }) {
                 val p = positions.firstOrNull { it.symbol == e.symbol && it.side == e.side }
                 if (p != null) {
+                    _livePositions.value = _livePositions.value + (e.clientOrderId to p)
                     managePositionOnExchange(e, p, now, isDirect, creds, token)
                 } else if (now - e.createdAt > 15_000L) {
                     val closed = OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }

@@ -38,10 +38,13 @@ enum class RetestAgent(
     val ordersContract: Boolean get() = !isCross
 }
 
-/** The retest agents are Demo-only until the strategy has been validated on forex; Live shows their signals without ordering. */
+/**
+ * Owner decision: the retest agents order on Live as well as Demo. The strategy has not been validated on forex; each agent's
+ * own Demo/Live switch limits it, and setting [LIVE_ORDERS] to false returns all of them to Demo-only.
+ */
 object RetestPolicy {
-    const val LIVE_ORDERS = false
-    const val LIVE_REFUSAL = "FX retest agents are Demo-only until the strategy is validated on forex; no Live order was sent."
+    const val LIVE_ORDERS = true
+    const val LIVE_REFUSAL = "FX retest agents are switched to Demo-only; no Live order was sent."
 }
 
 data class RetestParams(
