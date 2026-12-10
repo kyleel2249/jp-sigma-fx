@@ -24,12 +24,12 @@ enum class TradingDept(
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        listOf("GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
+        listOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
         "Higher-timeframe liquidity, session ranges, BOS/CHoCH, FVG, volume profile, VWAP",
-        listOf("GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT", "NZDUSDUSDT", "EURGBPUSDT", "GBPJPYUSDT")
+        listOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT", "NZDUSDUSDT", "EURGBPUSDT", "GBPJPYUSDT")
     );
 
     val pairs: List<String> get() = if (this == SCALPING) TradingUniverse.selection.scalping else TradingUniverse.selection.day
@@ -38,7 +38,7 @@ enum class TradingDept(
     fun extraPair(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(symbol) && symbol !in CORE_PAIRS
 
     companion object {
-        private val CORE_PAIRS = setOf("GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
+        private val CORE_PAIRS = setOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
         val allPairs: List<String> get() = values().flatMap { it.pairs }.distinct()
     }
 }

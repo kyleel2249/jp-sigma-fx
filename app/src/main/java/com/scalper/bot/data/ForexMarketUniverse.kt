@@ -14,7 +14,9 @@ object ForexMarketUniverse {
 
     /** Legacy constant retained for persisted strategy configuration compatibility. */
     const val GBP_USDT_CONTRACT = "GBPUSDT"
-    val STRATEGY_PAIRS = SPOT_PAIRS + GBP_USDT_CONTRACT
+    /** The contract Bitget actually lists for GBP/USD. */
+    const val GBP_PERPETUAL = "GBPUSDUSDT"
+    val STRATEGY_PAIRS = SPOT_PAIRS + GBP_USDT_CONTRACT + GBP_PERPETUAL
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()

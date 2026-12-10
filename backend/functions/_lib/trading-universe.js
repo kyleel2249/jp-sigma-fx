@@ -1,6 +1,13 @@
 // What may be traded: each user's own selection of USDT perpetuals, saved by the app. Until a user saves one it is
 // Tether Gold (XAUT), Solana (SOL) and Sophon (SOPH). Never read from the environment, so a stale variable cannot widen it.
-export const TRADING_SYMBOLS = Object.freeze(['GBPUSDT']);
+// Bitget lists GBP/USD as GBPUSDUSDT; a plain GBPUSDT contract does not exist (the exchange answers HTTP 400).
+export const TRADING_SYMBOLS = Object.freeze(['GBPUSDUSDT']);
+
+/** Older saved selections and callers used GBPUSDT; it means the GBPUSDUSDT contract. */
+export function canonicalSymbol(symbol) {
+  const text = String(symbol ?? '').trim().toUpperCase();
+  return text === 'GBPUSDT' ? 'GBPUSDUSDT' : text;
+}
 export const MAX_SELECTED_SYMBOLS = 100;
 
 export const FOREX_FIAT_BASES = Object.freeze([
@@ -31,7 +38,7 @@ export function toMarketSymbol(contract) {
 /** The cleaned list, or null when the input is not a valid selection. An empty list is valid and means "trade nothing". */
 export function normalizeSymbols(list) {
   if (!Array.isArray(list) || list.length > MAX_SELECTED_SYMBOLS) return null;
-  const out = [...new Set(list.map((s) => String(s).trim().toUpperCase()))];
+  const out = [...new Set(list.map(canonicalSymbol))];
   return out.every((s) => FORMAT.test(s) && isForexPerpetualSymbol(s)) ? out : null;
 }
 

@@ -67,11 +67,11 @@ export function isForexCurrencyPairContract(symbol) {
 /** A candidate FX-linked USDT perpetual. The order route still verifies its active Bitget contract catalogue. */
 export function isForexBitgetPerpetual(symbol) {
   const value = String(symbol || '').trim().toUpperCase();
-  return value.endsWith('USDT') && FOREX_FIAT_BASES.includes(value.slice(0, -4));
+  return value.endsWith('USDT') && (FOREX_FIAT_BASES.includes(value.slice(0, -4)) || isForexCurrencyPairContract(value));
 }
 
 /** Legacy export retained for callers that display the original GBPUSDT route. */
-export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDT']);
+export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDUSDT']);
 
 export function validateForexContractSession(body, now = Date.now()) {
   const errors = [];

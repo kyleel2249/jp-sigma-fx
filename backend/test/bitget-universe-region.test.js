@@ -22,7 +22,7 @@ const env = {
   FIREBASE_PROJECT_ID: PID, TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
   BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', PORTFOLIO_RISK_MODE: 'enforce',
 };
-const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'GBPUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.8, slPercent: 0.4, requestedMode: 'live' };
+const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'GBPUSDUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.8, slPercent: 0.4, requestedMode: 'live' };
 
 /** Bitget answers every request with `bitget`; every outgoing request is recorded. */
 async function send(body, bitget = () => [{ cloudflare: 'block' }, 403], extraEnv = {}) {
@@ -42,7 +42,7 @@ async function send(body, bitget = () => [{ cloudflare: 'block' }, 403], extraEn
 
 test('only the Forex default passes server risk validation, and only on Bitget', () => {
   const limits = limitsFromEnv({});
-  assert.equal(validateOrder(order, limits).ok, true, 'GBPUSDT');
+  assert.equal(validateOrder(order, limits).ok, true, 'GBPUSDUSDT');
   for (const symbol of ['XRPUSDT', 'BTCUSDT', 'ETHUSDT', 'XAUUSDT', 'SOLUSDT']) assert.equal(validateOrder({ ...order, symbol }, limits).ok, false, symbol);
   for (const exchange of ['bybit', 'mt5']) assert.equal(validateOrder({ ...order, exchange }, limits).ok, false, exchange);
 });

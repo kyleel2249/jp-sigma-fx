@@ -52,3 +52,6 @@ The Trade page's **FOREX • BITGET** card lists every forex market Bitget expos
 Symbol recognition (`ForexMarketUniverse.isBitgetForexPerpetual`) previously accepted only `GBPUSDT`-style names, so Bitget's actual `GBPUSDUSDT` contracts were treated as unknown. Both naming styles are now accepted (`ForexMarketUniverseTest`, 4 cases, run).
 
 Not verified: which FX perpetuals Bitget currently lists for your account and whether API order placement is enabled for them; the Android build (CI).
+
+## GBP/USD contract name
+Bitget lists GBP/USD as `GBPUSDUSDT`. A plain `GBPUSDT` contract does not exist: Bitget's candles endpoint answers it with HTTP 400 (seen in the CI runner log). The default selection, department suggestions and server allow-list therefore use `GBPUSDUSDT`. Saved selections that still say `GBPUSDT` are migrated to `GBPUSDUSDT` when read (app `TradingUniverse.clean`, server `normalizeSymbols`). Orders that name `GBPUSDT` are refused rather than rewritten.

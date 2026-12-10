@@ -91,7 +91,7 @@ object ForexAgentCycleRunner {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
             if (TradingModeStore.current() == TradingModeStore.LIVE) return ForexCycleReport(pair, decision, session, "LIVE_APPROVAL_REQUIRED",
-                "GBPUSDT can use the existing Bitget contract adapter only after its strategy/session approval metadata is validated. No live order was sent.", h1.size, m5.size)
+                "GBPUSDUSDT can use the existing Bitget contract adapter only after its strategy/session approval metadata is validated. No live order was sent.", h1.size, m5.size)
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())

@@ -7,7 +7,7 @@ import { TRADING_SYMBOLS, isTradableSymbol, symbolRejection } from '../functions
 import { onRequest as middleware } from '../functions/api/_middleware.js';
 
 const limits = limitsFromEnv({});
-const order = { symbol: 'GBPUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
+const order = { symbol: 'GBPUSDUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
 
 test('policy defaults keep the strict behaviour', () => {
   assert.deepEqual(riskPolicyFromEnv({}), { governance: 'enforce', portfolio: 'enforce', goldOwner: 'both' });
@@ -21,7 +21,7 @@ test('policy accepts explicit owner-controlled modes', () => {
 });
 
 test('advisory exposure mode reports breaches as warnings and allows the order', () => {
-  const big = [{ symbol: 'GBPUSDT', size: 1, notionalUsd: 990 }];
+  const big = [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: 990 }];
   assert.equal(validatePortfolioExposure(order, big, limits).ok, false);
   const advisory = validatePortfolioExposure(order, big, limits, 'advisory');
   assert.equal(advisory.ok, true);
@@ -63,7 +63,7 @@ test('gold order detection and server-owned contracts', () => {
 });
 
 test('trading universe is exactly XAUT, SOL and SOPH', () => {
-  assert.deepEqual([...TRADING_SYMBOLS], ['GBPUSDT']);
+  assert.deepEqual([...TRADING_SYMBOLS], ['GBPUSDUSDT']);
   for (const s of TRADING_SYMBOLS) assert.equal(isTradableSymbol(s), true);
   for (const s of ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'XAUUSDT', 'XAGUSDT', '', undefined]) assert.equal(isTradableSymbol(s), false, String(s));
   assert.equal(symbolRejection('BTCUSDT').error, 'symbol_not_in_trading_universe');
@@ -77,7 +77,7 @@ test('the API middleware refuses an off-universe order before any other work', a
   assert.equal(refused.status, 422);
   assert.equal((await refused.json()).error, 'symbol_not_in_trading_universe');
   assert.equal(reachedHandler, false);
-  const allowed = await middleware({ request: post('GBPUSDT'), env: {}, next });
+  const allowed = await middleware({ request: post('GBPUSDUSDT'), env: {}, next });
   assert.equal(allowed.status, 200);
   assert.equal(reachedHandler, true);
 });

@@ -53,9 +53,9 @@ class DepartmentsTest {
     fun theUsersSelectionDecidesWhatIsTradable() {
         try {
             TradingUniverse.select(PairSelection(listOf("gbpusdt", "BTCUSDT", "bad symbol"), listOf("EURUSDUSDT", "DOGEUSDT")))
-            assertEquals(listOf("GBPUSDT"), TradingDept.SCALPING.pairs)
+            assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
             assertEquals(listOf("EURUSDUSDT"), TradingDept.DAY.pairs)
-            assertTrue(TradingUniverse.allows("GBPUSDT") && TradingUniverse.allows("EURUSDUSDT"))
+            assertTrue(TradingUniverse.allows("GBPUSDUSDT") && TradingUniverse.allows("EURUSDUSDT"))
             assertFalse(TradingUniverse.allows("SOLUSDT"))
             assertFalse(TradingDept.DAY.extraPair("EURUSDUSDT")) // Core Forex pair; selected, but not an extra promotion pair.
             assertTrue(TradingDept.DAY.extraPair("NZDUSDUSDT") && !TradingDept.DAY.extraPair("BTCUSDT") && !TradingDept.DAY.extraPair("DOGEUSDT"))

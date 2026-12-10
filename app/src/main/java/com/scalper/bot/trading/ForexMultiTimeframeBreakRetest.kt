@@ -7,7 +7,7 @@ import kotlin.math.min
 /** Closed-candle-only Forex H4/H1/M5 breakout-retest evaluator. */
 object ForexMultiTimeframeBreakRetest {
     const val TAG = "forex_mtf_break_retest"
-    val SUPPORTED_PAIRS = setOf("GBPUSD", "GBPUSDT", "EURUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF", "GBPJPY", "EURGBP", "EURJPY")
+    val SUPPORTED_PAIRS = setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "EURUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF", "GBPJPY", "EURGBP", "EURJPY")
     const val MIN_H4_BARS = 55
     const val MIN_H1_BARS = 25
     const val MIN_M5_BARS = 60

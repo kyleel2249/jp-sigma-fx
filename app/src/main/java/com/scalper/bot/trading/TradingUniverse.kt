@@ -11,7 +11,8 @@ data class PairSelection(val scalping: List<String>, val day: List<String>) {
  * already open on other symbols are still managed and can be closed. Pure Kotlin; [PairStore] persists it in the app.
  */
 object TradingUniverse {
-    val defaultSymbols: List<String> = listOf("GBPUSDT")
+    /** Bitget lists GBP/USD as GBPUSDUSDT; a plain "GBPUSDT" contract does not exist (the exchange answers HTTP 400). */
+    val defaultSymbols: List<String> = listOf("GBPUSDUSDT")
     val defaultSelection = PairSelection(scalping = defaultSymbols, day = defaultSymbols)
     const val MAX_PER_DEPARTMENT = 20
     private val FORMAT = Regex("^[A-Z0-9]{2,16}USDT$")
@@ -22,8 +23,11 @@ object TradingUniverse {
     val symbols: List<String> get() = selection.all
     val label: String get() = symbols.joinToString(", ") { it.removeSuffix("USDT") }.ifEmpty { "no pairs (none selected)" }
 
+    /** Older saved selections and callers used "GBPUSDT"; it means the GBPUSDUSDT contract, the only GBP/USD market Bitget lists. */
+    fun canonical(symbol: String): String = symbol.trim().uppercase().let { if (it == "GBPUSDT") "GBPUSDUSDT" else it }
+
     fun clean(list: List<String>): List<String> =
-        list.map { it.trim().uppercase() }.filter { FORMAT.matches(it) && com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it) }.distinct().take(MAX_PER_DEPARTMENT)
+        list.map { canonical(it) }.filter { FORMAT.matches(it) && com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it) }.distinct().take(MAX_PER_DEPARTMENT)
 
     fun select(next: PairSelection) { selection = PairSelection(clean(next.scalping), clean(next.day)) }
 

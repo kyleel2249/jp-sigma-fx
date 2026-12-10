@@ -26,7 +26,7 @@ const run = async (db, body) => {
 const goldLive = { symbol: 'XAUTUSDT', requestedMode: 'live', agentId: 'gold-xautusdt' };
 
 test('legacy Gold orders are refused by the Forex-only instrument boundary', async () => {
-  const ranking = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'gold-breakout-retest', symbol: 'GBPUSDT', score: 1 }], benched: [] };
+  const ranking = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'gold-breakout-retest', symbol: 'GBPUSDUSDT', score: 1 }], benched: [] };
   for (const db of [dbWith(ranking), dbWith(null)]) {
     const { response, reached } = await run(db, goldLive);
     assert.equal(response.status, 422);
