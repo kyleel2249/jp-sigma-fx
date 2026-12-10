@@ -102,8 +102,10 @@ export async function persistEconomicReleaseVintages(env, events, observedAt = D
     const source=String(event.source || 'unknown').slice(0,80);
     const title=String(event.title).trim().toLowerCase().replace(/\\s+/g,' ').slice(0,240);
     const eventKey=`${source}:${title}:${releaseAt}`;
+    const eventObservedAt=event.observedAt==null?Number(observedAt):(Number.isFinite(Number(event.observedAt))?Number(event.observedAt):Date.parse(event.observedAt));
+    const seenAt=Number.isFinite(eventObservedAt)?eventObservedAt:Number(observedAt);
     rows.push([eventKey,source,String(event.title).slice(0,240),String(event.currency||'').slice(0,8),
-      Math.max(0,Math.min(3,Number(event.importance)||0)),releaseAt,Number(observedAt),
+      Math.max(0,Math.min(3,Number(event.importance)||0)),releaseAt,seenAt,
       event.actual==null?null:String(event.actual),event.forecast==null?null:String(event.forecast),
       event.previous==null?null:String(event.previous),safeJson(event)]);
   }
