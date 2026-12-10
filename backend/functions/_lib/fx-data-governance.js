@@ -66,14 +66,18 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
     Number(c.l) <= Math.min(Number(c.o),Number(c.c)) && Number(c.l) > 0);
   if (!valid.length) return 0;
   const safe=[];
-  for(let i=0;i<valid.length;i+=10) {
-    const chunk=valid.slice(i,i+10), params=[];
-    const tuples=chunk.map(c=>{params.push(pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt));return '(?,?,?,?,?,?,?,?,?,?)';}).join(',');
+  // One JSON payload per statement keeps 5,000-bar history loads below D1's 100-bind and batch-statement limits.
+  for(let i=0;i<valid.length;i+=100) {
+    const chunk=valid.slice(i,i+100).map(c=>[pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt)]);
     safe.push(database.prepare(`INSERT INTO fx_candle_observations
-      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at) VALUES ${tuples}
+      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
+      SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
+        json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),
+        json_extract(value,'$[6]'),json_extract(value,'$[7]'),json_extract(value,'$[8]'),json_extract(value,'$[9]')
+      FROM json_each(?1) WHERE 1
       ON CONFLICT(pair,timeframe,provider,candle_at) DO UPDATE SET
-      open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,fetched_at=excluded.fetched_at
-      WHERE excluded.fetched_at >= fx_candle_observations.fetched_at`).bind(...params));
+        open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,fetched_at=excluded.fetched_at
+      WHERE excluded.fetched_at >= fx_candle_observations.fetched_at`).bind(JSON.stringify(chunk)));
   }
   await database.batch(safe);
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
