@@ -7,13 +7,21 @@ const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
 const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
-async function json(url,init){const r=await fetch(url,{...init,signal:init?.signal||AbortSignal.timeout(30000)});const data=await r.json().catch(()=>null);if(!r.ok)throw new Error('http_'+r.status);return data;}
+async function json(url,init){
+  const r=await fetch(url,{...init,signal:init?.signal||AbortSignal.timeout(30000)});
+  const raw=await r.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
+  if(!r.ok){
+    const e=new Error(`http_${r.status}:${String(data?.message||data?.error||data?.code||raw||'upstream_error').slice(0,180)}`);
+    e.status=r.status;e.retryAfterSeconds=Number(r.headers.get('retry-after'))||null;throw e;
+  }
+  return data;
+}
 async function providerRange(pair,interval,apiInterval,range,now){
   const params=new URLSearchParams({symbol:pair.replace(/([A-Z]{3})([A-Z]{3})/,'$1/$2'),interval:apiInterval,timezone:'UTC',outputsize:'5000',apikey:apiKey});
   if(range.from!=null) params.set('start_date',stamp(range.from));
   params.set('end_date',stamp(range.to??(now-ms[interval])));
   let payload;
-  try{payload=await json('https://api.twelvedata.com/time_series?'+params);}finally{await sleep(8000);}
+  try{payload=await json('https://api.twelvedata.com/time_series?'+params);}finally{await sleep(15000);}
   if(payload.status==='error'||!Array.isArray(payload.values)) throw new Error(String(payload.message||'invalid_provider_payload'));
   return payload.values.map(r=>({t:Date.parse(r.datetime.includes('T')?r.datetime:r.datetime.replace(' ','T')+'Z'),o:Number(r.open),h:Number(r.high),l:Number(r.low),c:Number(r.close),v:Number(r.volume)||0}))
     .filter(c=>Number.isFinite(c.t)&&c.t+ms[interval]<=now&&(range.from==null||c.t>=range.from)&&(range.to==null||c.t<=range.to))
@@ -30,7 +38,7 @@ for(const timeframe of Object.keys(frames)) {
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
 }
 let stored=0,skipped=0,failed=0,historyCompleteCount=0;
-for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
+pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
   try{
     const report=healthByFrame[timeframe]?.get(pair);
     if(!report) throw new Error('pair_report_missing:'+timeframe);
@@ -68,7 +76,14 @@ for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(fra
     stored+=pairStored;
     if(pairStored||pairCalls) console.log(JSON.stringify({pair,timeframe,stored:pairStored,providerCalls:pairCalls,oldestAt:oldest||null,historyComplete:complete}));
     else skipped++;
-  }catch(error){failed++;console.log(JSON.stringify({pair,timeframe,error:String(error.message||error).slice(0,160)}));}
+  }catch(error){
+    if(error?.status===429){
+      console.log(JSON.stringify({pair,timeframe,rateLimited:true,retryAfterSeconds:error.retryAfterSeconds,error:String(error.message||error).slice(0,200)}));
+      console.log("::warning::Twelve Data quota/rate limit reached. Backfill stopped safely; persisted cursors will resume on the next scheduled run.");
+      break pairsLoop;
+    }
+    failed++;console.log(JSON.stringify({pair,timeframe,error:String(error.message||error).slice(0,200)}));
+  }
 }
 console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount}));
 if(failed) process.exitCode=1;
