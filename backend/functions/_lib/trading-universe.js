@@ -51,10 +51,8 @@ export async function allowedSymbolsFor(env, uid) {
 // XAUUSDT is not listed on Bitget and is never requested; every Gold agent orders the XAUT contract.
 export const DEMO_GOLD_CONTRACTS = Object.freeze(['XAUTUSDT']);
 
-export function withDemoGold(allowed, body) {
-  const gold = body?.requestedMode === 'demo'
-    && [body.agentId, body.botId, body.botName, body.strategyId].some((v) => /gold/i.test(String(v || '')));
-  return gold ? [...new Set([...allowed, ...DEMO_GOLD_CONTRACTS])] : allowed;
+export function withDemoGold(allowed, _body) {
+  return [...allowed];
 }
 
 export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {
