@@ -104,7 +104,7 @@ export async function persistEconomicReleaseVintages(env, events, observedAt = D
       event.actual==null?null:String(event.actual),event.forecast==null?null:String(event.forecast),
       event.previous==null?null:String(event.previous),safeJson(event)));
   }
-  if(statements.length) await database.batch(statements);
+  for(let i=0;i<statements.length;i+=50) await database.batch(statements.slice(i,i+50));
   return statements.length;
 }
 
@@ -126,11 +126,12 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
 export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
-  const {results=[]}=await database.prepare(`SELECT o.provider,COUNT(*) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
-    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.observations,0) AS successes FROM fx_candle_observations o
-    LEFT JOIN market_data_provider_stats s ON s.provider=o.provider WHERE o.pair=?1 AND o.timeframe=?2 GROUP BY o.provider`).bind(pair,timeframe).all();
-  const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:Number(r.first_at),lastAt:Number(r.last_at),
-    lastUpdate:Number(r.last_update),freshnessSeconds:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
+  const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
+    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.observations,0) AS successes
+    FROM market_data_provider_stats s LEFT JOIN fx_candle_observations o
+    ON o.provider=s.provider AND o.pair=?1 AND o.timeframe=?2 GROUP BY s.provider`).bind(pair,timeframe).all();
+  const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:r.first_at==null?null:Number(r.first_at),lastAt:r.last_at==null?null:Number(r.last_at),
+    lastUpdate:r.last_update==null?null:Number(r.last_update),freshnessSeconds:r.last_update==null?null:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
     reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null}));
   const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
     MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
