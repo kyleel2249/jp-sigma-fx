@@ -9,6 +9,7 @@ class ForexAutoTradePolicyTest {
         assertNull(ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSD.s", "FOREX:SCALP_EMA_MOMENTUM", "NEW_YORK"))
         assertNull(ForexAutoTradePolicy.refusal("USDJPYUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDT", "DEPT:FOREX:DAY", "LONDON") != null)
     }
 
     @Test fun blocksCryptoMetalsIndicesAndOtherNonForexAssets() {
