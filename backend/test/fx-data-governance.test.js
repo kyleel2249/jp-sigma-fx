@@ -27,6 +27,15 @@ test('candles are persisted by provider and never collapse independent price obs
   const report=await dataCompletenessReport(env,'EURUSD','1h',7000);
   assert.equal(report.providers.length,2); assert.equal(report.coverage.candles,2);
 });
+
+test('large historical candle batches are persisted in bounded D1 statements',async()=>{
+  const env={LEDGER_DB:makeD1()};
+  const candles=Array.from({length:205},(_,i)=>({t:Date.UTC(2026,0,1)+i*3600000,o:1,h:1.01,l:.99,c:1,v:1}));
+  const stored=await persistCandleObservations(env,'EURUSD','1h','twelve_data',candles,Date.UTC(2026,0,10));
+  assert.equal(stored,205);
+  assert.equal(env.LEDGER_DB._raw.prepare('SELECT COUNT(*) AS n FROM fx_candle_observations').get().n,205);
+});
+
 test('economic release original and revised actuals remain separate point-in-time vintages',async()=>{
   const env={LEDGER_DB:makeD1()},release='2026-12-10T13:30:00Z';
   const event={title:'US CPI',source:'forex_factory',currency:'USD',importance:3,time:release,actual:'3.1%',forecast:'3.0%',previous:'3.2%'};
