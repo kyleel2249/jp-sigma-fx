@@ -1,6 +1,8 @@
 name: FX historical candle backfill
 
 on:
+  push:
+    branches: [main]
   schedule:
     - cron: "23 */6 * * 1-5"
   workflow_dispatch:
