@@ -45,7 +45,7 @@ class DepartmentsTest {
         assertEquals(TradingUniverse.defaultSymbols.map { it.removeSuffix("USDT") }, TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
         assertEquals(TradingUniverse.defaultSymbols.map { it.removeSuffix("USDT") }, TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
-        assertTrue(listOf("JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT", "BONKUSDT", "ORCAUSDT").all(SolanaEcosystemUniverse::contains))
+        assertFalse(listOf("SOLUSDT", "JUPUSDT", "WIFUSDT", "BONKUSDT", "XAUTUSDT").any(TradingUniverse::allows))
         assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSDT", "").any(TradingUniverse::allows))
     }
 
