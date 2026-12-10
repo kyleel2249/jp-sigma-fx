@@ -15,7 +15,7 @@ import { fxOpenMsBetween, isFxMarketOpen } from './fx-market-hours.js';
 import { loadCandles, saveCandles, loadHolds, saveHold } from './fx-store.js';
 import { getBitgetCfdCandles, bitgetCfdBase } from './bitget-cfd.js';
 import { log } from './http.js';
-import { persistCandleObservations, recordProviderFailure, marketDataPriority } from './fx-data-governance.js';
+import { persistCandleObservations, recordProviderFailure, marketDataPriority, compareSpotProviderCandles } from './fx-data-governance.js';
 
 const pairOf = (base, quote) => ({ twelve: `${base}/${quote}`, av: [base, quote] });
 export const FX_PAIRS = Object.freeze({
@@ -156,7 +156,8 @@ export async function getFxCandles(env, pair, interval, { limit = STANDARD_SIZE,
   const size = sizeFor(wanted);
   const feedKey = `${pair}:${interval}`;
   const hit = cache.get(feedKey);
-  if (hit && hit.size >= size && isCurrent(hit, interval, now)) return answer(pair, interval, hit, wanted, [{ provider: hit.provider, status: 'cached' }], { cached: true });
+  const canUsePriceBasis = (entry) => entry && (entry.provider !== 'bitget_cfd' || String(env?.FX_ALLOW_CFD_PRICE_FALLBACK || '').toLowerCase() === 'true');
+  if (canUsePriceBasis(hit) && hit.size >= size && isCurrent(hit, interval, now)) return answer(pair, interval, hit, wanted, [{ provider: hit.provider, status: 'cached' }], { cached: true });
 
   const flightKey = `${feedKey}:${size}`;
   let run = inflight.get(flightKey);   // concurrent callers share one upstream request
@@ -172,7 +173,7 @@ export async function getFxCandles(env, pair, interval, { limit = STANDARD_SIZE,
 async function refresh(env, pair, interval, size, fetchImpl, now) {
   const feedKey = `${pair}:${interval}`;
   const [shared, holds] = await Promise.all([loadCandles(env, pair, interval), loadHolds(env, now)]);
-  if (shared && shared.size >= size && isCurrent(shared, interval, now) && validate(shared.candles, interval, now).ok) {
+  if (canUsePriceBasis(shared) && shared.size >= size && isCurrent(shared, interval, now) && validate(shared.candles, interval, now).ok) {
     cache.set(feedKey, shared);
     return { entry: shared, attempts: [{ provider: shared.provider, status: 'cached' }], cached: true };
   }
@@ -195,6 +196,10 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
       const closed = closedCandles(await provider.candles(env, pair, interval, size, { fetchImpl, now }), interval, now);
       const verdict = validate(closed, interval, now);
       if (!verdict.ok) throw new Error(`rejected:${verdict.reason}`);
+      if (name !== 'bitget_cfd') {
+        const parity = await compareSpotProviderCandles(env, pair, interval, name, closed, Number(env?.FX_MAX_PROVIDER_DIVERGENCE_BPS) || 25).catch(() => ({ok:true,compared:0}));
+        if (!parity.ok) throw new Error(`rejected:provider_price_divergence_${parity.maxDifferenceBps.toFixed(2)}bps`);
+      }
       recordSuccess(key);
       attempts.push({ provider: name, status: 'ok' });
       const entry = { at: now, size, provider: name, priceBasis: name === 'bitget_cfd' ? 'venue_cfd' : 'spot_fx_reference', candles: closed.slice(-size) };
@@ -223,7 +228,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
   }
 
   // Every provider failed: an earlier answer is still usable if it passes the same validation now.
-  const previous = [cache.get(feedKey), shared].filter((e) => e && validate(e.candles, interval, now).ok)
+  const previous = [cache.get(feedKey), shared].filter((e) => canUsePriceBasis(e) && validate(e.candles, interval, now).ok)
     .sort((a, b) => b.candles[b.candles.length - 1].t - a.candles[a.candles.length - 1].t)[0];
   if (previous) return { entry: previous, attempts, servedFromLastGood: true };
   const waits = attempts.map((a) => a.retryInMs).filter((ms) => ms > 0);
