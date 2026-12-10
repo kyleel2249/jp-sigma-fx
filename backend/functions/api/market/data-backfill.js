@@ -2,14 +2,14 @@ import { corsHeaders, error } from '../../_lib/http.js';
 import { schedulerAuthorised } from '../../_lib/fx-history.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { INTERVAL_MS, validateCandles, closedCandles } from '../../_lib/feed-validation.js';
-import { persistCandleObservations, isFxPairCode } from '../../_lib/fx-data-governance.js';
+import { persistCandleObservations, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
 
 export async function onRequestPost({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
   if(!schedulerAuthorised(request,env)) return error(401,'unauthorized_scheduler');
   if(!env?.LEDGER_DB?.prepare) return error(503,'history_database_unavailable');
   let body;try{body=await request.json();}catch{return error(400,'invalid_json');}
-  const pair=String(body?.pair||'').toUpperCase(),timeframe=String(body?.timeframe||'');
+  const pair=normaliseFxPairCode(body?.pair),timeframe=String(body?.timeframe||'');
   const provider=String(body?.provider||'twelve_data');
   if(!isFxPairCode(pair)||!FX_INTERVALS[timeframe]) return error(400,'unsupported_pair_or_timeframe');
   if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
