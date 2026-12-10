@@ -1896,23 +1896,15 @@ object AutoTradeController {
         log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
     }
 
-    private data class DemoCloseBreakdown(
-        val grossRemainingUsd: Double, val feesUsd: Double, val fundingUsd: Double,
-        val netRemainingUsd: Double, val totalNetUsd: Double
-    )
-
-    /** Deduct estimated round-trip costs once across the full original position size. */
-    private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): DemoCloseBreakdown {
-        val remainingGross = if (liquidated) maxOf(grossUsd, -m.position.allocatedCapitalUsd) else grossUsd
-        val openingNotional = m.initialCapitalUsd * m.leverage
-        val commission = openingNotional * TakeProfitLadder.FEE_ROUND_TRIP_PCT / 100.0
-        val slippage = openingNotional * TakeProfitLadder.SLIPPAGE_ROUND_TRIP_PCT / 100.0
-        val spread = openingNotional * TakeProfitLadder.SPREAD_PCT / 100.0
-        val funding = -(openingNotional * TakeProfitLadder.FUNDING_BUFFER_PCT / 100.0)
-        val fees = commission + slippage + spread
-        val netRemaining = (remainingGross - fees + funding).coerceAtLeast(-m.initialCapitalUsd - m.bankedUsd)
-        return DemoCloseBreakdown(remainingGross, fees, funding, netRemaining, m.bankedUsd + netRemaining)
-    }
+    private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): DemoClosedCosts =
+        DemoTradeAccounting.close(
+            grossRemainingUsd = grossUsd,
+            bankedUsd = m.bankedUsd,
+            initialCapitalUsd = m.initialCapitalUsd,
+            leverage = m.leverage,
+            remainingMarginUsd = m.position.allocatedCapitalUsd,
+            liquidated = liquidated
+        )
 
     private fun close(m: ManagedPosition, grossUsd: Double, movePct: Double, exitPrice: Double, reason: String, mode: String, liquidated: Boolean) {
         val p = m.position
