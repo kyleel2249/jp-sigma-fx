@@ -59,9 +59,9 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> }) {
-    val topCategories = listOf("Favorites", "Perps", "Metals")
-    var selectedCategory by remember { mutableStateOf("Perps") }
-    var selectedAsset by remember { mutableStateOf("SOLUSDT") }
+    val topCategories = listOf("Favorites", "Forex")
+    var selectedCategory by remember { mutableStateOf("Forex") }
+    var selectedAsset by remember { mutableStateOf(com.scalper.bot.trading.TradingUniverse.defaultSymbols.first()) }
     var selectedBroker by remember { mutableStateOf("Bitget") }
     var selectedTimeframe by remember { mutableStateOf("1m") }
     var pairQuery by remember { mutableStateOf("") }
@@ -158,7 +158,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
 
     // Venue symbol list so only markets that really exist on the venue are offered.
     LaunchedEffect(selectedBroker) {
-        available = if (feedSupported) MarketRepository.instruments(selectedBroker).toSet() else emptySet()
+        available = if (feedSupported) MarketRepository.instruments(selectedBroker).filter { com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it) }.toSet() else emptySet()
     }
 
     // Slow loop: multi-timeframe alignment, SMT divergence and correlation against a traded peer, and perpetual basis.
@@ -167,7 +167,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         val asset = selectedAsset
         val broker = selectedBroker
         // The reference is always one of the traded symbols; no outside correlated market is read.
-        val refSymbol = if (asset == "SOLUSDT") "SOPHUSDT" else "SOLUSDT"
+        val refSymbol = if (asset == "EURUSDUSDT") "GBPUSDUSDT" else "EURUSDUSDT"
         while (true) {
             coroutineScope {
                 val tfDeferred = listOf("1m", "5m", "15m").map { tf ->
@@ -339,12 +339,12 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
             }
         }
         item {
-            if (selectedCategory == "Perps") {
+            if (selectedCategory == "Forex") {
                 OutlinedTextField(
                     value = pairQuery,
                     onValueChange = { pairQuery = it.uppercase(Locale.US) },
                     singleLine = true,
-                    placeholder = { Text("Search all USDT perpetual pairs", color = TextSecondary, fontSize = 12.sp) },
+                    placeholder = { Text("Search forex pairs", color = TextSecondary, fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = CardDark,
@@ -355,9 +355,9 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                         unfocusedTextColor = TextPrimary
                     )
                 )
-                Text("${available.size} active USDT perpetual contracts • $selectedBroker", color = TextSecondary, fontSize = 10.sp)
+                Text("${available.size} forex perpetual contracts • $selectedBroker", color = TextSecondary, fontSize = 10.sp)
             }
-            val symbols = (if (selectedCategory == "Perps") available.sorted() else categorySymbols(selectedCategory).filter { available.isEmpty() || it in available })
+            val symbols = (if (selectedCategory == "Forex") available.sorted() else categorySymbols(selectedCategory).filter { available.isEmpty() || it in available })
                 .filter { it.contains(pairQuery.trim(), ignoreCase = true) }
             if (symbols.isEmpty()) {
                 Text("No matching contract in $selectedCategory.", color = TextSecondary, fontSize = 11.sp)
@@ -999,8 +999,7 @@ private val EMPTY_CANDLE = CandleAnalysis("--", 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 
 
 private fun categorySymbols(category: String): List<String> = when (category) {
     "Favorites" -> com.scalper.bot.trading.TradingUniverse.symbols
-    "Perps" -> com.scalper.bot.trading.TradingUniverse.symbols
-    "Metals" -> listOf("XAUTUSDT")
+    "Forex" -> com.scalper.bot.trading.TradingUniverse.symbols
     else -> emptyList()
 }
 

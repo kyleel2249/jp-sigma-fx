@@ -148,7 +148,7 @@ test('every Gold agent is audited: only XAUTUSDT is ever requested from Bitget',
   }
   assert.deepEqual(DEMO_GOLD_AGENTS.map((a) => goldDependencies(a).fx.join()), ['', 'XAUUSD', 'AUDUSD', 'EURUSD', 'USDJPY']);
   assert.deepEqual(GOLD_AGENTS.map((a) => a.id), ['gold-xautusdt'], 'Live stays Tether Gold only');
-  assert.deepEqual([...DEMO_GOLD_CONTRACTS], ['XAUTUSDT']);
+  assert.deepEqual([...DEMO_GOLD_CONTRACTS], []);
   assert.ok(DEMO_GOLD_AGENTS.filter((a) => a.source.type === 'cross').every((a) => a.orders === false));
 });
 
@@ -197,7 +197,7 @@ test('feed health reports blocked agents up front and cooling feeds without call
   try {
     const body = await (await feedsEndpoint({ request: new Request('https://x/api/market/feeds'), env: {} })).json();
     assert.equal(calls, 0, 'health makes no provider requests');
-    assert.deepEqual(body.bitgetSymbols, ['XAUTUSDT']);
+    assert.deepEqual(body.bitgetSymbols, []);
     assert.equal(body.fx.anyProviderConfigured, false);
     const by = Object.fromEntries(body.agents.map((a) => [a.agentId, a.state]));
     assert.equal(by['gold-xautusdt'], 'ready_to_scan');

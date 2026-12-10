@@ -1,15 +1,5 @@
 package com.scalper.bot.trading
 
-/** Curated Solana ecosystem contracts. A symbol is tradable only when it is also present in the live Bitget USDT-perpetual catalogue. */
-object SolanaEcosystemUniverse {
-    val pairs = listOf(
-        "SOLUSDT", "JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT",
-        "BONKUSDT", "ORCAUSDT", "HNTUSDT", "DRIFTUSDT", "KMNOUSDT", "TNSRUSDT"
-    )
-
-    fun contains(symbol: String): Boolean = symbol.uppercase() in pairs
-}
-
 /** The two trading departments and the pairs each one is allowed to trade (Bitget USDT-margined perpetuals). */
 enum class TradingDept(
     val label: String,

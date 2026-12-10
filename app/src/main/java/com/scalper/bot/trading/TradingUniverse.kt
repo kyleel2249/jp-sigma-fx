@@ -35,7 +35,7 @@ object TradingUniverse {
 
     /** Gold contracts the Gold agents may always paper trade, ticked or not. Live follows the selection only. */
     // XAUUSDT is not listed on Bitget and is never requested; every Gold agent orders the XAUT contract.
-    val demoGoldContracts: List<String> = listOf("XAUTUSDT")
+    val demoGoldContracts: List<String> = emptyList()
 
     fun allowsGold(contract: String, demo: Boolean): Boolean = allows(contract)
 

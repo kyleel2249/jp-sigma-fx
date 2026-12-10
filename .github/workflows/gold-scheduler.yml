@@ -1,8 +1,7 @@
 name: Gold strategy scheduler
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
+  # Forex-only focus: the 15-minute Gold schedule is disabled; run manually if ever needed.
   workflow_dispatch:
 
 permissions:

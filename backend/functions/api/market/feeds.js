@@ -22,7 +22,7 @@ export async function onRequestGet({ request, env }) {
     return { agentId: agent.id, symbol: agent.symbol, contract: agent.contract, dependencies: deps, state,
       ...(cooling ? { reason: cooling.reason, retryInMs: cooling.retryInMs } : {}) };
   });
-  return new Response(JSON.stringify({ ok: true, checkedAt: now, bitgetSymbols: ['XAUTUSDT'], fx, agents }), {
+  return new Response(JSON.stringify({ ok: true, checkedAt: now, bitgetSymbols: [], fx, agents }), {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors },
   });
 }

@@ -22,7 +22,7 @@ data class Exposure(val symbol: String, val side: String, val notionalUsd: Doubl
 object CorrelationGuard {
     const val THRESHOLD = 0.7
     const val MIN_SAMPLES = 30
-    private val MAJORS = setOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "LINKUSDT", "SUIUSDT")
+    private val MAJORS = setOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
 
     fun returns(closes: DoubleArray): DoubleArray =
         if (closes.size < 2) DoubleArray(0) else DoubleArray(closes.size - 1) { closes[it + 1] / closes[it] - 1.0 }

@@ -56,7 +56,7 @@ export async function allowedSymbolsFor(env, uid) {
 
 /** Gold contracts that Gold agents may paper trade whether or not they are selected. Never widens Live. */
 // XAUUSDT is not listed on Bitget and is never requested; every Gold agent orders the XAUT contract.
-export const DEMO_GOLD_CONTRACTS = Object.freeze(['XAUTUSDT']);
+export const DEMO_GOLD_CONTRACTS = Object.freeze([]);
 
 export function withDemoGold(allowed, _body) {
   return [...allowed];

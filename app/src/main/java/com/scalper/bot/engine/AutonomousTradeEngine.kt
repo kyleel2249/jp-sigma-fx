@@ -46,7 +46,7 @@ data class AutonomousTradeState(
     val protectCapitalMode: Boolean = false,
     val activeBot: ScalperBotPersona = ScalperBotPersona.CIPHER,
     val activeAlphaAgent: AlphaAgentPersona = AlphaAgentPersona.ATLAS,
-    val currentlySelectedPair: String = "SOPHUSDT",
+    val currentlySelectedPair: String = "GBPUSDUSDT",
     val currentlySelectedBroker: String = "Bitget",
     val activePosition: ActiveScalpPosition? = null,
     val statusBanner: String = "Standby • Profit-first aggressive scalping active"

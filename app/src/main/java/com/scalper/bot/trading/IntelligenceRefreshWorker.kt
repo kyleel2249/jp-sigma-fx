@@ -23,7 +23,7 @@ import java.util.TimeZone
 data class IntelligenceRefreshStatus(
     val state: String = "STARTING",
     val message: String = "Preparing independent market data refresh.",
-    val symbol: String = "SOLUSDT",
+    val symbol: String = "GBPUSDUSDT",
     val exchange: String = "Bitget",
     val candles: Int = 0,
     val peers: Int = 0,
@@ -81,7 +81,7 @@ object IntelligenceRefreshWorker {
                     val selected = if (wantedSymbol != null && wantedExchange != null) {
                         universe.firstOrNull { it.symbol == wantedSymbol && it.broker.equals(wantedExchange, true) }
                     } else null
-                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "SOLUSDT"
+                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "GBPUSDUSDT"
                     val exchange = wantedExchange ?: selected?.broker ?: universe.firstOrNull()?.broker ?: "Bitget"
                     val candles = MarketRepository.klines(symbol, exchange, "5m", 300)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }

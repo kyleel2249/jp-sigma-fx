@@ -266,7 +266,7 @@ object AutoTradeController {
         scope.launch {
             val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ExchangePolicy.ONLY_EXCHANGE) == true }
             val marketOk = try {
-                AppGraph.hub.marketContext(TradingUniverse.symbols.firstOrNull() ?: "SOLUSDT", ExchangePolicy.LABEL).oracleMarketStatus == "ok"
+                AppGraph.hub.marketContext(TradingUniverse.symbols.firstOrNull() ?: "GBPUSDUSDT", ExchangePolicy.LABEL).oracleMarketStatus == "ok"
             } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             val blockers = LiveAutoPolicy.blockers(System.currentTimeMillis(), TradingSettings.deviceExecution, hasKeys, marketOk)
             if (blockers.isEmpty()) log("[LIVE CHECK] Auto is on for Live. Orders are sent when a signal passes the strategy and risk checks.")
@@ -460,7 +460,7 @@ object AutoTradeController {
             Audit.note("MARKET", "News calendar", AuditOutcome.REJECTED, "No new entries: $blackout", AuditStage.SYSTEM, mode)
             return
         }
-        scanGold(cfg, mode)
+        // Gold is not a forex pair: scanGold stays defined but is no longer scheduled (Forex-only focus).
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
