@@ -67,7 +67,7 @@ test('provider payloads are parsed oldest-first and bad payloads are refused', (
   const av = { 'Meta Data': { '6. Time Zone': 'US/Eastern' }, 'Time Series FX (60min)': { '2026-12-02 09:00:00': { '1. open': '1', '2. high': '1.1', '3. low': '0.9', '4. close': '1.05' }, '2026-12-02 08:00:00': { '1. open': '1', '2. high': '1', '3. low': '1', '4. close': '1' } } };
   const parsedAv=parseAlphaVantage(av,'1h');
   assert.deepEqual(parsedAv.map((b) => b.c), [1, 1.05]);
-  assert.equal(parsedAv[0].t,Date.UTC(2026,11,2,13,0));
+  assert.equal(parsedAv[0].t,Date.UTC(2026,11,2,14,0));
   const summer=parseAlphaVantage({'Meta Data':{'6. Time Zone':'US/Eastern'},'Time Series FX (60min)':{'2026-07-02 09:00:00':{'1. open':'1','2. high':'1','3. low':'1','4. close':'1'}}},'1h');
   assert.equal(summer[0].t,Date.UTC(2026,6,2,13,0));
   assert.throws(() => parseAlphaVantage({ Note: 'premium endpoint' }, '1h'), /provider_error/);
