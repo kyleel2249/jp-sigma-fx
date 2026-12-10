@@ -128,6 +128,10 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
     MIN(observed_at) AS first_observed_at,MAX(observed_at) AS last_observed_at,
     (SELECT actual FROM economic_release_vintages v2 WHERE v2.event_key=v.event_key AND v2.observed_at<=?3 AND v2.actual IS NOT NULL ORDER BY v2.observed_at ASC LIMIT 1) AS original_actual,
     (SELECT actual FROM economic_release_vintages v3 WHERE v3.event_key=v.event_key AND v3.observed_at<=?3 AND v3.actual IS NOT NULL ORDER BY v3.observed_at DESC LIMIT 1) AS asof_actual,
+    (SELECT forecast FROM economic_release_vintages v4 WHERE v4.event_key=v.event_key AND v4.observed_at<=?3 ORDER BY v4.observed_at ASC LIMIT 1) AS original_forecast,
+    (SELECT previous FROM economic_release_vintages v5 WHERE v5.event_key=v.event_key AND v5.observed_at<=?3 ORDER BY v5.observed_at ASC LIMIT 1) AS original_previous,
+    (SELECT forecast FROM economic_release_vintages v6 WHERE v6.event_key=v.event_key AND v6.observed_at<=?3 ORDER BY v6.observed_at DESC LIMIT 1) AS asof_forecast,
+    (SELECT previous FROM economic_release_vintages v7 WHERE v7.event_key=v.event_key AND v7.observed_at<=?3 ORDER BY v7.observed_at DESC LIMIT 1) AS asof_previous,
     COUNT(*) AS vintages FROM economic_release_vintages v WHERE ${filters.join(' AND ')}
     GROUP BY event_key ORDER BY release_at DESC LIMIT ?${params.length}`).bind(...params).all();
   return results.map(r=>({...r,release_at:Number(r.release_at),first_observed_at:Number(r.first_observed_at),last_observed_at:Number(r.last_observed_at),vintages:Number(r.vintages)}));
