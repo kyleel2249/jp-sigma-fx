@@ -25,7 +25,7 @@ for(const pair of pairs) for(const [timeframe,interval] of Object.entries(frames
       const params=new URLSearchParams({symbol:pair.replace(/([A-Z]{3})([A-Z]{3})/,'$1/$2'),interval,timezone:'UTC',outputsize:'5000',apikey:apiKey});
       if(range.from) params.set('start_date',stamp(range.from));
       params.set('end_date',stamp(range.to));
-      const payload=await json('https://api.twelvedata.com/time_series?'+params);
+      let payload;try{payload=await json('https://api.twelvedata.com/time_series?'+params);}finally{await sleep(8000);}
       if(payload.status==='error'||!Array.isArray(payload.values)) throw new Error(String(payload.message||'invalid_provider_payload'));
       const candles=payload.values.map(r=>({t:Date.parse(r.datetime.includes('T')?r.datetime:r.datetime.replace(' ','T')+'Z'),o:Number(r.open),h:Number(r.high),l:Number(r.low),c:Number(r.close),v:Number(r.volume)||0}))
         .filter(c=>Number.isFinite(c.t)&&c.t+ms[timeframe]<=now&&(!range.from||c.t>=range.from)&&c.t<=range.to).sort((a,b)=>a.t-b.t);
@@ -33,7 +33,7 @@ for(const pair of pairs) for(const [timeframe,interval] of Object.entries(frames
       const result=await json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},body:JSON.stringify({pair,timeframe,provider:'twelve_data',candles})});
       if(!result.ok) throw new Error('ingest_rejected');
       pairStored+=result.stored;
-      await sleep(8000); // rate-limit each upstream request, including targeted gap repair
+
     }
     if(pairStored){stored+=pairStored;console.log(JSON.stringify({pair,timeframe,stored:pairStored,gaps:gaps.length,lastAt:report?.coverage?.lastAt||null}));}
     else skipped++;
