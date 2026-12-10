@@ -30,11 +30,14 @@ export function economicRefreshDue({ now = Date.now(), lastFetchAt = 0, nextRele
   return { due: now - Number(lastFetchAt || 0) >= interval, intervalMs: interval, priority: beforeRelease ? 'release_window' : 'scheduled' };
 }
 
-export async function recordProviderFailure(env, provider, failedAt = Date.now()) {
-  const database=db(env); if(!database || !provider) return false;
+export async function recordProviderFailure(env, provider, pair, timeframe, failedAt = Date.now()) {
+  const database=db(env); if(!database || !provider || !FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) return false;
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_failure_at,updated_at)
     VALUES(?1,0,1,?2,?2) ON CONFLICT(provider) DO UPDATE SET failures=failures+1,
     last_failure_at=excluded.last_failure_at,updated_at=excluded.updated_at`).bind(provider,Number(failedAt)).run();
+  await database.prepare(`INSERT INTO fx_pair_provider_stats(pair,timeframe,provider,successes,failures,last_failure_at,updated_at)
+    VALUES(?1,?2,?3,0,1,?4,?4) ON CONFLICT(pair,timeframe,provider) DO UPDATE SET failures=failures+1,
+    last_failure_at=excluded.last_failure_at,updated_at=excluded.updated_at`).bind(pair,timeframe,provider,Number(failedAt)).run();
   return true;
 }
 
@@ -83,6 +86,9 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
     VALUES(?1,?2,0,?3,?3) ON CONFLICT(provider) DO UPDATE SET observations=observations+excluded.observations,
     last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,1,Number(fetchedAt)).run();
+  await database.prepare(`INSERT INTO fx_pair_provider_stats(pair,timeframe,provider,successes,failures,last_success_at,updated_at)
+    VALUES(?1,?2,?3,1,0,?4,?4) ON CONFLICT(pair,timeframe,provider) DO UPDATE SET successes=successes+1,
+    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(pair,timeframe,provider,Number(fetchedAt)).run();
   return valid.length;
 }
 
@@ -127,9 +133,10 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
   const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
-    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.observations,0) AS successes
-    FROM market_data_provider_stats s LEFT JOIN fx_candle_observations o
-    ON o.provider=s.provider AND o.pair=?1 AND o.timeframe=?2 GROUP BY s.provider`).bind(pair,timeframe).all();
+    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes
+    FROM fx_pair_provider_stats s LEFT JOIN fx_candle_observations o
+    ON o.provider=s.provider AND o.pair=s.pair AND o.timeframe=s.timeframe
+    WHERE s.pair=?1 AND s.timeframe=?2 GROUP BY s.provider`).bind(pair,timeframe).all();
   const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:r.first_at==null?null:Number(r.first_at),lastAt:r.last_at==null?null:Number(r.last_at),
     lastUpdate:r.last_update==null?null:Number(r.last_update),freshnessSeconds:r.last_update==null?null:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
     reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null}));
