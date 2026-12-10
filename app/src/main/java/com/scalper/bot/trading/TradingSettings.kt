@@ -43,6 +43,16 @@ object TradingSettings {
         get() = prefs?.getBoolean("device_execution", false) ?: false
         set(v) { prefs?.edit()?.putBoolean("device_execution", v)?.apply() }
 
+    /**
+     * Owner decision: an order an agent places on the Demo account is also sent to Live. The mirrored Live order goes through
+     * the normal Live gates (the agent's own Live switch, the forex-only and London/New York policy, the risk limits and the
+     * backend), so it can be refused while the Demo order still fills. On by default once the settings are loaded; this is
+     * the kill switch. Off before [init], so unit tests and early start-up never mirror.
+     */
+    var mirrorDemoToLive: Boolean
+        get() = prefs?.getBoolean("mirror_demo_to_live", true) ?: false
+        set(v) { prefs?.edit()?.putBoolean("mirror_demo_to_live", v)?.apply() }
+
     /** Comma-separated pairs per department; null until the user changes the default. */
     var scalpPairs: String?
         get() = prefs?.getString("pairs_scalp", null)
