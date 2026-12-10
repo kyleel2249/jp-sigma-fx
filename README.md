@@ -2,7 +2,7 @@
 
 JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
-> **Bitget is the only exchange, and the bots and agents trade only the pairs you tick (XAUT, SOL and SOPH until changed).** Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
+> **Automated entries are Forex-only and may execute only during the active London or New York session, in both Demo and Live.** Non-Forex instruments remain available for market observation and existing-position management, but cannot receive new automated entries. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
 
 ## Project identity
 
@@ -38,22 +38,22 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 
 | Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
-| Scalping | XAUT, SOL, SOPH | 1m | 20 minutes | Liquidity sweeps, absorption, CVD divergence, tape aggression, order-book imbalance |
-| Day trading | SOL, XAUT, SOPH | 15m with 1h/4h | 24 hours | HTF liquidity, prior-session range, BOS/CHoCH, FVG/order block, volume profile, VWAP; dedicated setups: break-and-retest (Vector), 1h Magic Lines (Vega), Asia → London → New York session cycle (Lyra, [docs](docs/SESSION_CYCLE.md)) |
+| Forex Scalping | Selected Bitget Forex CFDs | 1m with H1 context | Strategy-managed | H1 EMA trend, M1 pullback/rejection, momentum and RSI confirmation |
+| Forex Day | Selected Bitget Forex CFDs | M5 with H1/H4 context | Strategy-managed | H4 directional structure, H1 close-confirmed breakout, M5 retest/rejection, event and currency-blackout filters |
 
-**Choosing pairs:** Trade > Pairs to trade lists every Bitget USDT perpetual with separate Scalp and Day ticks (up to 20 each). The default is XAUT, SOL and SOPH in both departments. The selection is saved on the server (`POST /api/settings/pairs`), which refuses orders outside it. New entries only; open positions stay managed. The scheduled department runner scans the default pairs, and the server Gold scheduler trades a gold contract Live only while it is selected. In Demo, the Gold agents paper trade XAUUSDT and XAUTUSDT whether or not they are ticked.
+**Choosing Forex pairs:** Trade > Forex lists supported Bitget Forex CFDs with separate Scalp and Day selections. The server checks the selected pair against the active CFD instrument catalogue before execution. The legacy general-purpose perpetual selector remains available for manual/market-observation workflows, but it is not an automated-entry allowlist. The server Gold scheduler is observation-only and cannot open new Demo or Live positions.
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Demo owns its own assets: a separate paper wallet with refill, withdraw, optional auto refill and funding history. See [Demo wallet](docs/DEMO_WALLET.md).
 - Strategy validation: costs-included history, unseen-data and market-regime tests, forward Demo results compared with expectation, and promotion only on repeatable profit. See [Strategy validation](docs/STRATEGY_VALIDATION.md).
-- Automated entries are restricted to London and New York. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
+- Automated entries are restricted to Forex instruments and the active London or New York session in both Demo and Live. The generic Bitget order endpoint rejects automated non-Forex strategy intents; the Forex CFD endpoint independently validates its active instrument catalogue, pair selection, session evidence, quote freshness, event calendar and risk plan. The Gold scheduler records signals only and never auto-opens positions. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
 - **Live:** department strategies remain subject to their existing promotion and strategy-governance gates. Solana ecosystem contracts (SOL) require promotion evidence even when the general Day squad promotion option is off. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
 - Aggression, rolling CVD, depth changes and absorption are measured from Bitget trade prints and the live book when they are available, and fall back to candle-derived proxies (labelled as such) otherwise. See [Order flow engine](docs/ORDER_FLOW_ENGINE.md).
 - "Full scanner" switches back to ranking the whole Bitget perpetual universe.
 
 ## Gold agent
 
-The XAUTUSDT break-and-retest agent trades in Demo and Live from the Auto loop. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
+The XAUTUSDT break-and-retest agent remains available for observation, research and management of existing positions, but automated Gold entries are disabled in both Demo and Live. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
 
 ## Trading intelligence
 
@@ -191,3 +191,10 @@ One gate (`Governance`) sits in front of every strategy order from every bot and
 
 
 Server-side Critic governance (order review, independent OOS and cost-stress audit, sticky rejections, stored evidence ballots): see [docs/CRITIC_GOVERNANCE.md](docs/CRITIC_GOVERNANCE.md).
+
+
+## Forex-only automated execution policy
+
+The server is the final authority for automated entries. The generic Bitget perpetual order route accepts automated entries only when the strategy is the approved Forex strategy, the symbol is a recognized FX-linked contract, and the request's session matches the server-resolved London/New York session. This is enforced before Demo or Live execution. The dedicated Forex CFD route separately validates the enabled CFD instrument, user pair selection, fresh session evidence, current session, quote/spread, economic calendar, margin and exposure limits. Forex spot remains Demo-only until a production FX spot broker is integrated.
+
+Non-Forex scanners may continue collecting data and recording research signals. They cannot create new automated positions. Existing positions remain eligible for normal risk management and exits; this policy is an entry restriction, not a liquidation command. The existing Live enablement flags, UID authorization, strategy governance, exchange protections, ledger and reconciliation controls are unchanged.
