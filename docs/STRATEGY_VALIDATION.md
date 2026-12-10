@@ -13,6 +13,14 @@ A department pair reaches Live only after every step below. Each step uses real 
 
 The backtest runs after each session (council) and at least daily while Live is on. Results appear under each pair on the Departments screen.
 
+## Pair-specific validation and promotion safeguards
+- GBPUSD and EURUSD additionally require chronological validation and unseen segments, at least 3 trades in each segment, 8 combined out-of-sample trades, positive validation and unseen net results, unseen profit factor of at least 1.05, and profitability after doubled round-trip cost stress.
+- USDBRL is tested independently with both the existing H4/H1/M5 breakout-retest model and the regime-aware router. The router uses a conservative 0.40% round-trip research cost assumption because archived historical Bitget spread/fee snapshots are not available; this is not a claim about current venue costs.
+- Regime candidates are separated: trend continuation for trending markets, mean reversion for ranges, volume-confirmed breakout for volatility expansion. Low-liquidity and unknown regimes are always no-trade states.
+- USDJPY Bot Pulse requires trend alignment, a closed eight-bar breakout, relative volume expansion and RSI confirmation. USDJPY mean reversion is restricted to a ranging regime and requires statistical extension, RSI exhaustion and a reversal close.
+- Forward promotion counts only closed Demo outcomes timestamped at or after the validation run. At least 20 such trades must be on-track; fewer trades remain pending and cannot satisfy the Live promotion gate.
+- Scalping and Day Trading journals are persisted independently under `departments/scalping_journal.tsv` and `departments/day_trading_journal.tsv`; the legacy combined journal is retained as a compatibility view and migrated on first launch.
+- Live accounting does not overwrite journal P&L with fee-incomplete provisional fill totals. The dashboard reports pending fee reconciliation until the exchange supplies complete fee detail.
 ## History and coverage
 - Every backtest (Department, Strategy Lab, Trade Council, daily validation) reads the same history through `BacktestData`:
   the 1000 newest candles, then older pages of 200 from Bitget's history endpoint. Downloads are saved on the phone, so
