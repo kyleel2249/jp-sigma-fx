@@ -30,6 +30,9 @@ jobs:
       - name: Backend unit tests
         working-directory: backend
         run: npm test
+      - name: Validate historical FX backfill runner syntax
+        working-directory: backend
+        run: node --check scripts/fx-candle-backfill.mjs
       - name: Compile Cloudflare Pages Functions without deploying
         working-directory: backend
         run: npx wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions
