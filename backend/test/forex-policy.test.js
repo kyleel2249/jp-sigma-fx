@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession } from '../functions/_lib/forex-policy.js';
+import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder } from '../functions/_lib/forex-policy.js';
 
 test('Forex spot whitelist includes GBPUSD and excludes crypto, gold and synthetic GBPUSDT', () => {
   assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
@@ -41,4 +41,15 @@ test('GBPUSDT Bitget contract path requires fresh London/New York session eviden
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);
+});
+
+test('automated generic order policy allows only FX contracts in the matching London/New York session', () => {
+  const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', session: 'LONDON' };
+  assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDT', session: 'NEW_YORK' }, 'NEW_YORK').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'gold-breakout-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_only');
+  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
 });
