@@ -81,7 +81,7 @@ export async function fetchFredVintageHistory(env, now=new Date()) {
   }));
   const successful=results.filter(x=>x.status==='fulfilled');
   const events=successful.flatMap(x=>x.value.events);
-  const errors=results.filter(x=>x.status==='rejected').map((x,i)=>({series:FRED_VINTAGE_SERIES[i]?.id,error:String(x.reason?.message||x.reason).slice(0,120)}));
+  const errors=results.flatMap((x,i)=>x.status==='rejected'?[{series:FRED_VINTAGE_SERIES[i]?.id,error:String(x.reason?.message||x.reason).slice(0,120)}]:[]);
   const stored=events.length?await persistEconomicReleaseVintages(env,events,now.getTime()).catch(()=>0):0;
   const value={status:successful.length===0?'error':errors.length?'partial':'ok',rows:events.length,stored,
     seriesCount:successful.length,failedSeries:errors,source:'fred',fetchedAt:now.toISOString()};
