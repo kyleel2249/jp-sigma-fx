@@ -14,6 +14,8 @@ async function getJson(url, init = {}) {
   } finally { clearTimeout(timer); }
 }
 
+import { persistEconomicReleaseVintages } from './fx-data-governance.js';
+
 const cache = new Map();
 export function resetMacroNewsCache() { cache.clear(); }
 const fresh = (key, ttl) => { const hit = cache.get(key); return hit && Date.now() - hit.at < ttl ? hit.value : null; };
@@ -27,6 +29,65 @@ const FRED_SERIES = [
   { id: 'DTWEXBGS', symbol: 'USD_BROAD_INDEX', kind: 'index' },
   { id: 'VIXCLS', symbol: 'VIX', kind: 'index' },
 ];
+
+const FRED_VINTAGE_SERIES = [
+  { id:'CPIAUCSL', title:'US CPI', importance:3 },
+  { id:'UNRATE', title:'US Unemployment Rate', importance:3 },
+  { id:'PAYEMS', title:'US Nonfarm Payrolls', importance:3 },
+  { id:'FEDFUNDS', title:'US Federal Funds Rate', importance:3 },
+  { id:'PCEPI', title:'US PCE Price Index', importance:3 },
+  { id:'GDPC1', title:'US Real GDP', importance:2 },
+  { id:'DGS10', title:'US 10-Year Treasury Yield', importance:2 },
+  { id:'DFII10', title:'US 10-Year Real Yield', importance:2 },
+  { id:'T10YIE', title:'US 10-Year Breakeven Inflation', importance:2 },
+  { id:'DTWEXBGS', title:'US Broad Dollar Index', importance:2 },
+];
+
+export async function fetchFredVintageHistory(env, now=new Date()) {
+  if(!env?.FRED_API_KEY) return {status:'not_configured',rows:0,stored:0,source:'fred'};
+  const hit=fresh('fred_vintages',3*3_600_000);
+  if(hit) return {...hit,cached:true};
+  const today=now.toISOString().slice(0,10);
+  const observationStart=new Date(now.getTime()-365*DAY).toISOString().slice(0,10);
+  const results=await Promise.allSettled(FRED_VINTAGE_SERIES.map(async series=>{
+    const common={series_id:series.id,api_key:env.FRED_API_KEY,file_type:'json',
+      observation_start:observationStart,observation_end:today,realtime_start:'1776-07-04',
+      realtime_end:today,sort_order:'desc',limit:'1000'};
+    const [initialPayload,revisedPayload]=await Promise.all([
+      getJson('https://api.stlouisfed.org/fred/series/observations?'+new URLSearchParams({...common,output_type:'4'})),
+      getJson('https://api.stlouisfed.org/fred/series/observations?'+new URLSearchParams({...common,output_type:'3'})),
+    ]);
+    if(initialPayload?.error_code||revisedPayload?.error_code) throw new Error('fred_api_error_'+String(initialPayload?.error_code||revisedPayload?.error_code));
+    const initial=Array.isArray(initialPayload?.observations)?initialPayload.observations:[];
+    const revised=Array.isArray(revisedPayload?.observations)?revisedPayload.observations:[];
+    const initialByDate=new Map(initial.map(o=>[o.date,o]));
+    const unique=new Map();
+    for(const observation of [...initial,...revised]) {
+      if(!observation||observation.value==='.'||!Number.isFinite(Number(observation.value))) continue;
+      const first=initialByDate.get(observation.date);
+      const firstReleaseDate=first?.realtime_start||observation.realtime_start||observation.date;
+      const observedDate=observation.realtime_start||firstReleaseDate;
+      const releaseAt=Date.parse(firstReleaseDate+'T23:59:59Z');
+      const observedAt=Math.max(releaseAt,Date.parse(observedDate+'T23:59:59Z'));
+      if(!Number.isFinite(releaseAt)||!Number.isFinite(observedAt)) continue;
+      const event={source:'fred',title:`${series.title} (${observation.date})`,currency:'USD',importance:series.importance,
+        time:new Date(releaseAt).toISOString(),observedAt:new Date(observedAt).toISOString(),
+        actual:String(observation.value),forecast:null,previous:null,seriesId:series.id,
+        observationDate:observation.date,realtimeStart:observation.realtime_start||firstReleaseDate,
+        realtimeEnd:observation.realtime_end||null,releasePrecision:'date',availabilityPrecision:'date'};
+      unique.set(`${observation.date}|${observedDate}|${observation.value}`,event);
+    }
+    return {series:series.id,events:[...unique.values()]};
+  }));
+  const successful=results.filter(x=>x.status==='fulfilled');
+  const events=successful.flatMap(x=>x.value.events);
+  const errors=results.filter(x=>x.status==='rejected').map((x,i)=>({series:FRED_VINTAGE_SERIES[i]?.id,error:String(x.reason?.message||x.reason).slice(0,120)}));
+  const stored=events.length?await persistEconomicReleaseVintages(env,events,now.getTime()).catch(()=>0):0;
+  const value={status:successful.length===0?'error':errors.length?'partial':'ok',rows:events.length,stored,
+    seriesCount:successful.length,failedSeries:errors,source:'fred',fetchedAt:now.toISOString()};
+  if(successful.length) remember('fred_vintages',value);
+  return {...value,cached:false};
+}
 
 export async function fetchFredMacro(env) {
   if (!env?.FRED_API_KEY) return { status: 'not_configured', rows: [], source: 'fred' };
