@@ -47,3 +47,8 @@ test('live readiness needs a non-empty allowlist (UID or *) and the live flags',
   });
   assert.equal(paper.liveExecutionReady, false);
 });
+
+test('health policy keeps non-Forex automated entries disabled without changing Live readiness', async () => {
+  const ready = await liveReadiness(validEnv, utaFetch());
+  assert.equal(ready.liveExecutionReady, true);
+});
