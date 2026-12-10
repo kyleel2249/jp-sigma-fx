@@ -23,7 +23,9 @@ data class LedgerTrade(
     val funding: Double,
     /** True when the opening fills precede the ledger, so the entry is derived from price and P&L. */
     val entryDerived: Boolean,
-    val fillKeys: List<String>
+    val fillKeys: List<String>,
+    /** False if one or more fills lacked exchange fee detail; net is provisional until the fee is reconciled. */
+    val feesKnown: Boolean = true
 ) {
     val net: Double get() = grossPnl - fees + funding
 }
@@ -51,13 +53,13 @@ object TradeAssembler {
 
     private class NFill(
         val key: String, val orderId: String, val symbol: String, val side: String, val closes: Boolean,
-        val price: Double, val size: Double, val profit: Double, val fee: Double, val atMs: Long
+        val price: Double, val size: Double, val profit: Double, val fee: Double, val feeKnown: Boolean, val atMs: Long
     )
 
     private class Group(val symbol: String, val side: String, val orphan: Boolean, val orderId: String) {
         val keys = ArrayList<String>()
         var openQty = 0.0; var openNotional = 0.0; var closeQty = 0.0; var closeNotional = 0.0
-        var gross = 0.0; var fees = 0.0
+        var gross = 0.0; var fees = 0.0; var feesKnown = true
         var qty = 0.0; var peak = 0.0
         var firstAt = Long.MAX_VALUE; var lastAt = 0L
     }
@@ -104,6 +106,7 @@ object TradeAssembler {
     private fun add(g: Group, f: NFill) {
         g.keys += f.key
         g.fees += f.fee
+        g.feesKnown = g.feesKnown && f.feeKnown
         g.gross += f.profit
         g.firstAt = min(g.firstAt, f.atMs)
         g.lastAt = maxOf(g.lastAt, f.atMs)
@@ -124,7 +127,7 @@ object TradeAssembler {
         return LedgerTrade(
             id = "bitget:${g.symbol}:${g.side}:${idOf(g.keys.first())}", symbol = g.symbol, side = g.side,
             openedAtMs = g.firstAt, closedAtMs = g.lastAt, entryAvg = entry, exitAvg = exit, size = g.closeQty,
-            grossPnl = g.gross, fees = g.fees, funding = 0.0, entryDerived = derived, fillKeys = g.keys.toList()
+            grossPnl = g.gross, fees = g.fees, funding = 0.0, entryDerived = derived, fillKeys = g.keys.toList(), feesKnown = g.feesKnown
         )
     }
 
