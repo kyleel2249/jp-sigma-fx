@@ -22,7 +22,7 @@ test('scheduled Gold scan fails closed when durable D1 state is unavailable', as
   assert.equal((await response.json()).error, 'strategy_state_database_unavailable');
 });
 
-test('authorised scan covers only the XAUTUSDT contract and reports the failure without ordering', async () => {
+test('authorised Gold scan is excluded from the Forex-only universe without exchange requests', async () => {
   const token = 'scheduler-token-'.padEnd(40, 'x');
   const original = globalThis.fetch;
   const urls = [];
@@ -36,11 +36,9 @@ test('authorised scan covers only the XAUTUSDT contract and reports the failure 
     const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
     const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
     const body = await response.json();
-    assert.equal(response.status, 502);
-    assert.equal(body.phase, 'weekday_trading');
-    assert.deepEqual(body.results.map((r) => [r.symbol, r.error]), [['XAUTUSDT', 'contract_not_verified']]);
-    assert.ok(urls.some((u) => u.includes('symbol=XAUTUSDT')));
-    assert.ok(urls.every((u) => !u.includes('symbol=XAUUSDT')), 'the removed XAUUSDT contract is never queried');
+    assert.equal(response.status, 200);
+    assert.deepEqual(body.results, []);
+    assert.equal(urls.length, 0, 'no Gold market data or order request is made');
   } finally {
     globalThis.fetch = original;
   }
@@ -56,7 +54,7 @@ test('live weekday scan benches a strategy that is not in the latest weekend ran
     const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
     const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
     const body = await response.json();
-    assert.deepEqual(body.results.map((r) => [r.symbol, r.execution, r.executionReason]), [['XAUTUSDT', 'benched', 'strategy_not_among_best_ranked']]);
+    assert.deepEqual(body.results, []);
   } finally {
     globalThis.fetch = original;
   }
@@ -71,8 +69,7 @@ test('Demo scheduler scans every Gold agent against the one Bitget gold contract
     const request = new Request('https://example.test/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'demo' } });
     const response = await onRequestPost({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db }, nowMs: WEEKDAY });
     const body = await response.json();
-    assert.deepEqual(body.results.map((r) => r.symbol), ['XAUTUSDT', 'XAUUSD', 'XAUAUD', 'XAUEUR', 'XAUJPY']);
-    assert.ok(body.results.every((r) => r.contract === 'XAUTUSDT'), 'every agent orders the available XAUT contract');
+    assert.deepEqual(body.results, [], 'Demo does not bypass the Forex-only instrument policy');
   } finally {
     globalThis.fetch = original;
   }
