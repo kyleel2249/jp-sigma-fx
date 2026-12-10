@@ -72,7 +72,10 @@ class AgentsHub(
     fun amendReportPnl(id: String, pnlUsd: Double, note: String, grossPnlUsd: Double? = null, feesUsd: Double? = null, fundingUsd: Double? = null): Boolean {
         if (!pnlUsd.isFinite()) return false
         val current = tradeReports.firstOrNull { it.id == id } ?: journal?.all()?.firstOrNull { it.id == id } ?: return false
-        if (kotlin.math.abs(current.pnlUsd - pnlUsd) < 1e-9) return false
+        if (kotlin.math.abs(current.pnlUsd - pnlUsd) < 1e-9 &&
+            (grossPnlUsd == null || current.grossPnlUsd == grossPnlUsd) &&
+            (feesUsd == null || current.feesUsd == feesUsd) &&
+            (fundingUsd == null || current.fundingUsd == fundingUsd)) return false
         val updated = current.copy(pnlUsd = pnlUsd, grossPnlUsd = grossPnlUsd ?: current.grossPnlUsd, feesUsd = feesUsd ?: current.feesUsd, fundingUsd = fundingUsd ?: current.fundingUsd, notes = current.notes + note)
         val index = tradeReports.indexOfFirst { it.id == id }
         if (index >= 0) tradeReports[index] = updated
