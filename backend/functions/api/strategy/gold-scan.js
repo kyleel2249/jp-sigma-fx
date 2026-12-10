@@ -77,12 +77,109 @@ async function updateExecution(db, signalKey, status, details = {}) {
  * adapter and risk checks; missing configuration or any uncertain state fails closed.
  */
 export async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
-  // This scheduler is intentionally observation-only under the Forex-only automated-entry policy.
-  // Keep signal persistence and research output, but never submit a Demo or Live Gold order.
+  // Gold is research/monitoring only under the global Forex-only autonomous-entry policy.
+  // Preserve scan/signal journaling, but never submit a Demo or Live Gold order.
   await updateExecution(db, signalKey, 'signal_only', { error: 'non_forex_auto_trading_disabled' });
   return { status: 'signal_only', reason: 'forex_only_auto_trading_policy' };
 }
 
+async function scanAgentOnce(env, base, agent, scanAt) {
+  const contractResponse = await bitgetFetch(env, fetch)(`${base}/api/v2/mix/market/contracts?productType=USDT-FUTURES&symbol=${agent.contract}`);
+  const contractPayload = await contractResponse.json().catch(() => null);
+  const contract = contractPayload?.code === '00000' && Array.isArray(contractPayload.data)
+    ? contractPayload.data.find((item) => item.symbol === agent.contract && item.symbolStatus === 'normal') : null;
+  if (!contractResponse.ok || !contract) return { agentId: agent.id, symbol: agent.symbol, error: 'contract_not_verified' };
+
+  // Signal series. Bitget is asked only for XAUTUSDT; spot gold and currency rates come from the validated provider chain.
+  const source = agent.source || { type: 'bitget' };
+  let candles15m, candles1h;
+  if (source.type === 'fx') {
+    [candles15m, candles1h] = await Promise.all([fxBars(env, source.pair, '15m', scanAt), fxBars(env, source.pair, '1h', scanAt)]);
+  } else {
+    const [g15, g1h] = await Promise.all([fetchBars(env, base, agent.contract, '15m', 220, scanAt), fetchBars(env, base, agent.contract, '1H', 400, scanAt)]);
+    requireValid(g15, '15m', 40, scanAt); requireValid(g1h, '1h', 201, scanAt);
+    candles15m = g15; candles1h = g1h;
+    if (source.type === 'cross') {
+      const [f15, f1h] = await Promise.all([fxBars(env, source.pair, '15m', scanAt), fxBars(env, source.pair, '1h', scanAt)]);
+      if (!newestBarsAligned(g15, f15) || !newestBarsAligned(g1h, f1h)) throw new Error('fx_bars_not_aligned');
+      candles15m = crossSeries(g15, f15, source.op); candles1h = crossSeries(g1h, f1h, source.op);
+    }
+  }
+  requireValid(candles15m, '15m', 40, scanAt); requireValid(candles1h, '1h', 201, scanAt);
+
+  if (String(env.TRADING_MODE || '').toLowerCase() === 'demo') {
+    const tickerResponse = await bitgetFetch(env, fetch)(`${base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${agent.contract}`);
+    const tickerData = await tickerResponse.json().catch(() => null);
+    const mark = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
+    if (tickerResponse.ok && tickerData?.code === '00000' && mark > 0) {
+      await markDemoPositions(env, agent.contract, mark, scanAt);
+    }
+  }
+  const result = evaluateGoldBreakoutRetest({ symbol: agent.symbol, candles15m, candles1h });
+  const lastCandleAt = candles15m.at(-1)?.t || null;
+  const state = result.state || await loadState(env.LEDGER_DB, agent.id);
+  await saveState(env.LEDGER_DB, agent.id, agent.symbol, state, scanAt, lastCandleAt);
+
+  let signalRecorded = false;
+  let execution = { status: 'not_applicable' };
+  if (result.decision === 'BUY' || result.decision === 'SELL') {
+    const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
+    // App Auto loop vs server scheduler: when the app owns live Gold execution the scheduler only records signals.
+    // Isolated Demo scheduler runs never conflict with the app's live orders and are unaffected.
+    const demoRun = String(env.TRADING_MODE || '').toLowerCase() === 'demo';
+    const ownedByApp = !demoRun && riskPolicyFromEnv(env).goldOwner === 'app';
+    const auto = goldAutoExecute(env) && !ownedByApp && agent.orders !== false;
+    const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
+      (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`)
+      .bind(signalKey, agent.id, agent.symbol, result.decision, JSON.stringify(result), scanAt, auto ? 'pending' : 'signal_only').run();
+    signalRecorded = Number(insert?.meta?.changes || 0) > 0;
+    if (signalRecorded && auto) execution = await executeGoldSignal(env, env.LEDGER_DB, result, agent, lastCandleAt, signalKey);
+    else if (!auto) execution = { status: 'signal_only', reason: ownedByApp ? 'gold_execution_owned_by_app' : agent.orders === false ? 'cross_agent_proxy_orders_off' : 'auto_execution_not_enabled' };
+    else execution = { status: 'already_recorded', reason: 'duplicate_signal_not_reexecuted' };
+  }
+  return {
+    agentId: agent.id, symbol: agent.symbol, contract: agent.contract,
+    decision: result.decision, reason: result.reason, signalRecorded,
+    execution: execution.status, executionReason: execution.reason || null,
+  };
+}
+
+const KNOWN_DATA_ERRORS = new Set(['market_data_unavailable', 'invalid_market_data', 'insufficient_completed_market_history', 'fx_data_unavailable', 'fx_bars_not_aligned', 'contract_not_verified']);
+
+/**
+ * One agent, one scan. A missing or invalid feed is reported as dataStatus 'data_unavailable' with the reason; a healthy feed
+ * that simply has no setup is dataStatus 'ok' with decision NO_TRADE. A failing feed backs off exponentially and is logged
+ * once per streak instead of on every run.
+ */
+async function scanAgent(env, base, agent, scanAt) {
+  const key = `gold:${agent.id}`;
+  const base0 = { agentId: agent.id, symbol: agent.symbol, contract: agent.contract, dependencies: goldDependencies(agent) };
+  const wait = cooldown(key, scanAt);
+  if (wait) return { ...base0, error: wait.reason, dataStatus: 'data_unavailable', coolingDown: true, retryInMs: wait.retryInMs };
+  let result;
+  try {
+    result = await scanAgentOnce(env, base, agent, scanAt);
+  } catch (error) {
+    const message = String(error?.message || '');
+    const code = KNOWN_DATA_ERRORS.has(message) || message.startsWith('feed_rejected:') ? message : 'gold_scan_failed';
+    result = { ...base0, error: code, ...(error?.feed ? { feed: error.feed } : {}) };
+  }
+  if (result.error) {
+    recordFailure(key, result.error, scanAt);
+    const report = shouldReport(key, scanAt);
+    if (report.report) log('gold_agent_data_unavailable', { agent: agent.id, reason: result.error, repeatsSuppressed: report.suppressed });
+    return { ...base0, ...result, dataStatus: 'data_unavailable' };
+  }
+  recordSuccess(key);
+  return { ...base0, ...result, dataStatus: 'ok' };
+}
+
+/**
+ * POST /api/strategy/gold-scan. Called by the scheduled GitHub Actions job.
+ * Weekdays: Live (subject to every existing gate) and only for strategies in the latest weekend ranking.
+ * Weekends: a Demo-configured scheduler keeps forward testing; a Live-configured one does nothing (no account switch).
+ */
 export async function onRequestPost({ request, env, nowMs }) {
   const expected = env.GOLD_SCHEDULER_TOKEN;
   const supplied = request.headers.get('x-gold-scheduler-token') || '';
