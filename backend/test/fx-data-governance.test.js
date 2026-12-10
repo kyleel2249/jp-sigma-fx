@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './helpers-d1.js';
-import { marketDataPriority,economicRefreshDue,persistCandleObservations,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport } from '../functions/_lib/fx-data-governance.js';
+import { marketDataPriority,economicRefreshDue,persistCandleObservations,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,compareSpotProviderCandles } from '../functions/_lib/fx-data-governance.js';
 import { onRequestGet as health } from '../functions/api/market/data-health.js';
 
 test('session scheduler increases market-data priority during London/New York overlap',()=>{
@@ -22,6 +22,8 @@ test('candles are persisted by provider and never collapse independent price obs
   await persistCandleObservations(env,'EURUSD','1h','alpha_vantage',candles.map(c=>({...c,c:c.c+.0001})),6000);
   const rows=env.LEDGER_DB._raw.prepare('SELECT COUNT(*) AS n FROM fx_candle_observations').get();
   assert.equal(rows.n,4);
+  const parity=await compareSpotProviderCandles(env,'EURUSD','1h','twelve_data',candles,0.5);
+  assert.equal(parity.ok,false); assert.equal(parity.compared,2);
   const report=await dataCompletenessReport(env,'EURUSD','1h',7000);
   assert.equal(report.providers.length,2); assert.equal(report.coverage.candles,2);
 });
