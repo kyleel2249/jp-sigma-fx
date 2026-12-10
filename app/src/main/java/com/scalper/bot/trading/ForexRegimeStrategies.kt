@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.desk.MarketRegime
 import com.scalper.bot.desk.RegimeDetector
 import com.scalper.bot.strategy.Indicators
@@ -20,7 +21,7 @@ object ForexRegimeStrategies {
     private const val MAX_STOP_PCT = 1.25
 
     fun evaluate(symbol: String, candles: Series): ForexRegimeCandidate? {
-        if (candles.size < MIN_BARS || !valid(candles)) return null
+        if (!ForexMarketUniverse.isForexStrategyPair(symbol) || candles.size < MIN_BARS || !valid(candles)) return null
         return when (RegimeDetector.detect(candles).regime) {
             MarketRegime.TRENDING -> trendContinuation(symbol, candles)
             MarketRegime.RANGING -> meanReversion(symbol, candles, MarketRegime.RANGING)
