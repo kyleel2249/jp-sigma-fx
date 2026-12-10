@@ -86,10 +86,15 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
       if(range.from!=null&&range.to<range.from) continue;
       const candles=await providerRange(pair,timeframe,apiInterval,range,now);pairCalls++;
       if(!candles.length){
-        if(range.kind==='initial'||range.kind==='older'){
+        // An empty initial response is not proof that the provider's archive is exhausted.
+        // Only an empty older-page response closes the provider-specific historical cursor.
+        if(range.kind==='older'){
           const state=await ingest(pair,timeframe,'twelve_data',[],true,oldest||null);
           if(!state.ok) throw new Error('backfill_state_rejected');
           historyCompleteCount++;
+          console.log(JSON.stringify({pair,timeframe,provider:'twelve_data',historyComplete:true,reason:'older_page_exhausted'}));
+        } else if(range.kind==='initial') {
+          console.log(JSON.stringify({pair,timeframe,provider:'twelve_data',emptyInitial:true,historyComplete:false,reason:'provider_returned_no_initial_history'}));
         }
         continue;
       }
