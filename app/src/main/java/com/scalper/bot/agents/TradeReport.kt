@@ -24,7 +24,13 @@ data class TradeReport(
     val entrySession: String = "UNKNOWN",
     val exitSession: String = "UNKNOWN",
     val strategyVersion: String? = null,
-    val holdoutFingerprint: String? = null
+    val holdoutFingerprint: String? = null,
+    /** Gross price P&L before costs; null for historical reports created before fee breakdowns were stored. */
+    val grossPnlUsd: Double? = null,
+    /** Total fees and execution charges deducted from gross P&L; positive means cost. */
+    val feesUsd: Double? = null,
+    /** Signed funding cash flow; positive is a credit, negative is a cost. */
+    val fundingUsd: Double? = null
 )
 
 object TradeReporter {
