@@ -309,9 +309,9 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub Actions secret CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing CLOUDFLARE_ACCOUNT_ID (set it as a repository secret or variable)"; exit 1; }
-          if [ -z "$GOLD_SCHEDULER_TOKEN" ]; then
-            echo "::warning::GOLD_SCHEDULER_TOKEN is not configured. Backend deployment will proceed, but scheduled Gold scans will remain unauthorized until this secret is added in GitHub Actions and Cloudflare Pages."
-          elif [ "${#GOLD_SCHEDULER_TOKEN}" -lt 32 ]; then
+          # The FX scan and phone watchdog no longer use this token. It is optional and only protects the weekend
+          # ranking publish and the FX-history upload, which decide what may trade live.
+          if [ -n "$GOLD_SCHEDULER_TOKEN" ] && [ "${#GOLD_SCHEDULER_TOKEN}" -lt 32 ]; then
             echo "::error::GOLD_SCHEDULER_TOKEN must be at least 32 characters when configured."
             exit 1
           fi

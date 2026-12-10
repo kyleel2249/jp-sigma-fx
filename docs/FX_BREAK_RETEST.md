@@ -23,8 +23,8 @@ Code: `app/src/main/java/com/scalper/bot/trading/FxBreakoutRetest.kt` and `backe
 - **Server:** `POST /api/strategy/fx-scan` journals signals and never places an order.
 
 ## Scheduler
-`.github/workflows/fx-scheduler.yml` runs every 15 minutes: phone watchdog check, then the scan. It uses the existing
-`GOLD_SCHEDULER_TOKEN` secret (name unchanged so configured deployments keep working).
+`.github/workflows/fx-scheduler.yml` runs every 15 minutes: phone watchdog check, then the scan. It needs no token: the scan
+and the watchdog check are read-only and throttled per client. `GOLD_SCHEDULER_TOKEN` is now optional and only protects the weekend ranking publish and the FX-history upload.
 
 ## Data
 Cross agents need `TWELVE_DATA_API_KEY`, `ALPHAVANTAGE_API_KEY` or Bitget CFD access. A missing or invalid feed is

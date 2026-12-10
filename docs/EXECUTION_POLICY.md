@@ -19,7 +19,7 @@ Caps remain tunable: `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_O
 ## What still has to be set for real orders
 
 - `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `LIVE_TRADING_UIDS` (and `GOLD_AUTOTRADE_UID` for the scheduler).
-- Secrets: `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `GOLD_SCHEDULER_TOKEN` (32+ chars, also a GitHub secret).
+- Secrets: `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, and optionally `GOLD_SCHEDULER_TOKEN` (32+ chars, also a GitHub secret; only for the weekend ranking publish and FX-history upload, not the scheduler).
 - GitHub variable `GOLD_SCHEDULER_MODE=live` (the workflow defaults to `demo`).
 - Bitget key: Futures read + trade, **no IP whitelist** (Cloudflare egress IPs rotate), withdrawals off.
 
