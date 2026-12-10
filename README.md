@@ -36,7 +36,7 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 
 ## Trading departments
 
-| Department | Pairs (Bitget USDT perpetuals) | Candles | Max hold | Signal inputs |
+| Department | Automated instruments | Candles | Max hold | Signal inputs |
 |---|---|---|---|---|
 | Forex Scalping | Selected Bitget Forex CFDs | 1m with H1 context | Strategy-managed | H1 EMA trend, M1 pullback/rejection, momentum and RSI confirmation |
 | Forex Day | Selected Bitget Forex CFDs | M5 with H1/H4 context | Strategy-managed | H4 directional structure, H1 close-confirmed breakout, M5 retest/rejection, event and currency-blackout filters |
@@ -47,9 +47,9 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 - Demo owns its own assets: a separate paper wallet with refill, withdraw, optional auto refill and funding history. See [Demo wallet](docs/DEMO_WALLET.md).
 - Strategy validation: costs-included history, unseen-data and market-regime tests, forward Demo results compared with expectation, and promotion only on repeatable profit. See [Strategy validation](docs/STRATEGY_VALIDATION.md).
 - Automated entries are restricted to Forex instruments and the active London or New York session in both Demo and Live. The generic Bitget order endpoint rejects automated non-Forex strategy intents; the Forex CFD endpoint independently validates its active instrument catalogue, pair selection, session evidence, quote freshness, event calendar and risk plan. The Gold scheduler records signals only and never auto-opens positions. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
-- **Live:** department strategies remain subject to their existing promotion and strategy-governance gates. Solana ecosystem contracts (SOL) require promotion evidence even when the general Day squad promotion option is off. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
+- **Live:** Forex CFD strategies remain subject to their existing promotion and strategy-governance gates. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
 - Aggression, rolling CVD, depth changes and absorption are measured from Bitget trade prints and the live book when they are available, and fall back to candle-derived proxies (labelled as such) otherwise. See [Order flow engine](docs/ORDER_FLOW_ENGINE.md).
-- "Full scanner" switches back to ranking the whole Bitget perpetual universe.
+- "Full scanner" may rank the wider Bitget perpetual universe for observation and research; it cannot authorize automated non-Forex entries.
 
 ## Gold agent
 
