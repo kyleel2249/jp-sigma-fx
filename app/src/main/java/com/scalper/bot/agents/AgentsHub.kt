@@ -69,11 +69,11 @@ class AgentsHub(
      * Puts an exact net P&L on a stored report (Bitget's fills, after fees and funding). The report keeps its id, so it is
      * still one report and one count in every total. Returns true when something changed. Call on the main thread.
      */
-    fun amendReportPnl(id: String, pnlUsd: Double, note: String): Boolean {
+    fun amendReportPnl(id: String, pnlUsd: Double, note: String, grossPnlUsd: Double? = null, feesUsd: Double? = null, fundingUsd: Double? = null): Boolean {
         if (!pnlUsd.isFinite()) return false
         val current = tradeReports.firstOrNull { it.id == id } ?: journal?.all()?.firstOrNull { it.id == id } ?: return false
         if (kotlin.math.abs(current.pnlUsd - pnlUsd) < 1e-9) return false
-        val updated = current.copy(pnlUsd = pnlUsd, notes = current.notes + note)
+        val updated = current.copy(pnlUsd = pnlUsd, grossPnlUsd = grossPnlUsd ?: current.grossPnlUsd, feesUsd = feesUsd ?: current.feesUsd, fundingUsd = fundingUsd ?: current.fundingUsd, notes = current.notes + note)
         val index = tradeReports.indexOfFirst { it.id == id }
         if (index >= 0) tradeReports[index] = updated
         try { journal?.amend(updated) } catch (e: Exception) { status = "Could not save trade journal: ${e.message}" }
@@ -272,7 +272,10 @@ class AgentsHub(
         executionMode: String = "DEMO",
         closedAtMs: Long = System.currentTimeMillis(),
         openedAtMs: Long = 0L,
-        positionId: String = ""
+        positionId: String = "",
+        grossPnlUsd: Double? = null,
+        feesUsd: Double? = null,
+        fundingUsd: Double? = null
     ): TradeReport {
         com.scalper.bot.trading.AgentControls.closed(executionMode, symbol, side, pnlUsd, closedAtMs)
         strategyId?.let { book.recordOutcome(it, pnlPct) }
@@ -293,7 +296,10 @@ class AgentsHub(
             entrySession = entrySession,
             exitSession = SessionRuntime.current()?.name ?: "OUTSIDE_SESSION",
             notes = report.notes + (entry?.details ?: emptyList()) + changes.map { "Review: ${it.id} ${it.from} -> ${it.to} (${it.reason})." },
-            openedAtMs = entry?.openedAtMs ?: openedAtMs
+            openedAtMs = entry?.openedAtMs ?: openedAtMs,
+            grossPnlUsd = grossPnlUsd,
+            feesUsd = feesUsd,
+            fundingUsd = fundingUsd
         )
         val existingIndex = tradeReports.indexOfFirst { it.id == reportId }
         if (existingIndex >= 0) tradeReports[existingIndex] = withReview else tradeReports.add(0, withReview)
