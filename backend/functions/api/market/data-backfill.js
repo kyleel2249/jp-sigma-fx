@@ -4,13 +4,41 @@ import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { INTERVAL_MS, validateCandles, closedCandles } from '../../_lib/feed-validation.js';
 import { persistCandleObservations, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
 
+export async function onRequestGet({request,env,nowMs}) {
+  const cors=corsHeaders(request,env);
+  if(!schedulerAuthorised(request,env)) return error(401,'unauthorized_scheduler');
+  if(!env?.LEDGER_DB?.prepare) return error(503,'history_database_unavailable');
+  const provider=new URL(request.url).searchParams.get('provider')||'twelve_data';
+  if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
+  const now=Number(nowMs)||Date.now();
+  try {
+    const row=await env.LEDGER_DB.prepare('SELECT next_due_at,last_status FROM market_data_schedule WHERE task=?1')
+      .bind('fx_backfill_'+provider).first();
+    const retryAt=Number(row?.next_due_at)||0;
+    return Response.json({ok:true,provider,paused:retryAt>now,retryAt:retryAt||null,reason:row?.last_status||null},
+      {headers:{'cache-control':'no-store',...cors}});
+  } catch { return error(502,'backfill_schedule_unavailable'); }
+}
+
 export async function onRequestPost({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
   if(!schedulerAuthorised(request,env)) return error(401,'unauthorized_scheduler');
   if(!env?.LEDGER_DB?.prepare) return error(503,'history_database_unavailable');
   let body;try{body=await request.json();}catch{return error(400,'invalid_json');}
-  const pair=normaliseFxPairCode(body?.pair),timeframe=String(body?.timeframe||'');
   const provider=String(body?.provider||'twelve_data');
+  if(body?.pauseUntil!=null||body?.clearPause===true) {
+    if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
+    const now=Number(nowMs)||Date.now(),retryAt=body.clearPause===true?now:Number(body.pauseUntil);
+    if(!Number.isFinite(retryAt)||retryAt<now||retryAt>now+31*86400000) return error(400,'invalid_backfill_pause');
+    try {
+      await env.LEDGER_DB.prepare(`INSERT INTO market_data_schedule(task,last_started_at,next_due_at,last_status,updated_at)
+        VALUES(?1,?2,?3,?4,?2) ON CONFLICT(task) DO UPDATE SET last_started_at=excluded.last_started_at,
+        next_due_at=excluded.next_due_at,last_status=excluded.last_status,updated_at=excluded.updated_at`)
+        .bind('fx_backfill_'+provider,now,retryAt,body.clearPause===true?'ready':String(body.reason||'provider_quota_pause').slice(0,120)).run();
+      return Response.json({ok:true,provider,paused:retryAt>now,retryAt:retryAt||null},{headers:{'cache-control':'no-store',...cors}});
+    } catch { return error(502,'backfill_schedule_not_saved'); }
+  }
+  const pair=normaliseFxPairCode(body?.pair),timeframe=String(body?.timeframe||'');
   if(!isFxPairCode(pair)||!FX_INTERVALS[timeframe]) return error(400,'unsupported_pair_or_timeframe');
   if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
   const now=Number(nowMs)||Date.now();
