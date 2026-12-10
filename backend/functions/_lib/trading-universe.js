@@ -1,6 +1,6 @@
 // What may be traded: each user's own selection of USDT perpetuals, saved by the app. Until a user saves one it is
 // Tether Gold (XAUT), Solana (SOL) and Sophon (SOPH). Never read from the environment, so a stale variable cannot widen it.
-export const TRADING_SYMBOLS = Object.freeze([]);
+export const TRADING_SYMBOLS = Object.freeze(['GBPUSDT']);
 export const MAX_SELECTED_SYMBOLS = 100;
 
 export const FOREX_FIAT_BASES = Object.freeze([
