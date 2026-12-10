@@ -124,9 +124,9 @@ if(rateLimited&&alphaKey) {
       if(alpha?.historicalBackfill?.complete===true){skipped++;continue;}
       const candles=await alphaVantageFull(pair,Date.now());
       if(!candles.length) {
-        const state=await ingest(pair,'1h','alpha_vantage',[],true,alpha?.firstAt||null);
-        if(!state.ok) throw new Error('alpha_backfill_state_rejected');
-        historyCompleteCount++;continue;
+        skipped++;
+        console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',emptyInitial:true,historyComplete:false,reason:'provider_returned_no_closed_history'}));
+        continue;
       }
       const result=await ingest(pair,'1h','alpha_vantage',candles,true);
       if(!result.ok) throw new Error('alpha_ingest_rejected');
