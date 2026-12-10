@@ -38,6 +38,26 @@ export async function recordProviderFailure(env, provider, failedAt = Date.now()
   return true;
 }
 
+export async function compareSpotProviderCandles(env, pair, timeframe, provider, candles, maxBps = 25) {
+  const database=db(env);
+  if(!database || provider==='bitget_cfd' || !Array.isArray(candles) || !candles.length) return {ok:true,compared:0,maxDifferenceBps:0};
+  const sample=candles.slice(-20);
+  const start=Number(sample[0].t),end=Number(sample.at(-1).t);
+  const {results=[]}=await database.prepare(`SELECT a.candle_at,a.provider,a.close FROM fx_candle_observations a
+    WHERE a.pair=?1 AND a.timeframe=?2 AND a.provider<>?3 AND a.provider<>'bitget_cfd'
+    AND a.candle_at>=?4 AND a.candle_at<=?5`).bind(pair,timeframe,provider,start,end).all();
+  const byTime=new Map(results.map(r=>[Number(r.candle_at),{provider:r.provider,close:Number(r.close)}]));
+  const diffs=[];
+  for(const candle of sample) {
+    const other=byTime.get(Number(candle.t));
+    if(!other || !(other.close>0)) continue;
+    const bps=Math.abs(Number(candle.c)-other.close)/((Number(candle.c)+other.close)/2)*10000;
+    diffs.push({provider:other.provider,time:Number(candle.t),differenceBps:bps});
+  }
+  const maximum=diffs.reduce((n,x)=>Math.max(n,x.differenceBps),0);
+  return {ok:maximum<=maxBps,compared:diffs.length,maxDifferenceBps:Number(maximum.toFixed(4)),limitBps:maxBps,observations:diffs};
+}
+
 export async function persistCandleObservations(env, pair, timeframe, provider, candles, fetchedAt = Date.now()) {
   const database = db(env);
   if (!database || !FX_PAIRS[pair] || !FX_INTERVALS[timeframe] || !Array.isArray(candles) || !candles.length) return 0;
