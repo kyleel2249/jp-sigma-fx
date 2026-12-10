@@ -136,7 +136,7 @@ test("market context is cached and carries the event feeds",async()=>{
    const later=await marketIntelligence(env,new Date(now.getTime()+3*3600000));
    assert.equal(later.highImpactEventBlocked,false);
    const extra=await correlatedMarkets(env,["BTCUSDT","1000PEPEUSDT","not a symbol"]);
-   assert.deepEqual(extra.instruments.map(x=>x.symbol),["XAUT/USD","SOL/USD","SOPH/USD","BTC/USD","PEPE/USD"]);
+   assert.deepEqual(extra.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD"]);
    assert.equal(first.oracleMarketContext.status,"ok");
    assert.equal(first.correlatedMarkets.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
@@ -160,7 +160,7 @@ test("legacy perpetual Day Trader universe is empty by default under Forex-only 
 
 test("scheduled signals from every bot reject symbols outside the trading universe",()=>{
  const now=Date.now();
- const base={symbol:"SOLUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
- assert.ok(validateSignal(base,now));
+ const base={symbol:"GBPUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
+ assert.equal(validateSignal(base,now),null);
  for(const botId of ["day_atlas","bot_vega"]) assert.equal(validateSignal({...base,symbol:"BTCUSDT",botId},now),null);
 });
