@@ -7,7 +7,7 @@ const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
 const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
-async function json(url,init){const r=await fetch(url,init);const data=await r.json().catch(()=>null);if(!r.ok)throw new Error('http_'+r.status);return data;}
+async function json(url,init){const r=await fetch(url,{...init,signal:init?.signal||AbortSignal.timeout(30000)});const data=await r.json().catch(()=>null);if(!r.ok)throw new Error('http_'+r.status);return data;}
 async function providerRange(pair,interval,apiInterval,range,now){
   const params=new URLSearchParams({symbol:pair.replace(/([A-Z]{3})([A-Z]{3})/,'$1/$2'),interval:apiInterval,timezone:'UTC',outputsize:'5000',apikey:apiKey});
   if(range.from!=null) params.set('start_date',stamp(range.from));
