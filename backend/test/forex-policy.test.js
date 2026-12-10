@@ -50,7 +50,7 @@ test('automated generic order policy allows only FX contracts in the matching Lo
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'gold-breakout-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_only');
+  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_only');
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
   assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
 });

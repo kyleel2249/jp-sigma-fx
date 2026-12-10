@@ -33,7 +33,7 @@ class DecisionAuditTest {
 
     @Test fun reportSeparatesNoOpportunityRejectionAndFailureAndShowsLifecycle() {
         val text = AuditReport.lines(listOf(
-            record(AuditOutcome.NO_OPPORTUNITY, "no cross yet", "Gold agent", stage = AuditStage.EVALUATION),
+            record(AuditOutcome.NO_OPPORTUNITY, "no cross yet", "FX retest agent", stage = AuditStage.EVALUATION),
             record(AuditOutcome.PASSED, "signal", "Day bot", "f1", AuditStage.SIGNAL),
             record(AuditOutcome.EXECUTED, "order 42 confirmed", "Bitget exchange", "f1", AuditStage.EXCHANGE),
             record(AuditOutcome.REJECTED, "daily loss limit", "Risk guard"),

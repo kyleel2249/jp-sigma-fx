@@ -8,7 +8,7 @@ import com.scalper.bot.data.ForexMarketUniverse
  * the Cloudflare Pages order endpoint.
  */
 object ForexAutoTradePolicy {
-    fun refusal(symbol: String, strategyId: String?, session: String?): String? {
+    fun refusal(symbol: String, strategyId: String?, session: String?, nowMs: Long? = null): String? {
         // A null strategy id is a user-initiated/manual order, not an autonomous entry.
         if (strategyId == null) return null
         if (!ForexMarketUniverse.isForexCurrencyPair(symbol)) {
@@ -17,6 +17,7 @@ object ForexAutoTradePolicy {
         if (session?.uppercase() !in setOf("LONDON", "NEW_YORK")) {
             return "Automated Forex entries are accepted only during the London and New York sessions."
         }
+        if (nowMs != null) FxMarketHours.refusal(nowMs)?.let { return it }
         return null
     }
 }

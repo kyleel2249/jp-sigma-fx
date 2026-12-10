@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { validateCandles, closedCandles, newestBarsAligned, INTERVAL_MS } from '../functions/_lib/feed-validation.js';
 import { cooldown, recordFailure, shouldReport, resetBreakers, BREAKER } from '../functions/_lib/feed-breaker.js';
 import { getFxCandles, resetFxFeed, parseTwelveData, parseAlphaVantage, providerOrder } from '../functions/_lib/fx-feed.js';
-import { crossSeries, DEMO_GOLD_AGENTS, GOLD_AGENTS, goldDependencies } from '../functions/_lib/gold-breakout-retest.js';
+import { crossSeries, ALL_RETEST_AGENTS, FX_RETEST_AGENTS, retestDependencies } from '../functions/_lib/fx-break-retest.js';
 import { onRequestGet as fxEndpoint } from '../functions/api/market/fx.js';
-import { onRequestPost as goldScan } from '../functions/api/strategy/gold-scan.js';
-import { DEMO_GOLD_CONTRACTS } from '../functions/_lib/trading-universe.js';
+import { onRequestPost as goldScan } from '../functions/api/strategy/fx-scan.js';
 
 const NOW = Date.UTC(2026, 11, 2, 10, 7);          // a Wednesday, 10:07 UTC
 const M15 = INTERVAL_MS['15m'], H1 = INTERVAL_MS['1h'];
@@ -141,15 +140,10 @@ test('cross series combines gold with the currency rate on identical bar times o
   assert.ok(jpy.every((b) => b.h >= Math.max(b.o, b.c) && b.l <= Math.min(b.o, b.c)));
 });
 
-test('every Gold agent is audited: only XAUTUSDT is ever requested from Bitget', () => {
-  for (const agent of DEMO_GOLD_AGENTS) {
-    assert.equal(agent.contract, 'XAUTUSDT', agent.id);
-    assert.deepEqual(goldDependencies(agent).bitget, ['XAUTUSDT'], agent.id);
-  }
-  assert.deepEqual(DEMO_GOLD_AGENTS.map((a) => goldDependencies(a).fx.join()), ['', 'XAUUSD', 'AUDUSD', 'EURUSD', 'USDJPY']);
-  assert.deepEqual(GOLD_AGENTS.map((a) => a.id), ['gold-xautusdt'], 'Live stays Tether Gold only');
-  assert.deepEqual([...DEMO_GOLD_CONTRACTS], []);
-  assert.ok(DEMO_GOLD_AGENTS.filter((a) => a.source.type === 'cross').every((a) => a.orders === false));
+test('every retest agent is audited: only FX contracts are requested from Bitget', () => {
+  for (const agent of ALL_RETEST_AGENTS) assert.match(agent.contract, /^(EURUSD|GBPUSD|USDJPY)USDT$/, agent.id);
+  assert.deepEqual(ALL_RETEST_AGENTS.map((a) => retestDependencies(a).fx.join()), ['', '', '', 'GBPUSD', 'USDJPY']);
+  assert.ok(ALL_RETEST_AGENTS.filter((a) => a.source.type === 'cross').every((a) => a.orders === false));
 });
 
 const demoScan = async (env, fetchImpl, nowMs) => {
@@ -158,32 +152,21 @@ const demoScan = async (env, fetchImpl, nowMs) => {
   globalThis.fetch = fetchImpl;
   try {
     const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}), all: async () => ({ results: [] }) }), all: async () => ({ results: [] }) }) };
-    const request = new Request('https://x/api/strategy/gold-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'demo' } });
+    const request = new Request('https://x/api/strategy/fx-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'demo' } });
     return await (await goldScan({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db, ...env }, nowMs })).json();
   } finally { globalThis.fetch = original; }
 };
 
-test('legacy Gold scheduler is disabled and never requests non-Forex feeds', async () => {
+test('the scan reports a dead feed as unavailable data, never as no opportunity, and sends no order', async () => {
   reset();
-  const urls = [];
-  const dead = async (url) => { urls.push(String(url)); return new Response(JSON.stringify({ code: '40404', msg: 'not found', data: [] }), { status: 200 }); };
-  const first = await demoScan({}, dead, NOW);
-  assert.deepEqual(first.results, []);
-  assert.equal(first.reason, 'non_forex_instrument_disabled');
-  assert.equal(urls.length, 0);
-  for (let i = 1; i <= 100; i++) {
-    const next = await demoScan({}, dead, NOW + i * 100);
-    assert.deepEqual(next.results, []);
-  }
-  assert.equal(urls.length, 0);
-});
-
-test('legacy Gold scheduler never reports or trades a metal setup even when feeds are healthy', async () => {
-  reset();
-  const bitget = async () => new Response(JSON.stringify({ code: '00000', data: [] }));
-  const out = await demoScan({}, bitget, NOW);
-  assert.deepEqual(out.results, []);
-  assert.equal(out.reason, 'non_forex_instrument_disabled');
+  const dead = async (url, init) => {
+    assert.notEqual(init?.method, 'POST');
+    return new Response(JSON.stringify({ code: '40404', msg: 'not found', data: [] }), { status: 200 });
+  };
+  const out = await demoScan({}, dead, NOW);
+  assert.equal(out.results.length, 5);
+  assert.ok(out.results.every((r) => r.dataStatus === 'data_unavailable'));
+  assert.equal(out.dataHealth.agentsWithData, 0);
 });
 
 import { onRequestGet as feedsEndpoint } from '../functions/api/market/feeds.js';
@@ -197,16 +180,16 @@ test('feed health reports blocked agents up front and cooling feeds without call
   try {
     const body = await (await feedsEndpoint({ request: new Request('https://x/api/market/feeds'), env: {} })).json();
     assert.equal(calls, 0, 'health makes no provider requests');
-    assert.deepEqual(body.bitgetSymbols, []);
+    assert.deepEqual(body.bitgetSymbols, ['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT']);
     assert.equal(body.fx.anyProviderConfigured, false);
     const by = Object.fromEntries(body.agents.map((a) => [a.agentId, a.state]));
-    assert.equal(by['gold-xautusdt'], 'ready_to_scan');
-    assert.equal(by['gold-xauaud'], 'blocked_no_provider');
-    recordFailure('gold:gold-xauaud', 'fx_data_unavailable');
+    assert.equal(by['fx-eurusd'], 'ready_to_scan');
+    assert.equal(by['fx-eurgbp'], 'blocked_no_provider');
+    recordFailure('fxbr:fx-eurgbp', 'fx_data_unavailable');
     const after = await (await feedsEndpoint({ request: new Request('https://x/api/market/feeds'), env: { TWELVE_DATA_API_KEY: 'k' } })).json();
-    const aud = after.agents.find((a) => a.agentId === 'gold-xauaud');
+    const aud = after.agents.find((a) => a.agentId === 'fx-eurgbp');
     assert.equal(aud.state, 'data_unavailable'); assert.equal(aud.reason, 'fx_data_unavailable'); assert.ok(aud.retryInMs > 0);
-    assert.equal(after.agents.find((a) => a.agentId === 'gold-xaueur').state, 'ready_to_scan');
+    assert.equal(after.agents.find((a) => a.agentId === 'fx-eurjpy').state, 'ready_to_scan');
     assert.equal(fxFeedHealth({ TWELVE_DATA_API_KEY: 'k' }).providers[0].configured, true);
   } finally { globalThis.fetch = original; }
 });

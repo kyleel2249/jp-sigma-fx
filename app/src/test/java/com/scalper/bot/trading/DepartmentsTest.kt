@@ -244,11 +244,8 @@ class DepartmentsTest {
         assertTrue("expected the day-trading engine to produce signals, got $found", found > 0)
     }
 
-    @Test fun goldContractsCannotBypassTheForexOnlyPairSelection() {
-        TradingUniverse.select(TradingUniverse.defaultSelection)
-        assertFalse("Gold is not a Forex currency pair and must not be paper-traded as an exception", TradingUniverse.allowsGold("XAUTUSDT", demo = true))
-        assertFalse("Gold is not a supported Forex contract", TradingUniverse.allowsGold("XAUUSDT", demo = true))
-        assertFalse("Gold is not a supported Forex contract", TradingUniverse.allowsGold("XAUUSDT", demo = false))
-        assertFalse(TradingUniverse.allowsGold("BTCUSDT", demo = true))
+    @Test fun metalContractsCannotEnterTheForexOnlyPairSelection() {
+        assertTrue(TradingUniverse.clean(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT")).isEmpty())
+        assertTrue(RetestAgent.values().all { TradingUniverse.clean(listOf(it.contract)) == listOf(it.contract) })
     }
 }

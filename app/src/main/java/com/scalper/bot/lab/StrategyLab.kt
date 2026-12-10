@@ -14,7 +14,7 @@ import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.Expectation
 import com.scalper.bot.trading.ForwardCheck
-import com.scalper.bot.trading.GoldAgent
+import com.scalper.bot.trading.RetestAgent
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.StrategyValidation
 import com.scalper.bot.trading.TradingDept
@@ -184,9 +184,9 @@ object StrategyLab {
         val symbols = TradingUniverse.symbols.toList()
         val config = DepartmentStore.config
         val departments = TradingDept.values().filter { config.enabled(it) }
-        val golds = GoldAgent.values().filter { !it.isCross }
+        val retestAgents = RetestAgent.values().filter { !it.isCross }
         val specs = AppGraph.strategyBook.reusable().map { it.spec }
-        val total = (symbols.size * chosen.intervals.size + departments.sumOf { it.pairs.size } + golds.size).coerceAtLeast(1)
+        val total = (symbols.size * chosen.intervals.size + departments.sumOf { it.pairs.size } + retestAgents.size).coerceAtLeast(1)
         var done = 0
         fun step(text: String) { done++; progress = done.toFloat() / total; status = text }
         val out = ArrayList<LabResult>()
@@ -267,21 +267,21 @@ object StrategyLab {
             }
         }
 
-        for (agent in golds) {
-            status = "Testing Gold agent ${agent.symbol}..."
+        for (agent in retestAgents) {
+            status = "Testing FX retest agent ${agent.symbol}..."
             val m15 = MarketRepository.klines(agent.contract, ExchangePolicy.LABEL, "15m", 1000)
             val h1 = MarketRepository.klines(agent.contract, ExchangePolicy.LABEL, "1h", 500)
-            if (m15.size < 250 || h1.size < 210) { step("Gold ${agent.symbol}: not enough candles (${m15.size} 15m, ${h1.size} 1h)"); continue }
+            if (m15.size < 250 || h1.size < 210) { step("Retest ${agent.symbol}: not enough candles (${m15.size} 15m, ${h1.size} 1h)"); continue }
             val result = withContext(Dispatchers.Default) {
                 val whole = Series.from(m15)
                 val s = whole.slice(0, whole.size - 1)
-                val trades = LabRunner.goldTrades(s, Series.from(h1)) { ensureActive() }
+                val trades = LabRunner.retestTrades(s, Series.from(h1)) { ensureActive() }
                 if (trades.isEmpty()) null
-                else LabAnalyzer.analyze(LabTarget(LabKind.GOLD, agent.id, "Gold ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())
+                else LabAnalyzer.analyze(LabTarget(LabKind.RETEST, agent.id, "Retest ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())
                     .copy(benchmarkPct = LabBenchmark.holdPct(s))
             }
             if (result != null) out += result else silent++
-            step("Gold ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
+            step("Retest ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
         }
 
         val sorted = out.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
@@ -409,7 +409,7 @@ object StrategyLab {
                     problems += "$symbol $interval: only ${klines.size} candles received"
                     continue
                 }
-                val h1 = if (kind == LabKind.GOLD) Series.from(MarketRepository.klines(symbol, ExchangePolicy.LABEL, "1h", 500)) else null
+                val h1 = if (kind == LabKind.RETEST) Series.from(MarketRepository.klines(symbol, ExchangePolicy.LABEL, "1h", 500)) else null
                 val minStart = list.minOf { it.startMs }
                 val sessionsOnly = SessionStore.sessionsOnly
                 val fresh = withContext(Dispatchers.Default) {
@@ -476,8 +476,8 @@ object StrategyLab {
                 val dept = TradingDept.values().firstOrNull { it.name == e.target.id } ?: continue
                 out[e.target.key] = LabRunner.deptTrades(DeptBacktester.run(dept, e.target.symbol, s, sessionsOnly), dept)
             }
-            LabKind.GOLD -> if (h1 != null) {
-                val trades = LabRunner.goldTrades(s, h1, check)
+            LabKind.RETEST -> if (h1 != null) {
+                val trades = LabRunner.retestTrades(s, h1, check)
                 for (e in list) out[e.target.key] = trades
             }
             LabKind.BOOK -> for (e in list) {

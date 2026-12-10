@@ -3,7 +3,7 @@ import { FX_INTERVALS, FX_PAIRS, getFxCandles } from '../../_lib/fx-feed.js';
 
 /**
  * GET /api/market/fx?pair=AUDUSD&interval=15m&limit=400
- * Validated, closed FX / spot-gold candles from the approved provider chain (the Gold cross agents' second leg).
+ * Validated, closed FX candles from the approved provider chain (the second leg of the synthetic retest crosses).
  * 200 with candles, or 503 { status:'data_unavailable', attempts } so callers can tell missing data from a quiet market.
  */
 export async function onRequestGet({ request, env, fetchImpl }) {

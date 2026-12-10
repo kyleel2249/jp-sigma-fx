@@ -5,7 +5,10 @@ import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.trading.ContextInputs
-import com.scalper.bot.trading.marketBase
+import com.scalper.bot.data.ForexMarketUniverse
+import com.scalper.bot.trading.ContextLean
+import com.scalper.bot.trading.CurrencyStrength
+import com.scalper.bot.trading.fxPairName
 import java.util.Locale
 import kotlin.math.abs
 
@@ -29,10 +32,8 @@ data class MarketContext(
     val oracleMarketStatus: String = "unavailable",
     val correlatedMarkets: Map<String, Double> = emptyMap(),
     val instrumentSymbol: String = "",
-    val cryptoCatalysts: List<String> = emptyList(),
     val economicEvents: List<String> = emptyList(),
     val financialHeadlines: List<String> = emptyList(),
-    val cryptoEventStatus: String = "unknown",
     val financialNewsStatus: String = "unknown",
     val calendarStatus: String = "unknown"
 )
@@ -133,81 +134,69 @@ object MacroAnalyst : Analyst {
     }
 }
 
-private class Facts(val market: MarketContext, val symbol: String, val side: Int)
 
-/** Oracle interprets the shared Twelve Data market snapshot; it never claims a calendar event feed exists. */
+/** Oracle compares the strength of the pair's two currencies; it never claims a calendar event feed exists. */
 object OracleAnalyst : Analyst {
     override val name = "Oracle"
-    private fun isGold(symbol: String) = symbol.uppercase(Locale.US).contains("XAU")
 
     private fun calendarNote(m: MarketContext) =
-        if (m.calendarStatus == "ok") "Calendar checked: no high-impact USD release inside the block window."
+        if (m.calendarStatus == "ok") "Calendar checked: no high-impact release inside the block window."
         else "Scheduled event risk remains unverified."
 
-    override fun assess(i: AnalystInput): AnalystNote = assess(i.market, i.symbol, i.side)
-
-    private fun assess(market: MarketContext, symbol: String, side: Int): AnalystNote {
-        val i = Facts(market, symbol, side)
-        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact USD release inside the block window: new entries wait."))
-        if (i.market.oracleMarketStatus != "ok") return AnalystNote(name, Stance.ABSTAIN, false,
-            listOf("Twelve Data market context is unavailable or stale; macro direction is unknown. Scheduled economic events are not supplied by Twelve Data."))
-        val m=i.market.correlatedMarkets
-        val isGold=isGold(i.symbol)
-        val proxy=if(isGold) m["XAUT/USD_CHANGE_PCT"] else m["RISK_ASSET_AVERAGE_CHANGE_PCT"]
-        val breadth=if(isGold) null else m["RISK_ASSET_BREADTH_UP"]
-        if(proxy==null && breadth==null) return AnalystNote(name,Stance.ABSTAIN,false,
-            listOf("Twelve Data is reachable, but no usable macro proxy was returned. ${calendarNote(i.market)}"))
-        val bullish=(proxy!=null && proxy>=0.20) || (breadth!=null && breadth>=0.75)
-        val bearish=(proxy!=null && proxy<=-0.20) || (breadth!=null && breadth<=0.25)
-        val aligned=if(i.side>0) bullish else bearish
-        val opposed=if(i.side>0) bearish else bullish
+    override fun assess(i: AnalystInput): AnalystNote {
+        val market = i.market
+        if (market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact release inside the block window: new entries wait."))
+        if (market.oracleMarketStatus != "ok") return AnalystNote(name, Stance.ABSTAIN, false,
+            listOf("Twelve Data market context is unavailable or stale; currency strength is unknown. Scheduled economic events are not supplied by Twelve Data."))
+        val legs = ForexMarketUniverse.legs(i.symbol)
+        val gap = legs?.let { CurrencyStrength.bias(market.correlatedMarkets, it.first, it.second) }
+        if (legs == null || gap == null) return AnalystNote(name, Stance.ABSTAIN, false,
+            listOf("Twelve Data is reachable, but strength for both currencies was not returned. ${calendarNote(market)}"))
+        val withSide = gap * i.side
+        val shown = "${legs.first} minus ${legs.second} strength ${"%+.2f".format(Locale.US, gap)}%. ${calendarNote(market)}"
         return when {
-            aligned -> AnalystNote(name,Stance.SUPPORT,false,listOf("Twelve Data market proxies align with this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). ${calendarNote(i.market)}"))
-            opposed -> AnalystNote(name,Stance.OPPOSE,false,listOf("Twelve Data market proxies oppose this direction (change ${proxy?.let{f(it)} ?: "n/a"}%, breadth ${breadth?.let{f(it*100,0)} ?: "n/a"}%). ${calendarNote(i.market)}"))
-            else -> AnalystNote(name,Stance.ABSTAIN,false,listOf("Twelve Data market proxies are mixed; no directional macro conclusion. ${calendarNote(i.market)}"))
+            withSide >= ContextLean.STRENGTH_GAP_PCT -> AnalystNote(name, Stance.SUPPORT, false, listOf("Currency strength aligns with this direction: $shown"))
+            withSide <= -ContextLean.STRENGTH_GAP_PCT -> AnalystNote(name, Stance.OPPOSE, false, listOf("Currency strength opposes this direction: $shown"))
+            else -> AnalystNote(name, Stance.ABSTAIN, false, listOf("The two currencies are evenly matched: $shown"))
         }
     }
 }
-/** Meridian reads the traded asset's own Twelve Data daily change and its headlines. It uses no other market; missing values stay missing. */
+
+/** Meridian reads the traded pair's own daily change and its currencies' headlines. Missing values stay missing. */
 object MeridianAnalyst : Analyst {
     override val name = "Meridian"
-    private const val GOLD_MOVE_PCT = 0.5
-    private const val CRYPTO_MOVE_PCT = 2.0
 
-    override fun assess(i: AnalystInput): AnalystNote = assess(i.market, i.symbol, i.side)
+    private val CURRENCY_WORDS = mapOf(
+        "USD" to listOf("USD", "DOLLAR", "FED", "FOMC", "TREASURY"),
+        "EUR" to listOf("EUR", "EURO", "ECB", "EUROZONE"),
+        "GBP" to listOf("GBP", "POUND", "STERLING", "BOE"),
+        "JPY" to listOf("JPY", "YEN", "BOJ"),
+        "CHF" to listOf("CHF", "FRANC", "SNB"),
+        "AUD" to listOf("AUD", "AUSSIE", "RBA"),
+        "NZD" to listOf("NZD", "KIWI", "RBNZ"),
+        "CAD" to listOf("CAD", "LOONIE", "BOC")
+    )
 
-    private fun assess(market: MarketContext, requested: String, side: Int): AnalystNote {
-        val i = Facts(market, requested, side)
-        val symbol = i.market.instrumentSymbol.ifBlank { i.symbol }.uppercase(Locale.US)
-        val base = marketBase(symbol)
-        val gold = base == "XAUT" || base == "XAU"
-        val change = i.market.correlatedMarkets["$base/USD_CHANGE_PCT"]
-        val catalysts = i.market.cryptoCatalysts.filter { it.substringBefore("|").uppercase(Locale.US).split("/").any { coin -> coin.trim() == base } }
-        val words = when (base) {
-            "SOL" -> listOf("SOLANA", "SOL", "CRYPTO")
-            "SOPH" -> listOf("SOPHON", "SOPH", "CRYPTO")
-            "BTC" -> listOf("BITCOIN", "BTC", "CRYPTO")
-            "ETH" -> listOf("ETHEREUM", "ETH", "CRYPTO")
-            "XAUT", "XAU" -> listOf("GOLD", "XAU", "TREASURY", "FED", "DOLLAR", "YIELD")
-            else -> listOf(base, "CRYPTO")
-        }
-        val headlines = i.market.financialHeadlines.filter { line -> line.uppercase(Locale.US).split(Regex("[^A-Z0-9]+")).any { it in words } }
+    override fun assess(i: AnalystInput): AnalystNote {
+        val market = i.market
+        val symbol = market.instrumentSymbol.ifBlank { i.symbol }.uppercase(Locale.US)
+        val pair = fxPairName(symbol) ?: return AnalystNote(name, Stance.ABSTAIN, false, listOf("$symbol is not a currency pair."))
+        val change = market.correlatedMarkets["${pair}_CHANGE_PCT"]
+        val words = pair.split("/").flatMap { CURRENCY_WORDS[it] ?: listOf(it) }
+        val headlines = market.financialHeadlines.filter { line -> line.uppercase(Locale.US).split(Regex("[^A-Z0-9]+")).any { it in words } }
         val context = mutableListOf<String>()
-        if (i.market.economicEvents.isNotEmpty()) context += "Upcoming macro release(s): " + i.market.economicEvents.take(3).joinToString("; ")
-        if (catalysts.isNotEmpty()) context += "Relevant CoinMarketCal catalyst(s): " + catalysts.take(3).joinToString("; ")
+        if (market.economicEvents.isNotEmpty()) context += "Upcoming macro release(s): " + market.economicEvents.take(3).joinToString("; ")
         if (headlines.isNotEmpty()) context += "Relevant FinancialJuice headline(s): " + headlines.take(3).joinToString("; ")
-        if (i.market.cryptoEventStatus != "ok" && i.market.cryptoEventStatus != "unknown") context += "CoinMarketCal status: ${i.market.cryptoEventStatus}; crypto catalyst coverage is incomplete."
-        if (i.market.financialNewsStatus != "ok" && i.market.financialNewsStatus != "unknown") context += "FinancialJuice status: ${i.market.financialNewsStatus}; headline coverage is incomplete."
+        if (market.financialNewsStatus != "ok" && market.financialNewsStatus != "unknown") context += "FinancialJuice status: ${market.financialNewsStatus}; headline coverage is incomplete."
 
         if (change == null) return AnalystNote(name, Stance.ABSTAIN, false,
-            listOf("Twelve Data did not return a daily change for $base.") + context)
-        val move = if (gold) GOLD_MOVE_PCT else CRYPTO_MOVE_PCT
+            listOf("Twelve Data did not return a daily change for $pair.") + context)
         val withSide = change * i.side
         val shown = "%+.2f%%".format(Locale.US, change)
         return when {
-            withSide <= -move -> AnalystNote(name, Stance.OPPOSE, false, listOf("$base daily move $shown runs against this direction.") + context)
-            withSide >= move -> AnalystNote(name, Stance.SUPPORT, false, listOf("$base daily move $shown supports this direction.") + context)
-            else -> AnalystNote(name, Stance.ABSTAIN, false, listOf("$base daily move $shown is too small to lean either way.") + context)
+            withSide <= -ContextLean.PAIR_MOVE_PCT -> AnalystNote(name, Stance.OPPOSE, false, listOf("$pair daily move $shown runs against this direction.") + context)
+            withSide >= ContextLean.PAIR_MOVE_PCT -> AnalystNote(name, Stance.SUPPORT, false, listOf("$pair daily move $shown supports this direction.") + context)
+            else -> AnalystNote(name, Stance.ABSTAIN, false, listOf("$pair daily move $shown is too small to lean either way.") + context)
         }
     }
 }

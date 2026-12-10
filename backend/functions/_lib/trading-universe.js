@@ -1,5 +1,5 @@
-// What may be traded: each user's own selection of USDT perpetuals, saved by the app. Until a user saves one it is
-// Tether Gold (XAUT), Solana (SOL) and Sophon (SOPH). Never read from the environment, so a stale variable cannot widen it.
+// What may be traded: each user's own selection of FX perpetuals, saved by the app. Until a user saves one it is
+// GBP/USD. Never read from the environment, so a stale variable cannot widen it.
 // Bitget lists GBP/USD as GBPUSDUSDT; a plain GBPUSDT contract does not exist (the exchange answers HTTP 400).
 export const TRADING_SYMBOLS = Object.freeze(['GBPUSDUSDT']);
 
@@ -23,11 +23,11 @@ export function isForexPerpetualSymbol(symbol) {
 }
 
 /** Twelve Data symbols for market context. These are the default assets, not correlated markets. */
-export const CONTEXT_SYMBOLS = Object.freeze(['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD']);
+export const CONTEXT_SYMBOLS = Object.freeze(['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD', 'NZD/USD']);
 
 const FORMAT = /^[A-Z0-9]{2,16}USDT$/;
 
-/** Twelve Data pair for a USDT perpetual ("1000PEPEUSDT" is "PEPE/USD"); null when the text is not a contract. */
+/** Twelve Data pair for a USDT perpetual ("GBPUSDUSDT" is "GBP/USD"); null when the text is not a contract. */
 export function toMarketSymbol(contract) {
   const text = String(contract ?? '').trim().toUpperCase();
   if (!FORMAT.test(text) || !isForexPerpetualSymbol(text)) return null;
@@ -52,14 +52,6 @@ export async function allowedSymbolsFor(env, uid) {
   } catch (error) {
     return /no such table/i.test(String(error?.message || error)) ? [...TRADING_SYMBOLS] : [];
   }
-}
-
-/** Gold contracts that Gold agents may paper trade whether or not they are selected. Never widens Live. */
-// XAUUSDT is not listed on Bitget and is never requested; every Gold agent orders the XAUT contract.
-export const DEMO_GOLD_CONTRACTS = Object.freeze([]);
-
-export function withDemoGold(allowed, _body) {
-  return [...allowed];
 }
 
 export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {

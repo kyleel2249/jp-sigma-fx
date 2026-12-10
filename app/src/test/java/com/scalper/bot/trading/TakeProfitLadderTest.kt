@@ -48,7 +48,7 @@ class TakeProfitLadderTest {
     }
 
     @Test fun maximumHoldFollowsTheStrategy() {
-        assertEquals(TradingDept.DAY.maxHoldMs, TakeProfitLadder.maxHoldMs("GOLD:XAUUSD"))
+        assertEquals(TradingDept.DAY.maxHoldMs, TakeProfitLadder.maxHoldMs("FXBR:EURUSD"))
         assertNull(TakeProfitLadder.maxHoldMs(null))
     }
 

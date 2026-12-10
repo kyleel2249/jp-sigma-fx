@@ -1,5 +1,7 @@
 # Execution policy switches
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 These Cloudflare variables control how live execution is gated. Code defaults are the strict values; `backend/wrangler.toml`
 sets the permissive values below. Per-trade risk sizing and the exchange-attached structural stop-loss/take-profit are never
 bypassed by any switch.

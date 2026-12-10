@@ -100,13 +100,13 @@ class AgentsHub(
     suspend fun marketContext(symbol: String, broker: String): MarketContext {
         val all = MarketRepository.tickers(broker)
         val t = all.firstOrNull { it.symbol == symbol }
-        val breadth = if (all.size >= 20) all.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / all.size else null
+        // Breadth is measured over currency pairs only.
+        val forex = all.filter { com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }
+        val breadth = if (forex.size >= 3) forex.count { (it.change24hPct ?: 0.0) > 0.0 }.toDouble() / forex.size else null
         var blocked = false
         var calendarStatus = "unknown"
         var eventStatus = "unavailable"
-        var cryptoEventStatus = "unknown"
         var financialNewsStatus = "unknown"
-        val cryptoCatalysts = mutableListOf<String>()
         val economicEventSummaries = mutableListOf<String>()
         val financialHeadlines = mutableListOf<String>()
         val correlated = linkedMapOf<String,Double>()
@@ -125,19 +125,6 @@ class AgentsHub(
                     val currency = item.optString("currency").trim()
                     val impact = item.optInt("importance", 0)
                     if (title.isNotEmpty()) economicEventSummaries += "${currency.ifBlank { item.optString("country") }} | $title | $time | impact: $impact"
-                }
-                val crypto = root.optJSONObject("cryptoEvents")
-                cryptoEventStatus = crypto?.optString("status", "unknown") ?: "unknown"
-                val cryptoRows = crypto?.optJSONArray("events")
-                if (cryptoRows != null) for (i in 0 until cryptoRows.length()) {
-                    val item = cryptoRows.optJSONObject(i) ?: continue
-                    val coins = item.optJSONArray("coins")
-                    val symbols = if (coins == null) emptyList() else (0 until coins.length()).mapNotNull { coins.optJSONObject(it)?.optString("symbol")?.takeIf(String::isNotBlank)?.uppercase() }
-                    if (symbols.isEmpty()) continue
-                    val title = item.optString("title", "Crypto event")
-                    val date = item.optString("displayedDate", item.optString("time", "date unavailable"))
-                    val impact = item.optString("impact", "unrated")
-                    cryptoCatalysts += symbols.joinToString("/") + " | $title | $date | impact: $impact"
                 }
                 val news = root.optJSONObject("financialNews")
                 financialNewsStatus = news?.optString("status", "unknown") ?: "unknown"
@@ -158,16 +145,9 @@ class AgentsHub(
                     val change = item.optDouble("changePercent", Double.NaN)
                     if (key.isNotBlank() && fresh && change.isFinite()) correlated["${key}_CHANGE_PCT"] = change
                 }
-                val oracle = root.optJSONObject("oracleMarketContext")
-                if (oracle != null) {
-                    val riskBreadth = oracle.optDouble("riskAssetBreadthUp", Double.NaN)
-                    if (riskBreadth.isFinite()) correlated["RISK_ASSET_BREADTH_UP"] = riskBreadth
-                    val riskChange = oracle.optDouble("riskAssetAverageChangePct", Double.NaN)
-                    if (riskChange.isFinite()) correlated["RISK_ASSET_AVERAGE_CHANGE_PCT"] = riskChange
-                }
             }
         } catch (_: Exception) { eventStatus = "unavailable" }
-        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, cryptoCatalysts, economicEventSummaries, financialHeadlines, cryptoEventStatus, financialNewsStatus, calendarStatus)
+        return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, economicEventSummaries, financialHeadlines, financialNewsStatus, calendarStatus)
     }
 
     /**

@@ -109,7 +109,7 @@ object TradingSettings {
         get() = false
         set(@Suppress("UNUSED_PARAMETER") v) { prefs?.edit()?.putBoolean("protect", false)?.apply() }
 
-    /** Pairs the bots may trade, as "exchange:SYMBOL" keys (for example "bitget:SOLUSDT"). Empty means the default watchlist. */
+    /** Pairs the bots may trade, as "exchange:SYMBOL" keys (for example "bitget:GBPUSDUSDT"). Empty means the default watchlist. */
     var watchlist: Set<String>
         get() = str("watchlist", "").split('|').filter { it.isNotBlank() }.toSet()
         set(v) = put("watchlist", v.joinToString("|"))

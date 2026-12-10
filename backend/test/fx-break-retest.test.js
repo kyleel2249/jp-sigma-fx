@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../functions/_lib/gold-breakout-retest.js';
+import { FX_RETEST_AGENTS, evaluateFxBreakRetest } from '../functions/_lib/fx-break-retest.js';
 
 const M15 = 900000, H1 = 3600000, START = 300 * H1;
 const series = (rows, from, step) => rows.map(([o, h, l, c], i) => ({ t: from + i * step, o, h, l, c, v: 100 }));
@@ -22,11 +22,11 @@ const bars = (dir, ...tail) => {
 const breakout = [106.1, 107.3, 106.0, 107.2];
 const drift = [107.2, 107.3, 106.8, 106.9];
 const rejection = [106.7, 107.1, 106.3, 107.0];
-const run = (m15, h1) => evaluateGoldBreakoutRetest({ symbol: 'XAUTUSDT', candles15m: m15, candles1h: h1 });
+const run = (m15, h1) => evaluateFxBreakRetest({ symbol: 'EURUSDUSDT', candles15m: m15, candles1h: h1 });
 
-test('only the Tether Gold agent is registered', () => {
-  assert.deepEqual(GOLD_AGENTS.map(x => x.symbol), ['XAUTUSDT']);
-  assert.deepEqual(GOLD_AGENTS.map(x => x.contract), ['XAUTUSDT']);
+test('only forex agents are registered', () => {
+  assert.deepEqual(FX_RETEST_AGENTS.map(x => x.symbol), ['EURUSD', 'GBPUSD', 'USDJPY']);
+  assert.deepEqual(FX_RETEST_AGENTS.map(x => x.contract), ['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT']);
 });
 
 test('long enters only after breakout, retest and rejection', () => {

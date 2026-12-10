@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { allowedSymbolsFor, normalizeSymbols, TRADING_SYMBOLS, isForexPerpetualSymbol } from '../functions/_lib/trading-universe.js';
 import { onRequestPost, onRequestGet } from '../functions/api/settings/pairs.js';
 import { validateOrder, limitsFromEnv } from '../functions/_lib/risk.js';
-import { withDemoGold, isTradableSymbol } from '../functions/_lib/trading-universe.js';
+import { isTradableSymbol } from '../functions/_lib/trading-universe.js';
 import { validateSignal } from '../functions/api/strategy/dept-run.js';
 
 function d1() {
@@ -56,12 +56,8 @@ test('order validation follows the selection', () => {
   assert.equal(validateOrder({ ...order, symbol: 'GBPUSDUSDT' }, { ...limitsFromEnv({}), allowedSymbols: ['GBPUSDUSDT'] }).ok, true);
 });
 
-test('Forex-only universe never widens for legacy Gold agents', () => {
-  const base = ['GBPUSDUSDT'];
-  assert.deepEqual(withDemoGold(base, { requestedMode: 'demo', strategyId: 'GOLD:XAUUSD' }), base);
-  assert.deepEqual(withDemoGold(base, { requestedMode: 'live', strategyId: 'GOLD:XAUUSD' }), base);
-  assert.deepEqual(withDemoGold(base, { requestedMode: 'demo', strategyId: 'DEPT:DAY' }), base);
-  assert.deepEqual(withDemoGold(base, { strategyId: 'GOLD:XAUUSD' }), base);
+test('Forex-only universe refuses metals and crypto', () => {
+  for (const s of ['XAUUSDT', 'XAUTUSDT', 'BTCUSDT']) assert.equal(isTradableSymbol(s, ['GBPUSDUSDT']), false, s);
 });
 
 test('legacy GBPUSDT selections migrate to the contract Bitget actually lists', async () => {

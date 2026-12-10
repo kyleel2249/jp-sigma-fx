@@ -9,36 +9,42 @@ import kotlin.math.min
 enum class CrossOp { NONE, DIVIDE, MULTIPLY }
 
 /**
- * The five specialised Gold agents. Data dependency audit: Bitget lists exactly one gold contract, XAUTUSDT, and it is the only
- * symbol ever requested from Bitget for Gold and the only contract any agent orders ([contract]). Spot gold and the currency
- * rates are not on Bitget; [fxPair] names the rate fetched from the validated provider chain (FxRepository).
+ * The five FX break-and-retest agents. Bitget lists EURUSDUSDT, GBPUSDUSDT and USDJPYUSDT FX perpetuals; those three agents
+ * trade their own contract. The two crosses are synthetic (a Bitget contract combined with a spot rate from the validated
+ * provider chain, see FxRepository) and only report signals: ordering one leg would not carry the cross.
  *
- *   XAUUSD   signal from spot XAU/USD            orders XAUTUSDT
- *   XAUTUSDT signal from Bitget XAUTUSDT         orders XAUTUSDT
- *   XAUAUD   XAUTUSDT / AUDUSD synthetic cross   proxy order on XAUTUSDT (off by default)
- *   XAUEUR   XAUTUSDT / EURUSD synthetic cross   proxy order on XAUTUSDT (off by default)
- *   XAUJPY   XAUTUSDT * USDJPY synthetic cross   proxy order on XAUTUSDT (off by default)
+ *   EURUSD   Bitget EURUSDUSDT                 orders EURUSDUSDT
+ *   GBPUSD   Bitget GBPUSDUSDT                 orders GBPUSDUSDT
+ *   USDJPY   Bitget USDJPYUSDT                 orders USDJPYUSDT
+ *   EURGBP   EURUSDUSDT / GBPUSD spot          signal only
+ *   EURJPY   EURUSDUSDT * USDJPY spot          signal only
  */
-enum class GoldAgent(
+enum class RetestAgent(
     val id: String,
     val symbol: String,
+    /** The Bitget contract the agent reads, and orders when [ordersContract] is true. */
     val contract: String,
     val op: CrossOp,
-    /** The external rate this agent depends on, or null when Bitget alone is enough. */
-    val fxPair: String?,
-    /** True when the signal series IS the external rate (spot gold) rather than a cross with the Bitget contract. */
-    val spot: Boolean = false
+    /** The spot rate a cross depends on, or null when Bitget alone is enough. */
+    val fxPair: String?
 ) {
-    XAUUSD("gold-xauusd", "XAUUSD", "XAUTUSDT", CrossOp.NONE, "XAUUSD", spot = true),
-    XAUTUSDT("gold-xautusdt", "XAUTUSDT", "XAUTUSDT", CrossOp.NONE, null),
-    XAUAUD("gold-xauaud", "XAUAUD", "XAUTUSDT", CrossOp.DIVIDE, "AUDUSD"),
-    XAUEUR("gold-xaueur", "XAUEUR", "XAUTUSDT", CrossOp.DIVIDE, "EURUSD"),
-    XAUJPY("gold-xaujpy", "XAUJPY", "XAUTUSDT", CrossOp.MULTIPLY, "USDJPY");
+    EURUSD("fx-eurusd", "EURUSD", "EURUSDUSDT", CrossOp.NONE, null),
+    GBPUSD("fx-gbpusd", "GBPUSD", "GBPUSDUSDT", CrossOp.NONE, null),
+    USDJPY("fx-usdjpy", "USDJPY", "USDJPYUSDT", CrossOp.NONE, null),
+    EURGBP("fx-eurgbp", "EURGBP", "EURUSDUSDT", CrossOp.DIVIDE, "GBPUSD"),
+    EURJPY("fx-eurjpy", "EURJPY", "EURUSDUSDT", CrossOp.MULTIPLY, "USDJPY");
 
     val isCross: Boolean get() = op != CrossOp.NONE
+    val ordersContract: Boolean get() = !isCross
 }
 
-data class GoldParams(
+/** The retest agents are Demo-only until the strategy has been validated on forex; Live shows their signals without ordering. */
+object RetestPolicy {
+    const val LIVE_ORDERS = false
+    const val LIVE_REFUSAL = "FX retest agents are Demo-only until the strategy is validated on forex; no Live order was sent."
+}
+
+data class RetestParams(
     val zoneBars: Int = 12,
     val impulseBars: Int = 12,
     val atrPeriod: Int = 14,
@@ -58,15 +64,15 @@ data class GoldParams(
     val replayBars: Int = 120
 )
 
-data class GoldZone(val low: Double, val high: Double) { val width: Double get() = high - low }
+data class RetestZone(val low: Double, val high: Double) { val width: Double get() = high - low }
 
-data class GoldSignal(
+data class RetestSignal(
     val direction: Int,
     val entry: Double,
     val stop: Double,
     val target: Double,
     val atr: Double,
-    val zone: GoldZone,
+    val zone: RetestZone,
     val barT: Long,
     val breakoutT: Long
 ) {
@@ -76,23 +82,23 @@ data class GoldSignal(
 }
 
 /** [phase] is one of SIGNAL, WAIT_RETEST, SCANNING, BLOCKED. */
-data class GoldDecision(val signal: GoldSignal?, val phase: String, val note: String)
+data class RetestDecision(val signal: RetestSignal?, val phase: String, val note: String)
 
 /**
  * Break-and-retest on closed 15m candles with a closed-1h EMA trend filter. Stateless: the recent bars are replayed on every
  * call, so a missed scan or an app restart cannot lose or duplicate the breakout -> retest progression. Pure Kotlin.
- * The server keeps a matching implementation in backend/functions/_lib/gold-breakout-retest.js.
+ * The server keeps a matching implementation in backend/functions/_lib/fx-break-retest.js.
  */
-object GoldBreakoutRetest {
+object FxBreakoutRetest {
     private const val M15 = 900_000L
     private const val H1 = 3_600_000L
 
-    private class Setup(val dir: Int, val zone: GoldZone, val atr: Double, val bar: Int)
+    private class Setup(val dir: Int, val zone: RetestZone, val atr: Double, val bar: Int)
 
-    fun evaluate(m15: Series, h1: Series, p: GoldParams = GoldParams()): GoldDecision {
+    fun evaluate(m15: Series, h1: Series, p: RetestParams = RetestParams()): RetestDecision {
         val n = m15.size
         val first = max(p.zoneBars + p.impulseBars, p.atrPeriod + 1)
-        if (n <= first || h1.size <= p.emaSlow) return GoldDecision(null, "BLOCKED", "insufficient_history")
+        if (n <= first || h1.size <= p.emaSlow) return RetestDecision(null, "BLOCKED", "insufficient_history")
 
         val fast = ema(h1.c, p.emaFast)
         val slow = ema(h1.c, p.emaSlow)
@@ -143,8 +149,8 @@ object GoldBreakoutRetest {
                         val stop = anchor - d * active.atr * p.stopBufferAtr
                         val risk = (entry - stop) * d
                         if (risk > 0.0) {
-                            val signal = GoldSignal(d, entry, stop, entry + d * risk * p.rewardRisk, active.atr, z, m15.t[i], m15.t[active.bar])
-                            return GoldDecision(signal, "SIGNAL", note)
+                            val signal = RetestSignal(d, entry, stop, entry + d * risk * p.rewardRisk, active.atr, z, m15.t[i], m15.t[active.bar])
+                            return RetestDecision(signal, "SIGNAL", note)
                         }
                         note = "invalid_structural_stop"
                     } else note = "last_setup_already_triggered"
@@ -152,12 +158,12 @@ object GoldBreakoutRetest {
             }
         }
         val waiting = setup
-        return if (waiting != null) GoldDecision(null, "WAIT_RETEST", "${if (waiting.dir > 0) "long" else "short"}: $note")
-        else GoldDecision(null, "SCANNING", note)
+        return if (waiting != null) RetestDecision(null, "WAIT_RETEST", "${if (waiting.dir > 0) "long" else "short"}: $note")
+        else RetestDecision(null, "SCANNING", note)
     }
 
     /** Impulse, then consolidation, then a candle that CLOSES beyond the zone with a real body. Wicks never count. */
-    private fun breakout(s: Series, i: Int, trend: Int, p: GoldParams): Setup? {
+    private fun breakout(s: Series, i: Int, trend: Int, p: RetestParams): Setup? {
         if (trend == 0) return null
         val atr = atr(s, i, p.atrPeriod)
         if (!(atr > 0.0)) return null
@@ -172,11 +178,11 @@ object GoldBreakoutRetest {
         if ((s.c[i] - s.o[i]) * trend <= 0.0 || abs(s.c[i] - s.o[i]) / range < p.minBreakoutBodyRatio) return null
         val edge = if (trend > 0) hi else lo
         if ((s.c[i] - edge) * trend <= atr * p.breakoutBufferAtr) return null
-        return Setup(trend, GoldZone(lo, hi), atr, i)
+        return Setup(trend, RetestZone(lo, hi), atr, i)
     }
 
     /** A candle in the breakout direction, closing outside the zone, with a rejection wick or engulfing the prior body. */
-    private fun rejects(s: Series, i: Int, d: Int, edge: Double, p: GoldParams): Boolean {
+    private fun rejects(s: Series, i: Int, d: Int, edge: Double, p: RetestParams): Boolean {
         val o = s.o[i]
         val c = s.c[i]
         if ((c - o) * d <= 0.0 || (c - edge) * d <= 0.0) return false
@@ -210,11 +216,11 @@ object GoldBreakoutRetest {
      * Synthetic cross candles, matched by open time. Open and close are exact ratios; high and low use the FX candle's
      * mid price, because the intrabar timing of the two feeds is unknown.
      */
-    fun cross(gold: Series, fx: Series, op: CrossOp): Series {
-        if (op == CrossOp.NONE) return gold
+    fun cross(base: Series, fx: Series, op: CrossOp): Series {
+        if (op == CrossOp.NONE) return base
         val index = HashMap<Long, Int>()
         for (k in 0 until fx.size) index[fx.t[k]] = k
-        val rows = (0 until gold.size).mapNotNull { g -> index[gold.t[g]]?.let { g to it } }
+        val rows = (0 until base.size).mapNotNull { g -> index[base.t[g]]?.let { g to it } }
             .filter { (_, f) -> fx.o[f] > 0.0 && fx.c[f] > 0.0 }
         fun mix(a: Double, b: Double) = if (op == CrossOp.DIVIDE) a / b else a * b
         val t = LongArray(rows.size)
@@ -225,12 +231,12 @@ object GoldBreakoutRetest {
         val v = DoubleArray(rows.size)
         rows.forEachIndexed { k, (g, f) ->
             val mid = (fx.o[f] + fx.c[f]) / 2.0
-            t[k] = gold.t[g]
-            o[k] = mix(gold.o[g], fx.o[f])
-            c[k] = mix(gold.c[g], fx.c[f])
-            h[k] = maxOf(o[k], c[k], mix(gold.h[g], mid))
-            l[k] = minOf(o[k], c[k], mix(gold.l[g], mid))
-            v[k] = gold.v[g]
+            t[k] = base.t[g]
+            o[k] = mix(base.o[g], fx.o[f])
+            c[k] = mix(base.c[g], fx.c[f])
+            h[k] = maxOf(o[k], c[k], mix(base.h[g], mid))
+            l[k] = minOf(o[k], c[k], mix(base.l[g], mid))
+            v[k] = base.v[g]
         }
         return Series(t, o, h, l, c, v)
     }

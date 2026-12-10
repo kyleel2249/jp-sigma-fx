@@ -11,24 +11,24 @@ class RankingPolicyTest {
     private val now = 1_800_000_000_000L
     private val day = 86_400_000L
 
-    @Test fun onlyGoldStrategyIdsAreRanked() {
-        assertEquals(RankingPolicy.GOLD_STRATEGY, RankingPolicy.rankedStrategy("GOLD:XAUTUSDT"))
+    @Test fun onlyRetestStrategyIdsAreRanked() {
+        assertEquals(RankingPolicy.RETEST_STRATEGY, RankingPolicy.rankedStrategy("FXBR:EURUSDUSDT"))
         assertNull(RankingPolicy.rankedStrategy("momentum-v1"))
         assertNull(RankingPolicy.rankedStrategy(null))
     }
 
     @Test fun noRankingYetDoesNotBlock() {
-        assertNull(RankingPolicy.decide(Snapshot(true, 0L, emptySet()), "XAUTUSDT", now))
+        assertNull(RankingPolicy.decide(Snapshot(true, 0L, emptySet()), "EURUSDUSDT", now))
     }
 
     @Test fun rankedBestMayTradeAndOthersAreBenched() {
-        val s = Snapshot(false, now - day, setOf("XAUTUSDT"))
+        val s = Snapshot(false, now - day, setOf("EURUSDUSDT"))
         assertNull(RankingPolicy.decide(s, "xautusdt", now))
         assertNotNull(RankingPolicy.decide(s, "SOLUSDT", now))
     }
 
     @Test fun staleOrUnconfirmedRankingHoldsLiveOrders() {
-        assertNotNull(RankingPolicy.decide(Snapshot(false, now - 15 * day, setOf("XAUTUSDT")), "XAUTUSDT", now))
-        assertNotNull(RankingPolicy.decide(null, "XAUTUSDT", now))
+        assertNotNull(RankingPolicy.decide(Snapshot(false, now - 15 * day, setOf("EURUSDUSDT")), "EURUSDUSDT", now))
+        assertNotNull(RankingPolicy.decide(null, "EURUSDUSDT", now))
     }
 }

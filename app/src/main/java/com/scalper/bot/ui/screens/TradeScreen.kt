@@ -552,6 +552,10 @@ fun TradeScreen(
 
         item { PairPickerCard() }
 
+        item { ForexDeskCard() }
+
+        item { RetestCard() }
+
 
 
 

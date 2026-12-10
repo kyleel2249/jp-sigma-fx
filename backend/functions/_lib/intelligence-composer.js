@@ -7,7 +7,7 @@ import { dataSettings, providerStatus } from './provider-config.js';
 
 const settledValue = (result) => (result.status === 'fulfilled' ? result.value : null);
 
-/** A scheduled USD release rated high impact inside the block window. Gold, SOL and SOPH all react to US data. */
+/** A scheduled USD release rated high impact inside the block window. Every currency pair reacts to US data. */
 export function highImpactUsdEventNear(events, nowMs, blockMinutes) {
   return (events || []).some((e) => {
     const usd = String(e.currency || '').toUpperCase() === 'USD' || /^(US|UNITED STATES)$/i.test(String(e.country || ''));

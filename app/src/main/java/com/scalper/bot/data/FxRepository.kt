@@ -3,7 +3,7 @@ package com.scalper.bot.data
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
-/** Currency and spot-gold rates, which Bitget does not list. Always validated; never an empty "success". */
+/** Spot currency rates for the synthetic crosses. Always validated; never an empty "success". */
 sealed class FxFeed {
     class Ok(val pair: String, val interval: String, val provider: String, val klines: List<Kline>) : FxFeed()
     /** [coolingDown] means no request was made because the same feed failed moments ago. */
@@ -11,11 +11,11 @@ sealed class FxFeed {
 }
 
 /**
- * FX and spot-gold candles for the Gold cross agents, from the backend's validated provider chain (/api/market/fx: Twelve Data,
+ * FX candles for the retest cross agents, from the backend's validated provider chain (/api/market/fx: Twelve Data,
  * then Alpha Vantage). Bitget is never asked for these symbols. A failing feed backs off through [FeedBreaker].
  */
 object FxRepository {
-    val PAIRS = setOf("AUDUSD", "EURUSD", "USDJPY", "XAUUSD")
+    val PAIRS = setOf("AUDUSD", "EURUSD", "GBPUSD", "USDJPY")
     private val barMs = mapOf("15m" to 15 * 60_000L, "1h" to 60 * 60_000L)
     private val minBars = mapOf("15m" to 40, "1h" to 201)
 

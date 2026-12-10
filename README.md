@@ -2,7 +2,7 @@
 
 JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
-> **Automated entries are Forex-only and may execute only during the active London or New York session, in both Demo and Live.** Non-Forex instruments remain available for market observation and existing-position management, but cannot receive new automated entries. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
+> **Automated entries are Forex-only and may execute only during the active London or New York session, in both Demo and Live.** Only currency pairs are listed and traded; a position already open on another instrument is still managed and can be closed. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
 
 ## Project identity
 
@@ -41,19 +41,26 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 | Forex Scalping | Selected Bitget Forex CFDs | 1m with H1 context | Strategy-managed | H1 EMA trend, M1 pullback/rejection, momentum and RSI confirmation |
 | Forex Day | Selected Bitget Forex CFDs | M5 with H1/H4 context | Strategy-managed | H4 directional structure, H1 close-confirmed breakout, M5 retest/rejection, event and currency-blackout filters |
 
-**Choosing Forex pairs:** Trade > Forex lists supported Bitget Forex CFDs with separate Scalp and Day selections. The server checks the selected pair against the active CFD instrument catalogue before execution. The legacy general-purpose perpetual selector remains available for manual/market-observation workflows, but it is not an automated-entry allowlist. The server Gold scheduler is observation-only and cannot open new Demo or Live positions.
+**Choosing Forex pairs:** Trade > Forex lists supported Bitget Forex CFDs with separate Scalp and Day selections. The server checks the selected pair against the active CFD instrument catalogue before execution. The server retest scan is observation-only and cannot open positions.
 
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Demo owns its own assets: a separate paper wallet with refill, withdraw, optional auto refill and funding history. See [Demo wallet](docs/DEMO_WALLET.md).
 - Strategy validation: costs-included history, unseen-data and market-regime tests, forward Demo results compared with expectation, and promotion only on repeatable profit. See [Strategy validation](docs/STRATEGY_VALIDATION.md).
-- Automated entries are restricted to Forex instruments and the active London or New York session in both Demo and Live. The generic Bitget order endpoint rejects automated non-Forex strategy intents; the Forex CFD endpoint independently validates its active instrument catalogue, pair selection, session evidence, quote freshness, event calendar and risk plan. The Gold scheduler records signals only and never auto-opens positions. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
+- Automated entries are restricted to Forex instruments and the active London or New York session in both Demo and Live. The generic Bitget order endpoint rejects automated non-Forex strategy intents; the Forex CFD endpoint independently validates its active instrument catalogue, pair selection, session evidence, quote freshness, event calendar and risk plan. The retest scan records signals only. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
 - **Live:** Forex CFD strategies remain subject to their existing promotion and strategy-governance gates. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
 - Aggression, rolling CVD, depth changes and absorption are measured from Bitget trade prints and the live book when they are available, and fall back to candle-derived proxies (labelled as such) otherwise. See [Order flow engine](docs/ORDER_FLOW_ENGINE.md).
 - "Full scanner" may rank the wider Bitget perpetual universe for observation and research; it cannot authorize automated non-Forex entries.
 
-## Gold agent
+## FX break-and-retest agents
 
-The XAUTUSDT break-and-retest agent remains available for observation, research and management of existing positions, but automated Gold entries are disabled in both Demo and Live. See [rules, contracts and limits](docs/GOLD_BREAKOUT_RETEST.md).
+EUR/USD, GBP/USD and USD/JPY paper trade in Demo; EUR/GBP and EUR/JPY report signals. No Live orders. See [rules and limits](docs/FX_BREAK_RETEST.md).
+
+## Forex desk
+
+- **Currency strength:** ranks each currency from the daily moves of the major pairs; the Oracle agent uses the gap between a pair's two currencies.
+- **Position sizer:** balance, risk % and stop in pips give position size, margin, pip value and lots.
+- **Market-hours guard:** automated entries wait over the FX weekend and the 16:45-17:15 New York rollover.
+- **Currency exposure guard:** positions that are long or short the same currency count as one bet.
 
 ## Trading intelligence
 

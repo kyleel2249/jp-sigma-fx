@@ -1,5 +1,7 @@
 # Live auto-trading is commanded from the phone
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 Live auto entries are placed only by the Android app while its **Auto** switch is on and **Live** is selected.
 
 | Component | Places Live entries? |

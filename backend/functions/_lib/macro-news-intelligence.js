@@ -59,7 +59,7 @@ export async function fetchFredMacro(env) {
   return { ...value, cached: false };
 }
 
-const NEWS_QUERY = 'gold OR "Tether Gold" OR Solana OR Sophon OR "Federal Reserve" OR "Treasury yields" OR crypto';
+const NEWS_QUERY = 'forex OR "Federal Reserve" OR "European Central Bank" OR "Bank of England" OR "Bank of Japan" OR "Treasury yields"';
 
 export async function fetchNewsApi(env, now = new Date()) {
   if (!env?.NEWS_API_KEY) return { status: 'not_configured', items: [], source: 'newsapi' };

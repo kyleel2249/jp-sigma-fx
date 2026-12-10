@@ -1,5 +1,7 @@
 # External market intelligence
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 Served by authenticated `GET /api/intelligence?symbol=<contract>`. Provider keys stay on the server.
 
 | Provider | Supplies | Key |

@@ -1,9 +1,9 @@
 // Long-run daily FX history for research (pattern and predictive analysis). It is NOT a trading feed: nothing here can
-// open, size or approve an order, and the tradable symbols stay XAUT, SOL and SOPH (see trading-universe.js).
+// open, size or approve an order, and the tradable symbols stay the selected FX contracts (see trading-universe.js).
 //
 // Source: FRED (Federal Reserve Board H.10 noon buying rates in New York), series DEXUSUK = US dollars per British pound,
 // i.e. GBPUSD quoted directly, daily from 1971. Values are one noon rate per business day, not OHLC bars, and carry no volume.
-// Real GBPUSDT (the crypto contract) has only a few years of history and is a different instrument.
+// The GBPUSDUSDT perpetual has only a few years of history and is a different instrument.
 import { log } from './http.js';
 
 export const FX_HISTORY_SERIES = Object.freeze({

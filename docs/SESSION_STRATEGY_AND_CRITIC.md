@@ -1,5 +1,7 @@
 # Session Strategy Framework and Independent Strategy Auditor
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 ## Session ownership
 - New York: bot_vega, bot_cipher, bot_nyx, bot_pulse, agent_atlas, agent_kestrel.
 - London: day_atlas, day_vega, bot_vega, bot_cipher, agent_lyra, agent_kestrel.

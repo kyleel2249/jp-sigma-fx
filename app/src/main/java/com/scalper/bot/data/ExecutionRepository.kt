@@ -24,7 +24,7 @@ import java.util.UUID
  * exchange-side TP/SL, so there is deliberately no device-side or synthetic-price fallback if the backend is unavailable.
  * Live remains server-gated on the backend route.
  * Only Bitget may be traded ([ExchangePolicy]); any other exchange is refused here, before Demo or Live handling.
- * Live Gold orders must also be ranked best by the latest weekend research ([RankingPolicy]).
+ * Live FX retest orders must also be ranked best by the latest weekend research ([RankingPolicy]).
  * An order is only ever sent for the account that is selected when it is sent: one prepared for the other account is refused.
  */
 object ExecutionRepository {
@@ -155,8 +155,7 @@ object ExecutionRepository {
             // Owner decision: strategy criteria no longer stop Live orders (the verdict is still written to the audit above). Demo keeps the gate.
             if (!verdict.passed && requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
         }
-        val goldAgentDemo = requestedMode == TradingModeStore.DEMO && strategyId?.startsWith("GOLD:") == true
-        if (!TradingUniverse.allowsGold(intent.symbol, goldAgentDemo)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
+        if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         // Owner decision: the weekend ranking no longer restricts Live orders.

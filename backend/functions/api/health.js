@@ -92,7 +92,7 @@ export async function onRequestGet({ env, request }) {
     finnhubConfigured: Boolean(env.FINNHUB_API_KEY),
     coinMarketCalConfigured: Boolean(env.COINMARKETCAL_API_KEY),
     liveGoldOwner: riskPolicyFromEnv(env).goldOwner,
-    // Gold is research/monitoring only under the global Forex-only autonomous-entry policy.
+    // Retest agents never auto-execute on the server. Field names are kept for the deployment check in CI.
     goldAutoExecute: false,
     automatedInstrumentPolicy: 'forex_only',
     nonForexAutoEntriesEnabled: false,

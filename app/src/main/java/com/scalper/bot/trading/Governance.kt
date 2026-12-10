@@ -56,9 +56,9 @@ object Governance {
             val why = PromotionGate.liveRefusal(DeptRecords.trades, dept, intent.symbol)
             listOf(GovernanceCheck("Live approval: promotion, out-of-sample, ${ApprovalStandard.COST_STRESS.toInt()}x cost stress, forward test", why == null, why ?: "all passed"))
         }
-        strategyId != null && strategyId.startsWith("GOLD:") ->
-            // Gold orders are additionally refused by the router unless a fresh session-approved evidence record exists.
-            listOf(GovernanceCheck("Live approval: Gold session evidence", true, "verified by the execution router"))
+        strategyId != null && strategyId.startsWith("FXBR:") ->
+            // FX retest orders are additionally refused by the router unless a fresh session-approved evidence record exists.
+            listOf(GovernanceCheck("Live approval: Retest session evidence", true, "verified by the execution router"))
         else -> {
             val report = AppGraph.hub.lastReport
             val sealed = report != null && report.chosen?.spec?.id == strategyId && report.breaker?.passed == true && report.holdoutFingerprint != null

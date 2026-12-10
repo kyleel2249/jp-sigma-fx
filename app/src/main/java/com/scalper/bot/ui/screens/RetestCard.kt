@@ -12,13 +12,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scalper.bot.trading.GoldAgent
-import com.scalper.bot.trading.GoldStore
+import com.scalper.bot.trading.RetestAgent
+import com.scalper.bot.trading.RetestStore
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.SurfacePill
@@ -44,32 +43,25 @@ private fun SwitchRow(title: String, detail: String, on: Boolean, onClick: () ->
     }
 }
 
-/** Switches and live status for the Gold break-and-retest agents inside the trading universe. */
+/** Switches and live status for the FX break-and-retest agents. */
 @Composable
-fun GoldCard() {
+fun RetestCard() {
     com.scalper.bot.trading.PairStore.selection // recompose when the pair selection changes
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("GOLD BREAK & RETEST AGENTS", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            SwitchRow("Gold agents (Demo and Live)", "15m impulse → zone → close outside → retest → rejection, filtered by the 1h trend.", GoldStore.enabled) {
-                GoldStore.setEnabledAll(!GoldStore.enabled)
+            Text("FX BREAK & RETEST AGENTS", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            SwitchRow("Retest agents (Demo orders, Live signals)", "15m impulse → zone → close outside → retest → rejection, filtered by the 1h trend.", RetestStore.enabled) {
+                RetestStore.setEnabledAll(!RetestStore.enabled)
             }
-            if (!GoldStore.enabled) return@Column
-            val demo = com.scalper.bot.data.TradingModeStore.current() == com.scalper.bot.data.TradingModeStore.DEMO
-            val tradable = GoldAgent.values().filter { com.scalper.bot.trading.TradingUniverse.allowsGold(it.contract, demo) }
-            if (demo) Text("Demo: every gold agent paper trades the Bitget XAUTUSDT contract even if it is not ticked in Pairs to trade. Currency rates come from the approved data providers. Press Start on Auto.", color = TextSecondary, fontSize = 10.sp)
-            tradable.forEach { a ->
+            if (!RetestStore.enabled) return@Column
+            Text("Demo orders need the pair ticked in Pairs to trade. Press Start on Auto.", color = TextSecondary, fontSize = 10.sp)
+            RetestAgent.values().forEach { a ->
                 val target = when {
-                    a.spot -> "spot gold; orders ${a.contract}"
-                    a.isCross -> "synthetic cross; proxy order on ${a.contract}"
-                    else -> "orders ${a.contract}"
+                    a.isCross -> "synthetic cross, signal only"
+                    com.scalper.bot.trading.TradingUniverse.allows(a.contract) -> "Demo orders on ${a.contract}"
+                    else -> "signal only until ${a.contract} is ticked"
                 }
-                SwitchRow("${a.symbol} • $target", GoldStore.status[a] ?: "Waiting for Auto to run.", GoldStore.agentOn(a)) { GoldStore.toggle(a) }
-            }
-            if (tradable.any { it.isCross }) {
-                SwitchRow("Cross-agent proxy orders",
-                    "XAUAUD, XAUEUR and XAUJPY signals order XAUTUSDT (gold in USD), which does not carry the currency leg. Off: signals only.",
-                    GoldStore.crossProxyOrders) { GoldStore.setCrossProxy(!GoldStore.crossProxyOrders) }
+                SwitchRow("${a.symbol} • $target", RetestStore.status[a] ?: "Waiting for Auto to run.", RetestStore.agentOn(a)) { RetestStore.toggle(a) }
             }
         }
     }

@@ -1,5 +1,7 @@
 # Forex MTF runtime, execution and validation
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 ## Instrument boundaries
 - Spot FX feed: GBPUSD, EURUSD, AUDUSD, NZDUSD, USDJPY, USDCAD, USDCHF, GBPJPY, EURGBP, EURJPY. These use the validated Twelve Data/Alpha Vantage backend FX feed only; they never fall through to Bitget.
 - FX-linked Bitget USDT perpetuals are discovered from the live Bitget contract catalogue, rather than hardcoded to GBPUSDT. Candidate fiat bases include USD, EUR, GBP, JPY, CHF, CAD, AUD, NZD, SGD, HKD, CNH/CNY, TRY, MXN, ZAR, BRL, PLN, SEK, NOK, DKK, HUF, CZK, RON and THB. Only contracts actually returned as active perpetuals by Bitget are exposed. These USDT-margined contracts are distinct instruments from spot crosses such as GBPUSD and EURGBP.\n- The Forex strategy recognizes the dynamically discovered FX-linked perpetual symbols. The user's Day Trading selection still determines which contracts the runner may trade; the exchange contract catalogue remains authoritative for listing status, sizing and precision.

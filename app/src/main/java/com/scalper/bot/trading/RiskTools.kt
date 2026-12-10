@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.data.ForexMarketUniverse
 import kotlin.math.sqrt
 
 /** Size from stop distance, so every position risks about the same money. Pure Kotlin. */
@@ -22,7 +23,6 @@ data class Exposure(val symbol: String, val side: String, val notionalUsd: Doubl
 object CorrelationGuard {
     const val THRESHOLD = 0.7
     const val MIN_SAMPLES = 30
-    private val MAJORS = setOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "USDCHFUSDT", "USDCADUSDT")
 
     fun returns(closes: DoubleArray): DoubleArray =
         if (closes.size < 2) DoubleArray(0) else DoubleArray(closes.size - 1) { closes[it + 1] / closes[it] - 1.0 }
@@ -39,17 +39,30 @@ object CorrelationGuard {
         return if (xx <= 0.0 || yy <= 0.0) null else xy / sqrt(xx * yy)
     }
 
-    /** Falls back to "crypto majors move together" when correlation cannot be measured. */
-    fun linked(a: String, b: String, returns: Map<String, DoubleArray>): Boolean {
-        if (a == b) return true
-        val ra = returns[a]; val rb = returns[b]
-        val c = if (ra != null && rb != null) correlation(ra, rb) else null
-        return if (c != null) c >= THRESHOLD else a in MAJORS && b in MAJORS
+    private fun direction(side: String) = if (side == "SHORT") -1 else 1
+
+    /** +1 for each currency a position is long, -1 for each it is short. Empty for non-FX symbols. */
+    private fun currencyExposure(e: Exposure): Map<String, Int> {
+        val (base, quote) = ForexMarketUniverse.legs(e.symbol) ?: return emptyMap()
+        return mapOf(base to direction(e.side), quote to -direction(e.side))
     }
 
-    /** Null when the new position fits under the same-direction group ceiling. */
+    /**
+     * Whether two positions are the same bet. Measured return correlation decides when there is enough data (a negative
+     * correlation links opposite sides); otherwise two FX positions are linked when both are long, or both short, one currency.
+     */
+    fun linked(a: Exposure, b: Exposure, returns: Map<String, DoubleArray>): Boolean {
+        if (a.symbol == b.symbol) return a.side == b.side
+        val ra = returns[a.symbol]; val rb = returns[b.symbol]
+        val c = if (ra != null && rb != null) correlation(ra, rb) else null
+        if (c != null) return c * direction(a.side) * direction(b.side) >= THRESHOLD
+        val other = currencyExposure(b)
+        return currencyExposure(a).any { (currency, sign) -> other[currency] == sign }
+    }
+
+    /** Null when the new position fits under the same-bet group ceiling. */
     fun refusal(open: List<Exposure>, next: Exposure, returns: Map<String, DoubleArray>, maxGroupNotionalUsd: Double): String? {
-        val group = open.filter { it.side == next.side && linked(it.symbol, next.symbol, returns) }
+        val group = open.filter { linked(it, next, returns) }
         val total = group.sumOf { it.notionalUsd } + next.notionalUsd
         if (total <= maxGroupNotionalUsd) return null
         val names = (group.map { it.symbol } + next.symbol).distinct().joinToString { it.removeSuffix("USDT") }

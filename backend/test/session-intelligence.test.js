@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
+import {blockingEvents,SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {resetEventCache} from "../functions/_lib/event-intelligence.js";
 import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 import {validateSignal} from "../functions/api/strategy/dept-run.js";
@@ -81,15 +81,15 @@ test("server session clock uses exchange-local windows and deterministic priorit
 });
 
 
-test("Twelve Data daily series provide fresh prices and aligned XAUT correlations",async()=>{
+test("Twelve Data daily series provide fresh prices and currency strength",async()=>{
  const original=globalThis.fetch;
  const dates=Array.from({length:12},(_,i)=>new Date(Date.now()-(11-i)*86400000).toISOString().slice(0,10));
  globalThis.fetch=async url=>{
    const u=new URL(String(url));
    assert.equal(u.hostname,"api.twelvedata.com"); assert.equal(u.pathname,"/time_series");
    const symbol=u.searchParams.get("symbol");
-   const base=symbol==="XAUT/USD"?2000:1.0;
-   const values=dates.slice().reverse().map((date,index)=>({datetime:date,close:String(base+index*(symbol==="XAUT/USD"?2:0.01))}));
+   const base=1.0;
+   const values=dates.slice().reverse().map((date,index)=>({datetime:date,close:String(base+index*0.01)}));
    return new Response(JSON.stringify({meta:{symbol},values}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
@@ -98,8 +98,11 @@ test("Twelve Data daily series provide fresh prices and aligned XAUT correlation
    const gbp=result.instruments.find(x=>x.symbol==="GBP/USD");
    const jpy=result.instruments.find(x=>x.symbol==="USD/JPY");
    assert.equal(eur.status,"ok"); assert.equal(gbp.status,"ok"); assert.equal(jpy.status,"ok");
-   assert.deepEqual(result.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD"],"Forex context is fixed; non-Forex symbols cannot be added");
+   assert.deepEqual(result.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD","NZD/USD"],"Forex context is fixed; non-Forex symbols cannot be added");
    assert.equal(result.configuredProviders.twelveData,true);
+   const strength=result.oracleMarketContext.currencyStrength;
+   assert.ok(strength.EUR<0&&strength.GBP<0);
+   assert.ok(Math.abs(eur.correlationToEurUsd-1)<1e-9);
  } finally { globalThis.fetch=original; }
 });
 
@@ -117,7 +120,7 @@ test("market context is cached and carries the event feeds",async()=>{
    assert.equal(u.hostname,"api.twelvedata.com");
    const symbol=u.searchParams.get("symbol");
    const base=symbol==="USD/JPY"?150:1;
-   return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i*(symbol==="XAUT/USD"?2:1))}))}),{status:200,headers:{"content-type":"application/json"}});
+   return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i)}))}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
    resetEventCache();
@@ -136,7 +139,7 @@ test("market context is cached and carries the event feeds",async()=>{
    const later=await marketIntelligence(env,new Date(now.getTime()+3*3600000));
    assert.equal(later.highImpactEventBlocked,false);
    const extra=await correlatedMarkets(env,["BTCUSDT","1000PEPEUSDT","not a symbol"]);
-   assert.deepEqual(extra.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD"]);
+   assert.deepEqual(extra.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD","NZD/USD"]);
    assert.equal(first.oracleMarketContext.status,"ok");
    assert.equal(first.correlatedMarkets.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
@@ -164,4 +167,11 @@ test("scheduled signals from every bot reject symbols outside the trading univer
  const base={symbol:"GBPUSDUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
  assert.ok(validateSignal(base,now));
  for(const botId of ["day_atlas","bot_vega"]) assert.equal(validateSignal({...base,symbol:"BTCUSDT",botId},now),null);
+});
+
+test("a release in either currency of the traded pair blocks entries",()=>{
+ const now=new Date("2026-12-10T12:00:00Z");
+ const events=[{importance:3,currency:"GBP",time:"2026-12-10T12:10:00Z"}];
+ assert.equal(blockingEvents(events,now,30).length,0);
+ assert.equal(blockingEvents(events,now,30,["USD","GBP"]).length,1);
 });

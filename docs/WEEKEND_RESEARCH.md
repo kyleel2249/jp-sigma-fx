@@ -1,5 +1,7 @@
 # Weekday trading, weekend research
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 The app enforces the same window itself, because orders sent from the phone do not pass through the server.
 
 Saturday and Sunday (UTC, the same as Ghana time) are for strategy and trade review, repositioning, backtesting and forward

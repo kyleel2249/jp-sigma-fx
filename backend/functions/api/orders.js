@@ -10,21 +10,21 @@ import { reviewOrderIntent, activeRejection } from '../_lib/order-critic.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
-import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
-import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
+import { FX_RETEST_AGENTS } from '../_lib/fx-break-retest.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
 import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
 const fetch = (url, init) => boundedFetch(url, init);
 
-/** Contracts the server Gold scheduler trades. When GOLD_EXECUTION_OWNER=server the app may not place live orders on them. */
-export const SERVER_GOLD_CONTRACTS = new Set(GOLD_AGENTS.filter((a) => a.contract).map((a) => a.contract));
+/** Contracts the server retest scheduler watches. When GOLD_EXECUTION_OWNER=server the app may not place live orders on them. */
+export const SERVER_RETEST_CONTRACTS = new Set(FX_RETEST_AGENTS.filter((a) => a.contract).map((a) => a.contract));
 
-/** True when an order request originates from a Gold agent (agent/bot/strategy id starts with or contains "gold"). */
-export function isGoldAgentOrder(body) {
+/** True when an order request originates from a retest agent (agent/bot/strategy id starts with or contains "gold"). */
+export function isRetestAgentOrder(body) {
   return [body?.agentId, body?.botId, body?.botName, body?.strategyId]
-    .some((value) => /gold/i.test(String(value || '')));
+    .some((value) => /gold|^FXBR:|^fx-(eurusd|gbpusd|usdjpy|eurgbp|eurjpy)$/i.test(String(value || '')));
 }
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
@@ -284,7 +284,7 @@ export async function onRequestPost({ request, env }) {
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
   }
-  const selectedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);
+  const selectedSymbols = await allowedSymbolsFor(env, auth.uid);
   const allowedSymbols = body.strategyId === FOREX_STRATEGY_ID && isForexPerpetualSymbol(body.symbol)
     ? [...new Set([...selectedSymbols, String(body.symbol).trim().toUpperCase()])]
     : selectedSymbols;
@@ -305,12 +305,12 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode, error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
   }
 
-  // App Auto loop vs server scheduler: one owner places live Gold orders on the scheduler's contracts.
-  const goldOrder = isGoldAgentOrder(body);
-  if (mode === 'live' && goldOrder && policy.goldOwner === 'server' && SERVER_GOLD_CONTRACTS.has(v.order.symbol)) {
+  // App Auto loop vs server scheduler: one owner places live retest-agent orders on the scheduler's contracts.
+  const retestOrder = isRetestAgentOrder(body);
+  if (mode === 'live' && retestOrder && policy.goldOwner === 'server' && SERVER_RETEST_CONTRACTS.has(v.order.symbol)) {
     log('order_rejected_gold_owner', { uid: auth.uid, symbol: v.order.symbol, owner: policy.goldOwner });
     return json({ ok: false, mode, error: 'gold_execution_owned_by_server',
-      message: 'Live Gold orders on this contract are placed by the server scheduler (GOLD_EXECUTION_OWNER=server).' }, 409, cors);
+      message: 'Live retest-agent orders on this contract are placed by the server scheduler (GOLD_EXECUTION_OWNER=server).' }, 409, cors);
   }
 
   if (automated) {
@@ -397,15 +397,15 @@ export async function onRequestPost({ request, env }) {
   }
 
   // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.
-  // Advisory mode tolerates an unavailable position list for exposure purposes, but Gold orders still need it
+  // Advisory mode tolerates an unavailable position list for exposure purposes, but retest-agent orders still need it
   // so that a second position on the same contract is never opened.
   const account = await fetchLivePositions(v.order.exchange, env);
-  if (!account.ok && (policy.portfolio !== 'advisory' || goldOrder)) {
+  if (!account.ok && (policy.portfolio !== 'advisory' || retestOrder)) {
     return json({ ok: false, mode, error: account.error, message: 'Unable to verify current exchange positions; live order was not sent.' }, 503, cors);
   }
-  if (goldOrder && account.ok && account.positions.some((p) => p.symbol === v.order.symbol && Number(p.size) > 0)) {
+  if (retestOrder && account.ok && account.positions.some((p) => p.symbol === v.order.symbol && Number(p.size) > 0)) {
     log('order_rejected_gold_duplicate_position', { uid: auth.uid, symbol: v.order.symbol });
-    return json({ ok: false, mode, error: 'contract_already_has_open_position', message: 'This contract already has an open position; Gold allows one position per contract.' }, 409, cors);
+    return json({ ok: false, mode, error: 'contract_already_has_open_position', message: 'This contract already has an open position; the retest strategy allows one position per contract.' }, 409, cors);
   }
   const portfolioVerdict = validatePortfolioExposure(v.order, account.ok ? account.positions : null, limits, policy.portfolio);
   if (!portfolioVerdict.ok) {
