@@ -42,7 +42,7 @@ test('intent then outcome is stored; a retry bumps attempts; another user cannot
   await recordOutcome(env, 'u1', order.clientOrderId, { status: 'accepted', mode: 'live', httpStatus: 200, exchangeOrderId: 'ex-1' }, 5000);
   row = env.LEDGER_DB.raw.prepare('SELECT * FROM order_ledger').get();
   assert.deepEqual([row.status, row.mode, row.exchange_order_id], ['accepted', 'live', 'ex-1']);
-  assert.equal(JSON.parse(row.details_json).symbol, 'BTCUSDT');
+  assert.equal(JSON.parse(row.details_json).symbol, 'GBPUSDT');
   assert.equal(JSON.parse(row.result_json).exchangeOrderId, 'ex-1');
 });
 
