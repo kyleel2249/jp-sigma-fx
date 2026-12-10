@@ -12,7 +12,8 @@ sealed class FxFeed {
 
 /**
  * FX candles for the retest cross agents, from the backend's validated provider chain (/api/market/fx: Twelve Data,
- * then Alpha Vantage). Bitget is never asked for these symbols. A failing feed backs off through [FeedBreaker].
+ * Alpha Vantage, then Bitget forex CFD). The app never asks Bitget for these symbols itself. A failing feed backs off
+ * through [FeedBreaker].
  */
 object FxRepository {
     val PAIRS = setOf("AUDUSD", "EURUSD", "GBPUSD", "USDJPY")

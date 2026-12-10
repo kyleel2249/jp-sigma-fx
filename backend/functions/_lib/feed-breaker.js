@@ -20,6 +20,16 @@ export function recordFailure(key, reason, now = Date.now()) {
   return s;
 }
 
+/** Holds `key` for an explicit period, for failures that say when to come back (rate limit, daily quota, bad key). */
+export function holdUntil(key, reason, until) {
+  const s = state.get(key) || { failures: 0, suppressed: 0, lastReportAt: 0 };
+  s.failures += 1;
+  s.reason = reason;
+  s.until = Math.max(s.until || 0, until);
+  state.set(key, s);
+  return s;
+}
+
 export function recordSuccess(key) { state.delete(key); }
 
 /**
