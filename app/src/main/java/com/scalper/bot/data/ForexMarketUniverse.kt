@@ -3,7 +3,7 @@ package com.scalper.bot.data
 /** Instrument boundaries for the dedicated Forex Day Trading strategy. */
 object ForexMarketUniverse {
     /** Twelve Data spot FX pairs; these are not Bitget contracts. */
-    val SPOT_PAIRS = setOf("GBPUSD", "EURUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF", "GBPJPY", "EURGBP", "EURJPY")
+    val SPOT_PAIRS = setOf("GBPUSD", "EURUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF", "GBPJPY", "EURGBP", "EURJPY", "AUDCAD")
 
     /** Fiat bases whose USDT-margined Bitget perpetuals can be treated as FX-linked instruments. */
     val FIAT_BASE_CURRENCIES = setOf(
@@ -32,7 +32,7 @@ object ForexMarketUniverse {
     fun displayPair(symbol: String): String {
         val head = symbol.trim().uppercase().removeSuffix("USDT")
         return when {
-            head.length == 6 && isBitgetForexPerpetual(symbol) -> head.take(3) + "/" + head.takeLast(3)
+            head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS) -> head.take(3) + "/" + head.takeLast(3)
             head.length == 3 && isBitgetForexPerpetual(symbol) -> "$head/USD"
             else -> symbol
         }

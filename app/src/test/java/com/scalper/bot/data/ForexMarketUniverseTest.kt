@@ -6,6 +6,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ForexMarketUniverseTest {
+    @Test fun spotUniverseIncludesRequestedCrosses() {
+        assertTrue(ForexMarketUniverse.SPOT_PAIRS.containsAll(listOf("AUDCAD", "EURGBP", "EURJPY")))
+        assertTrue(ForexMarketUniverse.isForexStrategyPair("AUDCAD"))
+        assertTrue(ForexMarketUniverse.isForexStrategyPair("EURGBP"))
+        assertTrue(ForexMarketUniverse.isForexStrategyPair("EURJPY"))
+        assertEquals("AUD/CAD", ForexMarketUniverse.displayPair("AUDCAD"))
+        assertEquals("EUR/GBP", ForexMarketUniverse.displayPair("EURGBP"))
+        assertEquals("EUR/JPY", ForexMarketUniverse.displayPair("EURJPY"))
+    }
+
     @Test fun recognisesBitgetUsdtForexPerpetualsInBothNamingStyles() {
         for (s in listOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "EURGBPUSDT", "GBPUSDT", "EURUSDT", "gbpusdusdt")) {
             assertTrue(s, ForexMarketUniverse.isBitgetForexPerpetual(s))

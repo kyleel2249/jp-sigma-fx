@@ -1,5 +1,5 @@
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
-export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY']);
+export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
 const PAIRS = new Set(FOREX_SPOT_PAIRS);
 
 /** Identify autonomous-agent order intents even when a caller omits its strategy identifier. */
