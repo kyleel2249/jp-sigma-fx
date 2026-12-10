@@ -16,6 +16,8 @@ export async function onRequestPost({request,env,nowMs}) {
   const now=Number(nowMs)||Date.now();
   if(body?.historyComplete===true && (!Array.isArray(body?.candles)||body.candles.length===0)) {
     try {
+      await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO fx_pair_provider_stats(pair,timeframe,provider,successes,failures,updated_at)
+        VALUES(?1,?2,?3,0,0,?4)`).bind(pair,timeframe,provider,now).run();
       await env.LEDGER_DB.prepare(`INSERT INTO fx_history_backfill_state(pair,timeframe,provider,oldest_at,complete,updated_at)
         VALUES(?1,?2,?3,?4,1,?5) ON CONFLICT(pair,timeframe,provider) DO UPDATE SET
         complete=1,updated_at=excluded.updated_at,oldest_at=COALESCE(fx_history_backfill_state.oldest_at,excluded.oldest_at)`)
