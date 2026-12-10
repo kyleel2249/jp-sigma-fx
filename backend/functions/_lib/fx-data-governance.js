@@ -118,20 +118,27 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
     WHERE a.pair=?1 AND a.timeframe=?2 AND a.provider<>'bitget_cfd' AND b.provider<>'bitget_cfd'
     GROUP BY a.provider,b.provider`).bind(pair,timeframe).all();
   const latest=Number(merged?.last_at)||0, barMs=INTERVAL_MS[timeframe];
+  const timeline=await database.prepare('SELECT DISTINCT candle_at FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 ORDER BY candle_at ASC').bind(pair,timeframe).all();
+  const missingRanges=[]; let missingCount=0, gapStart=null, gapEnd=null;
+  const flushGap=()=>{if(gapStart!=null && missingRanges.length<100) missingRanges.push({from:gapStart,to:gapEnd});gapStart=null;gapEnd=null;};
+  const stamps=(timeline.results||[]).map(r=>Number(r.candle_at));
+  for(let i=1;i<stamps.length;i++){
+    for(let t=stamps[i-1]+barMs;t<stamps[i];t+=barMs){
+      if(!isFxMarketOpen(t)) continue;
+      missingCount++;
+      if(gapStart==null) gapStart=t;
+      gapEnd=t;
+    }
+    if(gapEnd!=null) flushGap();
+  }
   const marketOpen=isFxMarketOpen(now);
   const staleAfter=barMs*2+60_000;
-  let expectedBars=0;
-  if(merged?.first_at!=null && latest>=Number(merged.first_at)) {
-    // Count expected bars only while the FX market is open; weekend closure is not a missing-data incident.
-    for(let t=Number(merged.first_at),steps=0;t<=latest && steps<1_000_000;t+=barMs,steps++)
-      if(isFxMarketOpen(t)) expectedBars++;
-  }
-  const missingEstimate=merged?.first_at==null?null:Math.max(0,expectedBars-Number(merged.candles||0));
+  const missingEstimate=merged?.first_at==null?null:missingCount;
   const observations=providers.reduce((n,p)=>n+p.candles,0), failures=providers.reduce((n,p)=>n+p.failures,0);
   const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
     lastUpdate:Number(merged?.last_update)||null,estimatedMissingCandles:missingEstimate},providers,
     freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
-    providerComparisons:(comparison.results||[]).map(r=>({providerA:r.provider_a,providerB:r.provider_b,overlappingCandles:Number(r.overlap),averageAbsoluteDifferenceBps:Number(r.avg_abs_bps)||0,maximumAbsoluteDifferenceBps:Number(r.max_abs_bps)||0})),
+    missingRanges,providerComparisons:(comparison.results||[]).map(r=>({providerA:r.provider_a,providerB:r.provider_b,overlappingCandles:Number(r.overlap),averageAbsoluteDifferenceBps:Number(r.avg_abs_bps)||0,maximumAbsoluteDifferenceBps:Number(r.max_abs_bps)||0})),
     sourceReliabilityPercent:reliability,status:!latest?'no_history':(marketOpen&&now-latest>staleAfter)?'stale':'available'};
 }
