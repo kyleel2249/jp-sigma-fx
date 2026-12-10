@@ -126,6 +126,8 @@ if(rateLimited&&alphaKey) {
       const result=await ingest(pair,'1h','alpha_vantage',candles,true);
       if(!result.ok) throw new Error('alpha_ingest_rejected');
       stored+=result.stored;
+      const completed=await ingest(pair,'1h','alpha_vantage',[],true,result.firstAt||candles[0]?.t||null);
+      if(!completed.ok) throw new Error('alpha_history_completion_rejected');
       console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',stored:result.stored,historyComplete:true}));
     } catch(error) {
       console.log(JSON.stringify({pair,timeframe:'1h',provider:'alpha_vantage',error:String(error.message||error).slice(0,200)}));
