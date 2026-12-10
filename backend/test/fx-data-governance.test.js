@@ -60,7 +60,9 @@ test('live Bitget CFD candle retrieval persists venue-specific history without b
     BITGET_SECRET_KEY:'test-secret',BITGET_API_PASSPHRASE:'test-passphrase'};
   const now=Date.now(),step=3600000,last=Math.floor(now/step)*step-step;
   const rows=Array.from({length:25},(_,i)=>{const t=last-(24-i)*step;return [String(t),'1.1000','1.1010','1.0990','1.1005'];});
+  let fetchCalls=0;
   const fetchImpl=async(url)=>{
+    fetchCalls++;
     const path=new URL(url).pathname;
     if(path.endsWith('/api/v3/cfd/account/instruments')) return new Response(JSON.stringify({code:'00000',data:[{symbol:'EURUSD.s',symbolCategory:'EURUSD',enable:'2'}]}));
     if(path.endsWith('/api/v3/cfd/market/history-candlestick')) return new Response(JSON.stringify({code:'00000',data:rows}));
@@ -75,6 +77,10 @@ test('live Bitget CFD candle retrieval persists venue-specific history without b
   assert.equal(stored.provider,'bitget_cfd');
   assert.equal(stored.n,25);
   assert.equal(env.LEDGER_DB._raw.prepare("SELECT COUNT(*) AS n FROM fx_candle_observations WHERE provider='twelve_data'").get().n,0);
+  const cached=await forexCfdCandles({request:new Request('https://x/api/market/forex-candles?pair=EURUSD.s&interval=1h&limit=25&endTime='+now),env,fetchImpl:async()=>{throw new Error('upstream_should_not_be_called');}});
+  assert.equal(cached.status,200);
+  assert.equal((await cached.json()).cached,true);
+  assert.equal(fetchCalls,2);
 });
 
 
