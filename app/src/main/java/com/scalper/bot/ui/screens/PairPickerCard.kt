@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.InstrumentRepository
+import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.trading.PairSelection
 import com.scalper.bot.trading.PairStore
 import com.scalper.bot.trading.TradingDept
@@ -53,7 +54,7 @@ private fun Tick(text: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Choose which Bitget USDT perpetuals the bots may open trades on, per department. */
+/** Choose only Forex-linked Bitget contracts for the legacy perpetual execution route. */
 @Composable
 fun PairPickerCard() {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -67,7 +68,7 @@ fun PairPickerCard() {
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("PAIRS TO TRADE", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("FOREX PAIRS TO TRADE", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { open = !open }) { Text(if (open) "Done" else "Choose pairs") }
             }
             Text("Trading: ${selection.all.joinToString(" · ") { it.removeSuffix("USDT") }.ifEmpty { "nothing (no pair selected)" }}", color = BullCyan, fontSize = 11.sp)
@@ -78,7 +79,7 @@ fun PairPickerCard() {
                 "Added pairs must pass the promotion gate before Live department orders. Thin markets can fill far from the shown price.",
                 color = TextSecondary, fontSize = 10.sp)
             OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search pair") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            val listed = instruments.filter { it.exchange == "bitget" && it.symbol.endsWith("USDT") }.map { it.symbol }
+            val listed = instruments.filter { it.exchange == "bitget" && ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }.map { it.symbol }
             if (listed.isEmpty()) Text("Loading the Bitget pair list...", color = TextSecondary, fontSize = 11.sp)
             val rows = pickerRows(selection.all, TradingDept.DAY.suggested, listed, query)
             rows.take(SHOWN).forEach { symbol ->
@@ -90,7 +91,7 @@ fun PairPickerCard() {
             }
             if (rows.size > SHOWN) Text("${rows.size - SHOWN} more. Search to narrow the list.", color = TextSecondary, fontSize = 10.sp)
             Row {
-                TextButton(onClick = { PairStore.update(TradingUniverse.defaultSelection) }) { Text("Reset to XAUT, SOL, SOPH") }
+                TextButton(onClick = { PairStore.update(TradingUniverse.defaultSelection) }) { Text("Clear to Forex-only defaults") }
                 TextButton(onClick = { PairStore.update(PairSelection(emptyList(), emptyList())) }) { Text("Clear all") }
             }
         }

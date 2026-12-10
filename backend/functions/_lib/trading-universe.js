@@ -1,6 +1,6 @@
 // What may be traded: each user's own selection of USDT perpetuals, saved by the app. Until a user saves one it is
 // Tether Gold (XAUT), Solana (SOL) and Sophon (SOPH). Never read from the environment, so a stale variable cannot widen it.
-export const TRADING_SYMBOLS = Object.freeze(['XAUTUSDT', 'SOLUSDT', 'SOPHUSDT']);
+export const TRADING_SYMBOLS = Object.freeze([]);
 export const MAX_SELECTED_SYMBOLS = 100;
 
 export const FOREX_FIAT_BASES = Object.freeze([
@@ -10,11 +10,13 @@ export const FOREX_FIAT_BASES = Object.freeze([
 
 export function isForexPerpetualSymbol(symbol) {
   const value = String(symbol ?? '').trim().toUpperCase();
-  return value.endsWith('USDT') && FOREX_FIAT_BASES.includes(value.slice(0, -4));
+  if (!value.endsWith('USDT')) return false;
+  const base = value.slice(0, -4);
+  return FOREX_FIAT_BASES.includes(base) || (base.length === 6 && base.slice(0, 3) !== base.slice(3) && FOREX_FIAT_BASES.includes(base.slice(0, 3)) && FOREX_FIAT_BASES.includes(base.slice(3)));
 }
 
 /** Twelve Data symbols for market context. These are the default assets, not correlated markets. */
-export const CONTEXT_SYMBOLS = Object.freeze(['XAUT/USD', 'SOL/USD', 'SOPH/USD']);
+export const CONTEXT_SYMBOLS = Object.freeze(['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD']);
 
 const FORMAT = /^[A-Z0-9]{2,16}USDT$/;
 
@@ -30,7 +32,7 @@ export function toMarketSymbol(contract) {
 export function normalizeSymbols(list) {
   if (!Array.isArray(list) || list.length > MAX_SELECTED_SYMBOLS) return null;
   const out = [...new Set(list.map((s) => String(s).trim().toUpperCase()))];
-  return out.every((s) => FORMAT.test(s)) ? out : null;
+  return out.every((s) => FORMAT.test(s) && isForexPerpetualSymbol(s)) ? out : null;
 }
 
 /** The user's saved selection; the default when none is saved. An unreadable selection allows nothing. */

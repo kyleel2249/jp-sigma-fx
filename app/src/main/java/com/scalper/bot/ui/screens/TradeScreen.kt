@@ -321,7 +321,7 @@ fun TradeScreen(
                         }
                     }
                 } else {
-                    items(openPositions, key = { it.position.id }) { managed -> OpenPositionCard(managed) }
+                    items(openPositions, key = { it.position.id }) { managed -> ForexOpenPositionCard(managed) }
                 }
             }
 

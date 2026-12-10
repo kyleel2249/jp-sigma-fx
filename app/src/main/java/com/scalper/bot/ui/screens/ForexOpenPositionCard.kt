@@ -1,0 +1,71 @@
+package com.scalper.bot.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.scalper.bot.trading.ManagedPosition
+import com.scalper.bot.trading.TakeProfitLadder
+import com.scalper.bot.ui.theme.BearRed
+import com.scalper.bot.ui.theme.BullCyan
+import com.scalper.bot.ui.theme.CardDark
+import com.scalper.bot.ui.theme.TextPrimary
+import com.scalper.bot.ui.theme.TextSecondary
+import java.util.Locale
+
+/**
+ * Compact open-position card. Fee and TP values are explicitly estimates for the paper position model;
+ * broker-reported fills/commissions must replace them when an exchange position feed is available.
+ */
+@Composable
+internal fun ForexOpenPositionCard(managed: ManagedPosition) {
+    val p = managed.position
+    val initialNotional = managed.initialCapitalUsd * managed.leverage
+    val remainingNotional = managed.notionalUsd
+    val feeRatePct = TakeProfitLadder.FEE_ROUND_TRIP_PCT
+    val remainingFeeEstimate = remainingNotional * feeRatePct / 100.0
+    val remainingTpGross = remainingNotional * managed.tpPercent / 100.0
+    val projectedNetAtFinalTp = managed.bankedUsd + remainingTpGross - remainingFeeEstimate
+    val feeEstimate = initialNotional * feeRatePct / 100.0
+    val pnlColor = if (p.unrealizedPnlUsd >= 0.0) BullCyan else BearRed
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${p.symbol} ${p.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(String.format(Locale.US, "%+.4f USD", p.unrealizedPnlUsd), color = pnlColor, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            Text("${p.broker} • ${managed.leverage}x • Entry ${String.format(Locale.US, "%.5f", p.entryPrice)} • Mark ${String.format(Locale.US, "%.5f", p.currentPrice)}",
+                color = TextSecondary, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Est. round-trip fees", color = TextSecondary, fontSize = 10.sp)
+                Text(String.format(Locale.US, "%.4f USD", feeEstimate), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("TP target", color = TextSecondary, fontSize = 10.sp)
+                Text(String.format(Locale.US, "%.3f%%", managed.tpPercent), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (managed.tpLevel > 0 || managed.bankedUsd > 0.0) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("TP${managed.tpLevel} profit already booked", color = TextSecondary, fontSize = 10.sp)
+                    Text(String.format(Locale.US, "%+.4f USD", managed.bankedUsd), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Projected net profit at final TP", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(String.format(Locale.US, "%+.4f USD", projectedNetAtFinalTp), color = if (projectedNetAtFinalTp >= 0.0) BullCyan else BearRed,
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Text("Estimates use the app's 0.12% round-trip taker-fee assumption; actual broker fees, swaps and execution costs may differ.",
+                color = TextSecondary, fontSize = 9.sp)
+        }
+    }
+}
