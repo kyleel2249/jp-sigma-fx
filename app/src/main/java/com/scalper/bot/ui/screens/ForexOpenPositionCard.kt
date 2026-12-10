@@ -69,3 +69,32 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
         }
     }
 }
+
+/** Fee and target estimate for a confirmed Live order tracked by the local execution ledger. */
+@Composable
+internal fun LivePositionFeeCard(entry: com.scalper.bot.trading.LedgerEntry) {
+    val fee = entry.notionalUsd * TakeProfitLadder.FEE_ROUND_TRIP_PCT / 100.0
+    val grossAtTp = entry.notionalUsd * entry.tpPercent / 100.0
+    val netAtTp = grossAtTp - fee
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${entry.symbol} ${entry.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("LIVE • CONFIRMED", color = BullCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            }
+            Text("${entry.exchange.uppercase(Locale.US)} • ${entry.leverage}x • Notional ${String.format(Locale.US, "%.2f USD", entry.notionalUsd)}",
+                color = TextSecondary, fontSize = 10.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Est. round-trip fees", color = TextSecondary, fontSize = 10.sp)
+                Text(String.format(Locale.US, "%.4f USD", fee), color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Projected net at TP", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(String.format(Locale.US, "%+.4f USD", netAtTp), color = if (netAtTp >= 0.0) BullCyan else BearRed,
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Text("Estimate only; exchange-confirmed fees, funding, current mark P&L and TP fill status are not returned by this order-ledger record.",
+                color = TextSecondary, fontSize = 9.sp)
+        }
+    }
+}

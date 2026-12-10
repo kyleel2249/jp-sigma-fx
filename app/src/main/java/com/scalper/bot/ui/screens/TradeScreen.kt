@@ -327,6 +327,10 @@ fun TradeScreen(
                 } else {
                     items(openPositions, key = { it.position.id }) { managed -> ForexOpenPositionCard(managed) }
                 }
+                val confirmedLivePositions = ledgerOrders.filter { it.mode.equals("live", true) && it.state == OrderState.CONFIRMED }
+                if (confirmedLivePositions.isNotEmpty()) {
+                    items(confirmedLivePositions, key = { "live-" + it.clientOrderId }) { entry -> LivePositionFeeCard(entry) }
+                }
             }
 
             "Orders" -> {
