@@ -257,6 +257,7 @@ jobs:
       ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
       ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
       ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
+      ALPHAVANTAGE_FX_INTRADAY_PREMIUM: ${{ vars.ALPHAVANTAGE_FX_INTRADAY_PREMIUM || 'false' }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
       DEPT_RUNNER_TOKEN: ${{ secrets.DEPT_RUNNER_TOKEN }}
@@ -333,6 +334,7 @@ jobs:
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
             LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '*',
+            ALPHAVANTAGE_FX_INTRADAY_PREMIUM: process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM || 'false',
             BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '50',

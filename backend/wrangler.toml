@@ -20,6 +20,7 @@ TRADING_MODE = "paper"
 LIVE_TRADING_ENABLED = "false"
 # "*" = open to every signed-in account (owner decision). London/New York entry windows still apply to automated orders.
 LIVE_TRADING_UIDS = "*"
+ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
 BITGET_BASE_URL = "https://api.bitget.com"
 MAX_CAPITAL_USD = "1000"
 MAX_LEVERAGE = "50"
