@@ -43,7 +43,7 @@ internal fun DemoClosedTradeCard(report: TradeReport) {
                 Text("Paper estimate: commissions, spread, slippage and funding buffer are deducted. Actual broker charges can differ.",
                     color = TextSecondary, fontSize = 9.sp)
             } else {
-                Text("Net result: historical report predates the detailed cost breakdown; its original recorded P&L is shown.",
+                Text("Historical P&L: this report predates the detailed cost breakdown, so its net-after-costs figure cannot be verified.",
                     color = TextSecondary, fontSize = 9.sp)
             }
         }
