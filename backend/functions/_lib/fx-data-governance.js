@@ -67,8 +67,8 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
   if (!valid.length) return 0;
   const safe=[];
   // One JSON payload per statement keeps 5,000-bar history loads below D1's 100-bind and batch-statement limits.
-  for(let i=0;i<valid.length;i+=100) {
-    const chunk=valid.slice(i,i+100).map(c=>[pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt)]);
+  for(let i=0;i<valid.length;i+=200) {
+    const chunk=valid.slice(i,i+200).map(c=>[pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt)]);
     safe.push(database.prepare(`INSERT INTO fx_candle_observations
       (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
       SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
