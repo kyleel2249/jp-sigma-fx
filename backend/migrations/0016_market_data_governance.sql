@@ -60,3 +60,14 @@ CREATE TABLE IF NOT EXISTS fx_pair_provider_stats (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (pair, timeframe, provider)
 );
+
+-- Provider-specific historical cursor: initial history is downloaded once, then older pages and new candles advance independently.
+CREATE TABLE IF NOT EXISTS fx_history_backfill_state (
+  pair TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  oldest_at INTEGER,
+  complete INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (pair, timeframe, provider)
+);
