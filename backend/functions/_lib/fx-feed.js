@@ -208,7 +208,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
       await saveCandles(env, pair, interval, entry);
       return { entry, attempts };
     } catch (e) {
-      await recordProviderFailure(env, name, now).catch(() => false);
+      await recordProviderFailure(env, name, pair, interval, now).catch(() => false);
       const full = redact(e?.message || e, env);
       const failure = classifyFailure(full, e?.httpStatus, now);
       const reason = full.slice(0, 100);
