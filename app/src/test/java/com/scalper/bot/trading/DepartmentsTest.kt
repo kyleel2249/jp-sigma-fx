@@ -42,7 +42,7 @@ class DepartmentsTest {
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
-        assertEquals(listOf("XAUT", "SOL", "SOPH"), TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
+        assertEquals(TradingUniverse.defaultSymbols.map { it.removeSuffix("USDT") }, TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
         assertEquals(TradingUniverse.defaultSymbols.map { it.removeSuffix("USDT") }, TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertTrue(listOf("JUPUSDT", "RAYUSDT", "JTOUSDT", "PYTHUSDT", "WIFUSDT", "BONKUSDT", "ORCAUSDT").all(SolanaEcosystemUniverse::contains))
@@ -52,12 +52,12 @@ class DepartmentsTest {
     @Test
     fun theUsersSelectionDecidesWhatIsTradable() {
         try {
-            TradingUniverse.select(PairSelection(listOf("btcusdt", "BTCUSDT", "bad symbol"), listOf("DOGEUSDT")))
-            assertEquals(listOf("BTCUSDT"), TradingDept.SCALPING.pairs)
-            assertEquals(listOf("DOGEUSDT"), TradingDept.DAY.pairs)
-            assertTrue(TradingUniverse.allows("BTCUSDT") && TradingUniverse.allows("DOGEUSDT"))
+            TradingUniverse.select(PairSelection(listOf("gbpusdt", "BTCUSDT", "bad symbol"), listOf("EURUSDUSDT", "DOGEUSDT")))
+            assertEquals(listOf("GBPUSDT"), TradingDept.SCALPING.pairs)
+            assertEquals(listOf("EURUSDUSDT"), TradingDept.DAY.pairs)
+            assertTrue(TradingUniverse.allows("GBPUSDT") && TradingUniverse.allows("EURUSDUSDT"))
             assertFalse(TradingUniverse.allows("SOLUSDT"))
-            assertTrue(TradingDept.DAY.extraPair("DOGEUSDT") && !TradingDept.DAY.extraPair("BTCUSDT"))
+            assertTrue(TradingDept.DAY.extraPair("EURUSDUSDT") && !TradingDept.DAY.extraPair("BTCUSDT") && !TradingDept.DAY.extraPair("DOGEUSDT"))
             TradingUniverse.select(PairSelection(emptyList(), emptyList()))
             assertTrue(TradingDept.allPairs.isEmpty())
             assertFalse(TradingUniverse.allows("SOLUSDT"))
