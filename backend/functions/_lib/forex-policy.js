@@ -2,6 +2,28 @@ export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY']);
 const PAIRS = new Set(FOREX_SPOT_PAIRS);
 
+/** Identify autonomous-agent order intents even when a caller omits its strategy identifier. */
+export function isAutomatedOrderIntent(body) {
+  return body?.agentExecution === true || Boolean(body?.strategyId) ||
+    [body?.agentId, body?.botId, body?.botName, body?.agent]
+      .some((value) => String(value || '').trim().length > 0);
+}
+
+/**
+ * Hard server-side boundary for automated entries routed through the generic Bitget order API.
+ * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,
+ * which independently validates its instrument catalogue and London/New York session evidence.
+ */
+export function validateAutomatedForexOrder(body, currentSession) {
+  const symbol = String(body?.symbol || '').trim().toUpperCase();
+  const session = String(body?.session || '').trim().toUpperCase();
+  if (body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'automated_forex_only' };
+  if (!isForexBitgetPerpetual(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
+  if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
+  if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
+  return { ok: true, symbol, session };
+}
+
 /** Pure server-side validation shared by the FX order endpoint and its tests. */
 export function validateForexSpotIntent(body, now = Date.now()) {
   const errors = [];
