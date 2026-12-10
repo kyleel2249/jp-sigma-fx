@@ -71,6 +71,17 @@ class StrategyValidationTest {
         ValidationRegistry.clear()
     }
 
+    @Test fun livePromotionWaitsForTwentyPostValidationDemoTrades() {
+        ValidationRegistry.attach(null) { }
+        val now = 20_000_000_000L
+        val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now)
+        ValidationRegistry.record(validation)
+        val preValidation = List(30) { i -> DeptTrade(now - 60_000L + i, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
+        assertTrue(ValidationRegistry.refusal(preValidation, day, "BTCUSDT", now)!!.contains("forward Demo evidence incomplete"))
+        val postValidation = List(20) { i -> DeptTrade(now + i + 1, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
+        assertNull(ValidationRegistry.refusal(postValidation, day, "BTCUSDT", now + 100L))
+        ValidationRegistry.clear()
+    }
     @Test fun savedValidationReadsBack() {
         val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), 5L)
         val back = ValidationRegistry.decode(ValidationRegistry.encode(listOf(v)))!!.values.single()
