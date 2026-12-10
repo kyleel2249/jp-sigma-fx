@@ -21,8 +21,10 @@ export async function onRequestPost({request,env,nowMs}) {
     }
     if(nextDueAt<=now) nextDueAt=now+5*60_000;
     const successfulProviders=Object.values(result?.providerHealth||{}).filter(x=>x==='ok').length;
-    const status=result?.cached?'cached':successfulProviders?'ok':'partial';
-    const lastSuccessAt=result?.cached?(Number(scheduled?.last_success_at)||null):now;
+    const providerCount=Object.keys(result?.providerHealth||{}).length;
+    const status=result?.cached?'cached':successfulProviders===0?'error':successfulProviders<providerCount?'partial':'ok';
+    if(successfulProviders===0) nextDueAt=now+5*60_000;
+    const lastSuccessAt=result?.cached?(Number(scheduled?.last_success_at)||null):successfulProviders?now:(Number(scheduled?.last_success_at)||null);
     await env.LEDGER_DB.prepare(`INSERT INTO market_data_schedule(task,last_started_at,last_success_at,next_due_at,last_status,updated_at)
       VALUES('economic_events',?1,?2,?3,?4,?1)
       ON CONFLICT(task) DO UPDATE SET last_started_at=excluded.last_started_at,
