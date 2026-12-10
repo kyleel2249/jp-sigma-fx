@@ -78,23 +78,23 @@ object TradeAssembler {
             val side = r.side
             val closes = r.closes
             if (side != null && closes != null) {
-                out += NFill(r.key, r.orderId, r.symbol, side, closes, r.price, r.size, r.realized, r.fee, r.atMs)
+                out += NFill(r.key, r.orderId, r.symbol, side, closes, r.price, r.size, r.realized, r.fee, r.feeKnown, r.atMs)
                 continue
             }
             val q = net[r.symbol] ?: 0.0
             val signed = if (r.direction == "SELL") -r.size else r.size
             val eps = 1e-9 + 1e-9 * abs(q)
             if (abs(q) <= eps || (q > 0) == (signed > 0)) {
-                out += NFill(r.key, r.orderId, r.symbol, if (signed > 0) "LONG" else "SHORT", false, r.price, r.size, r.realized, r.fee, r.atMs)
+                out += NFill(r.key, r.orderId, r.symbol, if (signed > 0) "LONG" else "SHORT", false, r.price, r.size, r.realized, r.fee, r.feeKnown, r.atMs)
                 net[r.symbol] = q + signed
             } else {
                 val closeSize = min(r.size, abs(q))
                 val share = closeSize / r.size
-                out += NFill(r.key, r.orderId, r.symbol, if (q > 0) "LONG" else "SHORT", true, r.price, closeSize, r.realized, r.fee * share, r.atMs)
+                out += NFill(r.key, r.orderId, r.symbol, if (q > 0) "LONG" else "SHORT", true, r.price, closeSize, r.realized, r.fee * share, r.feeKnown, r.atMs)
                 val remainder = r.size - closeSize
                 var after = q + (if (signed > 0) closeSize else -closeSize)
                 if (remainder > eps) {
-                    out += NFill(r.key + "#r", r.orderId, r.symbol, if (signed > 0) "LONG" else "SHORT", false, r.price, remainder, 0.0, r.fee * (1.0 - share), r.atMs)
+                    out += NFill(r.key + "#r", r.orderId, r.symbol, if (signed > 0) "LONG" else "SHORT", false, r.price, remainder, 0.0, r.fee * (1.0 - share), r.feeKnown, r.atMs)
                     after += if (signed > 0) remainder else -remainder
                 }
                 net[r.symbol] = after
