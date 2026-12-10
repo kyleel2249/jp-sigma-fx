@@ -31,11 +31,9 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition) {
     val p = managed.position
     val initialNotional = managed.initialCapitalUsd * managed.leverage
     val remainingNotional = managed.notionalUsd
-    val feeRatePct = TakeProfitLadder.FEE_ROUND_TRIP_PCT
     val estimatedTotalCosts = initialNotional * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
     val remainingTpGross = remainingNotional * managed.tpPercent / 100.0
     val projectedNetAtFinalTp = managed.bankedUsd + remainingTpGross - estimatedTotalCosts
-    val feeEstimate = initialNotional * feeRatePct / 100.0
     val pnlColor = if (p.unrealizedPnlUsd >= 0.0) BullCyan else BearRed
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
