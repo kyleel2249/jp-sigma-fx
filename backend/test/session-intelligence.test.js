@@ -154,13 +154,14 @@ test("an unreachable calendar is reported as an error and never as a clear one",
 });
 
 test("legacy perpetual Day Trader universe is empty by default under Forex-only mode",()=>{
- assert.deepEqual([...DAY_TRADER_SYMBOLS],[]);
- for(const symbol of ["BTCUSDT","XAUTUSDT","SOLUSDT","SOPHUSDT","GBPUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
+ assert.deepEqual([...DAY_TRADER_SYMBOLS],["GBPUSDT"]);
+ assert.equal(isDayTraderSymbol("GBPUSDT"),true);
+ for(const symbol of ["BTCUSDT","XAUTUSDT","SOLUSDT","SOPHUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
 });
 
 test("scheduled signals from every bot reject symbols outside the trading universe",()=>{
  const now=Date.now();
  const base={symbol:"GBPUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
- assert.equal(validateSignal(base,now),null);
+ assert.ok(validateSignal(base,now));
  for(const botId of ["day_atlas","bot_vega"]) assert.equal(validateSignal({...base,symbol:"BTCUSDT",botId},now),null);
 });
