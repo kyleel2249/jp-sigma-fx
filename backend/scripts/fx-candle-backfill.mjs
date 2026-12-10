@@ -23,11 +23,18 @@ async function ingest(pair,timeframe,candles,historyComplete=false,oldestAt=null
   return json(base+'/api/market/data-backfill',{method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},
     body:JSON.stringify({pair,timeframe,provider:'twelve_data',candles,historyComplete,oldestAt})});
 }
+const healthByFrame={};
+for(const timeframe of Object.keys(frames)) {
+  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}));
+  if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
+  healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
+}
 let stored=0,skipped=0,failed=0,historyCompleteCount=0;
 for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(frames)){
   try{
-    const health=await json(base+'/api/market/data-health?'+new URLSearchParams({pair,timeframe}));
-    const report=health.report,now=Date.now(),provider=report?.providers?.find(p=>p.provider==='twelve_data');
+    const report=healthByFrame[timeframe]?.get(pair);
+    if(!report) throw new Error('pair_report_missing:'+timeframe);
+    const now=Date.now(),provider=report?.providers?.find(p=>p.provider==='twelve_data');
     const last=Number(provider?.lastAt)||0,oldest=Number(provider?.historicalBackfill?.oldestAt)||Number(provider?.firstAt)||0;
     const complete=provider?.historicalBackfill?.complete===true;
     const ranges=[];
