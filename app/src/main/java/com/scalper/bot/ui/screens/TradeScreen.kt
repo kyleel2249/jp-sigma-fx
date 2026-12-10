@@ -53,7 +53,7 @@ private data class BookLevel(val price: String, val qty: String, val isAsk: Bool
 
 @Composable
 fun TradeScreen(
-    initialSymbol: String = "SOLUSDT",
+    initialSymbol: String = "GBPUSDT",
     initialBroker: String = "Bitget"
 ) {
     val context = LocalContext.current
@@ -129,7 +129,7 @@ fun TradeScreen(
     var pairSearch by remember { mutableStateOf("") }
     val filteredInstruments = remember(instruments, pairSearch) {
         val q = pairSearch.trim().uppercase(Locale.US)
-        instruments.filter { q.isBlank() || it.symbol.contains(q) || it.base.contains(q) || it.brokerLabel.uppercase(Locale.US).contains(q) }
+        instruments.filter { com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) && (q.isBlank() || it.symbol.contains(q) || it.base.contains(q) || it.brokerLabel.uppercase(Locale.US).contains(q)) }
     }
     LaunchedEffect(Unit) { InstrumentRepository.sync() }
 
@@ -165,6 +165,10 @@ fun TradeScreen(
     }
 
     fun submitManualOrder(side: String) {
+        if (!com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(activePair)) {
+            AutoTradeController.log("[ORDER BLOCKED] Only Forex currency-pair contracts are eligible. No order was submitted.")
+            return
+        }
         if (executionMode == TradingModeStore.DEMO) {
             val refusal = AutoTradeController.manualRefusal(activePair, selectedCapital, leverage)
             if (refusal != null) { AutoTradeController.log("[ORDER BLOCKED] $refusal."); return }
@@ -485,6 +489,8 @@ fun TradeScreen(
         item { SessionCard() }
 
 
+        item { BitgetForexCard() }
+
         item { PairPickerCard() }
 
 
@@ -531,7 +537,7 @@ fun TradeScreen(
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("USDT Perpetual Pair", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Forex-linked Contract", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(
                                 "${instrumentStatus.bitgetCount} Bitget • ${instrumentStatus.source.uppercase(Locale.US)}",
                                 color = TextSecondary, fontSize = 10.sp
@@ -826,7 +832,7 @@ fun TradeScreen(
     if (pairPickerOpen) {
         AlertDialog(
             onDismissRequest = { pairPickerOpen = false },
-            title = { Text("Select perpetual pair") },
+            title = { Text("Select Forex pair") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
