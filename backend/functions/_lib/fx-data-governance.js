@@ -6,7 +6,7 @@ import { FX_CURRENCIES } from './bitget-cfd.js';
 const db = (env) => env?.LEDGER_DB?.prepare ? env.LEDGER_DB : null;
 const asNum = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
 const safeJson = (v) => { try { return JSON.stringify(v ?? {}); } catch { return '{}'; } };
-export const normaliseFxPairCode = (pair) => String(pair||'').trim().toUpperCase().replace(/\\.[A-Z0-9]{1,6}$/,'');
+export const normaliseFxPairCode = (pair) => String(pair||'').trim().toUpperCase().replace(/\.[A-Z0-9]{1,6}$/,'');
 export const isFxPairCode = (pair) => { const p=normaliseFxPairCode(pair); return Boolean(FX_PAIRS[p] || (/^[A-Z]{6}$/.test(p) && p.slice(0,3)!==p.slice(3) && FX_CURRENCIES.has(p.slice(0,3)) && FX_CURRENCIES.has(p.slice(3)))); };
 
 export function marketDataPriority(now = new Date()) {
