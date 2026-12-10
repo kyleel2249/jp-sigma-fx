@@ -114,7 +114,8 @@ export const providerOrder = (env) => {
 };
 
 const cache = new Map();      // pair:interval -> { at, size, provider, candles }
-const inflight = new Map();   // pair:interval:size -> Promise
+const inflight = new Map();
+const canUsePriceBasis = (entry, env) => Boolean(entry) && (entry.provider !== 'bitget_cfd' || String(env?.FX_ALLOW_CFD_PRICE_FALLBACK || '').toLowerCase() === 'true');   // pair:interval:size -> Promise
 
 const validate = (candles, interval, now) => validateCandles(candles, { interval, minBars: MIN_BARS[interval], now, ageOf: fxOpenMsBetween });
 
@@ -156,8 +157,7 @@ export async function getFxCandles(env, pair, interval, { limit = STANDARD_SIZE,
   const size = sizeFor(wanted);
   const feedKey = `${pair}:${interval}`;
   const hit = cache.get(feedKey);
-  const canUsePriceBasis = (entry) => entry && (entry.provider !== 'bitget_cfd' || String(env?.FX_ALLOW_CFD_PRICE_FALLBACK || '').toLowerCase() === 'true');
-  if (canUsePriceBasis(hit) && hit.size >= size && isCurrent(hit, interval, now)) return answer(pair, interval, hit, wanted, [{ provider: hit.provider, status: 'cached' }], { cached: true });
+  if (canUsePriceBasis(hit, env) && hit.size >= size && isCurrent(hit, interval, now)) return answer(pair, interval, hit, wanted, [{ provider: hit.provider, status: 'cached' }], { cached: true });
 
   const flightKey = `${feedKey}:${size}`;
   let run = inflight.get(flightKey);   // concurrent callers share one upstream request
@@ -173,7 +173,7 @@ export async function getFxCandles(env, pair, interval, { limit = STANDARD_SIZE,
 async function refresh(env, pair, interval, size, fetchImpl, now) {
   const feedKey = `${pair}:${interval}`;
   const [shared, holds] = await Promise.all([loadCandles(env, pair, interval), loadHolds(env, now)]);
-  if (canUsePriceBasis(shared) && shared.size >= size && isCurrent(shared, interval, now) && validate(shared.candles, interval, now).ok) {
+  if (canUsePriceBasis(shared, env) && shared.size >= size && isCurrent(shared, interval, now) && validate(shared.candles, interval, now).ok) {
     cache.set(feedKey, shared);
     return { entry: shared, attempts: [{ provider: shared.provider, status: 'cached' }], cached: true };
   }
@@ -228,7 +228,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
   }
 
   // Every provider failed: an earlier answer is still usable if it passes the same validation now.
-  const previous = [cache.get(feedKey), shared].filter((e) => canUsePriceBasis(e) && validate(e.candles, interval, now).ok)
+  const previous = [cache.get(feedKey), shared].filter((e) => canUsePriceBasis(e, env) && validate(e.candles, interval, now).ok)
     .sort((a, b) => b.candles[b.candles.length - 1].t - a.candles[a.candles.length - 1].t)[0];
   if (previous) return { entry: previous, attempts, servedFromLastGood: true };
   const waits = attempts.map((a) => a.retryInMs).filter((ms) => ms > 0);
