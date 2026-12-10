@@ -167,7 +167,8 @@ object LiveAccounting {
             val recon = EquityEngine.reconcile(
                 ReconInput(result.account, result.positions, rows, result.state.anchor, result.state.coverageStartMs, synced - BILL_MARGIN_MS, result.state.skippedRows, result.state.conflicts), now
             )
-            val problem = result.errors.firstOrNull()?.let { "Bitget history: $it" }.orEmpty()
+            val problem = result.errors.firstOrNull()?.let { "Bitget history: $it" }
+                ?: if (recon.status != CheckStatus.OK) "Bitget accounting reconciliation: ${recon.status}" else ""
             snapshot = LiveAccountSnapshot(
                 equity = EquityEngine.snapshot(lastAccount, lastPositions, rows, result.state.anchor, now),
                 reconciliation = recon, allTime = PortfolioAccounting.totals(rows), today = today,
