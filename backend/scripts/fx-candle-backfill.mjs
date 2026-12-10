@@ -1,4 +1,4 @@
-const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\\/$/,'');
+const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\/$/,'');
 const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
 const token=String(process.env.GOLD_SCHEDULER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and GOLD_SCHEDULER_TOKEN are required');
