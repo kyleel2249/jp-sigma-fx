@@ -79,6 +79,7 @@ test('live Bitget CFD candle retrieval persists venue-specific history without b
 
 test('data governance accepts and reports additional selected fiat FX pairs',async()=>{
   assert.equal(isFxPairCode('GHSJPY'),true);
+  assert.equal(isFxPairCode('EURUSD.s'),true);
   assert.equal(isFxPairCode('BTCUSD'),false);
   const env={LEDGER_DB:makeD1()};
   const candles=[{t:Date.UTC(2026,11,10,8),o:180,h:181,l:179,c:180.5,v:0}];
