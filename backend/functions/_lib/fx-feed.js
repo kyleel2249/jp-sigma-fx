@@ -15,6 +15,7 @@ import { fxOpenMsBetween, isFxMarketOpen } from './fx-market-hours.js';
 import { loadCandles, saveCandles, loadHolds, saveHold } from './fx-store.js';
 import { getBitgetCfdCandles, bitgetCfdBase } from './bitget-cfd.js';
 import { log } from './http.js';
+import { persistCandleObservations, recordProviderFailure } from './fx-data-governance.js';
 
 const pairOf = (base, quote) => ({ twelve: `${base}/${quote}`, av: [base, quote] });
 export const FX_PAIRS = Object.freeze({
@@ -194,9 +195,11 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
       attempts.push({ provider: name, status: 'ok' });
       const entry = { at: now, size, provider: name, candles: closed.slice(-size) };
       cache.set(feedKey, entry);
+      await persistCandleObservations(env, pair, interval, name, closed, now).catch(() => 0);
       await saveCandles(env, pair, interval, entry);
       return { entry, attempts };
     } catch (e) {
+      await recordProviderFailure(env, name, now).catch(() => false);
       const full = redact(e?.message || e, env);
       const failure = classifyFailure(full, e?.httpStatus, now);
       const reason = full.slice(0, 100);
