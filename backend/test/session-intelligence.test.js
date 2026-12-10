@@ -94,13 +94,11 @@ test("Twelve Data daily series provide fresh prices and aligned XAUT correlation
  };
  try {
    const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"});
-   const gold=result.instruments.find(x=>x.symbol==="XAUT/USD");
-   const sol=result.instruments.find(x=>x.symbol==="SOL/USD");
-   const soph=result.instruments.find(x=>x.symbol==="SOPH/USD");
-   assert.equal(gold.status,"ok"); assert.equal(sol.status,"ok");
-   assert.equal(sol.correlationGoldObservations,11); assert.ok(sol.correlationToGold>0.99);
-   assert.equal(soph.status,"ok");
-   assert.deepEqual(result.instruments.map(x=>x.symbol),["XAUT/USD","SOL/USD","SOPH/USD"],"an environment variable cannot add symbols");
+   const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
+   const gbp=result.instruments.find(x=>x.symbol==="GBP/USD");
+   const jpy=result.instruments.find(x=>x.symbol==="USD/JPY");
+   assert.equal(eur.status,"ok"); assert.equal(gbp.status,"ok"); assert.equal(jpy.status,"ok");
+   assert.deepEqual(result.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD"],"Forex context is fixed; non-Forex symbols cannot be added");
    assert.equal(result.configuredProviders.twelveData,true);
  } finally { globalThis.fetch=original; }
 });
@@ -118,12 +116,12 @@ test("market context is cached and carries the event feeds",async()=>{
    calls++;
    assert.equal(u.hostname,"api.twelvedata.com");
    const symbol=u.searchParams.get("symbol");
-   const base=symbol==="XAUT/USD"?2000:1;
+   const base=symbol==="USD/JPY"?150:1;
    return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i*(symbol==="XAUT/USD"?2:1))}))}),{status:200,headers:{"content-type":"application/json"}});
  };
  try {
    resetEventCache();
-   const env={TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"};
+   const env={TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"EUR/USD,GBP/USD,BTC/USD"};
    const first=await marketIntelligence(env,now);
    const initialCalls=calls;
    const second=await marketIntelligence(env,new Date(now.getTime()+60000));
@@ -155,10 +153,9 @@ test("an unreachable calendar is reported as an error and never as a clear one",
  } finally { globalThis.fetch=original; resetEventCache(); }
 });
 
-test("Day Trader universe is exactly XAUT, SOL and SOPH",()=>{
- assert.deepEqual([...DAY_TRADER_SYMBOLS],["XAUTUSDT","SOLUSDT","SOPHUSDT"]);
- for(const symbol of DAY_TRADER_SYMBOLS) assert.equal(isDayTraderSymbol(symbol),true);
- for(const symbol of ["BTCUSDT","XRPUSDT","ETHUSDT","DOGEUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
+test("legacy perpetual Day Trader universe is empty by default under Forex-only mode",()=>{
+ assert.deepEqual([...DAY_TRADER_SYMBOLS],[]);
+ for(const symbol of ["BTCUSDT","XAUTUSDT","SOLUSDT","SOPHUSDT","GBPUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
 });
 
 test("scheduled signals from every bot reject symbols outside the trading universe",()=>{
