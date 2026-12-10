@@ -4,6 +4,7 @@ const FF_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json";
 const FJ_URL = "https://www.financialjuice.com/feed.ashx?xy=rss";
 const CMC_URL = "https://api.coinmarketcal.com/v2/events";
 const FINNHUB_URL = "https://finnhub.io/api/v1/calendar/economic";
+import { persistEconomicReleaseVintages } from './fx-data-governance.js';
 const timeoutMs = 9000;
 const num = (v,d=0) => Number.isFinite(Number(v)) ? Number(v) : d;
 const iso = d => d.toISOString().slice(0,10);
@@ -85,6 +86,7 @@ export async function fetchEventIntelligence(env,now=new Date()) {
   }
   const economicEvents={provider:"forex_factory+finnhub",status:(ff.status==="ok"||fh.status==="ok")?"ok":"error",events:[...eventMap.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)),sources:{forexFactory:ff.status,finnhub:fh.status},sourceErrors:{...(ff.error?{forexFactory:ff.error}:{}),...(fh.error?{finnhub:fh.error}:{})},fetchedAt:new Date().toISOString(),freshness:(ff.status==="ok"||fh.status==="ok")?"current":"unknown"};
   const value={economicEvents,cryptoEvents:cmc,financialNews:fj,providerHealth:{forexFactory:ff.status,finnhub:fh.status,coinMarketCal:cmc.status,financialJuice:fj.status},fetchedAt:new Date().toISOString()};
+  await persistEconomicReleaseVintages(env,economicEvents.events,Date.now()).catch(()=>0);
   if(cache.size>=50) cache.delete(cache.keys().next().value);
   cache.set(key,{at:Date.now(),value});
   return {...value,cached:false};
