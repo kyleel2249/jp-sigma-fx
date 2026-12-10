@@ -181,7 +181,8 @@ object ValidationRegistry {
     /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
     fun regimeRefusal(dept: TradingDept, symbol: String, regime: MarketRegime?): String? {
         val r = get(dept, symbol) ?: return null
-        if (!r.passed || regime == null) return null
+        if (!r.passed) return null
+        if (regime == null || regime == MarketRegime.UNKNOWN) return "market regime is unavailable; a validated strategy cannot trade without a confirmed allowed regime"
         return if (regime in r.allowedRegimes) null
             else "market is ${regime.name.lowercase(Locale.US).replace('_', ' ')}; this strategy earned only in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
     }
