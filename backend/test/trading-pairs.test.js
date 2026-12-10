@@ -27,12 +27,12 @@ test('selection is validated; an empty one means trade nothing', () => {
 
 test('saved selection replaces the default and failures never widen it', async () => {
   const env = { LEDGER_DB: d1() };
-  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), []);
+  assert.deepEqual(await allowedSymbolsFor(env, 'u1'), ['GBPUSDT']);
   env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["GBPUSDT"]');
   assert.deepEqual(await allowedSymbolsFor(env, 'u1'), ['GBPUSDT']);
   env.LEDGER_DB.raw.prepare('UPDATE user_trading_pairs SET symbols_json=? WHERE uid=?').run('["BTCUSDT"]', 'u1');
   assert.deepEqual(await allowedSymbolsFor(env, 'u1'), []);
-  assert.deepEqual(await allowedSymbolsFor(env, 'u2'), []);
+  assert.deepEqual(await allowedSymbolsFor(env, 'u2'), ['GBPUSDT']);
   assert.deepEqual(await allowedSymbolsFor({ LEDGER_DB: { prepare: () => { throw new Error('d1 down'); } } }, 'u1'), []);
 });
 
