@@ -216,7 +216,8 @@ object LiveAccounting {
                 val pct = ClosedPositions.movePct(t.side, t.entryAvg, t.exitAvg)
                 withContext(Dispatchers.Main.immediate) {
                     AppGraph.hub.onTradeClosed(t.symbol, ExchangePolicy.LABEL, t.side, t.entryAvg, t.exitAvg, pct, t.net,
-                        "EXCHANGE CLOSE (imported from Bitget fills)", null, null, "LIVE", t.closedAtMs, t.openedAtMs, t.id,\n                        grossPnlUsd = t.grossPnl, feesUsd = t.fees, fundingUsd = t.funding)
+                        "EXCHANGE CLOSE (imported from Bitget fills)", null, null, "LIVE", t.closedAtMs, t.openedAtMs, t.id,
+                        grossPnlUsd = t.grossPnl, feesUsd = t.fees, fundingUsd = t.funding)
                     if (t.net < 0.0) LossQueue.add(PendingLoss(t.symbol, ExchangePolicy.LABEL, null))
                 }
                 TradeHistory.event(JournalEvent(t.closedAtMs, EventType.REPORT, t.symbol,
