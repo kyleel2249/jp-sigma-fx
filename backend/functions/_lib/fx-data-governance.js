@@ -1,10 +1,12 @@
 import { FX_PAIRS, FX_INTERVALS } from './fx-feed.js';
 import { INTERVAL_MS } from './feed-validation.js';
 import { isFxMarketOpen } from './fx-market-hours.js';
+import { FX_CURRENCIES } from './bitget-cfd.js';
 
 const db = (env) => env?.LEDGER_DB?.prepare ? env.LEDGER_DB : null;
 const asNum = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
 const safeJson = (v) => { try { return JSON.stringify(v ?? {}); } catch { return '{}'; } };
+export const isFxPairCode = (pair) => { const p=String(pair||'').toUpperCase(); return Boolean(FX_PAIRS[p] || (/^[A-Z]{6}$/.test(p) && p.slice(0,3)!==p.slice(3) && FX_CURRENCIES.has(p.slice(0,3)) && FX_CURRENCIES.has(p.slice(3)))); };
 
 export function marketDataPriority(now = new Date()) {
   const hour = (zone) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(now));
@@ -31,7 +33,7 @@ export function economicRefreshDue({ now = Date.now(), lastFetchAt = 0, nextRele
 }
 
 export async function recordProviderFailure(env, provider, pair, timeframe, failedAt = Date.now()) {
-  const database=db(env); if(!database || !provider || !FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) return false;
+  const database=db(env); if(!database || !provider || !isFxPairCode(pair) || !FX_INTERVALS[timeframe]) return false;
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_failure_at,updated_at)
     VALUES(?1,0,1,?2,?2) ON CONFLICT(provider) DO UPDATE SET failures=failures+1,
     last_failure_at=excluded.last_failure_at,updated_at=excluded.updated_at`).bind(provider,Number(failedAt)).run();
@@ -63,7 +65,7 @@ export async function compareSpotProviderCandles(env, pair, timeframe, provider,
 
 export async function persistCandleObservations(env, pair, timeframe, provider, candles, fetchedAt = Date.now()) {
   const database = db(env);
-  if (!database || !FX_PAIRS[pair] || !FX_INTERVALS[timeframe] || !Array.isArray(candles) || !candles.length) return 0;
+  if (!database || !isFxPairCode(pair) || !FX_INTERVALS[timeframe] || !Array.isArray(candles) || !candles.length) return 0;
   const valid = candles.filter(c => [c.t,c.o,c.h,c.l,c.c].every(v => Number.isFinite(Number(v))) &&
     Number(c.t) > 0 && Number(c.o) > 0 && Number(c.h) >= Math.max(Number(c.o),Number(c.c)) &&
     Number(c.l) <= Math.min(Number(c.o),Number(c.c)) && Number(c.l) > 0);
@@ -141,7 +143,7 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
 
 export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
-  if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
+  if(!isFxPairCode(pair) || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
   const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
     MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes,
     h.oldest_at AS history_oldest_at,COALESCE(h.complete,0) AS history_complete
