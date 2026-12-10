@@ -11,8 +11,7 @@ export async function onRequestGet({request,env,nowMs}) {
   try {
     if(pair) return Response.json({ok:true,priority:marketDataPriority(new Date(now)),report:await dataCompletenessReport(env,pair,timeframe,now)},{headers:{'cache-control':'no-store',...cors}});
     const reports=[];
-    for(const symbol of Object.keys(FX_PAIRS)) for(const interval of Object.keys(FX_INTERVALS))
-      reports.push(await dataCompletenessReport(env,symbol,interval,now));
+    for(const symbol of Object.keys(FX_PAIRS)) reports.push(await dataCompletenessReport(env,symbol,timeframe,now));
     return Response.json({ok:true,priority:marketDataPriority(new Date(now)),reports},{headers:{'cache-control':'no-store',...cors}});
   } catch(e) { return error(e.message==='unsupported_pair_or_timeframe'?400:502,e.message||'data_health_unavailable'); }
 }
