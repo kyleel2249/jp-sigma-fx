@@ -57,9 +57,10 @@ export async function fetchFredVintageHistory(env, now=new Date()) {
       getJson('https://api.stlouisfed.org/fred/series/observations?'+new URLSearchParams({...common,output_type:'4'})),
       getJson('https://api.stlouisfed.org/fred/series/observations?'+new URLSearchParams({...common,output_type:'3'})),
     ]);
-    if(initialPayload?.error_code||revisedPayload?.error_code) throw new Error('fred_api_error_'+String(initialPayload?.error_code||revisedPayload?.error_code));
-    const initial=Array.isArray(initialPayload?.observations)?initialPayload.observations:[];
-    const revised=Array.isArray(revisedPayload?.observations)?revisedPayload.observations:[];
+    if(initialPayload?.error_code||revisedPayload?.error_code||!Array.isArray(initialPayload?.observations)||!Array.isArray(revisedPayload?.observations))
+      throw new Error(String(initialPayload?.error_message||revisedPayload?.error_message||('fred_api_error_'+String(initialPayload?.error_code||revisedPayload?.error_code||'observations_missing'))).slice(0,160));
+    const initial=initialPayload.observations;
+    const revised=revisedPayload.observations;
     const initialByDate=new Map(initial.map(o=>[o.date,o]));
     const unique=new Map();
     for(const observation of [...initial,...revised]) {
