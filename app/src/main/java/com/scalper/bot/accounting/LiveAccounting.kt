@@ -167,8 +167,11 @@ object LiveAccounting {
             val recon = EquityEngine.reconcile(
                 ReconInput(result.account, result.positions, rows, result.state.anchor, result.state.coverageStartMs, synced - BILL_MARGIN_MS, result.state.skippedRows, result.state.conflicts), now
             )
+            val feeIncomplete = assembly.trades.count { !it.feesKnown }
             val problem = result.errors.firstOrNull()?.let { "Bitget history: $it" }
-                ?: if (recon.status != CheckStatus.OK) "Bitget accounting reconciliation: ${recon.status}" else ""
+                ?: if (recon.status != CheckStatus.OK) "Bitget accounting reconciliation: ${recon.status}"
+                else if (feeIncomplete > 0) "Fee reconciliation incomplete for $feeIncomplete closed trade(s); net PnL remains provisional until exchange fee details arrive."
+                else ""
             snapshot = LiveAccountSnapshot(
                 equity = EquityEngine.snapshot(lastAccount, lastPositions, rows, result.state.anchor, now),
                 reconciliation = recon, allTime = PortfolioAccounting.totals(rows), today = today,
@@ -207,6 +210,9 @@ object LiveAccounting {
         val claimed = HashSet<String>(tradeToReport.values)
         for (t in trades) {
             if (t.closedAtMs < coverageStartMs) continue
+            // Never overwrite a journal's realised PnL with a provisional gross figure when Bitget omitted fee detail.
+            // The next sync reassembles the same stable trade id and retries once the missing fee rows arrive.
+            if (!t.feesKnown) continue
             var reportId = tradeToReport[t.id]
             if (reportId == null) {
                 val match = live.firstOrNull { it.id !in claimed && JournalMatch.matches(it.symbol, it.side, it.atMs, it.entryPrice, it.exitPrice, t) }
