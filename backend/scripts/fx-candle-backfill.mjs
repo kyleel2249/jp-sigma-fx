@@ -162,5 +162,5 @@ if(rateLimited&&alphaKey&&alphaPremium) {
 } else if(rateLimited&&(!alphaKey||!alphaPremium)) {
   console.log('::warning::No eligible premium Alpha Vantage intraday fallback is enabled; Twelve Data backfill will resume when its persisted provider cooldown expires.');
 }
-console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount,rateLimited,alphaFallback:rateLimited&&!!alphaKey}));
+console.log(JSON.stringify({stored,skipped,failed,historyCompleteCount,rateLimited,alphaFallback:rateLimited&&!!alphaKey&&alphaPremium}));
 if(failed) process.exitCode=1;
