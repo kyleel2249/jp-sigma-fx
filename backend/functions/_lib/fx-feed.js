@@ -15,7 +15,7 @@ import { fxOpenMsBetween, isFxMarketOpen } from './fx-market-hours.js';
 import { loadCandles, saveCandles, loadHolds, saveHold } from './fx-store.js';
 import { getBitgetCfdCandles, bitgetCfdBase } from './bitget-cfd.js';
 import { log } from './http.js';
-import { persistCandleObservations, recordProviderFailure } from './fx-data-governance.js';
+import { persistCandleObservations, recordProviderFailure, marketDataPriority } from './fx-data-governance.js';
 
 const pairOf = (base, quote) => ({ twelve: `${base}/${quote}`, av: [base, quote] });
 export const FX_PAIRS = Object.freeze({
@@ -125,12 +125,13 @@ function isCurrent(entry, interval, now) {
   if (sinceFetch < 0) return false;
   if (!isFxMarketOpen(now)) return sinceFetch < 15 * 60_000;
   const lastBarAt = entry.candles[entry.candles.length - 1].t;
-  return now < lastBarAt + 2 * barMs || sinceFetch < 15_000;   // a lagging provider is asked again after 15s
+  const cadenceMs = marketDataPriority(new Date(now)).recommendedRefreshSeconds * 1000;
+  return now < lastBarAt + 2 * barMs || sinceFetch < cadenceMs;   // refresh cadence tightens in London/New York sessions
 }
 
 const answer = (pair, interval, entry, limit, attempts, extra = {}) => {
   const candles = entry.candles.slice(-limit);
-  return { ok: true, pair, interval, provider: entry.provider, candles, lastBarAt: candles[candles.length - 1].t, attempts, ...extra };
+  return { ok: true, pair, interval, provider: entry.provider, priceBasis: entry.priceBasis || (entry.provider === 'bitget_cfd' ? 'venue_cfd' : 'spot_fx_reference'), candles, lastBarAt: candles[candles.length - 1].t, attempts, ...extra };
 };
 
 /**
@@ -181,6 +182,9 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
   for (const name of providerOrder(env)) {
     const provider = PROVIDERS[name];
     if (!provider.configured(env)) { attempts.push({ provider: name, status: 'not_configured' }); continue; }
+    if (name === 'bitget_cfd' && String(env?.FX_ALLOW_CFD_PRICE_FALLBACK || '').toLowerCase() !== 'true') {
+      attempts.push({ provider: name, status: 'incompatible_price_basis', reason: 'venue_cfd_not_equivalent_to_spot_fx_reference' }); continue;
+    }
     const held = providerBlock(name, now);
     if (held) { attempts.push({ provider: name, status: 'cooling_down', reason: held.reason, retryInMs: held.retryInMs }); continue; }
     const key = `fx:${name}:${feedKey}`;
@@ -193,7 +197,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
       if (!verdict.ok) throw new Error(`rejected:${verdict.reason}`);
       recordSuccess(key);
       attempts.push({ provider: name, status: 'ok' });
-      const entry = { at: now, size, provider: name, candles: closed.slice(-size) };
+      const entry = { at: now, size, provider: name, priceBasis: name === 'bitget_cfd' ? 'venue_cfd' : 'spot_fx_reference', candles: closed.slice(-size) };
       cache.set(feedKey, entry);
       await persistCandleObservations(env, pair, interval, name, closed, now).catch(() => 0);
       await saveCandles(env, pair, interval, entry);
