@@ -23,8 +23,8 @@ class RankingPolicyTest {
 
     @Test fun rankedBestMayTradeAndOthersAreBenched() {
         val s = Snapshot(false, now - day, setOf("EURUSDUSDT"))
-        assertNull(RankingPolicy.decide(s, "xautusdt", now))
-        assertNotNull(RankingPolicy.decide(s, "SOLUSDT", now))
+        assertNull(RankingPolicy.decide(s, "eurusdusdt", now))
+        assertNotNull(RankingPolicy.decide(s, "GBPUSDUSDT", now))
     }
 
     @Test fun staleOrUnconfirmedRankingHoldsLiveOrders() {
