@@ -1,0 +1,121 @@
+import { FX_PAIRS, FX_INTERVALS } from './fx-feed.js';
+import { INTERVAL_MS } from './feed-validation.js';
+import { isFxMarketOpen } from './fx-market-hours.js';
+
+const db = (env) => env?.LEDGER_DB?.prepare ? env.LEDGER_DB : null;
+const asNum = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
+const safeJson = (v) => { try { return JSON.stringify(v ?? {}); } catch { return '{}'; } };
+
+export function marketDataPriority(now = new Date()) {
+  const hour = (zone) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(now));
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(now);
+  const london = weekday !== 'Sat' && weekday !== 'Sun' && hour('Europe/London') >= 8 && hour('Europe/London') < 17;
+  const newYork = weekday !== 'Sat' && weekday !== 'Sun' && hour('America/New_York') >= 8 && hour('America/New_York') < 17;
+  const overlap = london && newYork;
+  return {
+    london, newYork, overlap,
+    marketOpen: isFxMarketOpen(now.getTime()),
+    marketDataTier: overlap ? 'critical' : (london || newYork) ? 'high' : 'normal',
+    recommendedRefreshSeconds: overlap ? 15 : (london || newYork) ? 30 : 300,
+    economicRefreshSeconds: 900,
+    rationale: overlap ? 'London-New York overlap: prioritise tradable candle and quote refresh.' :
+      (london || newYork) ? 'Active major FX session: prioritise market data.' :
+      'Outside major sessions: reduce market polling and retain release-calendar cadence.',
+  };
+}
+
+export function economicRefreshDue({ now = Date.now(), lastFetchAt = 0, nextReleaseAt = null } = {}) {
+  const beforeRelease = Number.isFinite(Number(nextReleaseAt)) && Number(nextReleaseAt) >= now - 30 * 60_000 && Number(nextReleaseAt) <= now + 30 * 60_000;
+  const interval = beforeRelease ? 60_000 : 15 * 60_000;
+  return { due: now - Number(lastFetchAt || 0) >= interval, intervalMs: interval, priority: beforeRelease ? 'release_window' : 'scheduled' };
+}
+
+export async function persistCandleObservations(env, pair, timeframe, provider, candles, fetchedAt = Date.now()) {
+  const database = db(env);
+  if (!database || !FX_PAIRS[pair] || !FX_INTERVALS[timeframe] || !Array.isArray(candles) || !candles.length) return 0;
+  const valid = candles.filter(c => [c.t,c.o,c.h,c.l,c.c].every(v => Number.isFinite(Number(v))) &&
+    Number(c.t) > 0 && Number(c.o) > 0 && Number(c.h) >= Math.max(Number(c.o),Number(c.c)) &&
+    Number(c.l) <= Math.min(Number(c.o),Number(c.c)) && Number(c.l) > 0);
+  if (!valid.length) return 0;
+  const statements = [];
+  for (let i=0;i<valid.length;i+=20) {
+    const chunk=valid.slice(i,i+20);
+    const values=chunk.map((_,k)=>`(?${k*9+1},?${k*9+2},?${k*9+3},?${k*9+4},?${k*9+5},?${k*9+6},?${k*9+7},?${k*9+8},?${k*9+9})`).join(',');
+    statements.push(database.prepare(`INSERT INTO fx_candle_observations
+      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
+      VALUES ${values.replace(/\)/g, ',?'+(chunk.length*9+1)+')')}`));
+    // D1 has a 100-bind limit; 20 rows use 180 binds, so use 11-row chunks below instead.
+  }
+  const safe=[];
+  for(let i=0;i<valid.length;i+=11) {
+    const chunk=valid.slice(i,i+11), params=[];
+    const tuples=chunk.map(c=>{params.push(pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt));return '(?,?,?,?,?,?,?,?,?,?)';}).join(',');
+    safe.push(database.prepare(`INSERT INTO fx_candle_observations
+      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at) VALUES ${tuples}
+      ON CONFLICT(pair,timeframe,provider,candle_at) DO UPDATE SET
+      open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,fetched_at=excluded.fetched_at
+      WHERE excluded.fetched_at >= fx_candle_observations.fetched_at`).bind(...params));
+  }
+  await database.batch(safe);
+  await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
+    VALUES(?1,?2,0,?3,?3) ON CONFLICT(provider) DO UPDATE SET observations=observations+excluded.observations,
+    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,valid.length,Number(fetchedAt)).run();
+  return valid.length;
+}
+
+export async function persistEconomicReleaseVintages(env, events, observedAt = Date.now()) {
+  const database=db(env);
+  if(!database || !Array.isArray(events)) return 0;
+  const statements=[];
+  for(const event of events) {
+    const releaseAt=Date.parse(event.time || event.releaseAt || '');
+    if(!Number.isFinite(releaseAt) || !event.title) continue;
+    const source=String(event.source || 'unknown').slice(0,80);
+    const title=String(event.title).trim().toLowerCase().replace(/\s+/g,' ').slice(0,240);
+    const eventKey=`${source}:${title}:${releaseAt}`;
+    statements.push(database.prepare(`INSERT OR IGNORE INTO economic_release_vintages
+      (event_key,source,event_title,currency,importance,release_at,observed_at,actual,forecast,previous,raw_json)
+      VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)`).bind(
+      eventKey,source,String(event.title).slice(0,240),String(event.currency||'').slice(0,8),
+      Math.max(0,Math.min(3,Number(event.importance)||0)),releaseAt,Number(observedAt),
+      event.actual==null?null:String(event.actual),event.forecast==null?null:String(event.forecast),
+      event.previous==null?null:String(event.previous),safeJson(event)));
+  }
+  if(statements.length) await database.batch(statements);
+  return statements.length;
+}
+
+export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86400000, asOf = Date.now(), currency = null, limit = 500 } = {}) {
+  const database=db(env); if(!database) throw new Error('history_database_unavailable');
+  const filters=['release_at>=?1','release_at<=?2','observed_at<=?3'];
+  const params=[Number(from),Number(to),Number(asOf)];
+  if(currency){filters.push('currency=?'+(params.length+1));params.push(currency.toUpperCase());}
+  params.push(Math.min(2000,Math.max(1,Number(limit)||500)));
+  const {results=[]}=await database.prepare(`SELECT event_key,source,event_title,currency,importance,release_at,
+    MIN(observed_at) AS first_observed_at,MAX(observed_at) AS last_observed_at,
+    (SELECT actual FROM economic_release_vintages v2 WHERE v2.event_key=v.event_key AND v2.observed_at<=?3 ORDER BY v2.observed_at ASC LIMIT 1) AS original_actual,
+    (SELECT actual FROM economic_release_vintages v3 WHERE v3.event_key=v.event_key AND v3.observed_at<=?3 ORDER BY v3.observed_at DESC LIMIT 1) AS asof_actual,
+    COUNT(*) AS vintages FROM economic_release_vintages v WHERE ${filters.join(' AND ')}
+    GROUP BY event_key ORDER BY release_at DESC LIMIT ?${params.length}`).bind(...params).all();
+  return results.map(r=>({...r,release_at:Number(r.release_at),first_observed_at:Number(r.first_observed_at),last_observed_at:Number(r.last_observed_at),vintages:Number(r.vintages)}));
+}
+
+export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
+  const database=db(env); if(!database) throw new Error('history_database_unavailable');
+  if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
+  const {results=[]}=await database.prepare(`SELECT provider,COUNT(*) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
+    MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 GROUP BY provider`).bind(pair,timeframe).all();
+  const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:Number(r.first_at),lastAt:Number(r.last_at),
+    lastUpdate:Number(r.last_update),freshnessSeconds:Math.max(0,Math.round((now-Number(r.last_update))/1000))}));
+  const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
+    MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
+  const latest=Number(merged?.last_at)||0, barMs=INTERVAL_MS[timeframe];
+  const marketOpen=isFxMarketOpen(now);
+  const staleAfter=barMs*2+60_000;
+  const missingEstimate=merged?.first_at==null?null:Math.max(0,Math.floor((latest-Number(merged.first_at))/barMs)+1-Number(merged.candles||0));
+  const reliability=providers.length?Math.round(providers.reduce((n,p)=>n+p.candles,0)/Math.max(1,providers.reduce((n,p)=>n+p.candles,0)+providers.reduce((n,p)=>n+p.failures||0,0))*100):0;
+  return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
+    lastUpdate:Number(merged?.last_update)||null,estimatedMissingCandles:missingEstimate},providers,
+    freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
+    sourceReliabilityPercent:reliability,status:!latest?'no_history':(marketOpen&&now-latest>staleAfter)?'stale':'available'};
+}
