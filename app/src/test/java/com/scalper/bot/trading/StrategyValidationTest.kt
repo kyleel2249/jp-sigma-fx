@@ -60,7 +60,7 @@ class StrategyValidationTest {
         val now = 10_000_000_000L
         val demo = List(30) { DeptTrade(now - 1000L * (30 - it), day, "BTCUSDT", false, 0.4, listOf("bos"), "LONDON") }
         assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
-        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 1000L)
+        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 31_000L)
         ValidationRegistry.record(good)
         assertNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
         val bad = demo.map { it.copy(netPct = -0.05) }
