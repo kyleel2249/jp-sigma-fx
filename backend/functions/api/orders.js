@@ -12,7 +12,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { GOLD_AGENTS } from '../_lib/gold-breakout-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
-import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder } from '../_lib/forex-policy.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -248,7 +248,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
-  const automated = body.agentExecution === true || Boolean(body.strategyId);
+  const automated = isAutomatedOrderIntent(body);
   // This check applies equally to Demo and Live, before either execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
   if (automated) {
