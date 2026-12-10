@@ -21,19 +21,33 @@ deploy() {
   [ -n "$DEPLOY_URL" ]
 }
 
-# 0 when Bitget authenticated from this deployment. Bitget's edge is not consistent between requests, so one refusal
-# does not disqualify a region: each is asked ACCEPT_ATTEMPTS times.
+# Require repeatable authenticated access from both the immutable deployment and the production alias.
+# One successful edge response is not sufficient: Cloudflare/Bitget edge decisions can vary by request.
+probe_authenticated() {
+  local url="$1" body
+  body="$(curl -fsS --max-time 25 "${url%/}/api/health?probe=bitget" 2>/dev/null || true)"
+  [ -n "$body" ] || return 1
+  printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(JSON.stringify({url:process.env.PROBE_URL,egress:j.egress,authenticated:j.bitgetApiAuthenticated,code:j.bitgetApiErrorCode,blocked:j.bitgetEgressBlocked,...(j.bitgetApiAuthenticated?{}:{type:j.bitgetApiContentType,message:j.bitgetApiErrorMessage})}));process.exit(j.bitgetApiAuthenticated===true?0:1)}catch{process.exit(1)}})'
+}
+
 accepted() {
-  local body
-  for _ in $(seq 1 "${ACCEPT_ATTEMPTS:-4}"); do
-    body="$(curl -fsS --max-time 25 "$DEPLOY_URL/api/health?probe=bitget" 2>/dev/null || true)"
-    if [ -n "$body" ]; then
-      if printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log(JSON.stringify({egress:j.egress,authenticated:j.bitgetApiAuthenticated,code:j.bitgetApiErrorCode,blocked:j.bitgetEgressBlocked,...(j.bitgetApiAuthenticated?{}:{type:j.bitgetApiContentType,message:j.bitgetApiErrorMessage})}));process.exit(j.bitgetApiAuthenticated===true?0:1)})'; then
-        return 0
-      fi
+  local attempts="${ACCEPT_ATTEMPTS:-4}"
+  local required="${ACCEPT_REQUIRED_SUCCESSES:-3}"
+  local alias="${BACKEND_BASE_URL:-}"
+  local immutable_ok=0 alias_ok=0
+  for _ in $(seq 1 "$attempts"); do
+    if PROBE_URL="$DEPLOY_URL" probe_authenticated "$DEPLOY_URL"; then immutable_ok=$((immutable_ok+1)); fi
+    if [ -n "$alias" ] && [ "${alias%/}" != "${DEPLOY_URL%/}" ]; then
+      if PROBE_URL="$alias" probe_authenticated "$alias"; then alias_ok=$((alias_ok+1)); fi
+    else
+      alias_ok="$immutable_ok"
+    fi
+    if [ "$immutable_ok" -ge "$required" ] && [ "$alias_ok" -ge "$required" ]; then
+      return 0
     fi
     sleep "${ACCEPT_PAUSE_SECONDS:-8}"
   done
+  echo "Bitget egress stability threshold not met: immutable=$immutable_ok/$attempts production_alias=$alias_ok/$attempts required=$required"
   return 1
 }
 
