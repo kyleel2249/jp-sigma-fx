@@ -111,7 +111,7 @@ test('failure kinds decide how long a provider is left alone', () => {
 
 test('API keys echoed by a provider never reach the response', async () => {
   reset();
-  const env = { ALPHAVANTAGE_API_KEY: 'TOPSECRETKEY99' };
+  const env = { ALPHAVANTAGE_API_KEY: 'TOPSECRETKEY99', ALPHAVANTAGE_FX_INTRADAY_PREMIUM: 'true' };
   const echo = async () => reply({ Information: 'We have detected your API key as TOPSECRETKEY99 and our standard rate limit is 25 requests per day.' });
   const response = await fxEndpoint({ request: new Request('https://x/api/market/fx?pair=EURUSD'), env, fetchImpl: echo });
   const text = await response.text();
