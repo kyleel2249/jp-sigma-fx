@@ -9,8 +9,13 @@ Migration 0016 adds provider-separated candle observations keyed by pair, timefr
 ## Economic vintages and backtests
 Each observed event snapshot is stored with its source, scheduled release timestamp and observation timestamp. The first observed actual is the original value; later actual values are retained as later vintages. Query `GET /api/market/economic-vintages?asOf=<ISO timestamp>` to reconstruct only information available at a historical decision time. Backtests must use this endpoint's as-of value, never the latest revised value.
 
+## Historical backfill and retrieval
+The `.github/workflows/fx-candle-backfill.yml` workflow runs every six hours on weekdays and can be dispatched manually. It checks each supported pair/timeframe, downloads up to 5,000 initial candles, repairs detected internal gaps, and requests only the range after the persisted newest candle for incremental updates. It observes a conservative 8-second delay between provider calls. Configure GitHub Actions secrets `TWELVE_DATA_API_KEY` and `GOLD_SCHEDULER_TOKEN`; the latter must match the Cloudflare `GOLD_SCHEDULER_TOKEN` secret. The scheduled job writes through the authenticated `POST /api/market/data-backfill` endpoint.
+
+Read provider-specific stored history with `GET /api/market/candle-history?pair=EURUSD&timeframe=1h&from=<ISO>&to=<ISO>`. Historical records retain their source provider; do not merge different price bases into a synthetic candle.
+
 ## Completeness
-`GET /api/market/data-health` returns one report for each configured pair/timeframe. A focused report is available with `?pair=EURUSD&timeframe=15m`. It includes provider-specific coverage, first/last candle, last fetch, freshness and estimated gaps. A configured provider is not counted as reliable merely because its key exists.
+`GET /api/market/data-health` returns one report per supported pair at the selected timeframe (default `1h`). A focused report is available with `?pair=EURUSD&timeframe=15m`. It includes provider-specific coverage, first/last candle, last fetch, freshness, exact detected missing ranges, estimated missing candles and independent spot-provider parity. A configured provider is not counted as reliable merely because its key exists.
 
 ## Operational boundary
-This release adds durable capture and observability to the existing validated FX feed. It does not fabricate missing candles, average incompatible price bases or loosen live-order freshness checks. Full provider-specific historical backfill should be scheduled against provider-supported date windows and quota limits; it must retain provider identity and use idempotent candle keys.
+This release adds durable capture and observability to the existing validated FX feed. It does not fabricate missing candles, average incompatible price bases or loosen live-order freshness checks. Historical backfill is incremental and quota-limited. Provider identity is retained and writes are idempotent.
