@@ -104,9 +104,9 @@ export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=
  return {ok:true,payload};
 }
 const candleCache=new Map();
-export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date.now(),{fetchImpl=fetch}={}) {
+export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date.now(),{fetchImpl=fetch,cache=true}={}) {
  const cacheKey=symbol+'|'+interval+'|'+Math.min(Math.max(Number(limit)||400,1),500);
- const cached=candleCache.get(cacheKey),ttl=interval==='1m'?15000:interval==='5m'?30000:60000;
+ const cached=cache?candleCache.get(cacheKey):null,ttl=interval==='1m'?15000:interval==='5m'?30000:60000;
  if(cached&&now>=cached.at&&now-cached.at<ttl)return cached.value;
  const src=interval==='5m'?'1m':interval;if(!INTERVAL_MS[interval]||!['1m','15m','1h','4h','1d'].includes(src))return {ok:false,error:'unsupported_cfd_interval'};
  const wanted=Math.min(Math.max(Number(limit)||400,1),500),needed=interval==='5m'?wanted*5:wanted,rows=[];let end=now,pages=0;
@@ -124,5 +124,5 @@ export async function getBitgetCfdCandles(env,symbol,interval,limit=400,now=Date
   candles=[...groups.entries()].sort((a,b)=>a[0]-b[0]).flatMap(([t,g])=>{g.sort((a,b)=>a.t-b.t);return g.length===5&&g[4].t-g[0].t===240000?[{t,o:g[0].o,h:Math.max(...g.map(x=>x.h)),l:Math.min(...g.map(x=>x.l)),c:g[4].c,v:0}]:[];}); }
  candles=candles.slice(-wanted);const minBars=interval==='5m'?60:interval==='1h'?25:10;
  if(candles.length<minBars)return {ok:false,error:'insufficient_closed_cfd_candles',count:candles.length};
- const value={ok:true,symbol,interval,candles,provider:'bitget-cfd',lastBarAt:candles[candles.length-1].t};candleCache.set(cacheKey,{at:now,value});return value;
+ const value={ok:true,symbol,interval,candles,provider:'bitget-cfd',lastBarAt:candles[candles.length-1].t};if(cache)candleCache.set(cacheKey,{at:now,value});return value;
 }

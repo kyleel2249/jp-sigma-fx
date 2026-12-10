@@ -3,6 +3,8 @@ package com.scalper.bot.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.scalper.bot.data.BitgetStream
+import com.scalper.bot.trading.BacktestData
+import com.scalper.bot.trading.BacktestEvidence
 import com.scalper.bot.trading.DeptTrade
 import com.scalper.bot.trading.Heatmap
 import com.scalper.bot.trading.RemoteCommands
@@ -179,7 +181,22 @@ fun DeptDashboard() {
                 Text("${r.dept.label} ${r.symbol.removeSuffix("USDT")} (${r.bars} bars): ${r.stats.describe()}",
                     color = if (r.stats.netPct > 0) BullCyan else TextSecondary, fontSize = 10.sp)
             }
-            Text("Up to 1000 candles per pair. Scalping replays have no order book or tape history. Backtests do not promote pairs.", color = TextSecondary, fontSize = 9.sp)
+            // Computed once per result set: the ranges are resampled and too costly to redo on every redraw.
+            val evidence = remember(DeptRecords.backtests) {
+                BacktestEvidence.pooled(DeptRecords.backtests) + DeptRecords.backtests.flatMap { r ->
+                    BacktestEvidence.lines(r).map { "${r.symbol.removeSuffix("USDT")} • $it" }
+                }
+            }
+            evidence.forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
+            Text("Up to ${BacktestData.SCALPING_BARS} 1m or ${BacktestData.DAY_BARS} 15m candles per pair; the first run downloads them and takes several minutes. Scalping replays have no order book or tape history. Backtests do not promote pairs.", color = TextSecondary, fontSize = 9.sp)
+            Action("Run Forex multi-timeframe backtest") { DeptRecords.runForexBacktests() }
+            if (DeptRecords.forexBacktestStatus.isNotEmpty()) Text(DeptRecords.forexBacktestStatus, color = TextSecondary, fontSize = 10.sp)
+            DeptRecords.forexBacktests.forEach { r ->
+                Text(if (r.status == "DATA_UNAVAILABLE") "${r.symbol}: no current candles"
+                    else String.format(java.util.Locale.US, "%s: %d trades | WR %.0f%% | per trade %+.3f%% net, %+.3f%% before costs | %s (%d 5m candles)",
+                        r.symbol, r.trades.size, r.winRatePct, r.expectancyPct, r.grossExpectancyPct, r.status.lowercase().replace('_', ' '), r.m5Bars),
+                    color = if (r.expectancyPct > 0) BullCyan else TextSecondary, fontSize = 10.sp)
+            }
 
             Heading("NEWS PAUSE")
             Action(if (DeptRecords.calendarEnabled) "Economic calendar: ON" else "Economic calendar: OFF") { DeptRecords.setCalendar(!DeptRecords.calendarEnabled) }

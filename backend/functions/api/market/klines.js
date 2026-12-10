@@ -1,7 +1,7 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
-  bitgetKlinesUrl, isValidSymbol, normalizeBitgetKlines, supportedIntervals,
+  bitgetHistoryKlinesUrl, bitgetKlinesUrl, isValidSymbol, normalizeBitgetKlines, supportedIntervals,
 } from '../../_lib/exchanges.js';
 
 export async function onRequestGet({ request, env }) {
@@ -16,9 +16,13 @@ export async function onRequestGet({ request, env }) {
   if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
   if (!supportedIntervals.includes(interval)) return error(400, `interval must be one of ${supportedIntervals.join(',')}`);
 
+  // Optional: only candles that opened before this time (milliseconds), for backtest history.
+  const endTime = p.has('endTime') ? Number(p.get('endTime')) : null;
+  if (endTime !== null && !(Number.isSafeInteger(endTime) && endTime > 0)) return error(400, 'invalid endTime');
+
   try {
     const args = { symbol, interval, limit };
-    const upstreamUrl = bitgetKlinesUrl(args);
+    const upstreamUrl = endTime === null ? bitgetKlinesUrl(args) : bitgetHistoryKlinesUrl({ ...args, endTime });
     const res = await bitgetFetch(env)(upstreamUrl, { cf: { cacheTtl: 2, cacheEverything: true } });
     if (!res.ok) return error(502, 'upstream_error');
     const body = await res.json();
