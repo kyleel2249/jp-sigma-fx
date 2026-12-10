@@ -52,7 +52,7 @@ test('runner signals follow the owner selection', () => {
 test('order validation follows the selection', () => {
   const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2 };
   assert.equal(validateOrder(order, limitsFromEnv({})).ok, false);
-  assert.equal(validateOrder(order, { ...limitsFromEnv({}), allowedSymbols: ['BTCUSDT'] }).ok, false);
+  assert.equal(validateOrder(order, { ...limitsFromEnv({}), allowedSymbols: normalizeSymbols(['BTCUSDT']) ?? [] }).ok, false);
   assert.equal(validateOrder({ ...order, symbol: 'GBPUSDT' }, { ...limitsFromEnv({}), allowedSymbols: ['GBPUSDT'] }).ok, true);
 });
 
