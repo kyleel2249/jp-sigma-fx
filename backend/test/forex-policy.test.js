@@ -44,10 +44,11 @@ test('GBPUSDT Bitget contract path requires fresh London/New York session eviden
 });
 
 test('automated generic order policy allows only FX contracts in the matching London/New York session', () => {
-  const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', session: 'LONDON' };
+  const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDT', session: 'NEW_YORK' }, 'NEW_YORK').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT', session: 'NEW_YORK' }, 'NEW_YORK').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'gold-breakout-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_only');
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
