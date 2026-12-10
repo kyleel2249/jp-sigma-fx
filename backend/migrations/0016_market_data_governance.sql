@@ -47,3 +47,16 @@ CREATE TABLE IF NOT EXISTS market_data_schedule (
   last_status TEXT,
   updated_at INTEGER NOT NULL
 );
+
+-- Pair/timeframe-scoped reliability so a provider's success on one pair cannot mask failures on another.
+CREATE TABLE IF NOT EXISTS fx_pair_provider_stats (
+  pair TEXT NOT NULL,
+  timeframe TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  successes INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  last_success_at INTEGER,
+  last_failure_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (pair, timeframe, provider)
+);
