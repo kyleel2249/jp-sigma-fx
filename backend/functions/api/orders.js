@@ -240,6 +240,8 @@ export async function onRequestPost({ request, env }) {
   } catch {
     return error(400, 'invalid_json');
   }
+  // JSON `null`, arrays and primitives parse fine but would crash every property read below.
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return error(400, 'invalid_body');
 
   const requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : undefined;
   const decision = resolveExecution(env, requestedMode, auth.uid);
@@ -437,7 +439,10 @@ export async function onRequestPost({ request, env }) {
     log('order_live', { uid: auth.uid, exchange: 'bitget', symbol: v.order.symbol, ok: r.ok });
     if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error }, r.status, cors);
     return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
-      message: 'Bitget entry accepted with exchange-attached structural stop-loss and take-profit.' }, 200, cors);
+      // The message must match what was actually attached: with STOP_LOSS_ENABLED=false only take-profit is sent.
+      message: r.stopLossPrice != null
+        ? 'Bitget entry accepted with exchange-attached structural stop-loss and take-profit.'
+        : 'Bitget entry accepted with an exchange-attached take-profit. No stop-loss was attached (STOP_LOSS_ENABLED is off).' }, 200, cors);
   } catch (e) {
     log('order_live_failed', { uid: auth.uid, exchange: v.order.exchange, message: String(e.message || e) });
     return json({ ok: false, mode, error: 'exchange_unreachable', message: 'exchange_unreachable' }, 502, cors);
