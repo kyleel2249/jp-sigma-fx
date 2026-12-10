@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { makeD1 } from './helpers-d1.js';
 import { marketDataPriority,economicRefreshDue,persistCandleObservations,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,compareSpotProviderCandles,isFxPairCode } from '../functions/_lib/fx-data-governance.js';
 import { onRequestGet as health } from '../functions/api/market/data-health.js';
+import { onRequestGet as backfillStatus, onRequestPost as backfillControl } from '../functions/api/market/data-backfill.js';
 import { onRequestGet as forexCfdCandles } from '../functions/api/market/forex-candles.js';
 
 test('session scheduler increases market-data priority during London/New York overlap',()=>{
@@ -91,4 +92,20 @@ test('data governance accepts and reports additional selected fiat FX pairs',asy
   assert.ok(report);
   assert.equal(report.providers[0].provider,'bitget_cfd');
   assert.equal(report.coverage.candles,1);
+});
+
+
+test('historical backfill provider cooldown persists across Worker invocations',async()=>{
+  const token='backfill-scheduler-token-'.padEnd(48,'x'),env={LEDGER_DB:makeD1(),GOLD_SCHEDULER_TOKEN:token};
+  const post=async(body,nowMs)=>backfillControl({request:new Request('https://x/api/market/data-backfill',{
+    method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},body:JSON.stringify(body)}),env,nowMs});
+  const saved=await post({provider:'twelve_data',pauseUntil:20000,reason:'daily_quota'},10000);
+  assert.equal(saved.status,200);
+  const headers={'x-gold-scheduler-token':token};
+  const paused=await backfillStatus({request:new Request('https://x/api/market/data-backfill?provider=twelve_data',{headers}),env,nowMs:15000});
+  assert.equal((await paused.json()).paused,true);
+  const resumed=await backfillStatus({request:new Request('https://x/api/market/data-backfill?provider=twelve_data',{headers}),env,nowMs:25000});
+  assert.equal((await resumed.json()).paused,false);
+  const cleared=await post({provider:'twelve_data',clearPause:true},25000);
+  assert.equal(cleared.status,200);
 });
