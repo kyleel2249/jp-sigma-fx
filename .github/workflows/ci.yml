@@ -609,6 +609,8 @@ jobs:
                       j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
+                      j.automatedInstrumentPolicy==="forex_only" &&
+                      j.nonForexAutoEntriesEnabled===false && j.goldAutoExecute===false &&
                       j.stopLossEnabled===false && j.trailingProtection==="take_profit_only" && j.tpslGuardianEnabled===false;
                     if(!valid) process.exit(1);
                     if(deviceOnly) console.log("::warning::Server live route is blocked by Bitget. The deployment is healthy, but the server cannot trade; use Device execution in the app.");
