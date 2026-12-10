@@ -137,13 +137,16 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
   const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
-    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes
+    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes,
+    h.oldest_at AS history_oldest_at,COALESCE(h.complete,0) AS history_complete
     FROM fx_pair_provider_stats s LEFT JOIN fx_candle_observations o
     ON o.provider=s.provider AND o.pair=s.pair AND o.timeframe=s.timeframe
+    LEFT JOIN fx_history_backfill_state h ON h.pair=s.pair AND h.timeframe=s.timeframe AND h.provider=s.provider
     WHERE s.pair=?1 AND s.timeframe=?2 GROUP BY s.provider`).bind(pair,timeframe).all();
   const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:r.first_at==null?null:Number(r.first_at),lastAt:r.last_at==null?null:Number(r.last_at),
     lastUpdate:r.last_update==null?null:Number(r.last_update),freshnessSeconds:r.last_update==null?null:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
-    reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null}));
+    reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null,
+    historicalBackfill:{oldestAt:r.history_oldest_at==null?null:Number(r.history_oldest_at),complete:Number(r.history_complete)===1}}));
   const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
     MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
   const comparison=await database.prepare(`SELECT a.provider AS provider_a,b.provider AS provider_b,COUNT(*) AS overlap,
