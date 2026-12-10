@@ -30,6 +30,16 @@ const refusal = (payload, status) => new Response(JSON.stringify(payload), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
 
+/** An unexpected handler exception becomes a JSON 500 that still carries CORS/security headers (and no stack trace). */
+async function safeNext(next) {
+  try {
+    return await next();
+  } catch (e) {
+    console.log(JSON.stringify({ event: 'api_unhandled_error', message: String(e?.message || e).slice(0, 200) }));
+    return refusal({ ok: false, error: 'internal_error' }, 500);
+  }
+}
+
 export async function onRequest(context) {
   const { request, env, next } = context;
   normalizeEnv(env); // a key saved under an alias name is read under its canonical name
@@ -64,7 +74,7 @@ export async function onRequest(context) {
   }
 
   if (request.method !== 'POST' || path !== '/api/orders' || !ledgerBound(env)) {
-    return withHeaders(await next(), extra);
+    return withHeaders(await safeNext(next), extra);
   }
 
   let uid = null;
@@ -85,7 +95,7 @@ export async function onRequest(context) {
     // Unauthenticated or malformed requests are answered (and rejected) by the handler itself.
   }
 
-  const response = await next();
+  const response = await safeNext(next);
   if (uid && order) {
     const write = response.clone().json().catch(() => null)
       .then((payload) => recordOutcome(env, uid, order.clientOrderId, outcomeFromResponse(response.status, payload)));
