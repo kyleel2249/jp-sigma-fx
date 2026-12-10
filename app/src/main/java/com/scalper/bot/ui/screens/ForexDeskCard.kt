@@ -37,7 +37,7 @@ import com.scalper.bot.ui.theme.TextSecondary
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
-private val DESK_PAIRS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT")
+private val DESK_PAIRS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT", "AUDCAD", "EURGBP", "EURJPY")
 
 @Composable
 private fun NumberField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
@@ -60,7 +60,8 @@ fun ForexDeskCard() {
     LaunchedEffect(pair) {
         price = null
         try {
-            price = MarketRepository.lastPrice(pair, ExchangePolicy.LABEL)
+            price = if (pair.endsWith("USDT")) MarketRepository.lastPrice(pair, ExchangePolicy.LABEL)
+                else MarketRepository.forexKlines(pair, "1h", 2).lastOrNull()?.c
             strength = CurrencyStrength.ranked(AppGraph.hub.marketContext(pair, ExchangePolicy.LABEL).correlatedMarkets)
             strengthNote = if (strength.isEmpty()) "Currency strength needs the backend and its Twelve Data key." else "Daily moves of the major pairs."
         } catch (e: CancellationException) {
