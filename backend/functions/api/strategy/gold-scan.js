@@ -80,6 +80,11 @@ async function updateExecution(db, signalKey, status, details = {}) {
  * adapter and risk checks; missing configuration or any uncertain state fails closed.
  */
 async function executeGoldSignal(env, db, result, agent, candleAt, signalKey) {
+  // Gold remains observable for research and position management, but is no longer an auto-entry asset.
+  // This scheduler bypasses the generic order API, so enforce the forex-only policy here as well.
+  await updateExecution(db, signalKey, 'signal_only', { error: 'non_forex_auto_trading_disabled' });
+  return { status: 'signal_only', reason: 'forex_only_auto_trading_policy' };
+
   // Demo runs the same Gold signal and live Bitget public-market-data requests, but fills only
   // in the isolated simulated exchange. No live credentials, UID allowlist or approvals are required.
   if (String(env.TRADING_MODE || '').toLowerCase() === 'demo') {
