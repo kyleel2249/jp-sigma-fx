@@ -17,6 +17,7 @@ import com.scalper.bot.history.ReportFormat
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.TradingSession
+import com.scalper.bot.trading.TradingUniverse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
