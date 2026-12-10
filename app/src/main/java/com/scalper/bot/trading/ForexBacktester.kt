@@ -61,7 +61,7 @@ object ForexBacktester {
         var i = ForexRegimeStrategies.MIN_BARS - 1
         while (i < candles.size - 1) {
             if (sessionsOnly && !SessionSchedule.status(candles[i + 1].t).canTrade) { i++; continue }
-            val candidate = ForexRegimeStrategies.evaluate(symbol, Series.from(candles.subList(0, i + 1)))
+            val candidate = ForexRegimeStrategies.evaluate(symbol, Series.from(candles.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1)))
             if (candidate == null) { i++; continue }
             val entryBar = candles[i + 1]; val dir = candidate.direction; val entry = entryBar.o
             val stop = entry * (1.0 - dir * candidate.stopPct / 100.0)
