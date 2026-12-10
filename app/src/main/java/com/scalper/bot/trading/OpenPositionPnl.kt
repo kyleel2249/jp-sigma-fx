@@ -14,11 +14,15 @@ data class OpenPnl(
 object OpenPositionPnl {
     private fun direction(side: String) = if (side.equals("SHORT", ignoreCase = true)) -1.0 else 1.0
 
+    /** Price-only result of the part of a Demo position that is still open, as the close ledger expects it. */
+    fun demoRemainingGross(m: ManagedPosition, exitPrice: Double): Double =
+        direction(m.position.side) * (exitPrice / m.position.entryPrice - 1.0) * m.position.allocatedCapitalUsd * m.leverage
+
     /** What a Demo position would book if it were closed at [markPrice] now; the same sum the close ledger uses. */
     fun demo(m: ManagedPosition, markPrice: Double): OpenPnl? {
         val p = m.position
         if (!markPrice.isFinite() || markPrice <= 0.0 || p.entryPrice <= 0.0 || m.initialCapitalUsd <= 0.0 || m.leverage <= 0) return null
-        val remaining = direction(p.side) * (markPrice / p.entryPrice - 1.0) * p.allocatedCapitalUsd * m.leverage
+        val remaining = demoRemainingGross(m, markPrice)
         val c = DemoTradeAccounting.close(remaining, m.bankedUsd, m.initialCapitalUsd, m.leverage, p.allocatedCapitalUsd, liquidated = false)
         val gross = c.grossRemainingUsd + m.bankedUsd
         return OpenPnl(markPrice, gross, gross - c.totalNetUsd, c.totalNetUsd)

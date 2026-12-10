@@ -52,6 +52,8 @@ import kotlin.math.max
 
 private data class BookLevel(val price: String, val qty: String, val isAsk: Boolean)
 
+private const val CLOSE_ALL_DEMO = "close-all-demo"
+
 @Composable
 fun TradeScreen(
     initialSymbol: String = "GBPUSDUSDT",
@@ -139,6 +141,36 @@ fun TradeScreen(
     }
     val livePositions by ExecutionRouter.livePositions.collectAsState()
     var mirrorLive by remember { mutableStateOf(TradingSettings.mirrorDemoToLive) }
+
+    // Close trade: which cards are closing, what each reported, and the Live position awaiting confirmation.
+    var closingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var closeNotes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var confirmClose by remember { mutableStateOf<LedgerEntry?>(null) }
+    fun runClose(id: String, close: suspend () -> String?) {
+        if (id in closingIds) return
+        closingIds = closingIds + id
+        closeNotes = closeNotes - id
+        orderScope.launch {
+            try {
+                close()?.let { closeNotes = closeNotes + (id to it) }
+            } finally {
+                closingIds = closingIds - id
+            }
+        }
+    }
+    confirmClose?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { confirmClose = null },
+            title = { Text("Close ${entry.symbol} ${entry.side} on Live?") },
+            text = { Text("This sends a real market order that closes the whole ${entry.symbol} ${entry.side} position on Bitget at the current price. " +
+                "A Demo copy of the trade stays open until you close it too. If Auto is on, agents may open a new trade later.") },
+            confirmButton = { TextButton(onClick = {
+                confirmClose = null
+                runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
+            }) { Text("Close trade", color = BearRed) } },
+            dismissButton = { TextButton(onClick = { confirmClose = null }) { Text("Keep open") } }
+        )
+    }
     val workingOrderCount = ledgerOrders.count { it.unresolved }
     val botCount = ScalperBotPersona.entries.size + AlphaAgentPersona.entries.size
 
@@ -320,11 +352,11 @@ fun TradeScreen(
 
                 if (activePosition != null) {
                     Text(
-                        text = "Close All",
+                        text = "Close all Demo",
                         color = BearRed,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { AutoTradeController.closeActiveManually() }
+                        modifier = Modifier.clickable { runClose(CLOSE_ALL_DEMO) { AutoTradeController.closeActiveManually() } }
                     )
                 }
             }
@@ -345,11 +377,22 @@ fun TradeScreen(
                         }
                     }
                 }
+                closeNotes[CLOSE_ALL_DEMO]?.let { note ->
+                    item { Text(note, color = BearRed, fontSize = 11.sp) }
+                }
                 items(openPositions, key = { it.position.id }) { managed ->
-                    ForexOpenPositionCard(managed, marks[managed.position.symbol])
+                    val id = managed.position.id
+                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id]) {
+                        runClose(id) { AutoTradeController.closePositionManually(id) }
+                    }
                 }
                 items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
-                    LivePositionFeeCard(entry, livePositions[entry.clientOrderId], marks[entry.symbol])
+                    val id = entry.clientOrderId
+                    val shared = openLiveOrders.count { it.symbol == entry.symbol && it.side == entry.side &&
+                        it.route.startsWith("direct") == entry.route.startsWith("direct") }
+                    LivePositionFeeCard(entry, livePositions[id], marks[entry.symbol], shared, id in closingIds, closeNotes[id]) {
+                        confirmClose = entry
+                    }
                 }
             }
 

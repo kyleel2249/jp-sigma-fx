@@ -11,6 +11,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -110,6 +115,8 @@ private fun price(v: Double): String = String.format(Locale.US, if (v >= 1000.0)
 @Composable
 fun OpenPositionCard(m: ManagedPosition) {
     val p = m.position
+    val scope = rememberCoroutineScope()
+    var closeNote by remember(p.id) { mutableStateOf<String?>(null) }
     val dayBot = DayTradingBotPersona.values().firstOrNull { m.strategyId?.contains(it.botId) == true }
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -121,8 +128,9 @@ fun OpenPositionCard(m: ManagedPosition) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 val profitLock = EntryStopPolicy.isProfitLock(p.side, p.entryPrice, p.stopLossPrice)
                 Text((if (profitLock) "Trailing profit SL: ${price(p.stopLossPrice)}" else "SL: none (trailing arms in profit)") + " | TP: ${price(p.takeProfitPrice)}", color = BullCyan, fontSize = 11.sp)
-                Chip("Close", false) { AutoTradeController.closePositionManually(p.id) }
+                Chip("Close", false) { scope.launch { closeNote = AutoTradeController.closePositionManually(p.id) } }
             }
+            closeNote?.let { Text(it, color = BearRed, fontSize = 11.sp) }
         }
     }
 }

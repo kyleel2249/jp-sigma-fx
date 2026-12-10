@@ -1,17 +1,24 @@
 package com.scalper.bot.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,7 +40,10 @@ import java.util.Locale
  * values are estimates for the paper position model.
  */
 @Composable
-internal fun ForexOpenPositionCard(managed: ManagedPosition, markPrice: Double? = null) {
+internal fun ForexOpenPositionCard(
+    managed: ManagedPosition, markPrice: Double? = null,
+    closing: Boolean = false, closeNote: String? = null, onClose: () -> Unit
+) {
     val p = managed.position
     val fresh = markPrice != null
     val now = OpenPositionPnl.demo(managed, markPrice ?: p.currentPrice)
@@ -51,13 +61,17 @@ internal fun ForexOpenPositionCard(managed: ManagedPosition, markPrice: Double? 
             Text(if (fresh) "Net at the current price, after estimated fees, spread, slippage and funding."
                 else "Waiting for a current quote; showing the last price received.",
                 color = if (fresh) TextSecondary else BearRed, fontSize = 9.sp)
+            CloseTrade("${p.symbol} ${p.side} Demo", closing, closeNote, onClose)
         }
     }
 }
 
 /** A confirmed Live position. Size and entry come from the exchange; the current price is the pair's latest quote. */
 @Composable
-internal fun LivePositionFeeCard(entry: LedgerEntry, position: ExchangePosition? = null, markPrice: Double? = null) {
+internal fun LivePositionFeeCard(
+    entry: LedgerEntry, position: ExchangePosition? = null, markPrice: Double? = null,
+    sharedOrders: Int = 1, closing: Boolean = false, closeNote: String? = null, onClose: () -> Unit
+) {
     val entryPrice = position?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
     val now = if (position != null && entryPrice != null && markPrice != null)
         OpenPositionPnl.live(entry.side, position.size, entryPrice, markPrice) else null
@@ -74,6 +88,9 @@ internal fun LivePositionFeeCard(entry: LedgerEntry, position: ExchangePosition?
                 Text(if (position == null) "Waiting for Bitget to report this position's size; no figure is guessed from the order amount."
                     else "Waiting for a current quote.", color = BearRed, fontSize = 9.sp)
             }
+            if (sharedOrders > 1) Text("Bitget holds $sharedOrders orders as one ${entry.symbol} ${entry.side} position; the figures and Close trade cover all of it.",
+                color = TextSecondary, fontSize = 9.sp)
+            CloseTrade("${entry.symbol} ${entry.side} Live", closing, closeNote, onClose)
         }
     }
 }
@@ -93,6 +110,21 @@ internal fun LiveMirrorCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
             }
             Switch(checked = enabled, onCheckedChange = onChange)
         }
+    }
+}
+
+@Composable
+private fun CloseTrade(what: String, closing: Boolean, note: String?, onClose: () -> Unit) {
+    if (note != null) Text(note, color = BearRed, fontSize = 10.sp,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    OutlinedButton(
+        onClick = onClose,
+        enabled = !closing,
+        border = BorderStroke(1.dp, BearRed),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = BearRed),
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Close trade $what" }
+    ) {
+        Text(if (closing) "Closing…" else "Close trade", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 

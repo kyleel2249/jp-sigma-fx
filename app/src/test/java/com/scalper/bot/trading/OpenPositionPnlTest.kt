@@ -26,6 +26,12 @@ class OpenPositionPnlTest {
         assertEquals(2.0, OpenPositionPnl.demo(position("SHORT"), 1.2375)!!.grossUsd, 1e-9)
     }
 
+    @Test fun manualCloseBooksTheSameNetThatTheCardShows() {
+        val m = position("SHORT")
+        val booked = DemoTradeAccounting.close(OpenPositionPnl.demoRemainingGross(m, 1.2375), 0.0, 10.0, 20, 10.0, false)
+        assertEquals(OpenPositionPnl.demo(m, 1.2375)!!.netUsd, booked.totalNetUsd, 1e-9)
+    }
+
     @Test fun liveNetFollowsTheCurrentPrice() {
         val cost = 1000.0 * 1.25 * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
         val long = OpenPositionPnl.live("LONG", 1000.0, 1.25, 1.26)!!

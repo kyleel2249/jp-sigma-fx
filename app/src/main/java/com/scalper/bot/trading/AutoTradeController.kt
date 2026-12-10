@@ -363,20 +363,30 @@ object AutoTradeController {
         journalEntry(position.symbol, position.side, position.entryPrice, "manual order, Demo", null, listOf("TP $tpPercent% SL $slPercent%"), position.id)
     }
 
-    fun closePositionManually(id: String) {
-        val m = openPositions.firstOrNull { it.position.id == id } ?: return
+    /**
+     * The Close trade button on a Demo position: books it at the pair's price right now, not at the last price the
+     * Auto loop saw (which does not move while Auto is off). Returns why it was not closed, or null when it is closed.
+     */
+    suspend fun closePositionManually(id: String): String? = scope.async {
+        val target = openPositions.firstOrNull { it.position.id == id } ?: return@async null
+        val symbol = target.position.symbol
+        val price = MarketRepository.lastPrice(symbol, target.position.broker)?.takeIf { it.isFinite() && it > 0.0 }
+            ?: return@async "No current price for $symbol; the position was not closed. Try again."
+        // Re-read: it may have hit its target while the quote was loading.
+        val m = openPositions.firstOrNull { it.position.id == id } ?: return@async null
         val p = m.position
-        val dir = if (p.side == "SHORT") -1.0 else 1.0
-        val pct = if (p.entryPrice > 0.0) dir * (p.currentPrice / p.entryPrice - 1.0) * 100.0 else 0.0
-        log("[MANUAL CLOSE] Closed ${p.symbol} ${p.side}")
+        if (p.entryPrice <= 0.0) return@async "$symbol has no entry price; it was not closed."
+        val pct = (if (p.side == "SHORT") -1.0 else 1.0) * (price / p.entryPrice - 1.0) * 100.0
+        log("[MANUAL CLOSE] Closed ${p.symbol} ${p.side} at $price")
         // An open position here is always a Demo position, so it is booked to the Demo account whichever account is selected now.
-        close(m, p.unrealizedPnlUsd, pct, p.currentPrice, "MANUAL", TradingModeStore.DEMO, liquidated = false)
-    }
+        close(m, OpenPositionPnl.demoRemainingGross(m, price), pct, price, "MANUAL", TradingModeStore.DEMO,
+            liquidated = PureStrategy.isLiquidated(pct, m.leverage))
+        null
+    }.await()
 
-    /** Closes every open Demo position. */
-    fun closeActiveManually() {
-        openPositions.map { it.position.id }.forEach { closePositionManually(it) }
-    }
+    /** Closes every open Demo position. Returns the reasons for any that stayed open. */
+    suspend fun closeActiveManually(): String? =
+        openPositions.map { it.position.id }.mapNotNull { closePositionManually(it) }.joinToString("\n").ifEmpty { null }
 
     /** One-line status for the foreground notification. */
     fun statusLine(): String {

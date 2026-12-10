@@ -24,6 +24,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -135,6 +136,7 @@ object ExecutionRouter {
     private const val MAKER_WAIT_MS = 4_000L
     private val direct = DirectExchange(makerWaitMs = { if (TradingSettings.makerFirst) MAKER_WAIT_MS else 0L })
     private val maintenance = Mutex()
+    private val closeSentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val _status = MutableStateFlow(RouteStatus())
     val status: StateFlow<RouteStatus> = _status.asStateFlow()
     private val _livePositions = MutableStateFlow<Map<String, ExchangePosition>>(emptyMap())
@@ -659,25 +661,71 @@ object ExecutionRouter {
         return closeAll(entry, position, "maximum holding time reached in profit", isDirect, creds, token)
     }
 
+    /**
+     * The Close trade button: reads the size the exchange holds right now and market-closes it, reduce-only, on the
+     * account that opened it. It is not blocked by the safety gate or the Auto switch, since it only reduces risk.
+     * Runs in the router's own scope, so leaving the screen cannot cancel a close halfway.
+     */
+    suspend fun closeLiveManually(clientOrderId: String): ManualClose {
+        val result = scope.async { maintenance.withLock { closeLiveLocked(clientOrderId) } }.await()
+        if (result.accepted) scope.launch { delay(2_000L); tick(full = true) }
+        return result
+    }
+
+    private suspend fun closeLiveLocked(clientOrderId: String): ManualClose {
+        val entry = OrderLedger.get(clientOrderId)
+        ManualClosePolicy.refusal(entry, closeSentAt[clientOrderId], System.currentTimeMillis())?.let { return ManualClose(false, it) }
+        val open = entry!!
+        // The position lives on the account that opened it, so the other route is never used as a fallback.
+        val isDirect = open.route.startsWith("direct")
+        val creds = if (isDirect) credentialsFor(open.exchange) else null
+        val token = if (!isDirect) AuthRepository.idToken() else null
+        if (isDirect && creds == null) return ManualClose(false, "Close not sent: this position was opened with the phone's Bitget keys and they are not available.")
+        if (!isDirect && (token == null || !BackendConfig.isConfigured)) return ManualClose(false, "Close not sent: sign in so the server that opened this position can close it.")
+        val positions = fetchPositions(open.exchange, isDirect, creds, token)
+            ?: return ManualClose(false, "Close not sent: Bitget's open positions could not be read. Try again, or close it on Bitget.")
+        val position = positions.firstOrNull { it.symbol == open.symbol && it.side == open.side }
+        if (position == null) {
+            scope.launch { tick(full = true) }
+            return ManualClose(false, "Bitget no longer reports this position; nothing was sent.")
+        }
+        val (status, detail) = sendFullClose(open, position, "closed manually", isDirect, creds, token, retried = false)
+        return when (status) {
+            DirectStatus.ACCEPTED -> ManualClose(true, "Bitget accepted the close. The position leaves this page once Bitget no longer reports it.")
+            DirectStatus.AMBIGUOUS -> ManualClose(false, "Close outcome unknown ($detail). Check the position on Bitget before trying again.")
+            DirectStatus.REJECTED -> ManualClose(false, "Close refused ($detail). The position is still open.")
+            DirectStatus.NOT_SENT -> ManualClose(false, "Close not sent ($detail). The position is still open.")
+        }
+    }
+
     /** Market-closes the whole remaining position. Sent at most once while its outcome is unknown. */
-    private suspend fun closeAll(entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean {
-        if (entry.exchange != "bitget") return false
-        val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol) ?: return false
+    private suspend fun closeAll(entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean =
+        sendFullClose(entry, position, why, isDirect, creds, token, retried = true).first != DirectStatus.NOT_SENT
+
+    /** [retried] says whether reconciliation will try again by itself after a failure. */
+    private suspend fun sendFullClose(
+        entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?, retried: Boolean
+    ): Pair<DirectStatus, String> {
+        if (entry.exchange != "bitget") return DirectStatus.NOT_SENT to "only Bitget positions can be closed"
+        val instrument = InstrumentRepository.resolve(entry.exchange, entry.symbol)
+            ?: return DirectStatus.NOT_SENT to "instrument rules unavailable"
         val size = OrderMath.format(position.size, instrument.qtyStep)
         val before = entry.partialState
         OrderLedger.update(entry.clientOrderId) { it.copy(partialState = "closing") }
         val clientOid = "x${System.currentTimeMillis() % 100_000}-" + entry.clientOrderId.take(36)
+        closeSentAt[entry.clientOrderId] = System.currentTimeMillis()
         val (status, detail) = sendClose(entry, size, clientOid, true, isDirect, creds, token)
+        if (status == DirectStatus.REJECTED || status == DirectStatus.NOT_SENT) closeSentAt.remove(entry.clientOrderId)
         val note = when (status) {
             DirectStatus.ACCEPTED -> "Position closed: $why."
             DirectStatus.AMBIGUOUS -> "Close outcome unknown ($detail); check the position. Reason: $why."
-            else -> "Close failed ($detail); will retry. Reason: $why."
+            else -> "Close failed ($detail)" + (if (retried) "; will retry" else "; the position is still open") + ". Reason: $why."
         }
         if (status == DirectStatus.REJECTED || status == DirectStatus.NOT_SENT) OrderLedger.update(entry.clientOrderId) { it.copy(partialState = before) }
         OrderLedger.update(entry.clientOrderId) { it.copy(note = note.take(200)) }
         AgentActivityBus.operation(entry.symbol, "LIVE EXIT", note, entry.side)
         TelegramBridge.alert("${entry.symbol} ${entry.side}: $note")
-        return status != DirectStatus.NOT_SENT
+        return status to detail
     }
 
     private suspend fun sendClose(

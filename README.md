@@ -215,6 +215,13 @@ The copy passes the Live gates: the agent's own Demo/Live switch, Forex-only Lon
 
 The Trade page lists open positions only, valued net of estimated costs at the current price. Closed positions and net profit by pair are on the Assets tab.
 
+## Closing a trade
+
+Every open position on the Trade page has a **Close trade** button. A Demo position is booked at the pair's price at that
+moment. A Live position asks for confirmation, reads the size Bitget currently holds and sends one reduce-only market close
+on the account that opened it. It stays on the page until Bitget stops reporting it. Demo and Live copies of a trade are
+closed separately.
+
 ### Device execution safety boundary
 
 The Android direct-exchange route is a separate execution path and cannot rely on Pages Functions validation. Before any autonomous Live order is routed to the device, `ForexAutoTradePolicy` independently rejects non-Forex symbols and any session other than the active London or New York session. Manual orders (which have no strategy identifier) are not changed by this automated-entry guard. The production health endpoint reports `automatedInstrumentPolicy=forex_only`, `nonForexAutoEntriesEnabled=false`, and `goldAutoExecute=false`; the deployment workflow requires these values before passing runtime verification.
