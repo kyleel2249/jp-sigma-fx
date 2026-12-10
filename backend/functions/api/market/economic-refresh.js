@@ -74,7 +74,8 @@ export async function onRequestPost({request,env,nowMs}) {
     const eventCount=(eventResult?.economicEvents?.events||[]).length;
     const fredRows=Number(fredResult?.rows)||0;
     return Response.json({ok:true,skipped:false,status,eventCount,fredRows,fredStored:Number(fredResult?.stored)||0,
-      fredCached:fredResult?.cached===true,nextDueAt:Math.min(eventNextDue,fredNextDue),providerHealth,errors},
+      fredCached:fredResult?.cached===true,nextDueAt:Math.min(eventNextDue,fredNextDue),providerHealth,
+      providerErrors:{...(eventResult?.providerErrors||{}),fred:fredResult?.failedSeries||[]},errors},
       {headers:{'cache-control':'no-store',...cors}});
   } catch {
     return error(502,'economic_refresh_failed');
