@@ -1,6 +1,6 @@
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
-import { dataCompletenessReport, marketDataPriority } from '../../_lib/fx-data-governance.js';
+import { dataCompletenessReport, marketDataPriority, isFxPairCode } from '../../_lib/fx-data-governance.js';
 
 export async function onRequestGet({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
@@ -10,8 +10,19 @@ export async function onRequestGet({request,env,nowMs}) {
   const now=Number(nowMs)||Date.now();
   try {
     if(pair) return Response.json({ok:true,priority:marketDataPriority(new Date(now)),report:await dataCompletenessReport(env,pair,timeframe,now)},{headers:{'cache-control':'no-store',...cors}});
+    const pairs=new Set(Object.keys(FX_PAIRS));
+    try {
+      const observed=await env.LEDGER_DB.prepare('SELECT DISTINCT pair FROM fx_candle_observations').all();
+      for(const row of observed.results||[]) if(isFxPairCode(row.pair)) pairs.add(String(row.pair).toUpperCase());
+    } catch {}
+    try {
+      const selected=await env.LEDGER_DB.prepare('SELECT scalp_json,day_json FROM user_forex_pair_selection').all();
+      for(const row of selected.results||[]) for(const raw of [row.scalp_json,row.day_json]) {
+        try { for(const symbol of JSON.parse(raw||'[]')) if(isFxPairCode(symbol)) pairs.add(String(symbol).toUpperCase()); } catch {}
+      }
+    } catch {}
     const reports=[];
-    for(const symbol of Object.keys(FX_PAIRS)) reports.push(await dataCompletenessReport(env,symbol,timeframe,now));
+    for(const symbol of [...pairs].sort()) reports.push(await dataCompletenessReport(env,symbol,timeframe,now));
     return Response.json({ok:true,priority:marketDataPriority(new Date(now)),reports},{headers:{'cache-control':'no-store',...cors}});
   } catch(e) { return error(e.message==='unsupported_pair_or_timeframe'?400:502,e.message||'data_health_unavailable'); }
 }
