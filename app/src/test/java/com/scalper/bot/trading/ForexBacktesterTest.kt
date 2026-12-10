@@ -22,6 +22,21 @@ class ForexBacktesterTest {
         assertTrue(report.status == "INSUFFICIENT_SAMPLE" || report.status == "NOT_PROMISING")
     }
 
+    @Test fun usdbrlHasAnIndependentRegimeRetestAndConservativeCostAssumption() {
+        val bars = (0 until 180).map { i ->
+            val c = 5.0
+            Kline(i * 300_000L, c, c + 0.0002, c - 0.0002, c, 100.0)
+        }
+        val report = ForexBacktester.runRegimeAware("USDBRL", bars)
+        assertEquals("FOREX:REGIME_ROUTER", report.strategyId)
+        assertEquals(ForexBacktester.USDBRL_STRESS_COST_PCT, report.roundTripCostPct, 1e-9)
+        assertEquals("USDBRL", report.symbol)
+        assertTrue(report.trades.isEmpty())
+    }
+
+    @Test fun usdbrlIsIncludedInIndependentForexValidationCoverage() {
+        assertTrue(com.scalper.bot.agents.ForexValidationRunner.backtestPairs().contains("USDBRL"))
+    }
     @Test fun executionCostsAreExplicit() {
         assertEquals(0.18, ForexBacktester.ROUND_TRIP_COST_PCT, 1e-9)
     }
