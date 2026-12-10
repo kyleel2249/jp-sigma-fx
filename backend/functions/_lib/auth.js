@@ -1,7 +1,8 @@
 // Firebase ID token verification (RS256) using WebCrypto only; no Firebase Admin SDK needed.
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
-let jwksCache = { keys: null, exp: 0 };
+let jwksCache = { keys: null, exp: 0, fetchedAt: 0 };
+const JWKS_MIN_REFETCH_MS = 60_000;
 
 export async function fetchGoogleJwks(fetchImpl = fetch, now = Date.now()) {
   if (jwksCache.keys && now < jwksCache.exp) return jwksCache.keys;
@@ -9,12 +10,12 @@ export async function fetchGoogleJwks(fetchImpl = fetch, now = Date.now()) {
   if (!res.ok) throw new Error('jwks_fetch_failed');
   const body = await res.json();
   const maxAge = /max-age=(\d+)/.exec(res.headers.get('cache-control') || '');
-  jwksCache = { keys: body.keys, exp: now + (maxAge ? Number(maxAge[1]) * 1000 : 3600_000) };
+  jwksCache = { keys: body.keys, exp: now + (maxAge ? Number(maxAge[1]) * 1000 : 3600_000), fetchedAt: now };
   return body.keys;
 }
 
 export function resetJwksCache() {
-  jwksCache = { keys: null, exp: 0 };
+  jwksCache = { keys: null, exp: 0, fetchedAt: 0 };
 }
 
 function b64urlToBytes(s) {
@@ -47,8 +48,15 @@ export async function verifyFirebaseIdToken(token, { projectId, getKeys = fetchG
   }
   if (header.alg !== 'RS256' || !header.kid) throw new Error('bad_header');
 
-  const keys = await getKeys();
-  const jwk = keys.find((k) => k.kid === header.kid);
+  let keys = await getKeys();
+  let jwk = keys.find((k) => k.kid === header.kid);
+  // Google rotates signing keys; a cached key set can lag behind. Refresh once, at most every minute, so random
+  // kids cannot turn every request into an upstream fetch.
+  if (!jwk && getKeys === fetchGoogleJwks && now - jwksCache.fetchedAt >= JWKS_MIN_REFETCH_MS) {
+    resetJwksCache();
+    keys = await getKeys();
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
   if (!jwk) throw new Error('unknown_key');
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
   const ok = await crypto.subtle.verify(
