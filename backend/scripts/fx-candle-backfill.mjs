@@ -32,7 +32,7 @@ for(const pair of pairs) for(const [timeframe,apiInterval] of Object.entries(fra
     const complete=provider?.historicalBackfill?.complete===true;
     const ranges=[];
     if(!last){
-      ranges.push({kind:'initial',from:null,to:now-ms[timeframe]});
+      if(!complete) ranges.push({kind:'initial',from:null,to:now-ms[timeframe]});
     }else{
       if(!complete&&oldest){
         const width=5000*ms[timeframe];
