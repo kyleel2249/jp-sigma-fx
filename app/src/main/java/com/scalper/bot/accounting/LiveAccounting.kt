@@ -75,6 +75,10 @@ object LiveAccounting {
     private var lastPositions: List<OpenPositionFigure>? = null
     private var lastLogged = ""
 
+    /** Do not let unverified positive PnL increase today's risk budget; preserve verified losses. */
+    internal fun realisedForRisk(netRealized: Double, feeIncomplete: Boolean): Double =
+        if (feeIncomplete && netRealized > 0.0) 0.0 else netRealized
+
     fun snapshot(): LiveAccountSnapshot = snapshot
 
     @Synchronized
@@ -161,16 +165,17 @@ object LiveAccounting {
             withContext(Dispatchers.Default) { syncJournal(assembly.trades, result.state.coverageStartMs) }
 
             val today = PortfolioAccounting.totals(rows, PortfolioAccounting.startOfDay(now))
-            AppGraph.liveRiskGuard.syncRealizedToday(today.netRealized)
+            val feeIncomplete = assembly.trades.any { !it.feesKnown }
+            AppGraph.liveRiskGuard.syncRealizedToday(realisedForRisk(today.netRealized, feeIncomplete))
 
             val synced = minOf(result.state.fillsSyncedToMs, result.state.billsSyncedToMs)
             val recon = EquityEngine.reconcile(
                 ReconInput(result.account, result.positions, rows, result.state.anchor, result.state.coverageStartMs, synced - BILL_MARGIN_MS, result.state.skippedRows, result.state.conflicts), now
             )
-            val feeIncomplete = assembly.trades.count { !it.feesKnown }
+            val feeIncompleteCount = assembly.trades.count { !it.feesKnown }
             val problem = result.errors.firstOrNull()?.let { "Bitget history: $it" }
                 ?: if (recon.status != CheckStatus.OK) "Bitget accounting reconciliation: ${recon.status}"
-                else if (feeIncomplete > 0) "Fee reconciliation incomplete for $feeIncomplete closed trade(s); net PnL remains provisional until exchange fee details arrive."
+                else if (feeIncompleteCount > 0) "Fee reconciliation incomplete for $feeIncompleteCount closed trade(s); net PnL remains provisional until exchange fee details arrive."
                 else ""
             snapshot = LiveAccountSnapshot(
                 equity = EquityEngine.snapshot(lastAccount, lastPositions, rows, result.state.anchor, now),
