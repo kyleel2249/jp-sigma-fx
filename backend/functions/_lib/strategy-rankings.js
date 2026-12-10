@@ -1,6 +1,6 @@
 // Weekend research publishes a ranking of strategies per symbol. Live execution uses only the best ones.
 // The ranking lives in the existing D1 strategy_state table (no migration, no new Cloudflare variable).
-import { isTradableSymbol } from './trading-universe.js';
+import { isTradableSymbol, isForexPerpetualSymbol } from './trading-universe.js';
 
 export const RANKINGS_AGENT_ID = 'strategy-rankings';
 export const RANKING_MAX_AGE_MS = 14 * 86_400_000;
@@ -40,6 +40,7 @@ export function sanitizeRankings(body, now = Date.now()) {
  * No ranking yet = bootstrapping (allowed, so the first week is not silently blocked). A stale ranking blocks.
  */
 export function strategyEligibility(rankings, strategyId, symbol, now = Date.now()) {
+  if (!isForexPerpetualSymbol(symbol)) return { allowed: false, reason: 'non_forex_instrument' };
   if (!rankings || !rankings.generatedAt) return { allowed: true, reason: 'no_weekend_ranking_yet_bootstrapping' };
   if (now - Number(rankings.generatedAt) > RANKING_MAX_AGE_MS) return { allowed: false, reason: 'weekend_ranking_stale' };
   const hit = (rankings.eligible || []).find((e) => e.strategyId === strategyId && e.symbol === symbol);
