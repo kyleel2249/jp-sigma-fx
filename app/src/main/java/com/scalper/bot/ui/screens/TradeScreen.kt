@@ -47,7 +47,9 @@ import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.OrderState
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
@@ -123,9 +125,10 @@ fun TradeScreen(
     LaunchedEffect(Unit) {
         while (true) {
             ledgerOrders = OrderLedger.all().sortedByDescending { it.createdAt }.take(30)
-            closedDemoReports = AppGraph.hub.fullJournal()
-                .filter { it.executionMode.equals("DEMO", true) }
-                .sortedByDescending { it.atMs }.take(30)
+            closedDemoReports = withContext(Dispatchers.IO) {
+                AppGraph.hub.fullJournal().filter { it.executionMode.equals("DEMO", true) }
+                    .sortedByDescending { it.atMs }.take(30)
+            }
             val liveSnapshot = LiveAccounting.snapshot()
             liveClosedTrades = liveSnapshot.closedTradeDetails.sortedByDescending { it.closedAtMs }.take(30)
             liveAccountingProblem = liveSnapshot.problem
