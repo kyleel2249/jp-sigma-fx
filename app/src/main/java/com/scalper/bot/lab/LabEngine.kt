@@ -8,8 +8,8 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.trading.BacktestReport
 import com.scalper.bot.trading.DeptBacktester
-import com.scalper.bot.trading.GoldBreakoutRetest
-import com.scalper.bot.trading.GoldParams
+import com.scalper.bot.trading.FxBreakoutRetest
+import com.scalper.bot.trading.RetestParams
 import com.scalper.bot.trading.InstitutionalCandleIntelligence
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.ProfitFirstScalpingPolicy
@@ -90,8 +90,8 @@ object LabRunner {
     private const val LIB_WARMUP = 80
     private const val LIB_WINDOW = 300
     private const val LIB_MAX_BARS = 48
-    private const val GOLD_FIRST = 40
-    private const val GOLD_MAX_BARS = 96
+    private const val RETEST_FIRST = 40
+    private const val RETEST_MAX_BARS = 96
 
     fun regimeAt(s: Series, idx: Int): String = try { RegimeDetector.detect(s, idx).regime.name } catch (_: Exception) { "" }
 
@@ -158,17 +158,17 @@ object LabRunner {
         }
     }
 
-    /** The Gold break-and-retest agent replayed on closed 15m candles with the closed-1h trend filter (no look-ahead). */
-    fun goldTrades(m15: Series, h1: Series, check: () -> Unit = {}): List<LabTrade> {
-        if (m15.size < 150 || h1.size <= GoldParams().emaSlow + 5) return emptyList()
+    /** The FX break-and-retest agent replayed on closed 15m candles with the closed-1h trend filter (no look-ahead). */
+    fun retestTrades(m15: Series, h1: Series, check: () -> Unit = {}): List<LabTrade> {
+        if (m15.size < 150 || h1.size <= RetestParams().emaSlow + 5) return emptyList()
         val atr = Indicators.atr(m15.h, m15.l, m15.c, 14)
         val plans = HashMap<Int, SignalPlan>()
-        for (i in GOLD_FIRST until m15.size - 1) {
+        for (i in RETEST_FIRST until m15.size - 1) {
             check()
-            val signal = GoldBreakoutRetest.evaluate(m15.slice(0, i + 1), h1).signal ?: continue
-            plans[i] = SignalPlan(signal.direction, signal.tpPercent, signal.slPercent, GOLD_MAX_BARS)
+            val signal = FxBreakoutRetest.evaluate(m15.slice(0, i + 1), h1).signal ?: continue
+            plans[i] = SignalPlan(signal.direction, signal.tpPercent, signal.slPercent, RETEST_MAX_BARS)
         }
-        return LabEngine.simulate(m15, GOLD_FIRST, atr, describer(m15), check) { plans[it] }
+        return LabEngine.simulate(m15, RETEST_FIRST, atr, describer(m15), check) { plans[it] }
     }
 
     fun marketView(symbol: String, s: Series): MarketView {

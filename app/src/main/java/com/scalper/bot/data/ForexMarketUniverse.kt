@@ -54,6 +54,16 @@ object ForexMarketUniverse {
         return listOfNotNull(s, alternate).distinct()
     }
 
+    /** Base and quote currency of an FX symbol (spot, CFD or USDT perpetual): "EURUSDUSDT" and "EURUSDT" are EUR to USD. */
+    fun legs(symbol: String): Pair<String, String>? {
+        val head = symbol.trim().uppercase().substringBefore('.').removeSuffix("USDT")
+        val pair = if (head.length == 3 && head != "USD") head + "USD" else head
+        if (pair.length != 6) return null
+        val base = pair.take(3)
+        val quote = pair.takeLast(3)
+        return if (base != quote && base in CFD_CURRENCIES && quote in CFD_CURRENCIES) base to quote else null
+    }
+
     private val MAJORS = setOf("EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "NZDUSD", "USDCAD")
 
     /** The seven major pairs, whatever the contract naming (GBPUSD, GBPUSD.s, GBPUSDUSDT, GBPUSDT). */

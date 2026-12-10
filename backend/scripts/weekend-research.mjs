@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Weekend research: backtests the live breakout/retest strategy on XAUT, SOL and SOPH over recent Bitget history,
+// Weekend research: backtests the live breakout/retest strategy on the selected FX contracts over recent Bitget history,
 // walks it forward (in-sample / out-of-sample), applies costs, ranks the results and keeps only the best.
 // It places no orders and needs no exchange credentials (public market data only).
 //
@@ -7,7 +7,7 @@
 // where the live scheduler uses it to bench every strategy that did not make the cut.
 import fs from 'node:fs';
 import path from 'node:path';
-import { evaluateGoldBreakoutRetest } from '../functions/_lib/gold-breakout-retest.js';
+import { evaluateFxBreakRetest } from '../functions/_lib/fx-break-retest.js';
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
 import { TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
 
@@ -26,10 +26,10 @@ const GATES = {
   minOosExpectancyR: num('RESEARCH_MIN_OOS_EXPECTANCY_R', 0.1),
   maxOosDrawdownR: num('RESEARCH_MAX_OOS_DRAWDOWN_R', 6),
 };
-// strategyId 'gold-breakout-retest' is what the live scheduler runs. The variants are research only: they can win the
+// strategyId 'fx-break-retest' is what the live scheduler runs. The variants are research only: they can win the
 // ranking as promotion candidates but the live scheduler cannot trade them until the code is changed.
 const STRATEGIES = [
-  { id: 'gold-breakout-retest', config: {}, deployable: true },
+  { id: 'fx-break-retest', config: {}, deployable: true },
   { id: 'gold-breakout-retest-rr3', config: { minRewardRisk: 3 }, deployable: false },
   { id: 'gold-breakout-retest-wide-retest', config: { retestToleranceAtr: 0.4 }, deployable: false },
 ];
@@ -79,7 +79,7 @@ function backtest(symbol, m15, h1, config) {
     const closeT = m15[i].t + M15;
     while (hp + 1 < h1.length && h1[hp + 1].t + H1 <= closeT) hp++;
     if (hp < 205 || i <= busyUntil) continue;
-    const signal = evaluateGoldBreakoutRetest({
+    const signal = evaluateFxBreakRetest({
       symbol, config,
       candles15m: m15.slice(Math.max(0, i - 259), i + 1),
       candles1h: h1.slice(Math.max(0, hp - 399), hp + 1),
@@ -184,7 +184,7 @@ async function main() {
 
   const lines = [
     `# Weekend research ${payload.generatedAt.slice(0, 10)}`, '',
-    `Backtest of the live breakout/retest strategy on XAUT, SOL and SOPH over the last ${DAYS} days of Bitget USDT-futures history.`,
+    `Backtest of the live breakout/retest strategy on the selected FX contracts over the last ${DAYS} days of Bitget USDT-futures history.`,
     `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. A bar touching both stop and target counts as the stop. First ${IN_SAMPLE_SHARE * 100}% of the period is in-sample, the rest out-of-sample.`, '',
     '## Data', ...dataNotes.map((d) => `- ${d}`), '',
     '## Results (R = multiples of the trade risk)', '',
@@ -198,7 +198,7 @@ async function main() {
     '', '## Promotion candidates (not live; need a code change)',
     candidates.length ? candidates.map((c) => `- ${c.symbol}: ${c.strategyId} (score ${c.score})`).join('\n') : '- None.', '',
     '## Limits', '- Backtests use completed candles with no order-book or latency model; treat results as a filter, not a forecast.',
-    '- SOL and SOPH are ranked here but the server scheduler only runs the XAUT agent; SOL and SOPH trade through the app.', '',
+    '- The server scheduler only journals retest signals; Demo orders are placed by the app.', '',
   ];
   fs.writeFileSync(path.join(OUT, 'report.md'), lines.join('\n'));
   console.log(lines.join('\n'));

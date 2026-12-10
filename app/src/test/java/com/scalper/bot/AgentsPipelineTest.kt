@@ -123,7 +123,7 @@ class AgentsPipelineTest {
     }
 
     // ---- analysts ------------------------------------------------------------------------------------
-    private fun input(side: Int, market: MarketContext, isR: BacktestResult = good(25), oos: BacktestResult = good(10), siblings: Int = 0, regime: Regime = Regime.TRENDING_UP, symbol: String = "XAUTUSDT"): AnalystInput {
+    private fun input(side: Int, market: MarketContext, isR: BacktestResult = good(25), oos: BacktestResult = good(10), siblings: Int = 0, regime: Regime = Regime.TRENDING_UP, symbol: String = "GBPUSDUSDT"): AnalystInput {
         val n = 300
         val c = DoubleArray(n) { 100.0 + it * 0.1 }
         val s = Series(LongArray(n) { it.toLong() }, c, DoubleArray(n) { c[it] * 1.001 }, DoubleArray(n) { c[it] * 0.999 }, c, DoubleArray(n) { 1.0 })
@@ -140,31 +140,24 @@ class AgentsPipelineTest {
         assertEquals(setOf("Price", "Fundamentals", "Macro", "Oracle", "Meridian", "Skeptic"), forward.map { it.agent }.toSet())
     }
 
-    @Test fun meridianReadsOnlyTheTradedAssetsOwnDailyMove() {
-        val down = neutral.copy(correlatedMarkets = mapOf("XAUT/USD_CHANGE_PCT" to -1.0))
-        val up = neutral.copy(correlatedMarkets = mapOf("XAUT/USD_CHANGE_PCT" to 1.0))
+    @Test fun meridianReadsOnlyTheTradedPairsOwnDailyMove() {
+        val down = neutral.copy(correlatedMarkets = mapOf("GBP/USD_CHANGE_PCT" to -0.5))
+        val up = neutral.copy(correlatedMarkets = mapOf("GBP/USD_CHANGE_PCT" to 0.5))
         assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, down)).stance)
         assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(1, up)).stance)
         assertEquals(Stance.SUPPORT, MeridianAnalyst.assess(input(-1, down)).stance)
-        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("SOL/USD_CHANGE_PCT" to -9.0)))).stance)
+        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, neutral.copy(correlatedMarkets = mapOf("EUR/USD_CHANGE_PCT" to -9.0)))).stance)
     }
 
-    @Test fun meridianNeedsALargerMoveForCrypto() {
-        val small = neutral.copy(correlatedMarkets = mapOf("SOPH/USD_CHANGE_PCT" to -1.0))
-        val large = neutral.copy(correlatedMarkets = mapOf("SOPH/USD_CHANGE_PCT" to -3.0))
-        assertEquals(Stance.ABSTAIN, MeridianAnalyst.assess(input(1, small, symbol = "SOPHUSDT")).stance)
-        assertEquals(Stance.OPPOSE, MeridianAnalyst.assess(input(1, large, symbol = "SOPHUSDT")).stance)
-    }
-
-    @Test fun oracleUsesTwelveDataMacroSnapshotAndKeepsCalendarRiskUnverified() {
+    @Test fun oracleUsesCurrencyStrengthAndKeepsCalendarRiskUnverified() {
         val market = neutral.copy(
             oracleMarketStatus = "ok",
-            correlatedMarkets = mapOf("RISK_ASSET_AVERAGE_CHANGE_PCT" to 0.5, "RISK_ASSET_BREADTH_UP" to 0.75)
+            correlatedMarkets = mapOf("GBP/USD_CHANGE_PCT" to 0.5, "EUR/USD_CHANGE_PCT" to 0.1)
         )
-        val note = OracleAnalyst.assess(input(1, market, symbol = "BTCUSDT"))
+        val note = OracleAnalyst.assess(input(1, market))
         assertEquals(Stance.SUPPORT, note.stance)
         assertTrue(note.reasons.any { it.contains("Scheduled event risk remains unverified") })
-        assertEquals(Stance.ABSTAIN, OracleAnalyst.assess(input(1, neutral, symbol = "BTCUSDT")).stance)
+        assertEquals(Stance.ABSTAIN, OracleAnalyst.assess(input(1, neutral)).stance)
     }
 
     @Test fun fundamentalsVetoesCrowdedFundingAndAbstainsWithoutData() {

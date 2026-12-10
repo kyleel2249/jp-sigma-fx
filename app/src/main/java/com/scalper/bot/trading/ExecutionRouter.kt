@@ -229,7 +229,7 @@ object ExecutionRouter {
     suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null): OrderResult {
         // This is the final device-side execution boundary. Device execution bypasses Pages Functions,
         // so it must independently enforce the same forex-only and London/New York policy as the server.
-        ForexAutoTradePolicy.refusal(requested.symbol, strategyId, SessionRuntime.current()?.name)?.let {
+        ForexAutoTradePolicy.refusal(requested.symbol, strategyId, SessionRuntime.current()?.name, System.currentTimeMillis())?.let {
             return fail(it)
         }
         if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
@@ -252,12 +252,13 @@ object ExecutionRouter {
         if (deptOverride != null) {
             Audit.note(intent.symbol, "Department approval", AuditOutcome.PASSED, "Overridden for Live: " + deptOverride, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
         }
-        val goldApproval = if (strategyId?.startsWith("GOLD:") == true) GoldSessionApprovals.take(intent.symbol) else null
-        if (strategyId?.startsWith("GOLD:") == true && (goldApproval == null || !goldApproval.gate.allowed || goldApproval.session != SessionRuntime.current())) {
-            // Owner decision: Gold session evidence is recorded, not enforced. The London/New York window still applies.
-            Audit.note(intent.symbol, "Gold session evidence", AuditOutcome.PASSED, "Overridden for Live: no fresh session-approved evidence", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+        if (strategyId?.startsWith("FXBR:") == true && !RetestPolicy.LIVE_ORDERS) return fail(RetestPolicy.LIVE_REFUSAL)
+        val retestApproval = if (strategyId?.startsWith("FXBR:") == true) RetestSessionApprovals.take(intent.symbol) else null
+        if (strategyId?.startsWith("FXBR:") == true && (retestApproval == null || !retestApproval.gate.allowed || retestApproval.session != SessionRuntime.current())) {
+            // Owner decision: Retest session evidence is recorded, not enforced. The London/New York window still applies.
+            Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.PASSED, "Overridden for Live: no fresh session-approved evidence", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
         }
-        if (strategyId != null && !deptOrder && !strategyId.startsWith("GOLD:")) {
+        if (strategyId != null && !deptOrder && !strategyId.startsWith("FXBR:")) {
             var report = AppGraph.hub.lastReport
             val current = SessionRuntime.current()
             val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
@@ -291,9 +292,9 @@ object ExecutionRouter {
         val entry = when (val begin = OrderLedger.begin(
             intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
-            entrySession = approvedReport?.session?.name ?: goldApproval?.session?.name ?: deptApproval?.session?.name ?: SessionRuntime.current()?.name,
-            strategyVersion = approvedReport?.strategyVersion ?: goldApproval?.strategyVersion ?: strategyId,
-            holdoutFingerprint = approvedReport?.holdoutFingerprint ?: goldApproval?.holdoutFingerprint
+            entrySession = approvedReport?.session?.name ?: retestApproval?.session?.name ?: deptApproval?.session?.name ?: SessionRuntime.current()?.name,
+            strategyVersion = approvedReport?.strategyVersion ?: retestApproval?.strategyVersion ?: strategyId,
+            holdoutFingerprint = approvedReport?.holdoutFingerprint ?: retestApproval?.holdoutFingerprint
         )) {
             is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) { it.copy(invalidationPrice = intent.invalidationPrice) } ?: begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
@@ -303,7 +304,7 @@ object ExecutionRouter {
         if (device) {
             backendNote = if (deptOrder) "Department order: device execution is on." else "Bitget is refusing the server; device execution is on."
         } else if (backendUsable) {
-            when (val attempt = tryBackend(entry, intent, ex, strategyId, goldApproval)) {
+            when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval)) {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
                     if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true)) {
@@ -335,10 +336,10 @@ object ExecutionRouter {
         return runDirect(entry, intent, ex, price, backendNote, device)
     }
 
-    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, goldApproval: GoldSessionApproval? = null): BackendAttempt {
+    private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, retestApproval: RetestSessionApproval? = null): BackendAttempt {
         val token = AuthRepository.idToken() ?: return BackendAttempt.NotSent("Not signed in to the backend.", backendFault = false)
-        val report = if (goldApproval == null) AppGraph.hub.lastReport else null
-        val x = goldApproval?.gate?.evidence ?: report?.sessionGate?.evidence
+        val report = if (retestApproval == null) AppGraph.hub.lastReport else null
+        val x = retestApproval?.gate?.evidence ?: report?.sessionGate?.evidence
         val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
             JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))
@@ -348,7 +349,7 @@ object ExecutionRouter {
             .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
             .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
             .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
-            .put("risk_market_regime", family("session risk and regime", goldApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
+            .put("risk_market_regime", family("session risk and regime", retestApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
         val sessionEvidence = JSONObject()
         if (x != null) {
             sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL).put("direction", intent.side.lowercase())
@@ -358,7 +359,7 @@ object ExecutionRouter {
             sessionEvidence.put("liquidityRejection", x.liquidityRejection).put("cvdConfirmed", x.cvdConfirmed)
             sessionEvidence.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
             sessionEvidence.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
-            sessionEvidence.put("marketDataFresh", x.marketDataFresh).put("observedAtMs", goldApproval?.observedAtMs ?: report?.atMs ?: System.currentTimeMillis())
+            sessionEvidence.put("marketDataFresh", x.marketDataFresh).put("observedAtMs", retestApproval?.observedAtMs ?: report?.atMs ?: System.currentTimeMillis())
             sessionEvidence.put("clearMarketFit", x.rangeRegime || x.liquidityRejection)
             sessionEvidence.put("bosConfirmed", x.bosConfirmed).put("vwapPrice", x.vwapPrice ?: JSONObject.NULL)
             sessionEvidence.put("vwapDistancePct", x.vwapDistancePct ?: JSONObject.NULL)
@@ -370,10 +371,10 @@ object ExecutionRouter {
             .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
             .put("strategyId", report?.strategyVersion ?: strategyId ?: JSONObject.NULL)
             .put("botId", strategyId ?: JSONObject.NULL)
-            .put("session", goldApproval?.session?.name ?: report?.session?.name ?: JSONObject.NULL)
-            .put("strategyVersion", goldApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
-            .put("holdoutFingerprint", goldApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
-            .put("strategyApproval", if (goldApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA || TradingModeStore.current() != TradingModeStore.LIVE) "paper_approved" else "live_approved")
+            .put("session", retestApproval?.session?.name ?: report?.session?.name ?: JSONObject.NULL)
+            .put("strategyVersion", retestApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
+            .put("holdoutFingerprint", retestApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
+            .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA || TradingModeStore.current() != TradingModeStore.LIVE) "paper_approved" else "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
             .put("setupType", if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
             .toString()
@@ -429,7 +430,7 @@ object ExecutionRouter {
         if (device && entry.strategyId != null) {
             val held = try { direct.positions(ex, creds) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
             val notional = OrderMath.riskCappedNotional(intent.capitalUsd, intent.leverage, intent.slPercent, TradingSettings.risk.maxSingleOrderNotionalUsd)
-            DeviceExposure.refusal(held, intent.symbol, notional, TradingSettings.risk, entry.strategyId.startsWith("GOLD:"))
+            DeviceExposure.refusal(held, intent.symbol, notional, TradingSettings.risk, entry.strategyId.startsWith("FXBR:"))
                 ?.let { return reject("$backendNote $it") }
         }
 

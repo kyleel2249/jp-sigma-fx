@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { limitsFromEnv, riskPolicyFromEnv, validatePortfolioExposure } from '../functions/_lib/risk.js';
 import { bitgetFetch, classifyBitgetFailure } from '../functions/_lib/bitget-net.js';
-import { isGoldAgentOrder, SERVER_GOLD_CONTRACTS } from '../functions/api/orders.js';
+import { isRetestAgentOrder, SERVER_RETEST_CONTRACTS } from '../functions/api/orders.js';
 import { TRADING_SYMBOLS, isTradableSymbol, symbolRejection } from '../functions/_lib/trading-universe.js';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
 
@@ -55,14 +55,14 @@ test('bitgetFetch retries GET network errors but never retries POST', async () =
 });
 
 test('gold order detection and server-owned contracts', () => {
-  assert.equal(isGoldAgentOrder({ agentId: 'gold-xautusdt' }), true);
-  assert.equal(isGoldAgentOrder({ strategyId: 'gold-breakout-retest' }), true);
-  assert.equal(isGoldAgentOrder({ agentId: 'day_sol' }), false);
-  assert.ok(SERVER_GOLD_CONTRACTS.has('XAUTUSDT'));
-  assert.equal(SERVER_GOLD_CONTRACTS.has('XAUUSDT'), false);
+  assert.equal(isRetestAgentOrder({ agentId: 'fx-eurusd' }), true);
+  assert.equal(isRetestAgentOrder({ strategyId: 'FXBR:EURUSD' }), true);
+  assert.equal(isRetestAgentOrder({ agentId: 'day_sol' }), false);
+  assert.ok(SERVER_RETEST_CONTRACTS.has('EURUSDUSDT'));
+  assert.equal(SERVER_RETEST_CONTRACTS.has('XAUUSDT'), false);
 });
 
-test('trading universe is exactly XAUT, SOL and SOPH', () => {
+test('default trading universe is forex only', () => {
   assert.deepEqual([...TRADING_SYMBOLS], ['GBPUSDUSDT']);
   for (const s of TRADING_SYMBOLS) assert.equal(isTradableSymbol(s), true);
   for (const s of ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'XAUUSDT', 'XAGUSDT', '', undefined]) assert.equal(isTradableSymbol(s), false, String(s));

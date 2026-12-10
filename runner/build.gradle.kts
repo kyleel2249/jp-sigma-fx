@@ -31,6 +31,7 @@ sourceSets {
             "com/scalper/bot/trading/DayCouncil.kt",
             "com/scalper/bot/trading/DayCouncilMinutes.kt",
             "com/scalper/bot/trading/ContextAgentVotes.kt",
+            "com/scalper/bot/trading/CurrencyStrength.kt",
             "com/scalper/bot/trading/StrategyValidation.kt",
             "com/scalper/bot/trading/StrategyGovernance.kt",
             "com/scalper/bot/trading/Departments.kt",

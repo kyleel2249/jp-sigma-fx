@@ -1,5 +1,7 @@
 # Bitget connectivity from the Cloudflare backend
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 ## Symptom
 From about 2026-12-04, `/api/health` on the production backend reported HTTP 403 `{"cloudflare":"block"}` from Bitget,
 while the CI runner's signed read-only preflight to the same hosts succeeded. Bitget is refusing the network the

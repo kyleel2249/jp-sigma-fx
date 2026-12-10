@@ -191,7 +191,7 @@ object AuditClassifier {
 
     private val agents = listOf(
         "Governance refused" to "Governance (Critic, rejected registry, evidence vote)", "council" to "Trade council", "safety gate" to "Safety gate", "Department order" to "Department approval",
-        "Gold agent order" to "Gold session approval", "risk guard" to "Risk guard", "ranking" to "Weekend strategy ranking",
+        "FX retest agent order" to "Retest session approval", "risk guard" to "Risk guard", "ranking" to "Weekend strategy ranking",
         "weekend" to "Weekend rule", "Saturday" to "Weekend rule", "Duplicate" to "Duplicate-order guard",
         "session strategy cycle" to "Central session strategy cycle", "strategy version" to "Central session strategy cycle",
         "not traded" to "Pair selection", "Direct fallback" to "Execution route", "backend" to "Backend execution route",

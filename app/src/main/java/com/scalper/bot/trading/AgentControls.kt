@@ -147,7 +147,7 @@ object AgentControls {
         com.scalper.bot.engine.ScalperBotPersona.values().forEach { add(it.botName, "${it.botName} (scalper)") }
         DayTradingBotPersona.values().forEach { add(it.botId, "${it.displayName} (day department)") }
         add(TradingDept.SCALPING.name, "Scalping department")
-        GoldAgent.values().forEach { add(it.id, "Gold ${it.symbol}") }
+        RetestAgent.values().forEach { add(it.id, "Retest ${it.symbol}") }
         DayStyle.bots.forEach { add(it.first, "${it.second} (day test)") }
         add("forex", "Forex day squad")
         book.agents().forEach { add(it, it) }

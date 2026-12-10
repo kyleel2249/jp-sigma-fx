@@ -9,13 +9,13 @@ import org.json.JSONObject
 /**
  * Best strategies only. The weekend research job ranks the strategies per symbol and the backend publishes the result.
  * Orders sent straight from this phone never reach the server's order route, so the same rule is applied here.
- * Only the Gold strategy is backtested, so only Gold orders (strategy id "GOLD:...") are subject to it.
+ * Only the FX retest strategy is backtested, so only FX retest orders (strategy id "FXBR:...") are subject to it.
  *
  * No ranking published yet = not blocked (bootstrapping). A ranking that cannot be confirmed, or is older than 14 days,
- * holds Gold live orders.
+ * holds FX retest live orders.
  */
 object RankingPolicy {
-    const val GOLD_STRATEGY = "gold-breakout-retest"
+    const val RETEST_STRATEGY = "fx-break-retest"
     const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
     private const val REFRESH_MS = 5L * 60 * 1000
 
@@ -26,15 +26,15 @@ object RankingPolicy {
 
     /** The ranked strategy a phone strategy id belongs to, or null when that strategy is not ranked. */
     fun rankedStrategy(strategyId: String?): String? =
-        if (strategyId != null && strategyId.startsWith("GOLD:")) GOLD_STRATEGY else null
+        if (strategyId != null && strategyId.startsWith("FXBR:")) RETEST_STRATEGY else null
 
     /** Why a ranked strategy may not trade [symbol] live, or null when it may. Pure: the caller supplies the time. */
     fun decide(s: Snapshot?, symbol: String, nowMs: Long): String? = when {
-        s == null -> "The weekend strategy ranking could not be confirmed, so Gold live orders are held. Go online and try again."
+        s == null -> "The weekend strategy ranking could not be confirmed, so FX retest live orders are held. Go online and try again."
         s.bootstrapping -> null
-        nowMs - s.generatedAt > MAX_AGE_MS -> "The weekend strategy ranking is older than 14 days, so Gold live orders are held until a new one is published."
+        nowMs - s.generatedAt > MAX_AGE_MS -> "The weekend strategy ranking is older than 14 days, so FX retest live orders are held until a new one is published."
         s.eligible.contains(symbol.trim().uppercase()) -> null
-        else -> "The Gold strategy did not rank among the best in the latest weekend research, so it is benched for live trading."
+        else -> "The FX retest strategy did not rank among the best in the latest weekend research, so it is benched for live trading."
     }
 
     fun parse(body: String): Snapshot? = try {
@@ -47,7 +47,7 @@ object RankingPolicy {
             if (arr != null) {
                 for (i in 0 until arr.length()) {
                     val e = arr.optJSONObject(i) ?: continue
-                    if (e.optString("strategyId") == GOLD_STRATEGY) set.add(e.optString("symbol").uppercase())
+                    if (e.optString("strategyId") == RETEST_STRATEGY) set.add(e.optString("symbol").uppercase())
                 }
             }
             Snapshot(o.optBoolean("bootstrapping", false), o.optLong("generatedAt", 0L), set)

@@ -66,10 +66,12 @@ class ProofAndRiskTest {
 
     @Test
     fun correlatedSameDirectionExposureIsCapped() {
-        val open = listOf(Exposure("BTCUSDT", "LONG", 800.0))
-        assertNotNull(CorrelationGuard.refusal(open, Exposure("ETHUSDT", "LONG", 500.0), emptyMap(), 1000.0))
-        assertNull(CorrelationGuard.refusal(open, Exposure("ETHUSDT", "SHORT", 500.0), emptyMap(), 1000.0))
-        assertNull(CorrelationGuard.refusal(open, Exposure("XAUTUSDT", "LONG", 500.0), emptyMap(), 1000.0))
+        val open = listOf(Exposure("EURUSDUSDT", "LONG", 800.0))
+        // Long GBP/USD is also short USD; short USD/JPY too. Long USD/JPY is the opposite USD bet.
+        assertNotNull(CorrelationGuard.refusal(open, Exposure("GBPUSDUSDT", "LONG", 500.0), emptyMap(), 1000.0))
+        assertNotNull(CorrelationGuard.refusal(open, Exposure("USDJPYUSDT", "SHORT", 500.0), emptyMap(), 1000.0))
+        assertNull(CorrelationGuard.refusal(open, Exposure("GBPUSDUSDT", "SHORT", 500.0), emptyMap(), 1000.0))
+        assertNull(CorrelationGuard.refusal(open, Exposure("USDJPYUSDT", "LONG", 500.0), emptyMap(), 1000.0))
         val a = DoubleArray(50) { Math.sin(it.toDouble()) }
         assertEquals(1.0, CorrelationGuard.correlation(a, a)!!, 1e-9)
     }

@@ -69,7 +69,7 @@ object TakeProfitLadder {
     /** Maximum holding time of a strategy order, or null for manual and scanner orders. */
     fun maxHoldMs(strategyId: String?): Long? = when {
         strategyId == null -> null
-        strategyId.startsWith("GOLD:") || strategyId.startsWith("DAYSTYLE:") -> TradingDept.DAY.maxHoldMs
+        strategyId.startsWith("FXBR:") || strategyId.startsWith("DAYSTYLE:") -> TradingDept.DAY.maxHoldMs
         else -> DeptTradeCodec.parseStrategyId(strategyId)?.first?.maxHoldMs
     }
 }

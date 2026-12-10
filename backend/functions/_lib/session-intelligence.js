@@ -1,7 +1,7 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
 import { TRADING_SYMBOLS, CONTEXT_SYMBOLS, toMarketSymbol } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
-// Bots and agents trade XAUT, SOL and SOPH only (see trading-universe.js).
+// Bots and agents trade currency pairs only (see trading-universe.js).
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
 const AGENTS = {
@@ -116,10 +116,10 @@ export function eventBlockMinutes(env={}) {
   const raw=String(env.EVENT_BLOCK_MINUTES??"").trim(), value=raw===""?30:Number(raw);
   return Number.isFinite(value)&&value>=0?Math.min(value,240):30;
 }
-/** The high-impact USD releases whose window contains [now]. USD data moves gold and crypto alike. */
-export function blockingEvents(events,now,minutes) {
+/** High-impact releases for [currencies] whose window contains [now]. USD data moves every pair, so it always counts. */
+export function blockingEvents(events,now,minutes,currencies=["USD"]) {
   if(!(minutes>0)) return [];
-  return (events||[]).filter(e=>e.importance>=3&&e.currency==="USD"&&Math.abs(Date.parse(e.time)-now.getTime())<=minutes*60000);
+  return (events||[]).filter(e=>e.importance>=3&&currencies.includes(e.currency)&&Math.abs(Date.parse(e.time)-now.getTime())<=minutes*60000);
 }
 function pearsonCorrelation(xs,ys) {
   if(xs.length!==ys.length||xs.length<8) return null;
@@ -141,8 +141,8 @@ function returnMap(rows) {
   return out;
 }
 /**
- * Market context: XAUT, SOL and SOPH always, plus the contracts the caller is trading. No environment variable can add
- * symbols. Risk breadth stays on the fixed SOL and SOPH proxies so a request cannot move it.
+ * Market context: the major FX pairs always, plus the contracts the caller is trading. No environment variable can add
+ * symbols. Currency strength uses only the fixed majors so a request cannot move it.
  */
 const MAX_REQUESTED_SYMBOLS = 3;
 const seriesCache = new Map(), baseCache = new Map();
@@ -181,26 +181,33 @@ export async function correlatedMarkets(env, requested=[]) {
   };
   const results=await Promise.all(symbols.map(symbol=>dailySeries(env,symbol)));
   const histories=new Map(results.filter(x=>x._returns).map(x=>[x.symbol,x._returns]));
-  const gold=histories.get("XAUT/USD");
+  const euro=histories.get("EUR/USD");
   const instruments=results.map(({_returns,...item})=>{
     if(!_returns) return item;
-    const dates=gold?[...gold.keys()].filter(date=>_returns.has(date)).sort().slice(-20):[];
-    const correlation=gold?pearsonCorrelation(dates.map(date=>gold.get(date)),dates.map(date=>_returns.get(date))):null;
-    return {...item,correlationToGold:item.symbol==="XAUT/USD"?1:correlation,correlationGoldObservations:dates.length};
+    const dates=euro?[...euro.keys()].filter(date=>_returns.has(date)).sort().slice(-20):[];
+    const correlation=euro?pearsonCorrelation(dates.map(date=>euro.get(date)),dates.map(date=>_returns.get(date))):null;
+    return {...item,correlationToEurUsd:item.symbol==="EUR/USD"?1:correlation,correlationObservations:dates.length};
   });
   const available=new Set(instruments.filter(x=>x.status==="ok").map(x=>x.symbol));
-  const riskSymbols=["SOL/USD","SOPH/USD"];
-  const riskChanges=riskSymbols.map(symbol=>instruments.find(x=>x.symbol===symbol)?.changePercent).filter(Number.isFinite);
   const oracleMarketContext={
     provider:"twelve_data",status:available.size>=1?"ok":"degraded",
     availableSymbols:[...available],coreProxyCount:available.size,
-    riskAssetBreadthUp:riskChanges.length?riskChanges.filter(x=>x>0).length/riskChanges.length:null,
-    riskAssetAverageChangePct:riskChanges.length?riskChanges.reduce((a,b)=>a+b,0)/riskChanges.length:null,
-    goldChangePercent:instruments.find(x=>x.symbol==="XAUT/USD")?.changePercent??null,
+    currencyStrength:currencyStrength(instruments.filter(x=>CONTEXT_SYMBOLS.includes(x.symbol))),
     fetchedAt:new Date().toISOString()
   };
   return {instruments,configuredProviders:{twelveData:true},fetchedAt:new Date().toISOString(),oracleMarketContext,
-    note:"Twelve Data daily bars for XAUT, SOL, SOPH and the requested contract provide timestamp-aligned returns and rolling Pearson correlations to XAUT when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
+    note:"Twelve Data daily bars for the major FX pairs and the requested contracts provide currency strength and rolling Pearson correlations to EUR/USD when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
+}
+/** Average daily move of each currency across the pairs it appears in; the base gains what the quote loses. */
+export function currencyStrength(instruments) {
+  const sum={}, count={};
+  for(const x of instruments) {
+    if(x.status!=="ok"||!Number.isFinite(x.changePercent)) continue;
+    const [base,quote]=x.symbol.split("/");
+    sum[base]=(sum[base]||0)+x.changePercent; count[base]=(count[base]||0)+1;
+    sum[quote]=(sum[quote]||0)-x.changePercent; count[quote]=(count[quote]||0)+1;
+  }
+  return Object.fromEntries(Object.keys(sum).map(c=>[c,sum[c]/count[c]]));
 }
 // Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
 // multi-symbol Twelve Data snapshot (the event feeds keep their own shorter cache). Secrets are used only as an in-memory cache
@@ -211,7 +218,8 @@ export async function marketIntelligence(env, now=new Date(), requested=[]) {
   const wanted=[...new Set(requested.map(toMarketSymbol).filter(Boolean))].sort();
   const cacheKey=JSON.stringify([env.TWELVE_DATA_API_KEY||"",wanted]);
   const [news,snapshot]=await Promise.all([fetchEventIntelligence(env,now),marketSnapshot(env,now,cacheKey,requested)]);
-  const minutes=eventBlockMinutes(env), blocking=blockingEvents(news.economicEvents.events,now,minutes);
+  const minutes=eventBlockMinutes(env), blocking=blockingEvents(news.economicEvents.events,now,minutes,
+    [...new Set(["USD",...wanted.flatMap(pair=>pair.split("/"))])]);
   const markets=snapshot.markets;
   return {ok:true,asOf:now.toISOString(),economicEvents:news.economicEvents,cryptoEvents:news.cryptoEvents,
     financialNews:news.financialNews,providerHealth:{...news.providerHealth,twelveData:snapshot.oracle.status},

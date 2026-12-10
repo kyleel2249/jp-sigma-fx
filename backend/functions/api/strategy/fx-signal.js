@@ -1,15 +1,15 @@
 import { corsHeaders, error, json, rateLimit, clientKey } from '../../_lib/http.js';
-import { GOLD_AGENTS, evaluateGoldBreakoutRetest } from '../../_lib/gold-breakout-retest.js';
+import { FX_RETEST_AGENTS, evaluateFxBreakRetest } from '../../_lib/fx-break-retest.js';
 import { isValidSymbol, normalizeBitgetKlines } from '../../_lib/exchanges.js';
 
 export async function onRequestPost({ request, env }) {
   const cors = corsHeaders(request, env);
-  if (!rateLimit(`gold-signal:${clientKey(request)}`, 60, 60_000)) return error(429, 'rate_limited');
+  if (!rateLimit(`fx-signal:${clientKey(request)}`, 60, 60_000)) return error(429, 'rate_limited');
   let body;
   try { body = await request.json(); } catch { return error(400, 'invalid_json'); }
   const symbol = String(body?.symbol || '').toUpperCase();
-  const agent = GOLD_AGENTS.find(x => x.symbol === symbol);
-  if (!agent) return error(400, 'unsupported_gold_agent');
+  const agent = FX_RETEST_AGENTS.find(x => x.symbol === symbol);
+  if (!agent) return error(400, 'unsupported_fx_agent');
   if (!isValidSymbol(symbol)) return error(400, 'invalid_symbol');
 
   const contract = agent.contract;
@@ -26,7 +26,7 @@ export async function onRequestPost({ request, env }) {
     if (!candles15m || !candles1h) return error(502, 'invalid_market_data');
     const now = Date.now();
     const completed = (bars, duration) => bars.filter(c => c.t + duration <= now);
-    const result = evaluateGoldBreakoutRetest({
+    const result = evaluateFxBreakRetest({
       symbol, candles15m: completed(candles15m, 15*60*1000),
       candles1h: completed(candles1h, 60*60*1000),
     });

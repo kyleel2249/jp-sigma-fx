@@ -6,7 +6,7 @@ import com.scalper.bot.trading.Expectation
 enum class LabKind(val label: String) {
     LIBRARY("Indicator and agent library"),
     DEPARTMENT("Department"),
-    GOLD("Gold agent"),
+    RETEST("FX retest agent"),
     BOOK("Learned strategy")
 }
 

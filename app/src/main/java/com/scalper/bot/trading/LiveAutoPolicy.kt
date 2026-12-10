@@ -29,7 +29,7 @@ object LiveAutoPolicy {
         }
         if (!hasKeys) out += "No Bitget keys are saved on this phone (Assets > API vault), so no order can be sent from it."
         if (!phoneExecution) out += "Device execution is off: department orders cannot be sent, and other orders fail whenever Bitget refuses the server."
-        if (!marketContextOk) out += "Market context (Twelve Data) is unavailable, so strategy and Gold orders are vetoed until the server has TWELVE_DATA_API_KEY."
+        if (!marketContextOk) out += "Market context (Twelve Data) is unavailable, so strategy and FX retest orders are vetoed until the server has TWELVE_DATA_API_KEY."
         return out
     }
 }

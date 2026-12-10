@@ -1,4 +1,4 @@
-// Currency and spot-gold rates for the Gold cross agents. Bitget does not list FX or XAUUSD perpetuals, so these rates
+// Spot currency rates for the synthetic retest crosses and the Forex strategies. These rates
 // come from approved external providers, tried in order, every answer validated before it is returned.
 //
 //   1. Twelve Data  (TWELVE_DATA_API_KEY)  primary
@@ -22,7 +22,6 @@ export const FX_PAIRS = Object.freeze({
   GBPJPY: { twelve: 'GBP/JPY', av: ['GBP', 'JPY'] },
   EURGBP: { twelve: 'EUR/GBP', av: ['EUR', 'GBP'] },
   EURJPY: { twelve: 'EUR/JPY', av: ['EUR', 'JPY'] },
-  XAUUSD: { twelve: 'XAU/USD', av: ['XAU', 'USD'] },
 });
 export const FX_INTERVALS = Object.freeze({ '5m': { twelve: '5min', av: '5min' }, '15m': { twelve: '15min', av: '15min' }, '1h': { twelve: '1h', av: '60min' } });
 // H4 candles are aggregated from validated closed H1 candles by the consuming strategy.

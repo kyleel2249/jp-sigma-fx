@@ -1,51 +1,50 @@
 /**
- * Gold breakout/retest signal engine.
+ * FX breakout/retest signal engine.
  *
- * Matches app/src/main/java/com/scalper/bot/trading/GoldBreakoutRetest.kt. The recent bars are replayed on every call,
+ * Matches app/src/main/java/com/scalper/bot/trading/FxBreakoutRetest.kt. The recent bars are replayed on every call,
  * so a missed scheduler run cannot lose the breakout -> retest progression.
  *
  * Pure deterministic analysis over chronologically ordered, completed OHLCV candles.
  * It deliberately does not place orders. Execution must still pass through the existing
  * authenticated order router, contract checks, exposure checks and idempotency controls.
  */
-// Data dependency audit. Bitget lists exactly one gold contract, XAUTUSDT (Tether Gold). It is the only symbol ever requested
-// from Bitget for Gold, and the only contract any Gold agent orders. Spot gold and the currency rates the cross agents need
-// are NOT on Bitget; they come from the validated provider chain in fx-feed.js.
+// Bitget lists the EURUSDUSDT, GBPUSDUSDT and USDJPYUSDT FX perpetuals. The two crosses are synthetic: a Bitget contract
+// combined with a spot rate from the validated provider chain in fx-feed.js. Every agent here is observation-only.
 //
-//   agent         signal series                          order contract   Bitget symbols   external rates
-//   gold-xautusdt Bitget XAUTUSDT                        XAUTUSDT         XAUTUSDT         none
-//   gold-xauusd   spot XAU/USD (provider chain)          XAUTUSDT         XAUTUSDT         XAUUSD
-//   gold-xauaud   XAUTUSDT / AUDUSD                      XAUTUSDT (proxy) XAUTUSDT         AUDUSD
-//   gold-xaueur   XAUTUSDT / EURUSD                      XAUTUSDT (proxy) XAUTUSDT         EURUSD
-//   gold-xaujpy   XAUTUSDT * USDJPY                      XAUTUSDT (proxy) XAUTUSDT         USDJPY
-// Live trades Tether Gold only; the other agents run in Demo (signals only for the cross agents).
-export const GOLD_AGENTS = Object.freeze([
-  { id: 'gold-xautusdt', symbol: 'XAUTUSDT', contract: 'XAUTUSDT', display: 'Tether Gold / USDT', source: { type: 'bitget' }, orders: true },
+//   agent       signal series              Bitget contract   external rate
+//   fx-eurusd   Bitget EURUSDUSDT          EURUSDUSDT        none
+//   fx-gbpusd   Bitget GBPUSDUSDT          GBPUSDUSDT        none
+//   fx-usdjpy   Bitget USDJPYUSDT          USDJPYUSDT        none
+//   fx-eurgbp   EURUSDUSDT / GBPUSD        EURUSDUSDT        GBPUSD
+//   fx-eurjpy   EURUSDUSDT * USDJPY        EURUSDUSDT        USDJPY
+const direct = (symbol, display) => ({ id: `fx-${symbol.toLowerCase()}`, symbol, contract: `${symbol}USDT`, display, source: { type: 'bitget' }, orders: true });
+export const FX_RETEST_AGENTS = Object.freeze([
+  direct('EURUSD', 'Euro / US dollar'),
+  direct('GBPUSD', 'Pound / US dollar'),
+  direct('USDJPY', 'US dollar / Yen'),
 ]);
 
-export const DEMO_GOLD_AGENTS = Object.freeze([
-  ...GOLD_AGENTS,
-  { id: 'gold-xauusd', symbol: 'XAUUSD', contract: 'XAUTUSDT', display: 'Spot gold / USD', source: { type: 'fx', pair: 'XAUUSD' }, orders: true },
-  { id: 'gold-xauaud', symbol: 'XAUAUD', contract: 'XAUTUSDT', display: 'Gold / AUD', source: { type: 'cross', pair: 'AUDUSD', op: 'divide' }, orders: false },
-  { id: 'gold-xaueur', symbol: 'XAUEUR', contract: 'XAUTUSDT', display: 'Gold / EUR', source: { type: 'cross', pair: 'EURUSD', op: 'divide' }, orders: false },
-  { id: 'gold-xaujpy', symbol: 'XAUJPY', contract: 'XAUTUSDT', display: 'Gold / JPY', source: { type: 'cross', pair: 'USDJPY', op: 'multiply' }, orders: false },
+export const ALL_RETEST_AGENTS = Object.freeze([
+  ...FX_RETEST_AGENTS,
+  { id: 'fx-eurgbp', symbol: 'EURGBP', contract: 'EURUSDUSDT', display: 'Euro / Pound', source: { type: 'cross', pair: 'GBPUSD', op: 'divide' }, orders: false },
+  { id: 'fx-eurjpy', symbol: 'EURJPY', contract: 'EURUSDUSDT', display: 'Euro / Yen', source: { type: 'cross', pair: 'USDJPY', op: 'multiply' }, orders: false },
 ]);
 
-/** Every external symbol a Gold agent needs, for audits and health. Bitget symbols are always XAUTUSDT only. */
-export const goldDependencies = (agent) => ({
-  bitget: ['XAUTUSDT'],
-  fx: agent.source?.type === 'bitget' ? [] : [agent.source?.pair].filter(Boolean),
+/** Every external symbol an agent needs, for audits and health. */
+export const retestDependencies = (agent) => ({
+  bitget: [agent.contract],
+  fx: agent.source?.type === 'cross' ? [agent.source.pair] : [],
 });
 
 /**
- * Cross-rate series: gold (USD) combined with an FX series on identical bar times. Bars without a matching FX bar are
- * dropped, never interpolated. Matches GoldBreakoutRetest.cross in the app.
+ * Cross-rate series: a base series combined with an FX series on identical bar times. Bars without a matching FX bar are
+ * dropped, never interpolated. Matches FxBreakoutRetest.cross in the app.
  */
-export function crossSeries(gold, fx, op) {
+export function crossSeries(base, fx, op) {
   const byTime = new Map(fx.map((b) => [b.t, b]));
   const mix = (a, b) => (op === 'divide' ? a / b : a * b);
   const out = [];
-  for (const g of gold) {
+  for (const g of base) {
     const f = byTime.get(g.t);
     if (!f || !(f.o > 0) || !(f.c > 0)) continue;
     const o = mix(g.o, f.o), c = mix(g.c, f.c), mid = (f.o + f.c) / 2;
@@ -54,7 +53,7 @@ export function crossSeries(gold, fx, op) {
   return out;
 }
 
-export const GOLD_STRATEGY_DEFAULTS = Object.freeze({
+export const RETEST_DEFAULTS = Object.freeze({
   zoneLookback: 12,
   impulseLookback: 12,
   atrPeriod: 14,
@@ -138,8 +137,8 @@ function rejects(s, i, d, edge, cfg) {
 }
 
 /** @param {{symbol:string, candles15m:Array, candles1h:Array, config?:object}} input completed candles only */
-export function evaluateGoldBreakoutRetest(input) {
-  const cfg = { ...GOLD_STRATEGY_DEFAULTS, ...(input?.config || {}) };
+export function evaluateFxBreakRetest(input) {
+  const cfg = { ...RETEST_DEFAULTS, ...(input?.config || {}) };
   const symbol = input?.symbol || null;
   const reject = (reason, extra = {}) => ({ ok: true, symbol, decision: 'NO_TRADE', reason, ...extra });
   const m15 = input?.candles15m, h1 = input?.candles1h;

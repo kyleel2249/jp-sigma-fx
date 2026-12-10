@@ -86,7 +86,7 @@ class TradeCouncilTest {
         assertEquals(sol, t.subject)
         assertEquals(1, t.faults.size)
         assertEquals(sol, CouncilSubjects.of("DEPT:SCALPING:scalping:bos", "SOLUSDT"))
-        assertEquals("STRAT:GOLD:XAUTUSDT:XAUTUSDT", CouncilSubjects.of("GOLD:XAUTUSDT", "XAUTUSDT"))
+        assertEquals("STRAT:FXBR:EURUSD:EURUSDUSDT", CouncilSubjects.of("FXBR:EURUSD", "EURUSDUSDT"))
         assertNotNull(CouncilEvidence.fromEvent(JournalEvent(1, EventType.ACTIVITY, "SOLUSDT", "[RISK VETO] too wide")))
         assertNull(CouncilEvidence.fromEvent(JournalEvent(1, EventType.ACTIVITY, "SOLUSDT", "[DEPT SCAN] nothing blocked")))
     }

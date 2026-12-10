@@ -1,10 +1,10 @@
 // Runs in front of every /api route. It adds what the individual handlers lack and records the order ledger.
 //  1. CORS + security headers on EVERY response (error() responses such as 401/429 previously had no CORS headers,
 //     so browser callers could not read them).
-//  2. For POST /api/orders only: refuse any symbol the user has not selected (default XAUT, SOL, SOPH) before anything else runs.
+//  2. For POST /api/orders only: refuse any symbol the user has not selected (default GBP/USD) before anything else runs.
 //  3. For POST /api/orders only: refuse live entries at weekends (Saturday/Sunday UTC are for review, backtesting and
 //     Demo forward testing). Demo and paper orders are unaffected.
-//  4. For POST /api/orders only: refuse live Gold orders unless the Gold strategy is in the latest weekend ranking
+//  4. For POST /api/orders only: refuse live retest-agent orders unless the strategy is in the latest weekend ranking
 //     (best strategies only). No ranking yet = not blocked; a ranking older than 14 days blocks.
 //  5. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
 //     afterwards. Ledger problems are swallowed; order handling itself is never changed by this file.
@@ -13,10 +13,10 @@ import { normalizeEnv } from '../_lib/provider-config.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
-import { allowedSymbolsFor, isTradableSymbol, symbolRejection, withDemoGold } from '../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
 import { loadRankings, strategyEligibility } from '../_lib/strategy-rankings.js';
-import { isGoldAgentOrder } from './orders.js';
+import { isRetestAgentOrder } from './orders.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 
@@ -41,7 +41,7 @@ export async function onRequest(context) {
     try { body = await request.clone().json(); } catch { /* malformed JSON is answered by the handler */ }
     if (body && typeof body === 'object') {
       const user = await requireUser(request, env);
-      const allowed = withDemoGold(await allowedSymbolsFor(env, user.uid), body);
+      const allowed = await allowedSymbolsFor(env, user.uid);
       if (!isTradableSymbol(body.symbol, allowed)) {
         return withHeaders(refusal(symbolRejection(body.symbol, allowed), 422), extra);
       }
@@ -51,9 +51,9 @@ export async function onRequest(context) {
     if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
       return withHeaders(refusal(weekendRejection(now), 423), extra);
     }
-    if (body && typeof body === 'object' && body.requestedMode === 'live' && isGoldAgentOrder(body) && ledgerBound(env)) {
+    if (body && typeof body === 'object' && body.requestedMode === 'live' && isRetestAgentOrder(body) && ledgerBound(env)) {
       const rankings = await loadRankings(env.LEDGER_DB).catch(() => null);
-      const eligibility = strategyEligibility(rankings, 'gold-breakout-retest', String(body.symbol || '').toUpperCase(), now.getTime());
+      const eligibility = strategyEligibility(rankings, 'fx-break-retest', String(body.symbol || '').toUpperCase(), now.getTime());
       if (!eligibility.allowed) {
         return withHeaders(refusal({
           ok: false, error: 'strategy_not_among_best_ranked', reason: eligibility.reason,
@@ -73,7 +73,7 @@ export async function onRequest(context) {
   try {
     const auth = await requireUser(request, env);
     const body = await request.clone().json();
-    const allowedSymbols = withDemoGold(await allowedSymbolsFor(env, auth.uid), body);
+    const allowedSymbols = await allowedSymbolsFor(env, auth.uid);
     const v = validateOrder(body, { ...limitsFromEnv(env), allowedSymbols });
     if (!auth.error && v.ok) {
       uid = auth.uid;

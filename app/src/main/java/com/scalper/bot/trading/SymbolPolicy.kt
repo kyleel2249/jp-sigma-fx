@@ -2,7 +2,7 @@ package com.scalper.bot.trading
 
 /**
  * Order-level guard used by [SafetyGate] and the market scanner. It follows the user's pair selection
- * ([TradingUniverse]); XAUT, SOL and SOPH until the user changes it.
+ * ([TradingUniverse]); GBP/USD until the user changes it.
  */
 object SymbolPolicy {
     fun allowed(symbol: String?): Boolean = symbol != null && TradingUniverse.allows(symbol)

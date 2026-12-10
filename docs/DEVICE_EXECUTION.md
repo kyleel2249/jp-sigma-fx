@@ -1,5 +1,7 @@
 # Device execution
 
+> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+
 ## Why
 Bitget answers the Cloudflare backend with `403 {"cloudflare":"block"}`, so the server cannot trade. Device execution sends
 Live orders from the Android app straight to Bitget instead. No VPS, relay or extra server is needed.

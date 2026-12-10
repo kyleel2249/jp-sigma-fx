@@ -96,8 +96,8 @@ object AutoTradeController {
     private const val PREFS = "jp_sigma_autotrade"
     private const val KEY_SNAPSHOT = "snapshot"
     private const val TICK_MS = 3000L
-    private const val GOLD_SCAN_MS = 30_000L
-    private const val GOLD_MAX_DRIFT_ATR = 0.25
+    private const val RETEST_SCAN_MS = 30_000L
+    private const val RETEST_MAX_DRIFT_ATR = 0.25
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
     private const val MIN_PART_CAPITAL_USD = 0.05
@@ -151,7 +151,7 @@ object AutoTradeController {
     private const val STUDY_INTERVAL_MS = 20_000L
     private const val CRITIC_INTERVAL_MS = 60_000L
     private const val STUDY_PAIRS = 30
-    private val JOURNAL_TAGS = listOf("[GOLD", "[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
+    private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
     private val VETO_TAGS = listOf("[AMD VETO", "[ORDER FLOW BLOCK", "[ORDER REJECTED", "[STRATEGY CONFLICT", "[STRATEGY LIBRARY BLOCK",
         "[INTELLIGENCE BLOCK", "[INTELLIGENCE VETO", "[TARGET PLAN BLOCK", "[RISK BLOCKED")
@@ -185,7 +185,7 @@ object AutoTradeController {
         DepartmentStore.init(app)
         DayStyleStore.init(app)
         com.scalper.bot.lab.StrategyLab.init(app)
-        GoldStore.init(app)
+        RetestStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
         // Every agent and bot follows the selected account the moment it is switched (registered once: init is idempotent).
@@ -212,7 +212,7 @@ object AutoTradeController {
         liveCooldownUntilMs = 0L
         deptScanAt.clear()
         dayBotActivity.clear()
-        goldScanAt = 0L
+        retestScanAt = 0L
         pickedPair = openPositions.firstOrNull()?.position?.let { PickedPair(it.symbol, it.broker, it.entryPrice) }
         if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
             stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Open Demo positions are managed again once it is on.")
@@ -280,7 +280,7 @@ object AutoTradeController {
         unavailableLogged.clear()
         deptScanAt.clear()
         dayBotActivity.clear()
-        goldScanAt = 0L
+        retestScanAt = 0L
         liveCooldownUntilMs = 0L
         isRunning = true
         persist()
@@ -460,14 +460,14 @@ object AutoTradeController {
             Audit.note("MARKET", "News calendar", AuditOutcome.REJECTED, "No new entries: $blackout", AuditStage.SYSTEM, mode)
             return
         }
-        // Gold is not a forex pair: scanGold stays defined but is no longer scheduled (Forex-only focus).
+        scanRetest(cfg, mode)
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
             BitgetStream.ensure(departments.activePairs() + OrderFlowHub.tracked())
             scanDepartments(cfg, mode, departments)
         } else {
-            // Agents and Gold still need real prints and depth for the symbols they are analysing.
+            // Agents still need real prints and depth for the symbols they are analysing.
             val wanted = OrderFlowHub.tracked()
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
@@ -1201,70 +1201,76 @@ object AutoTradeController {
         }
     }
 
-    // ---- Gold break-and-retest agents ---------------------------------------------------------------------------------
+    // ---- FX break-and-retest agents ---------------------------------------------------------------------------------
 
-    private var goldScanAt = 0L
+    private var retestScanAt = 0L
 
-    private class GoldRead(val agent: GoldAgent, val decision: GoldDecision, val contractClose: Double)
+    private class RetestRead(val agent: RetestAgent, val decision: RetestDecision, val contractClose: Double)
 
-    private suspend fun scanGold(cfg: AutoConfig, mode: String) {
-        if (!GoldStore.enabled) return
+    private suspend fun scanRetest(cfg: AutoConfig, mode: String) {
+        if (!RetestStore.enabled) return
         val now = System.currentTimeMillis()
-        if (now - goldScanAt < GOLD_SCAN_MS) return
-        goldScanAt = now
+        if (now - retestScanAt < RETEST_SCAN_MS) return
+        retestScanAt = now
         val cache = HashMap<String, FeedRead>()
-        for (agent in GoldAgent.values()) {
-            if (!GoldStore.agentOn(agent) || !TradingUniverse.allowsGold(agent.contract, mode == TradingModeStore.DEMO)) continue
+        for (agent in RetestAgent.values()) {
+            if (!RetestStore.agentOn(agent)) continue
             // A feed that failed moments ago is not asked again until its cooldown ends: no request, no repeated error.
-            val agentKey = "gold:${agent.id}"
+            val agentKey = "fxbr:${agent.id}"
             val waitMs = FeedBreaker.waitMs(agentKey, now)
             if (waitMs > 0L) {
-                GoldStore.status[agent] = "DATA UNAVAILABLE: ${FeedBreaker.reason(agentKey)}. Retrying in ${(waitMs + 999) / 1000}s."
+                RetestStore.status[agent] = "DATA UNAVAILABLE: ${FeedBreaker.reason(agentKey)}. Retrying in ${(waitMs + 999) / 1000}s."
                 continue
             }
             val read = try {
-                readGold(agent, cache, now)
+                readRetest(agent, cache, now)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                GoldStore.status[agent] = "DATA UNAVAILABLE: ${e.message ?: e.javaClass.simpleName}"
+                RetestStore.status[agent] = "DATA UNAVAILABLE: ${e.message ?: e.javaClass.simpleName}"
                 null
             }
             if (read == null) {
                 // Missing data is a technical failure, reported once per streak. It is never recorded as "no opportunity".
-                val why = GoldStore.status[agent] ?: "DATA UNAVAILABLE"
+                val why = RetestStore.status[agent] ?: "DATA UNAVAILABLE"
                 FeedBreaker.failure(agentKey, why.removePrefix("DATA UNAVAILABLE: ").take(160), now)
                 val (report, repeats) = FeedBreaker.shouldReport(agentKey, now)
                 if (report) {
-                    Audit.broken(agent.contract, "Gold agent ${agent.id}", if (repeats > 0) "$why ($repeats identical failures suppressed)" else why, mode, stage = AuditStage.EVALUATION)
-                    AgentActivityBus.operation(agent.symbol, "GOLD DATA UNAVAILABLE", why)
+                    Audit.broken(agent.contract, "FX retest agent ${agent.id}", if (repeats > 0) "$why ($repeats identical failures suppressed)" else why, mode, stage = AuditStage.EVALUATION)
+                    AgentActivityBus.operation(agent.symbol, "RETEST DATA UNAVAILABLE", why)
                 }
                 continue
             }
             FeedBreaker.success(agentKey)
-            Audit.note(agent.contract, "Gold agent ${agent.id}", when {
+            Audit.note(agent.contract, "FX retest agent ${agent.id}", when {
                 read.decision.signal != null -> AuditOutcome.PASSED
                 read.decision.note.contains("insufficient_history") -> AuditOutcome.TECHNICAL_FAILURE
                 read.decision.note.contains(Regex("too_deep|no_longer_aligned|expired|invalid")) -> AuditOutcome.REJECTED
                 else -> AuditOutcome.NO_OPPORTUNITY
             }, "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}", AuditStage.EVALUATION, mode)
             val note = "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}"
-            if (GoldStore.status[agent] != note) {
-                GoldStore.status[agent] = note
-                AgentActivityBus.operation(agent.symbol, "GOLD ${read.decision.phase}", "${agent.id}: ${read.decision.note}")
+            if (RetestStore.status[agent] != note) {
+                RetestStore.status[agent] = note
+                AgentActivityBus.operation(agent.symbol, "RETEST ${read.decision.phase}", "${agent.id}: ${read.decision.note}")
             }
             val signal = read.decision.signal ?: continue
-            if (usedSignals["GOLD:${agent.id}"] == signal.barT) continue
-            if (agent.isCross && !GoldStore.crossProxyOrders) {
-                usedSignals["GOLD:${agent.id}"] = signal.barT
+            if (usedSignals["FXBR:${agent.id}"] == signal.barT) continue
+            val signalOnly = when {
+                !agent.ordersContract -> "synthetic crosses report signals only"
+                mode == TradingModeStore.LIVE && !RetestPolicy.LIVE_ORDERS -> RetestPolicy.LIVE_REFUSAL
+                !TradingUniverse.allows(agent.contract) -> TradingUniverse.rejection(agent.contract)
+                else -> null
+            }
+            if (signalOnly != null) {
+                usedSignals["FXBR:${agent.id}"] = signal.barT
                 persist()
-                log("[GOLD SIGNAL] ${agent.symbol} ${signal.side}: confirmed, not ordered because cross-agent proxy orders are off.")
-                Audit.refused(agent.contract, "Cross-agent proxy switch", "${agent.symbol} signal confirmed but proxy orders are off", mode, null)
+                log("[RETEST SIGNAL] ${agent.symbol} ${signal.side}: confirmed, not ordered. $signalOnly")
+                Audit.refused(agent.contract, "Retest order switch", "${agent.symbol} ${signal.side} confirmed: $signalOnly", mode, null)
                 continue
             }
             if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
             if (mode == TradingModeStore.LIVE && System.currentTimeMillis() < liveCooldownUntilMs) return
-            enterGold(cfg, mode, read, signal)
+            enterRetest(cfg, mode, read, signal)
         }
     }
 
@@ -1272,10 +1278,10 @@ object AutoTradeController {
     private class FeedRead(val series: Series?, val reason: String?)
 
     /**
-     * Closed Bitget candles for the gold contract, validated before any agent may use them. A failing feed is cached for the
+     * Closed Bitget candles for the agent contract, validated before any agent may use them. A failing feed is cached for the
      * scan and backs off between scans, so it is not requested again on every pass.
      */
-    private suspend fun closedGold(symbol: String, interval: String, barMs: Long, minBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
+    private suspend fun closedRetest(symbol: String, interval: String, barMs: Long, minBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
         val key = "$symbol:$interval"
         cache[key]?.let { return it }
         val breakerKey = "bitget:$key"
@@ -1297,12 +1303,12 @@ object AutoTradeController {
             is FxFeed.Unavailable -> null to "$pair $interval ${feed.reason}"
         }
 
-    private suspend fun readGold(agent: GoldAgent, cache: HashMap<String, FeedRead>, now: Long): GoldRead? {
-        // Bitget is asked only for the gold contract the agents order. Every feed is validated before the agent may decide.
-        val m15 = closedGold(agent.contract, "15m", 15 * 60_000L, 40, cache, now)
-        val h1 = closedGold(agent.contract, "1h", 60 * 60_000L, 201, cache, now)
+    private suspend fun readRetest(agent: RetestAgent, cache: HashMap<String, FeedRead>, now: Long): RetestRead? {
+        // Bitget is asked only for the agent contract. Every feed is validated before the agent may decide.
+        val m15 = closedRetest(agent.contract, "15m", 15 * 60_000L, 40, cache, now)
+        val h1 = closedRetest(agent.contract, "1h", 60 * 60_000L, 201, cache, now)
         if (m15.series == null || h1.series == null) {
-            GoldStore.status[agent] = "DATA UNAVAILABLE: ${m15.reason ?: h1.reason}"
+            RetestStore.status[agent] = "DATA UNAVAILABLE: ${m15.reason ?: h1.reason}"
             return null
         }
         var signal15: Series = m15.series
@@ -1312,40 +1318,35 @@ object AutoTradeController {
             val (fx15, why15) = fxRead(pair, "15m", now)
             val (fx1h, why1h) = fxRead(pair, "1h", now)
             if (fx15 == null || fx1h == null) {
-                GoldStore.status[agent] = "DATA UNAVAILABLE: ${why15 ?: why1h} (no approved provider answered)"
+                RetestStore.status[agent] = "DATA UNAVAILABLE: ${why15 ?: why1h} (no approved provider answered)"
                 return null
             }
-            if (agent.spot) {
-                signal15 = Series.from(fx15)
-                signal1h = Series.from(fx1h)
-            } else {
-                signal15 = GoldBreakoutRetest.cross(m15.series, Series.from(fx15), agent.op)
-                signal1h = GoldBreakoutRetest.cross(h1.series, Series.from(fx1h), agent.op)
-                // The newest gold bar must have a matching rate bar.
-                if (signal15.size == 0 || signal15.t[signal15.size - 1] != m15.series.t[m15.series.size - 1]) {
-                    GoldStore.status[agent] = "DATA UNAVAILABLE: $pair bars are not aligned with ${agent.contract}"
-                    return null
-                }
+            signal15 = FxBreakoutRetest.cross(m15.series, Series.from(fx15), agent.op)
+            signal1h = FxBreakoutRetest.cross(h1.series, Series.from(fx1h), agent.op)
+            // The newest contract bar must have a matching rate bar.
+            if (signal15.size == 0 || signal15.t[signal15.size - 1] != m15.series.t[m15.series.size - 1]) {
+                RetestStore.status[agent] = "DATA UNAVAILABLE: $pair bars are not aligned with ${agent.contract}"
+                return null
             }
         }
         returns[agent.contract] = CorrelationGuard.returns(m15.series.c.copyOfRange(maxOf(0, m15.series.size - 120), m15.series.size))
-        val decision = withContext(Dispatchers.Default) { GoldBreakoutRetest.evaluate(signal15, signal1h) }
-        return GoldRead(agent, decision, m15.series.c[m15.series.size - 1])
+        val decision = withContext(Dispatchers.Default) { FxBreakoutRetest.evaluate(signal15, signal1h) }
+        return RetestRead(agent, decision, m15.series.c[m15.series.size - 1])
     }
 
-    private suspend fun enterGold(cfg: AutoConfig, mode: String, read: GoldRead, signal: GoldSignal) {
+    private suspend fun enterRetest(cfg: AutoConfig, mode: String, read: RetestRead, signal: RetestSignal) {
         val agent = read.agent
         val symbol = agent.contract
         val live = mode == TradingModeStore.LIVE
-        val key = "GOLD:${agent.id}"
+        val key = "FXBR:${agent.id}"
         val side = signal.side
         val dir = signal.direction
-        Audit.signal(symbol, "Gold agent ${agent.id}", "$side break-and-retest confirmed", mode)
+        Audit.signal(symbol, "FX retest agent ${agent.id}", "$side break-and-retest confirmed", mode)
         fun block(why: String) {
-            if (AuditClassifier.outcome(why) == AuditOutcome.TECHNICAL_FAILURE) Audit.broken(symbol, "Gold entry checks", why, mode, DecisionAudit.flowFor(symbol))
-            else Audit.refused(symbol, "Gold entry checks (${agent.id})", why, mode)
-            AgentActivityBus.operation(agent.symbol, "GOLD BLOCKED", why, side, CycleDecision.BLOCKED)
-            log("[RISK BLOCKED] ${agent.symbol} gold agent: $why")
+            if (AuditClassifier.outcome(why) == AuditOutcome.TECHNICAL_FAILURE) Audit.broken(symbol, "Retest entry checks", why, mode, DecisionAudit.flowFor(symbol))
+            else Audit.refused(symbol, "Retest entry checks (${agent.id})", why, mode)
+            AgentActivityBus.operation(agent.symbol, "RETEST BLOCKED", why, side, CycleDecision.BLOCKED)
+            log("[RISK BLOCKED] ${agent.symbol} FX retest agent: $why")
         }
         /** Drops the setup for good, so the same candle is not retried every scan. */
         fun skip(why: String) {
@@ -1357,13 +1358,13 @@ object AutoTradeController {
         val price = ticker?.last
         if (price == null || !price.isFinite() || price <= 0.0) return block("no fresh executable price")
         // The user may have stopped the bot or switched account while the price was loading.
-        if (!isRunning || TradingModeStore.current() != mode || !GoldStore.enabled || !GoldStore.agentOn(agent)) return
+        if (!isRunning || TradingModeStore.current() != mode || !RetestStore.enabled || !RetestStore.agentOn(agent)) return
         // Exits keep the structural distances, anchored to the contract's close on the signal candle.
         val stop = read.contractClose * (1.0 - dir * signal.slPercent / 100.0)
         val target = read.contractClose * (1.0 + dir * signal.tpPercent / 100.0)
         val atrPct = signal.atr / signal.entry
-        if (abs(price - read.contractClose) / read.contractClose > atrPct * GOLD_MAX_DRIFT_ATR) {
-            return skip("price moved more than $GOLD_MAX_DRIFT_ATR ATR from the confirmation close")
+        if (abs(price - read.contractClose) / read.contractClose > atrPct * RETEST_MAX_DRIFT_ATR) {
+            return skip("price moved more than $RETEST_MAX_DRIFT_ATR ATR from the confirmation close")
         }
         val sl = (price - stop) * dir / price * 100.0
         val tp = (target - price) * dir / price * 100.0
@@ -1375,47 +1376,47 @@ object AutoTradeController {
         if (busy) return block("$symbol already has an open position")
 
         val capital = VolatilitySizing.capital(cfg.capitalUsd, sl, 1.0)
-        // Gold agents pass the same closed-15m institutional/session gate as the main agent cycle.
+        // FX retest agents pass the same closed-15m institutional/session gate as the main agent cycle.
         val activeSession = SessionRuntime.current()
-        val goldMarket = AppGraph.hub.marketContext(symbol, ExchangePolicy.LABEL)
+        val retestMarket = AppGraph.hub.marketContext(symbol, ExchangePolicy.LABEL)
         val m15 = MarketRepository.klines(symbol, ExchangePolicy.LABEL, "15m", 120)
         val closedM15 = m15.filter { it.t + 15 * 60_000L <= System.currentTimeMillis() }
         val m15Candles = closedM15.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-        val goldBook = MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
-        val bookFlow = OrderBookStrategy.evaluate(goldBook, price)
+        val retestBook = MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
+        val bookFlow = OrderBookStrategy.evaluate(retestBook, price)
         val nowMs = System.currentTimeMillis()
         OrderFlowHub.track(symbol, nowMs)
-        OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs, goldBook)
+        OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs, retestBook)
         val tapeReading = OrderFlowHub.tapeReading(symbol, nowMs)
-        val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && goldBook != null && price > 0.0)
+        val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && retestBook != null && price > 0.0)
         val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
         val gap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
         val cvdConfirmed = tapeReading?.cvdConfirms(dir) ?: false
         val tapeConfirmed = tapeReading?.aggressionConfirms(dir) ?: false
         val notional = capital * cfg.leverage
         val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
-        val goldEvidence = structural.copy(
+        val retestEvidence = structural.copy(
             cvdConfirmed = cvdConfirmed,
             tapeAggressionConfirmed = tapeConfirmed,
             spreadBps = bookFlow.spreadBps,
             expectedSlippageBps = slippageEstimate,
-            marketIntelligenceAvailable = goldMarket.oracleMarketStatus == "ok",
+            marketIntelligenceAvailable = retestMarket.oracleMarketStatus == "ok",
             bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
             fvgLower = gap?.lower,
             fvgUpper = gap?.upper
         )
-        val sessionGate = SessionRuntime.evaluate(activeSession, goldEvidence, "trend", live, goldMarket.economicEventBlocked, side)
+        val sessionGate = SessionRuntime.evaluate(activeSession, retestEvidence, "trend", live, retestMarket.economicEventBlocked, side)
         if (live && !sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
         if (live) {
-            val goldSeries = Series.from(closedM15)
-            val holdoutStart = goldSeries.size - AgentCycle.sealedBars(goldSeries.size, Gates())
-            val fingerprint = AgentCycle.fingerprintHoldout(goldSeries, holdoutStart)
-                ?: return skip("Gold strategy holdout fingerprint unavailable")
+            val retestSeries = Series.from(closedM15)
+            val holdoutStart = retestSeries.size - AgentCycle.sealedBars(retestSeries.size, Gates())
+            val fingerprint = AgentCycle.fingerprintHoldout(retestSeries, holdoutStart)
+                ?: return skip("FX retest strategy holdout fingerprint unavailable")
             val strategyVersion = java.security.MessageDigest.getInstance("SHA-256")
-                .digest("GoldBreakoutRetest-v1|${agent.id}|${GoldParams()}".toByteArray(Charsets.UTF_8))
+                .digest("FxBreakoutRetest-v1|${agent.id}|${RetestParams()}".toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
-            val approvedSession = sessionGate.session ?: return skip("Gold session unavailable")
-            GoldSessionApprovals.put(symbol, GoldSessionApproval(approvedSession, sessionGate, strategyVersion, fingerprint, nowMs))
+            val approvedSession = sessionGate.session ?: return skip("Retest session unavailable")
+            RetestSessionApprovals.put(symbol, RetestSessionApproval(approvedSession, sessionGate, strategyVersion, fingerprint, nowMs))
         }
         // A 15m close back inside the broken zone ends the setup (expressed in the ordered contract's prices).
         val edge = if (dir > 0) signal.zone.high else signal.zone.low
@@ -1433,32 +1434,32 @@ object AutoTradeController {
             "zone ${String.format(Locale.US, "%.4f", signal.zone.low)} - ${String.format(Locale.US, "%.4f", signal.zone.high)}",
             "15m close outside the zone, retest, rejection; 1h EMA trend aligned",
             "TP ${String.format(Locale.US, "%.3f", tp)}% SL ${String.format(Locale.US, "%.3f", sl)}%")
-        val strategyId = "GOLD:${agent.symbol}"
+        val strategyId = "FXBR:${agent.symbol}"
         // The analysis above made several network calls; an account switched meanwhile belongs to the next pass, not this order.
         if (!isRunning || TradingModeStore.current() != mode) return
         // An order and its bookkeeping must not be torn apart by a stop request.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
             persist()
-            val sharedGoldOrderId = "gold-${symbol}-${signal.barT}-${if (dir > 0) "BUY" else "SELL"}"
-            OrderBallots.put(symbol, EvidenceFamilies.fromTags("Gold agent ${agent.id}", listOf("htf_bias_1h_trend", "close_outside_breakout", "shallow_retest"), true, true))
-            val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedGoldOrderId, requestedMode = mode, strategyId = strategyId, agent = agent.id)
+            val sharedRetestOrderId = "fxbr-${symbol}-${signal.barT}-${if (dir > 0) "BUY" else "SELL"}"
+            OrderBallots.put(symbol, EvidenceFamilies.fromTags("FX retest agent ${agent.id}", listOf("htf_bias_1h_trend", "close_outside_breakout", "shallow_retest"), true, true))
+            val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedRetestOrderId, requestedMode = mode, strategyId = strategyId, agent = agent.id)
             if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
             if (!exec.accepted) {
                 AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
-                log("[ORDER REJECTED] ${agent.symbol} gold agent: ${exec.message}")
+                log("[ORDER REJECTED] ${agent.symbol} FX retest agent: ${exec.message}")
             } else if (!live) {
                 val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
-                    if (dir > 0) TradeSignalType.BUY else TradeSignalType.SELL, 80, "Gold")
+                    if (dir > 0) TradeSignalType.BUY else TradeSignalType.SELL, 80, "FX retest")
                 val opened = openDemo(cfg, candidate, side, capital, tp, sl)
                 add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis(), invalidationPrice = invalidation), null)
-                journalEntry(symbol, side, price, "${agent.symbol} gold agent, Demo", null, details, opened.id)
-                AgentActivityBus.operation(agent.symbol, "GOLD POSITION", "Demo $side on $symbol", side, CycleDecision.TRADE)
-                log("[DEMO OPEN] ${agent.symbol} gold agent: $symbol $side @ $price")
+                journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Demo", null, details, opened.id)
+                AgentActivityBus.operation(agent.symbol, "RETEST POSITION", "Demo $side on $symbol", side, CycleDecision.TRADE)
+                log("[DEMO OPEN] ${agent.symbol} FX retest agent: $symbol $side @ $price")
             } else {
-                journalEntry(symbol, side, price, "${agent.symbol} gold agent, Live", null, details)
+                journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Live", null, details)
                 AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${agent.symbol} gold agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
+                log("[LIVE ORDER ACCEPTED] ${agent.symbol} FX retest agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
         }
     }
@@ -1983,7 +1984,7 @@ object AutoTradeController {
                     val p = m.position
                     val price = MarketRepository.lastPrice(p.symbol, p.broker)
                     // Refresh ATR/structure on the timeframe the position was opened from.
-                    val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("GOLD:") == true || DayStyle.owns(m.strategyId)) "15m" else "5m"
+                    val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("FXBR:") == true || m.strategyId?.startsWith("GOLD:") == true || DayStyle.owns(m.strategyId)) "15m" else "5m"
                     val bars = if (price == null) emptyList() else MarketRepository.klines(p.symbol, p.broker, interval, 32)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
                     Quote(p.id, price, bars)
