@@ -16,8 +16,10 @@ for(const pair of pairs) for(const [timeframe,interval] of Object.entries(frames
     if(last&&now-(last+ms[timeframe])<ms[timeframe]*2){skipped++;continue;}
     const params=new URLSearchParams({symbol:pair.replace(/([A-Z]{3})([A-Z]{3})/,'$1/$2'),interval,timezone:'UTC',outputsize:'5000',apikey:apiKey});
     const gaps=Array.isArray(report?.missingRanges)?report.missingRanges:[];
-    const ranges=gaps.length?gaps.slice(0,10):[{from:last?last+ms[timeframe]:null,to:now-ms[timeframe]}];
-    if(last&&gaps.length===0&&now-(last+ms[timeframe])<ms[timeframe]*2){skipped++;continue;}
+    const ranges=gaps.slice(0,10);
+    if(last&&now-(last+ms[timeframe])>=ms[timeframe]*2) ranges.push({from:last+ms[timeframe],to:now-ms[timeframe]});
+    if(!last&&!ranges.length) ranges.push({from:null,to:now-ms[timeframe]});
+    if(!ranges.length){skipped++;continue;}
     let pairStored=0;
     for(const range of ranges){
       const params=new URLSearchParams({symbol:pair.replace(/([A-Z]{3})([A-Z]{3})/,'$1/$2'),interval,timezone:'UTC',outputsize:'5000',apikey:apiKey});
