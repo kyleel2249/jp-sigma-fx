@@ -30,6 +30,14 @@ export function economicRefreshDue({ now = Date.now(), lastFetchAt = 0, nextRele
   return { due: now - Number(lastFetchAt || 0) >= interval, intervalMs: interval, priority: beforeRelease ? 'release_window' : 'scheduled' };
 }
 
+export async function recordProviderFailure(env, provider, failedAt = Date.now()) {
+  const database=db(env); if(!database || !provider) return false;
+  await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_failure_at,updated_at)
+    VALUES(?1,0,1,?2,?2) ON CONFLICT(provider) DO UPDATE SET failures=failures+1,
+    last_failure_at=excluded.last_failure_at,updated_at=excluded.updated_at`).bind(provider,Number(failedAt)).run();
+  return true;
+}
+
 export async function persistCandleObservations(env, pair, timeframe, provider, candles, fetchedAt = Date.now()) {
   const database = db(env);
   if (!database || !FX_PAIRS[pair] || !FX_INTERVALS[timeframe] || !Array.isArray(candles) || !candles.length) return 0;
@@ -37,15 +45,6 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
     Number(c.t) > 0 && Number(c.o) > 0 && Number(c.h) >= Math.max(Number(c.o),Number(c.c)) &&
     Number(c.l) <= Math.min(Number(c.o),Number(c.c)) && Number(c.l) > 0);
   if (!valid.length) return 0;
-  const statements = [];
-  for (let i=0;i<valid.length;i+=20) {
-    const chunk=valid.slice(i,i+20);
-    const values=chunk.map((_,k)=>`(?${k*9+1},?${k*9+2},?${k*9+3},?${k*9+4},?${k*9+5},?${k*9+6},?${k*9+7},?${k*9+8},?${k*9+9})`).join(',');
-    statements.push(database.prepare(`INSERT INTO fx_candle_observations
-      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
-      VALUES ${values.replace(/\)/g, ',?'+(chunk.length*9+1)+')')}`));
-    // D1 has a 100-bind limit; 20 rows use 180 binds, so use 11-row chunks below instead.
-  }
   const safe=[];
   for(let i=0;i<valid.length;i+=11) {
     const chunk=valid.slice(i,i+11), params=[];
@@ -103,17 +102,20 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
 export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!FX_PAIRS[pair] || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
-  const {results=[]}=await database.prepare(`SELECT provider,COUNT(*) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
-    MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 GROUP BY provider`).bind(pair,timeframe).all();
+  const {results=[]}=await database.prepare(`SELECT o.provider,COUNT(*) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
+    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures FROM fx_candle_observations o
+    LEFT JOIN market_data_provider_stats s ON s.provider=o.provider WHERE o.pair=?1 AND o.timeframe=?2 GROUP BY o.provider`).bind(pair,timeframe).all();
   const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:Number(r.first_at),lastAt:Number(r.last_at),
-    lastUpdate:Number(r.last_update),freshnessSeconds:Math.max(0,Math.round((now-Number(r.last_update))/1000))}));
+    lastUpdate:Number(r.last_update),freshnessSeconds:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,
+    reliabilityPercent:(Number(r.candles)+Number(r.failures||0))>0?Math.round(Number(r.candles)/(Number(r.candles)+Number(r.failures||0))*100):null}));
   const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
     MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
   const latest=Number(merged?.last_at)||0, barMs=INTERVAL_MS[timeframe];
   const marketOpen=isFxMarketOpen(now);
   const staleAfter=barMs*2+60_000;
   const missingEstimate=merged?.first_at==null?null:Math.max(0,Math.floor((latest-Number(merged.first_at))/barMs)+1-Number(merged.candles||0));
-  const reliability=providers.length?Math.round(providers.reduce((n,p)=>n+p.candles,0)/Math.max(1,providers.reduce((n,p)=>n+p.candles,0)+providers.reduce((n,p)=>n+p.failures||0,0))*100):0;
+  const observations=providers.reduce((n,p)=>n+p.candles,0), failures=providers.reduce((n,p)=>n+p.failures,0);
+  const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
     lastUpdate:Number(merged?.last_update)||null,estimatedMissingCandles:missingEstimate},providers,
     freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
