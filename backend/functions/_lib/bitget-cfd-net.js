@@ -38,6 +38,26 @@ export function netProfitView(position, instrument, roundTripPct = CFD_ROUND_TRI
   };
 }
 
+/**
+ * Portfolio view of the open positions: total net result and what needs attention. A position whose net is unknown is counted
+ * separately and never treated as zero.
+ */
+export function summariseCfdPositions(positions) {
+  let netUsd = 0;
+  let netKnown = 0;
+  for (const p of positions) {
+    if (typeof p.netUsd === 'number' && Number.isFinite(p.netUsd)) { netUsd += p.netUsd; netKnown += 1; }
+  }
+  return {
+    count: positions.length,
+    netUsd: netKnown > 0 ? netUsd : null,
+    netUnknown: positions.length - netKnown,
+    withLossSideStop: positions.filter((p) => p.lossSideStop).length,
+    withoutTakeProfit: positions.filter((p) => p.takeProfit === null).length,
+    takeProfitNotInNetProfit: positions.filter((p) => p.takeProfitInNetProfit === false).length,
+  };
+}
+
 /** Open CFD positions with their net result. If the instrument catalogue cannot be read, positions are still listed with net = null. */
 export async function listCfdPositionsWithNet(env, { fetchImpl = fetch } = {}) {
   const listed = await listCfdPositions(env, { fetchImpl });
@@ -45,8 +65,9 @@ export async function listCfdPositionsWithNet(env, { fetchImpl = fetch } = {}) {
   const catalogue = await bitgetCfdRequest(env, '/api/v3/cfd/account/instruments', { fetchImpl });
   const rows = catalogue.ok && Array.isArray(catalogue.payload?.data) ? catalogue.payload.data.map(normaliseCfdInstrument) : [];
   const bySymbol = new Map(rows.map((i) => [i.symbol, i]));
+  const positions = listed.positions.map((p) => netProfitView(p, bySymbol.get(p.symbol)));
   return {
     ok: true, unreadable: listed.unreadable, instrumentsAvailable: catalogue.ok,
-    positions: listed.positions.map((p) => netProfitView(p, bySymbol.get(p.symbol))),
+    positions, summary: summariseCfdPositions(positions),
   };
 }

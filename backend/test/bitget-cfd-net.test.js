@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { netProfitView, minNetTakeProfitPercent, listCfdPositionsWithNet, CFD_MIN_NET_TP_PCT } from '../functions/_lib/bitget-cfd-net.js';
+import { netProfitView, minNetTakeProfitPercent, listCfdPositionsWithNet, summariseCfdPositions, CFD_MIN_NET_TP_PCT } from '../functions/_lib/bitget-cfd-net.js';
 import { normaliseCfdPosition } from '../functions/_lib/bitget-cfd-positions.js';
 
 const env = { BITGET_BASE_URL: 'https://api.bitget.com', BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
@@ -50,6 +50,22 @@ test('the minimum take-profit can be raised by configuration but never lowered',
   assert.equal(minNetTakeProfitPercent({ FX_CFD_MIN_NET_TP_PCT: 'x' }), CFD_MIN_NET_TP_PCT);
 });
 
+test('the summary totals the known nets and counts what needs attention, never treating unknown as zero', () => {
+  const a = netProfitView(normaliseCfdPosition(longRow), instrument);
+  const b = netProfitView(normaliseCfdPosition({ ...longRow, positionId: '2', takeProfit: '', stopLoss: '1.07', unrealizedPnl: '30' }), instrument);
+  const c = netProfitView(normaliseCfdPosition({ ...longRow, positionId: '3', takeProfit: '1.0805' }), instrument);
+  const unknown = netProfitView(normaliseCfdPosition({ ...longRow, positionId: '4' }), undefined);
+  const s = summariseCfdPositions([a, b, c, unknown]);
+  assert.equal(s.count, 4);
+  assert.ok(Math.abs(s.netUsd - ((15 - 21.6) + (30 - 21.6) + (15 - 21.6))) < 1e-6);
+  assert.equal(s.netUnknown, 1);
+  assert.equal(s.withLossSideStop, 1);
+  assert.equal(s.withoutTakeProfit, 1);
+  assert.equal(s.takeProfitNotInNetProfit, 1);
+  assert.equal(summariseCfdPositions([]).netUsd, null);
+  assert.equal(summariseCfdPositions([unknown]).netUsd, null);
+});
+
 test('the listing joins positions to the catalogue and survives a catalogue failure', async () => {
   const fetchImpl = async (url) => {
     const path = new URL(url).pathname;
@@ -60,9 +76,11 @@ test('the listing joins positions to the catalogue and survives a catalogue fail
   const ok = await listCfdPositionsWithNet(env, { fetchImpl });
   assert.equal(ok.ok, true);
   assert.ok(Math.abs(ok.positions[0].netUsd - (-6.6)) < 1e-6);
+  assert.equal(ok.summary.count, 1);
   const noCatalogue = await listCfdPositionsWithNet(env, { fetchImpl: async (url) => new URL(url).pathname.endsWith('/current-positions')
     ? new Response(JSON.stringify({ code: '00000', data: [longRow] }), { status: 200 }) : new Response('{}', { status: 500 }) });
   assert.equal(noCatalogue.ok, true);
   assert.equal(noCatalogue.instrumentsAvailable, false);
   assert.equal(noCatalogue.positions[0].netUsd, null);
+  assert.equal(noCatalogue.summary.netUnknown, 1);
 });

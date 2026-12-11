@@ -6,7 +6,7 @@ import { resolveExecution } from '../orders.js';
 
 /**
  * GET /api/positions/cfd : the account's open Bitget UTA forex CFD positions, each with gross, estimated costs and net result,
- * its take-profit and the net result at that take-profit. Read-only.
+ * its take-profit and the net result at that take-profit, plus a portfolio summary. Read-only.
  */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
@@ -16,7 +16,7 @@ export async function onRequestGet({ request, env }) {
   if (!rateLimit(`cfdpu:${auth.uid}`, 20, 60_000)) return error(429, 'rate_limited');
   const result = await listCfdPositionsWithNet(env);
   if (!result.ok) return json({ ok: false, error: result.error }, result.status || 502, cors);
-  return json({ ok: true, exchange: 'bitget-cfd', positions: result.positions, unreadable: result.unreadable,
+  return json({ ok: true, exchange: 'bitget-cfd', positions: result.positions, summary: result.summary, unreadable: result.unreadable,
     instrumentsAvailable: result.instrumentsAvailable, asOf: Date.now() }, 200, cors);
 }
 
