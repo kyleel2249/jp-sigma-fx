@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.AppGraph
+import com.scalper.bot.data.ForexMarketUniverse
+import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
@@ -14,6 +16,7 @@ import com.scalper.bot.trading.DeptBacktester
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.Expectation
+import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.ForwardCheck
 import com.scalper.bot.trading.RetestAgent
 import com.scalper.bot.trading.SessionStore
@@ -38,13 +41,17 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * Backtesting and forward testing, run at will (or on a schedule).
+ * Backtesting and forward testing, run at will (or on a schedule). Forex pairs only.
  *
  * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
  * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
  * resampling, cost stress, a parameter-robustness sweep, a buy-and-hold benchmark and market-regime / session breakdowns
  * ([LabJudge], [LabOptimizer]). The last backtest is kept on the phone ([LabStore]). The Day squad's dedicated setups (Magic
  * Lines, session cycle, break-and-retest) are each tested on their own as well ([LabSetups]).
+ *
+ * The strategy library is tested on every selected forex pair: the USDT forex perpetuals ([TradingUniverse]) and the Bitget
+ * forex CFD pairs ([ForexPairStore]). [coverage] reports which selected pairs were tested and why any were not.
+ * Non-forex symbols are never tested; saved results or forward tests on them from older versions are dropped.
  *
  * FORWARD TESTING watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
  * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
@@ -77,7 +84,7 @@ object StrategyLab {
     private var schedulerJob: Job? = null
     private val forwardEntries = LinkedHashMap<String, ForwardEntry>()
 
-    var status by mutableStateOf("Ready. Run a backtest to test every strategy on the latest market data.")
+    var status by mutableStateOf("Ready. Run a backtest to test every strategy on the latest forex market data.")
         private set
     var running by mutableStateOf(false)
         private set
@@ -101,7 +108,13 @@ object StrategyLab {
     /** Start forward tests for every PROFITABLE strategy right after each backtest. */
     var autoForwardWinners by mutableStateOf(false)
         private set
+    /** Which selected forex pairs the last backtest covered. */
+    var coverage by mutableStateOf<ForexCoverage?>(null)
+        private set
     var depth by mutableStateOf(LabDepth.QUICK)
+
+    /** Agents and bots backtest and forward-test forex pairs only (USDT forex perpetuals, Bitget forex CFDs, spot FX). */
+    internal fun forexOnly(symbol: String): Boolean = ForexMarketUniverse.isForexStrategyPair(symbol)
 
     @Synchronized
     fun init(context: Context) {
@@ -111,7 +124,9 @@ object StrategyLab {
         prefs = p
         val file = File(app.filesDir, "lab/results_v1.json")
         resultsFile = file
-        p.getString(KEY_FORWARD, null)?.let { decode(it) }?.forEach { forwardEntries[it.target.key] = it }
+        val stored = p.getString(KEY_FORWARD, null)?.let { decode(it) }.orEmpty()
+        stored.filter { forexOnly(it.target.symbol) }.forEach { forwardEntries[it.target.key] = it }
+        if (stored.size != forwardEntries.size) save() // forward tests on non-forex symbols from older versions are dropped
         publishForward()
         // The refresh loop is on unless the person has switched it off themselves. Without it, forward tests never gain trades.
         forwardAuto = if (p.getBoolean(KEY_AUTO_SET, false)) p.getBoolean(KEY_AUTO, true) else true
@@ -125,8 +140,8 @@ object StrategyLab {
                 try { if (file.isFile) LabStore.decode(file.readText()) else null } catch (_: Exception) { null }
             }
             if (saved != null && results.isEmpty() && !running) {
-                results = saved.results
-                markets = saved.markets
+                results = saved.results.filter { forexOnly(it.target.symbol) }
+                markets = saved.markets.filter { forexOnly(it.symbol) }
                 lastRunMs = saved.atMs
                 status = "Showing the saved backtest from ${LabReport.time(saved.atMs)}. Run a new one to refresh it."
             }
@@ -178,11 +193,29 @@ object StrategyLab {
         }
     }
 
+    /** Every selected forex pair: USDT forex perpetuals first, then the selected Bitget forex CFD pairs. */
+    private fun labSymbols(): List<String> {
+        val cfds = try { ForexPairStore.selection.all } catch (_: Exception) { emptyList() }
+        return (TradingUniverse.symbols + cfds).filter(::forexOnly).distinct()
+    }
+
+    /** History for a backtest: Bitget perpetual candles for a USDT forex perpetual, the CFD / spot FX chain otherwise. */
+    private suspend fun labHistory(symbol: String, interval: String, bars: Int): List<Kline> =
+        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) BacktestData.perpetual(symbol, interval, bars)
+        else BacktestData.forex(symbol, interval, bars)
+
+    /** The newest candles for a forward test, from the same source the backtest used. */
+    private suspend fun latestCandles(symbol: String, interval: String, limit: Int): List<Kline> {
+        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, limit)
+        val cfd = if (ForexMarketUniverse.isBitgetForexCfd(symbol)) MarketRepository.cfdKlines(symbol, interval, null) else emptyList()
+        return cfd.ifEmpty { MarketRepository.spotFxKlines(symbol, interval, limit) }
+    }
+
     private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: Int)
 
     private suspend fun execute() {
         val chosen = depth
-        val symbols = TradingUniverse.symbols.toList()
+        val symbols = labSymbols()
         val config = DepartmentStore.config
         val departments = TradingDept.values().filter { config.enabled(it) }
         val retestAgents = RetestAgent.values().filter { !it.isCross }
@@ -194,12 +227,19 @@ object StrategyLab {
         val views = ArrayList<MarketView>()
         var silent = 0
         val sessionsOnly = SessionStore.sessionsOnly
+        val testedSymbols = HashSet<String>()
+        val skipReasons = HashMap<String, String>()
 
         for (symbol in symbols) {
             for (interval in chosen.intervals) {
                 status = "Fetching $symbol $interval candles..."
-                val klines = BacktestData.perpetual(symbol, interval, chosen.bars)
-                if (klines.size < 250) { step("$symbol $interval: only ${klines.size} candles, skipped"); continue }
+                val klines = labHistory(symbol, interval, chosen.bars)
+                if (klines.size < 250) {
+                    skipReasons[symbol] = "only ${klines.size} candles on $interval"
+                    step("$symbol $interval: only ${klines.size} candles, skipped")
+                    continue
+                }
+                testedSymbols += symbol
                 status = "Testing the strategy library on $symbol $interval..."
                 val batch = withContext(Dispatchers.Default) {
                     val whole = Series.from(klines)
@@ -248,7 +288,7 @@ object StrategyLab {
         }
 
         for (dept in departments) {
-            for (symbol in dept.pairs) {
+            for (symbol in dept.pairs.filter(::forexOnly)) {
                 status = "Testing ${dept.label} on $symbol..."
                 val klines = BacktestData.department(dept, symbol)
                 if (klines.size < 500) { step("${dept.label} $symbol: only ${klines.size} candles, skipped"); continue }
@@ -267,7 +307,7 @@ object StrategyLab {
             }
         }
 
-        for (agent in retestAgents) {
+        for (agent in retestAgents.filter { forexOnly(it.contract) }) {
             status = "Testing FX retest agent ${agent.symbol}..."
             val m15 = BacktestData.perpetual(agent.contract, "15m", BacktestData.DAY_BARS)
             val h1 = BacktestData.perpetual(agent.contract, "1h", BacktestData.RETEST_H1_BARS)
@@ -283,7 +323,7 @@ object StrategyLab {
             step("Retest ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
         }
 
-        val sorted = out.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
+        val sorted = out.filter { forexOnly(it.target.symbol) }.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
         val withBest = views.map { v ->
             val best = sorted.filter { it.target.symbol == v.symbol }.mapNotNull { r ->
                 val m = r.byRegime[v.regime]
@@ -291,12 +331,14 @@ object StrategyLab {
             }.sortedByDescending { it.second.tStat }.take(3).map { (r, m) -> "${r.target.label} ${r.target.interval} (exp ${String.format(java.util.Locale.US, "%+.3f", m.expectancyPct)}%)" }
             v.copy(bestNow = best)
         }
+        val cover = ForexLabCoverage.build(symbols, testedSymbols, skipReasons)
         results = sorted
         markets = withBest
+        coverage = cover
         lastRunMs = System.currentTimeMillis()
         progress = 1f
         val counts = LabVerdict.values().joinToString(", ") { v -> "${sorted.count { it.assessment.verdict == v }} ${v.label.lowercase(java.util.Locale.US)}" }
-        status = "Done: ${sorted.size} strategy tests ($counts). $silent produced no trades on this data. Costs, slippage and spread included."
+        status = "Done: ${sorted.size} strategy tests ($counts). $silent produced no trades on this data. Costs, slippage and spread included. ${cover.summary()}"
         saveResults(sorted, withBest, lastRunMs)
         if (autoForwardWinners) startForward(false)
     }
@@ -321,7 +363,10 @@ object StrategyLab {
 
     /** Starts forward tests for the strategies that passed (or, with [includePromising], also the promising ones). */
     fun startForward(includePromising: Boolean) {
-        val wanted = results.filter { it.assessment.verdict == LabVerdict.PROFITABLE || (includePromising && it.assessment.verdict == LabVerdict.PROMISING) }
+        val wanted = results.filter {
+            forexOnly(it.target.symbol) &&
+                (it.assessment.verdict == LabVerdict.PROFITABLE || (includePromising && it.assessment.verdict == LabVerdict.PROMISING))
+        }
         if (wanted.isEmpty()) {
             forwardStatus = "Nothing to forward-test yet: run a backtest first, and a strategy must be profitable or promising."
             return
@@ -403,12 +448,12 @@ object StrategyLab {
         for ((group, list) in groups) {
             val (kind, symbol, interval) = group
             try {
-                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 1000)
+                val klines = latestCandles(symbol, interval, 1000)
                 if (klines.size < 250) {
                     problems += "$symbol $interval: only ${klines.size} candles received"
                     continue
                 }
-                val h1 = if (kind == LabKind.RETEST) Series.from(MarketRepository.klines(symbol, ExchangePolicy.LABEL, "1h", 500)) else null
+                val h1 = if (kind == LabKind.RETEST) Series.from(latestCandles(symbol, "1h", 500)) else null
                 val minStart = list.minOf { it.startMs }
                 val sessionsOnly = SessionStore.sessionsOnly
                 val fresh = withContext(Dispatchers.Default) {
@@ -492,7 +537,7 @@ object StrategyLab {
     }
 
     /** The lab as text lines for the end-of-session PDF. */
-    fun reportLines(): List<String> = LabReport.full(results, markets, forward)
+    fun reportLines(): List<String> = listOfNotNull(coverage?.summary()) + LabReport.full(results, markets, forward)
 
     // ---- Persistence of forward tests --------------------------------------------------------------------------------
 

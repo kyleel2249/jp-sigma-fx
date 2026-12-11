@@ -19,6 +19,9 @@ object MarketRepository {
         else -> null
     }
 
+    /** USD quoted in USDT is a stablecoin peg, not a currency pair. */
+    private fun listedForex(symbol: String): Boolean = symbol != "USDUSDT" && ForexMarketUniverse.isBitgetForexPerpetual(symbol)
+
     /** Configured and not known to be down. UNKNOWN (cold start) and DEGRADED still try the backend. */
     private fun backendWorthTrying(): Boolean =
         BackendConfig.isConfigured && BackendHealthMonitor.health.value.state != BackendState.OFFLINE
@@ -45,7 +48,10 @@ object MarketRepository {
     }
 
 
-    /** Complete active USDT perpetual universe, backend-first with public exchange fallback. */
+    /**
+     * The active forex USDT perpetuals, backend-first with public exchange fallback. JP SIGMA FX lists forex pairs only:
+     * crypto, metals and other non-forex contracts are filtered out of both sources.
+     */
     suspend fun instruments(broker: String): List<String> {
         val ex = exchangeParam(broker) ?: return emptyList()
         val backend = if (backendWorthTrying()) try {
@@ -62,11 +68,12 @@ object MarketRepository {
             BackendHealthMonitor.kick()
             emptyList()
         } else emptyList()
-        if (backend.isNotEmpty()) return backend
+        val forexBackend = backend.filter(::listedForex)
+        if (forexBackend.isNotEmpty()) return forexBackend
         val url = DirectMarketData.instrumentsUrl(ex) ?: return emptyList()
         return try {
             val r = ApiClient.getUrl(url)
-            if (r.code == 200) DirectMarketData.parseInstruments(ex, r.body) else emptyList()
+            if (r.code == 200) DirectMarketData.parseInstruments(ex, r.body).filter(::listedForex) else emptyList()
         } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
     }
 
@@ -74,7 +81,7 @@ object MarketRepository {
     @Volatile private var perpetualsAt = 0L
     @Volatile private var perpetualsCache: List<String> = emptyList()
 
-    /** The Bitget perpetual list, re-read at most every five minutes; a failed read keeps the last good list. */
+    /** The Bitget forex perpetual list, re-read at most every five minutes; a failed read keeps the last good list. */
     private suspend fun listedPerpetuals(): List<String> {
         val now = System.currentTimeMillis()
         if (perpetualsCache.isNotEmpty() && now - perpetualsAt < 5 * 60_000L) return perpetualsCache
