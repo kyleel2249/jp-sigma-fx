@@ -17,6 +17,7 @@ import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/tr
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
 import { loadRankings, strategyEligibility } from '../_lib/strategy-rankings.js';
 import { isRetestAgentOrder } from './orders.js';
+import { guardDatabase, syncD1Usage } from '../_lib/d1-guard.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 
@@ -35,14 +36,30 @@ async function safeNext(next) {
   try {
     return await next();
   } catch (e) {
+    if (e?.code === 'd1_read_budget') return budgetRefusal(e);
     console.log(JSON.stringify({ event: 'api_unhandled_error', message: String(e?.message || e).slice(0, 200) }));
     return refusal({ ok: false, error: 'internal_error' }, 500);
   }
 }
 
+/** The D1 guard refused a research read to protect the day's row-read allowance: a clear 503 with the retry time. */
+function budgetRefusal(e) {
+  const retryAt = Number(e.retryAt) || 0;
+  const res = refusal({
+    ok: false, error: 'd1_read_budget', table: e.table, reason: e.reason,
+    retryAt: retryAt ? new Date(retryAt).toISOString() : null,
+    message: 'D1 reads are paused for research data until the daily allowance resets at 00:00 UTC. Orders, the ledger and risk checks are unaffected.',
+  }, 503);
+  if (retryAt) res.headers.set('retry-after', String(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))));
+  return res;
+}
+
 export async function onRequest(context) {
   const { request, env, next } = context;
   normalizeEnv(env); // a key saved under an alias name is read under its canonical name
+  const clockNow = () => (typeof context.nowMs === 'number' ? context.nowMs : Date.now());
+  try { guardDatabase(env, { now: clockNow }); } catch { /* the guard is optional: handlers then use D1 directly */ }
+  if (typeof context.waitUntil === 'function') context.waitUntil(syncD1Usage(env, clockNow()).catch(() => {}));
   const extra = { ...SECURITY_HEADERS, ...corsHeaders(request, env) };
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
 
