@@ -30,7 +30,8 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
   const contractSize = Number(options.contractSize || 1);
   const profitCurrencyConversion = Number(options.profitCurrencyConversion || 1);
   if (!(contractSize > 0 && profitCurrencyConversion > 0)) return { ok:false,status:422,error:'demo_contract_conversion_invalid' };
-  const slOn = options.forceStopLoss === true || stopLossEnabled(env);
+  // noStopLoss wins over every other switch: an order that must carry no loss-side stop never gets one.
+  const slOn = options.noStopLoss !== true && (options.forceStopLoss === true || stopLossEnabled(env));
   // CFD strategy protection can explicitly require its exchange-calculated stop even when the legacy crypto policy is off.
   const stopLoss = slOn ? (Number(order.stopLossPrice) > 0 ? Number(order.stopLossPrice) :
     entryPrice * (1 + (side === 'LONG' ? -1 : 1) * Number(order.slPercent) / 100)) : 0;
@@ -45,7 +46,7 @@ export async function executeDemoOrder(env, order, referencePrice, options = {})
   const slippageUsd = Math.abs(entryPrice - referencePrice) * quantity * contractSize * profitCurrencyConversion;
   const metadata = {
     executionModel: 'live_market_data_simulated_exchange',
-    contractSize, profitCurrencyConversion, forceStopLoss: options.forceStopLoss === true,
+    contractSize, profitCurrencyConversion, forceStopLoss: options.forceStopLoss === true, noStopLoss: options.noStopLoss === true,
     referencePrice, spreadBps: config.spreadBps, slippageBps: config.slippageBps,
     takerFeeBps: config.takerFeeBps, fillType: 'market', fillRatio: 1,
     strategyApproval: options.strategyApproval || null,
@@ -88,7 +89,7 @@ export async function markDemoPositions(env, symbol, markPrice, now = Date.now()
     try { metadata = JSON.parse(p.metadata_json || '{}'); } catch {}
     const contractSize = Number(metadata.contractSize) > 0 ? Number(metadata.contractSize) : 1;
     const profitCurrencyConversion = Number(metadata.profitCurrencyConversion) > 0 ? Number(metadata.profitCurrencyConversion) : 1;
-    const slOn = metadata.forceStopLoss === true || stopLossEnabled(env);
+    const slOn = metadata.noStopLoss !== true && (metadata.forceStopLoss === true || stopLossEnabled(env));
     const long = p.side === 'LONG';
     const stopHit = slOn && p.stop_loss > 0 && (long ? markPrice <= p.stop_loss : markPrice >= p.stop_loss);
     const targetHit = long ? markPrice >= p.take_profit : markPrice <= p.take_profit;
