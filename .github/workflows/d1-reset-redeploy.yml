@@ -1,0 +1,44 @@
+name: Redeploy after D1 daily limit reset
+
+# Cloudflare D1's free tier stops at a daily row-read limit and resets at 00:00 UTC. When the newest CI run on main
+# failed its backend deploy for exactly that reason, this workflow re-runs the failed deploy job a few minutes after
+# the reset. It does nothing in any other case, so an unrelated deploy failure is never retried blindly.
+on:
+  schedule:
+    - cron: "7 0 * * *"
+    - cron: "37 0 * * *"
+    - cron: "37 1 * * *"
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: d1-reset-redeploy
+  cancel-in-progress: false
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run the backend deploy if the D1 daily limit stopped it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id="$(gh run list --workflow CI --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run_id" ]; then echo "No CI run on main found; nothing to do."; exit 0; fi
+          status="$(gh run view "$run_id" --json status --jq .status)"
+          if [ "$status" != "completed" ]; then echo "CI run $run_id is $status; nothing to do."; exit 0; fi
+          deploy="$(gh run view "$run_id" --json jobs --jq '[.jobs[] | select(.name=="deploy-backend")][0].conclusion // empty')"
+          if [ "$deploy" != "failure" ]; then echo "deploy-backend on run $run_id: ${deploy:-not run}; nothing to do."; exit 0; fi
+          if gh run view "$run_id" --log-failed 2>&1 | grep -Eqi "daily row read limit|code: 7500"; then
+            echo "Run $run_id failed on the D1 daily row-read limit; re-running the failed jobs."
+            gh run rerun "$run_id" --failed
+          else
+            echo "deploy-backend failed for another reason; not retrying automatically."
+          fi
