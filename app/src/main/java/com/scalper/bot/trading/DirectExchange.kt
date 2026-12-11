@@ -52,7 +52,9 @@ sealed interface OrderLookup {
 
 data class ExchangePosition(
     val symbol: String, val side: String, val size: Double, val entryPrice: Double,
-    val stopLoss: Double?, val takeProfit: Double?, val notionalUsd: Double
+    val stopLoss: Double?, val takeProfit: Double?, val notionalUsd: Double,
+    /** Bitget's own liquidation price for the position, when it reports one. */
+    val liquidationPrice: Double? = null
 ) {
     /** Protected only when the exchange itself reports a stop-loss on the position. A take-profit alone is not protection. */
     val isProtected: Boolean get() = stopLoss != null
@@ -88,7 +90,7 @@ object ExchangePositions {
             val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
             val entry = pos(p.optString("openPriceAvg")) ?: 0.0
             val mark = pos(p.optString("markPrice")) ?: entry
-            out += ExchangePosition(symbol, side, size, entry, pos(p.optString("stopLoss")), pos(p.optString("takeProfit")), size * mark)
+            out += ExchangePosition(symbol, side, size, entry, pos(p.optString("stopLoss")), pos(p.optString("takeProfit")), size * mark, pos(p.optString("liquidationPrice")))
         }
         return out
     }
@@ -104,7 +106,7 @@ object ExchangePositions {
             val symbol = p.optString("symbol").takeIf { it.isNotEmpty() } ?: continue
             val side = p.optString("side").takeIf { it == "LONG" || it == "SHORT" } ?: continue
             fun opt(key: String): Double? = if (p.isNull(key) || !p.has(key)) null else p.optDouble(key).takeIf { it.isFinite() && it > 0.0 }
-            out += ExchangePosition(symbol, side, p.optDouble("size", 0.0), p.optDouble("entryPrice", 0.0), opt("stopLoss"), opt("takeProfit"), p.optDouble("notionalUsd", 0.0))
+            out += ExchangePosition(symbol, side, p.optDouble("size", 0.0), p.optDouble("entryPrice", 0.0), opt("stopLoss"), opt("takeProfit"), p.optDouble("notionalUsd", 0.0), opt("liquidationPrice"))
         }
         return out
     }

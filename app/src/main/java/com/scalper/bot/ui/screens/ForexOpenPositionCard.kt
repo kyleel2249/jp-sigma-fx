@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.ManagedPosition
 import com.scalper.bot.trading.ExchangePosition
 import com.scalper.bot.trading.LedgerEntry
+import com.scalper.bot.trading.LiquidationRisk
 import com.scalper.bot.trading.NetProfitTpsl
 import com.scalper.bot.trading.OpenPnl
 import com.scalper.bot.trading.OpenPositionPnl
@@ -56,6 +57,7 @@ internal fun ForexOpenPositionCard(
             Text("DEMO • ${p.broker} • ${managed.leverage}x • Entry ${price(p.entryPrice)} • Current ${price(now?.markPrice ?: p.currentPrice)}",
                 color = TextSecondary, fontSize = 10.sp)
             if (now != null) PnlLines(now)
+            LiquidationLines(p.side, p.entryPrice, now?.markPrice ?: p.currentPrice, managed.leverage, null, managed.profitStopPrice ?: managed.wantedStopPrice)
             if (managed.tpLevel > 0 || managed.bankedUsd > 0.0) Line("Of which TP${managed.tpLevel} already booked", signed(managed.bankedUsd))
             val tpPct = NetProfitTpsl.takeProfitPct(managed.tpPercent)
             val tpPrice = NetProfitTpsl.price(p.side, p.entryPrice, tpPct)
@@ -93,6 +95,7 @@ internal fun LivePositionFeeCard(
                 Text(if (position == null) "Waiting for Bitget to report this position's size; no figure is guessed from the order amount."
                     else "Waiting for a current quote.", color = BearRed, fontSize = 9.sp)
             }
+            if (entryPrice != null) LiquidationLines(entry.side, entryPrice, markPrice, entry.leverage, position?.liquidationPrice, entry.trailingStopPrice ?: position?.stopLoss)
             if (entryPrice != null) {
                 TpslLines(entry.side, entryPrice, position?.takeProfit ?: entry.tpPrice, entry.trailingStopPrice ?: position?.stopLoss, entry.wantedStopPrice) {
                     position?.let { held -> OpenPositionPnl.live(entry.side, held.size, entryPrice, it)?.netUsd }
@@ -122,6 +125,31 @@ internal fun LiveMirrorCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
             }
             Switch(checked = enabled, onCheckedChange = onChange)
         }
+    }
+}
+
+/** Liquidation price, its distance from the current price, and a warning when the stop would never get the chance to act. */
+@Composable
+private fun LiquidationLines(side: String, entry: Double, mark: Double?, leverage: Int, reported: Double?, stop: Double?) {
+    val view = LiquidationRisk.view(side, entry, mark, leverage, reported)
+    if (view == null) {
+        Line("Liquidation price", "none at ${leverage}x")
+        return
+    }
+    val color = when (view.level) {
+        LiquidationRisk.Level.DANGER -> BearRed
+        LiquidationRisk.Level.WARN -> androidx.compose.ui.graphics.Color(0xFFF0B90B)
+        LiquidationRisk.Level.SAFE -> TextPrimary
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Liquidation price", color = TextSecondary, fontSize = 10.sp)
+        Text(LiquidationRisk.describe(view), color = color, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+    }
+    if (view.level != LiquidationRisk.Level.SAFE) {
+        Text("${(view.usedShare * 100).coerceAtMost(100.0).toInt()}% of the way to liquidation. Consider reducing or closing.", color = color, fontSize = 9.sp)
+    }
+    if (LiquidationRisk.stopBeyondLiquidation(side, stop, view.price)) {
+        Text("Warning: the stop is beyond the liquidation price, so liquidation would come first.", color = BearRed, fontSize = 9.sp)
     }
 }
 

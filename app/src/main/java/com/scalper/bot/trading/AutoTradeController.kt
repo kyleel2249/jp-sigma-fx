@@ -2045,6 +2045,13 @@ object AutoTradeController {
             return // Never fabricate a price move when the broker feed is unavailable.
         }
         staleLogged.remove(pos.id)
+        LiquidationRisk.view(pos.side, pos.entryPrice, live, m.leverage)?.let { v ->
+            if (LiquidationRisk.shouldAlert(pos.id, v.level)) {
+                val text = "LIQUIDATION RISK (Demo): ${pos.symbol} ${pos.side} is ${(v.usedShare * 100).toInt()}% of the way to liquidation at ${LiquidationRisk.describe(v)}."
+                log("[LIQUIDATION] $text")
+                TelegramBridge.alert(text)
+            }
+        }
         val deltaPct = if (pos.entryPrice > 0.0) {
             val raw = (live / pos.entryPrice - 1.0) * 100.0
             if (pos.side == "SHORT") -raw else raw

@@ -26,6 +26,7 @@ export function normalizeBitgetPositions(body) {
       takeProfit: positive(p.takeProfit),
       unrealizedPnl: num(p.unrealizedPL),
       leverage: num(p.leverage),
+      liquidationPrice: positive(p.liquidationPrice),
       notionalUsd: size * (mark ?? num(p.openPriceAvg) ?? 0),
     });
   }

@@ -14,6 +14,7 @@ import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.CurrencyExposure
 import com.scalper.bot.trading.ForexAutoTradePolicy
+import com.scalper.bot.trading.LiquidationRisk
 import com.scalper.bot.trading.LiveMirrorPolicy
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.RankingPolicy
@@ -94,6 +95,7 @@ object ExecutionRepository {
 
     private fun automatedRefusal(intent: OrderIntent, mode: String): String? {
         ForexAutoTradePolicy.entryRefusal(intent.symbol)?.let { return it }
+        LiquidationRisk.entryRefusal(intent.slPercent, intent.leverage)?.let { return it }
         val open = if (mode == TradingModeStore.LIVE) {
             OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
         } else {

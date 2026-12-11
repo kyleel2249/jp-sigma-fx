@@ -17,6 +17,7 @@ import com.scalper.bot.data.DemoEntryKind
 import com.scalper.bot.data.DemoWallet
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.LiquidationRisk
 import com.scalper.bot.ui.theme.*
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -157,6 +158,9 @@ fun DemoAssetsPanel(hide: Boolean, onToggleHide: () -> Unit, onOpenTradeTab: () 
                 Column {
                     Text(p.symbol, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text("${p.side} • ${m.leverage}x • margin ${money(p.allocatedCapitalUsd)}", color = TextSecondary, fontSize = 11.sp)
+                    LiquidationRisk.view(p.side, p.entryPrice, p.currentPrice, m.leverage)?.let { v ->
+                        Text("Liquidation ${LiquidationRisk.describe(v)}", color = if (v.level == LiquidationRisk.Level.SAFE) TextSecondary else BearRed, fontSize = 10.sp)
+                    }
                 }
                 Text("${pnl(p.unrealizedPnlUsd)} USDT", color = if (p.unrealizedPnlUsd >= 0.0) BullCyan else BearRed, fontSize = 13.sp)
             }

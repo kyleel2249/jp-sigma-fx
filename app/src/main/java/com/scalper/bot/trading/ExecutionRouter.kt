@@ -583,6 +583,11 @@ object ExecutionRouter {
                 val p = positions.firstOrNull { it.symbol == e.symbol && it.side == e.side }
                 if (p != null) {
                     _livePositions.value = _livePositions.value + (e.clientOrderId to p)
+                    LiquidationRisk.view(e.side, p.entryPrice.takeIf { it > 0.0 } ?: e.entryPrice ?: 0.0, p.notionalUsd / p.size.coerceAtLeast(1e-12), e.leverage, p.liquidationPrice)?.let { v ->
+                        if (LiquidationRisk.shouldAlert(e.clientOrderId, v.level)) {
+                            TelegramBridge.alert("LIQUIDATION RISK (Live): ${e.symbol} ${e.side} is ${(v.usedShare * 100).toInt()}% of the way to liquidation at ${LiquidationRisk.describe(v)}.")
+                        }
+                    }
                     managePositionOnExchange(e, p, now, isDirect, creds, token)
                 } else if (now - e.createdAt > 15_000L) {
                     val closed = OrderLedger.update(e.clientOrderId) { it.copy(state = OrderState.CLOSED, note = "Position no longer open on the exchange (TP/SL or manual close). Realised PnL is not recorded here.") }

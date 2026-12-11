@@ -341,6 +341,7 @@ fun AssetsScreen(
                             Text("${position.side} • ${if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) { if (position.stopLoss != null) "take-profit and stop" else "take-profit only" } else if (position.isProtected) "stop-loss on exchange" else "NO STOP-LOSS"}", color = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY || position.isProtected) TextSecondary else BearRed, fontSize = 12.sp)
                         }
                         Column(horizontalAlignment = Alignment.End) {
+                            position.liquidationPrice?.let { Text("Liq ${String.format(Locale.US, "%.5f", it)}", color = TextSecondary, fontSize = 11.sp) }
                             Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text("${money(position.notionalUsd)} USDT", color = TextSecondary, fontSize = 11.sp)
                         }
