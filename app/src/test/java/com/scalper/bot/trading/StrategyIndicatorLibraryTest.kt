@@ -38,6 +38,7 @@ class StrategyIndicatorLibraryTest {
         )))
         assertTrue(result.signals.all { it.score in 0..100 && it.explanation.isNotBlank() })
         assertTrue(result.signals.first { it.strategyId == "institutional_trend_analysis" }.explanation.isNotBlank())
+        assertFalse(result.eligibleStrategies.contains("institutional_trend_analysis"))
     }
 
     @Test fun insufficientCandlesFailClosed() {
