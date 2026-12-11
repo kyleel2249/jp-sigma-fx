@@ -501,7 +501,7 @@ object DayCouncil {
             )
         }
         val note = if (signal != null)
-            "Day Trading squad: ${signal.botName} selected (council ${outcome.report.side} ${outcome.report.consensus}/100); 15m trend ${trend.state}"
+            "Day Trading squad: ${signal.botName} selected (council ${signal.side} ${outcome.report.consensus}/100); 15m trend ${trend.state}"
         else "Day Trading council: ${outcome.report.outcome}; 15m trend ${trend.state}"
         return DeptDecision(signal, note, read.personaVotes, assessments, outcome.report)
     }
