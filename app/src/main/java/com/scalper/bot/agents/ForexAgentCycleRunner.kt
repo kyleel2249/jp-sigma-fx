@@ -80,15 +80,18 @@ object ForexAgentCycleRunner {
         val trend = TrendAnalysisEngine.evaluateMultiTimeframe(
             h4CandlesFromH1(h1), marketCandles(h1), marketCandles(m5)
         )
-        decision.signal?.let { original ->
-            val trendReasons = trend.timeframes.flatMapIndexed { index, result ->
-                listOf("Trend TF ${listOf("H4", "H1", "M5")[index]}: ${result.direction}/${result.state}, strength ${result.strength}/100")
-            } + trend.warnings
-            decision = decision.copy(signal = original.copy(
+        val sharedTrendEvidence = trend.timeframes.flatMapIndexed { index, result ->
+            listOf("[SHARED TREND CONTEXT] ${listOf("H4", "H1", "M5")[index]}: ${result.direction}/${result.state}, strength ${result.strength}/100")
+        } + trend.warnings
+        decision = decision.copy(
+            signal = decision.signal?.let { original -> original.copy(
                 tags = original.tags + "institutional_mtf_trend_${trend.state.name.lowercase()}",
-                reasons = original.reasons + trendReasons
-            ))
-        }
+                reasons = original.reasons + sharedTrendEvidence
+            ) },
+            botAssessments = decision.botAssessments.map { assessment ->
+                assessment.copy(evidence = assessment.evidence + sharedTrendEvidence)
+            }
+        )
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
         com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return ForexCycleReport(pair, decision, session, "NEWS_BLACKOUT", "Oracle: $it", h1.size, m5.size)
