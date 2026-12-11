@@ -1,6 +1,6 @@
 # JP SIGMA FX
 
-JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
+JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margined FX perpetuals) and Forex CFDs, in both Live and Demo accounts. It is built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
 > **Automated entries are Forex-only and may execute only during the active London or New York session, in both Demo and Live.** Only currency pairs are listed and traded; a position already open on another instrument is still managed and can be closed. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
 
@@ -23,7 +23,8 @@ JP SIGMA FX is an Android trading terminal built with Kotlin and Jetpack Compose
 | Capability | Status |
 |---|---|
 | Bitget USDT perpetual market data | Implemented |
-| Bitget Live order route | Implemented through the Bitget USDT-Futures API |
+| Bitget Live order route (USDT-Futures) | Implemented |
+| Bitget Forex CFD Live order route | Implemented (`/api/orders/forex-cfd`) |
 | Demo/Paper execution | Implemented; does not submit exchange orders |
 | Binance execution | Not part of the current supported execution router |
 
@@ -53,7 +54,14 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 
 ## FX break-and-retest agents
 
-EUR/USD, GBP/USD and USD/JPY paper trade in Demo; EUR/GBP and EUR/JPY report signals. No Live orders. See [rules and limits](docs/FX_BREAK_RETEST.md).
+The retest agents trade in **both Demo and Live**, on Forex futures and Forex CFDs:
+
+- **EUR/USD, GBP/USD and USD/JPY** order their Bitget FX perpetual contract when it is ticked in Pairs to trade; otherwise they order the same pair's Forex CFD.
+- **EUR/GBP, EUR/JPY and every other pair in the Forex Day selection** order that pair's Bitget Forex CFD through the retest CFD engine (`FxRetestCfdEngine`). Tick **All Day** to cover every listed CFD. The five named pairs are added to the Day selection automatically while their agent is on.
+- Each agent has its own Off / Demo / Live switch under Agent permissions. Every Forex CFD server gate still applies (pair selection, session, news, spread, margin, exposure, exchange-attached TP/SL, Live enablement flags).
+- The server scan (`/api/strategy/fx-scan`) only journals signals and never places an order.
+
+The strategy has not been validated on forex, so run a Demo session first. The CFD engine has unit tests for its pure rules but has not been exercised against Bitget. See [rules and limits](docs/FX_BREAK_RETEST.md).
 
 ## Forex desk
 
@@ -213,8 +221,6 @@ Non-Forex scanners may continue collecting data and recording research signals. 
 With **Also trade LIVE** on (Trade page, Demo selected; on by default), each order an agent opens on Demo is also sent to Live with real money while Auto is on. Manual orders are never copied, and the selected account does not change.
 
 The copy passes the Live gates: the agent's own Demo/Live switch, Forex-only London/New York weekday entry, capital capped at the configured amount, the Live risk guard, correlation and funding filters, one position per symbol, the safety gate and the server (or Device execution for department bots). A refusal leaves the Demo order in place and is logged as `[LIVE MIRROR]`. Demo and Live positions are then managed independently: closing one does not close the other.
-
-The Trade page lists open positions only, valued net of estimated costs at the current price. Closed positions and net profit by pair are on the Assets tab.
 
 ## Closing a trade
 
