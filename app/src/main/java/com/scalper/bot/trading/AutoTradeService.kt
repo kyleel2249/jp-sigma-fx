@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
  * Keep-alive for [AutoTradeController]. It does no trading itself: it makes Android treat the app as actively working
  * (foreground service + notification), holds a partial wake lock so the CPU keeps running with the screen off, and
  * restarts the process (START_STICKY) if the system kills it, at which point the controller restores its saved state.
+ * It also keeps the FX retest CFD engine ([FxRetestCfdEngine]) alive for as long as auto-trading runs.
  */
 class AutoTradeService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
@@ -67,6 +68,7 @@ class AutoTradeService : Service() {
         acquireWakeLock()
         acquireWifiLock()
         startHeartbeat()
+        FxRetestCfdEngine.ensure(applicationContext)
         PhoneWatchdog.beat(force = true)
         return START_STICKY
     }
@@ -96,6 +98,7 @@ class AutoTradeService : Service() {
                 }
                 acquireWakeLock() // renew; the lock is time-limited so a crash can never leave it held forever
                 acquireWifiLock() // no-op while held; re-takes it if the system dropped it
+                FxRetestCfdEngine.ensure(applicationContext) // no-op while its loop is alive; restarts it after a failure
                 PhoneWatchdog.beat()
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification())
             }

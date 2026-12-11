@@ -1,14 +1,15 @@
 # FX break-and-retest agents
 
-Five agents run the same deterministic rules on closed candles.
+Five named agents run the same deterministic rules on closed candles. Every pair in the Forex Day selection runs them too.
 
-| Agent | Signal series | Orders |
+| Agent | Signal series | Orders, Demo and Live |
 |---|---|---|
-| EURUSD | Bitget EURUSDUSDT | Demo, in the app |
-| GBPUSD | Bitget GBPUSDUSDT | Demo, in the app |
-| USDJPY | Bitget USDJPYUSDT | Demo, in the app |
-| EURGBP | EURUSDUSDT / GBPUSD spot | Signal only |
-| EURJPY | EURUSDUSDT x USDJPY spot | Signal only |
+| EURUSD | Bitget EURUSDUSDT | Perpetual contract when ticked in Pairs to trade; otherwise the EURUSD Forex CFD |
+| GBPUSD | Bitget GBPUSDUSDT | Perpetual contract when ticked in Pairs to trade; otherwise the GBPUSD Forex CFD |
+| USDJPY | Bitget USDJPYUSDT | Perpetual contract when ticked in Pairs to trade; otherwise the USDJPY Forex CFD |
+| EURGBP | EURUSDUSDT / GBPUSD spot (signal journal) | EURGBP Forex CFD |
+| EURJPY | EURUSDUSDT x USDJPY spot (signal journal) | EURJPY Forex CFD |
+| Any other pair | Bitget Forex CFD candles | That Forex CFD, when it is in the Forex Day selection |
 
 ## Rules
 15m impulse, consolidation zone, a candle that closes outside the zone, a shallow retest, then a rejection candle, filtered
@@ -17,9 +18,11 @@ by the closed 1h EMA 50/200 trend. Stop beyond the retest, target 2R.
 Code: `app/src/main/java/com/scalper/bot/trading/FxBreakoutRetest.kt` and `backend/functions/_lib/fx-break-retest.js`.
 
 ## Orders
-- **Demo:** the app orders a direct pair when it is ticked in Pairs to trade.
-- **Live:** no orders. `RetestPolicy.LIVE_ORDERS` is `false` because the strategy has not been validated on forex. Review
-  Strategy Lab and Demo results first.
+- **Perpetual agents (EURUSD, GBPUSD, USDJPY):** the app orders the Bitget contract in Demo and Live. `RetestPolicy.LIVE_ORDERS` is `true`; set it to `false` to return them to Demo only. The contract must be ticked in Pairs to trade.
+- **Forex CFD engine (every CFD pair, including EURGBP and EURJPY):** `FxRetestCfdEngine` reads the CFD's own closed 15m and 1h candles and sends a confirmed setup to `POST /api/orders/forex-cfd`, in Demo and Live. The route's own gates still apply: server pair selection, London/New York session, news calendar, quote age and spread, margin and lot rules, exposure limits, one position per instrument, exchange-attached TP/SL, and the Live enablement flags. Demo is simulated by the server; no exchange order is sent.
+- **Pair coverage:** the engine scans every pair in the Forex Day selection (tick **All Day** for every listed CFD) and adds the five named pairs to that selection while their agent is on. Switch a named agent off in Retest to stop that.
+- **One setup, one order:** a pair whose perpetual agent is on and whose contract is ticked is left to that agent. After an order the engine skips that pair for an hour, and a candle is never retried.
+- **Per-agent control:** each agent id (`fx-eurusd`, `fx-eurgbp`, `fx-<pair>`) has its own Off / Demo / Live switch under Agent permissions.
 - **Server:** `POST /api/strategy/fx-scan` journals signals and never places an order.
 
 ## Scheduler
@@ -27,6 +30,9 @@ Code: `app/src/main/java/com/scalper/bot/trading/FxBreakoutRetest.kt` and `backe
 and the watchdog check are read-only and throttled per client. `GOLD_SCHEDULER_TOKEN` is now optional and only protects the weekend ranking publish and the FX-history upload.
 
 ## Data
-Cross agents need `TWELVE_DATA_API_KEY`, `ALPHAVANTAGE_API_KEY` or Bitget CFD access. A missing or invalid feed is
+Cross signal journal needs `TWELVE_DATA_API_KEY`, `ALPHAVANTAGE_API_KEY` or Bitget CFD access. A missing or invalid feed is
 reported as `data_unavailable`, never as "no opportunity". `GET /api/market/feeds` shows feed health. See
 [FX data reliability](FX_DATA_RELIABILITY.md).
+
+## Verification status
+The CFD engine was written without a local build. Run `./gradlew testDebugUnitTest` (includes `FxRetestCfdPlanTest`) and a Demo session before trusting it with Live money. The phone's log shows `[RETEST CFD]`, `[DEMO OPEN]` and `[LIVE ORDER ACCEPTED]` lines for it. The perpetual path still logs EURGBP and EURJPY signals as "not ordered"; the CFD engine orders them.
