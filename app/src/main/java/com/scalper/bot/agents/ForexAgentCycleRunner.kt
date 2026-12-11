@@ -55,6 +55,23 @@ object ForexAgentCycleRunner {
         }
     }
 
+    private fun trendEvidence(trend: com.scalper.bot.trading.MultiTimeframeTrendResult): JSONObject =
+        JSONObject().apply {
+            put("state", trend.state.name)
+            put("direction", trend.direction.name)
+            put("strength", trend.strength)
+            put("timeframes", org.json.JSONArray().apply {
+                trend.timeframes.forEachIndexed { i, result ->
+                    put(JSONObject().put("timeframe", listOf("H4", "H1", "M5")[i])
+                        .put("state", result.state.name).put("direction", result.direction.name)
+                        .put("strength", result.strength))
+                }
+            })
+            put("warnings", org.json.JSONArray(trend.warnings))
+            put("calibratedProbability", false)
+            put("executionAuthority", "ADVISORY_ONLY")
+        }
+
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
         val pair = ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
@@ -105,14 +122,7 @@ object ForexAgentCycleRunner {
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
-                put("trendAnalysis", JSONObject().apply {
-                    put("state", trend.state.name);put("direction", trend.direction.name);put("strength", trend.strength)
-                    put("timeframes", org.json.JSONArray().apply { trend.timeframes.forEachIndexed { i, result ->
-                        put(JSONObject().put("timeframe", listOf("H4", "H1", "M5")[i]).put("state", result.state.name)
-                            .put("direction", result.direction.name).put("strength", result.strength))
-                    } })
-                    put("warnings", org.json.JSONArray(trend.warnings));put("calibratedProbability", false);put("executionAuthority", "ADVISORY_ONLY")
-                })
+                put("trendAnalysis", trendEvidence(trend))
             }
             ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
                 "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
@@ -143,6 +153,7 @@ object ForexAgentCycleRunner {
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
+                put("trendAnalysis", trendEvidence(trend))
             }
             val mode = TradingModeStore.current()
             ForexCfdGovernance.attach(pair, "FOREX:MTF_BREAK_RETEST",
@@ -187,6 +198,7 @@ object ForexAgentCycleRunner {
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
+                put("trendAnalysis", trendEvidence(trend))
             })
         }.toString()
         return try {
