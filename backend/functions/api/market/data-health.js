@@ -2,6 +2,13 @@ import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { dataCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
 
+// Loose index scan over idx_fx_candle_history_time (pair leads the index): reads about one index row per pair instead of
+// every stored candle, which is what a plain SELECT DISTINCT pair does and what counts against D1's daily row reads.
+export const DISTINCT_OBSERVED_PAIRS = `WITH RECURSIVE p(pair) AS (
+  SELECT MIN(pair) FROM fx_candle_observations
+  UNION ALL SELECT (SELECT MIN(pair) FROM fx_candle_observations WHERE pair > p.pair) FROM p WHERE p.pair IS NOT NULL
+) SELECT pair FROM p WHERE pair IS NOT NULL`;
+
 export async function onRequestGet({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
   if(!rateLimit('fx-data-health:'+clientKey(request),30,60000)) return error(429,'rate_limited');
@@ -12,7 +19,7 @@ export async function onRequestGet({request,env,nowMs}) {
     if(pair) return Response.json({ok:true,priority:marketDataPriority(new Date(now)),report:await dataCompletenessReport(env,pair,timeframe,now)},{headers:{'cache-control':'no-store',...cors}});
     const pairs=new Set(Object.keys(FX_PAIRS));
     try {
-      const observed=await env.LEDGER_DB.prepare('SELECT DISTINCT pair FROM fx_candle_observations').all();
+      const observed=await env.LEDGER_DB.prepare(DISTINCT_OBSERVED_PAIRS).all();
       for(const row of observed.results||[]) if(isFxPairCode(row.pair)) pairs.add(normaliseFxPairCode(row.pair));
     } catch {}
     try {

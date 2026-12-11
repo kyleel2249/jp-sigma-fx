@@ -6,6 +6,7 @@ import { probeBitget } from '../_lib/bitget-net.js';
 import { bitgetFetch } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
 import { ACCOUNT_COUNTRY, egressLocation } from '../_lib/regions.js';
+import { d1UsageSnapshot } from '../_lib/d1-guard.js';
 import { TRADING_SYMBOLS } from '../_lib/trading-universe.js';
 
 async function goldStateStatus(env) {
@@ -92,6 +93,8 @@ export async function onRequestGet({ env, request }) {
     tradedSymbols: TRADING_SYMBOLS,
     accountCountry: ACCOUNT_COUNTRY,
     goldStrategyState: await goldStateStatus(env),
+    // From the guard's in-memory counts: reading it costs no D1 rows. Full detail: GET /api/d1-usage (signed in).
+    d1: (({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }) => ({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }))(d1UsageSnapshot(env)),
     // The scheduler no longer uses a token, so it is always ready from the server's side. The field name is kept for clients that read it.
     goldSchedulerConfigured: true,
     marketContextConfigured: Boolean(env.TWELVE_DATA_API_KEY),
