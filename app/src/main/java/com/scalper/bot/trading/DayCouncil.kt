@@ -89,6 +89,7 @@ class DayMarketRead(val s: Series, val context: ContextInputs? = null) {
         (max(0, s.size - 250) until s.size).map { i -> MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i]) }
     }
     val institutional by lazy { InstitutionalCandleIntelligence.analyze(candles) }
+    val trendAnalysis by lazy { TrendAnalysisEngine.evaluate(candles) }
 
     /** The 16 Alpha and Scalping personas' advisory 15m votes (Oracle and Meridian read [context] when it is supplied). */
     val personaVotes: List<StrategySignal> by lazy {
@@ -489,10 +490,20 @@ object DayCouncil {
         val views = analysts.map { it.assess(read, paused) }
         val outcome = decide(views, s.t[read.last])
         val assessments = assessments(views, outcome.report.direction)
-        val note = if (outcome.signal != null)
-            "Day Trading squad: ${outcome.signal.botName} selected (council ${outcome.signal.side} ${outcome.report.consensus}/100)"
-        else "Day Trading council: ${outcome.report.outcome}"
-        return DeptDecision(outcome.signal, note, read.personaVotes, assessments, outcome.report)
+        val trend = read.trendAnalysis
+        val signal = outcome.signal?.let { original ->
+            original.copy(
+                tags = original.tags + "institutional_trend_${trend.state.name.lowercase(Locale.US)}",
+                reasons = original.reasons + listOf(
+                    "15m trend engine: ${trend.direction}/${trend.state}, strength ${trend.strength}/100",
+                    "Continuation score ${trend.continuationScore}/100; reversal-risk score ${trend.reversalRiskScore}/100"
+                ) + trend.reasons + trend.warnings
+            )
+        }
+        val note = if (signal != null)
+            "Day Trading squad: ${signal.botName} selected (council ${outcome.report.side} ${outcome.report.consensus}/100); 15m trend ${trend.state}"
+        else "Day Trading council: ${outcome.report.outcome}; 15m trend ${trend.state}"
+        return DeptDecision(signal, note, read.personaVotes, assessments, outcome.report)
     }
 
     /** Combines independent views. Pure: the result depends only on [views] and [barT]. */
