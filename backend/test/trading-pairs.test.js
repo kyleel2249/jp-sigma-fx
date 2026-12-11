@@ -42,11 +42,15 @@ test('the pairs endpoint requires sign-in', async () => {
   assert.equal((await onRequestGet({ request: new Request('https://x/api/settings/pairs'), env: {} })).status, 401);
 });
 
-test('runner signals follow the owner selection', () => {
+test('runner signals follow the owner selection and are forex-only', () => {
   const now = Date.now();
-  const s = { symbol: 'BTCUSDT', side: 'LONG', botId: 'day_atlas', barT: now - 1000, score: 80, tpPercent: 0.8, slPercent: 0.4 };
-  assert.equal(validateSignal(s, now), null);
-  assert.ok(validateSignal(s, now, ['BTCUSDT']));
+  const s = { symbol: 'EURUSDUSDT', side: 'LONG', botId: 'day_atlas', barT: now - 1000, score: 80, tpPercent: 0.8, slPercent: 0.4 };
+  assert.equal(validateSignal(s, now), null, 'not in the default selection');
+  assert.ok(validateSignal(s, now, ['EURUSDUSDT']));
+  // A non-forex symbol is refused even if a caller lists it as allowed.
+  for (const symbol of ['BTCUSDT', 'XAUUSDT', 'SOLUSDT', 'USDUSDT']) {
+    assert.equal(validateSignal({ ...s, symbol }, now, [symbol]), null, symbol);
+  }
 });
 
 test('order validation follows the selection', () => {

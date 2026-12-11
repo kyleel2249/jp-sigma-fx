@@ -15,7 +15,17 @@ import java.io.File
 object InstrumentParsers {
     data class Page(val instruments: List<Instrument>, val nextCursor: String?)
 
+    /** USD quoted in USDT is a stablecoin peg, not a currency pair. */
+    private val NOT_FOREX = setOf("USDUSDT")
+
     private fun d(v: Any?): Double? = v?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+    /**
+     * The contracts JP SIGMA FX lists: Bitget forex perpetuals only. Crypto, metals (XAU, XAUT), indices and every
+     * other non-forex contract are left out of every picker, scanner, bot and agent.
+     */
+    fun forexOnly(list: List<Instrument>): List<Instrument> =
+        list.filter { it.exchange == "bitget" && it.symbol !in NOT_FOREX && ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }
 
     fun parseBitget(body: String): Page? {
         val root = JSONObject(body)
@@ -101,8 +111,12 @@ data class InstrumentSyncStatus(
 )
 
 /**
- * Every Bitget perpetual pair, synced from the exchange (backend first, public endpoints as fallback),
- * cached on disk so the picker works offline, and refreshed periodically by the trading runtime.
+ * The Bitget forex perpetuals, synced from the exchange (backend first, public endpoints as fallback), cached on disk so
+ * the picker works offline, and refreshed periodically by the trading runtime.
+ *
+ * [all] holds forex contracts only: it is what every picker, scanner, bot and agent sees. Contract rules for every synced
+ * contract are still kept privately so that [find]/[resolve] can size the close of a position that was opened on a
+ * non-forex contract before the forex-only policy; nothing new can be opened on one.
  */
 object InstrumentRepository {
     private const val REFRESH_MS = 30 * 60_000L
@@ -112,8 +126,15 @@ object InstrumentRepository {
     val all: StateFlow<List<Instrument>> = _all.asStateFlow()
     private val _status = MutableStateFlow(InstrumentSyncStatus())
     val status: StateFlow<InstrumentSyncStatus> = _status.asStateFlow()
+    /** Rules for every synced contract, used only to manage or close existing positions. */
+    @Volatile private var rules: List<Instrument> = emptyList()
     @Volatile private var cacheFile: File? = null
     private val mutex = Mutex()
+
+    private fun publish(list: List<Instrument>) {
+        rules = list
+        _all.value = InstrumentParsers.forexOnly(list)
+    }
 
     fun init(context: Context) {
         if (cacheFile != null) return
@@ -122,9 +143,8 @@ object InstrumentRepository {
         try {
             if (f.isFile) {
                 InstrumentParsers.fromJson(f.readText())?.let { (cached, savedAt) ->
-                    val list = cached.filter { it.exchange == "bitget" } // drops entries cached by older versions
-                    _all.value = list
-                    _status.value = InstrumentSyncStatus(savedAt.takeIf { it > 0 }, list.size, false, "cache", null)
+                    publish(cached.filter { it.exchange == "bitget" }) // drops entries cached by older versions
+                    _status.value = InstrumentSyncStatus(savedAt.takeIf { it > 0 }, _all.value.size, false, "cache", null)
                 }
             }
         } catch (_: Exception) { /* a corrupt cache is simply re-synced */ }
@@ -132,7 +152,7 @@ object InstrumentRepository {
 
     fun find(exchange: String, symbol: String): Instrument? {
         val ex = exchange.lowercase()
-        return _all.value.firstOrNull { it.exchange == ex && it.symbol == symbol }
+        return rules.firstOrNull { it.exchange == ex && it.symbol == symbol }
     }
 
     /** Cached contract rules, syncing once if the pair is unknown. */
@@ -145,18 +165,18 @@ object InstrumentRepository {
     suspend fun sync(force: Boolean = false): Boolean = mutex.withLock {
         val before = _status.value
         val fresh = before.lastSyncAt?.let { System.currentTimeMillis() - it < REFRESH_MS } == true
-        if (!force && fresh && _all.value.isNotEmpty()) return@withLock true
+        if (!force && fresh && rules.isNotEmpty()) return@withLock true
         _status.value = before.copy(syncing = true, error = null)
         val current = _all.value
         val bitget = fetchExchange("bitget")
         if (bitget == null) {
-            _status.value = _status.value.copy(syncing = false, error = if (current.isEmpty()) "Bitget did not answer; no pairs available yet." else "Bitget unreachable; showing the last synced list.")
+            _status.value = _status.value.copy(syncing = false, error = if (current.isEmpty()) "Bitget did not answer; no forex pairs available yet." else "Bitget unreachable; showing the last synced forex list.")
             return@withLock false
         }
         val now = System.currentTimeMillis()
-        _all.value = bitget.first.sortedBy { it.symbol }
+        publish(bitget.first.sortedBy { it.symbol })
         _status.value = InstrumentSyncStatus(now, _all.value.size, false, bitget.second, null)
-        try { cacheFile?.writeText(InstrumentParsers.toJson(_all.value, now)) } catch (_: Exception) { }
+        try { cacheFile?.writeText(InstrumentParsers.toJson(rules, now)) } catch (_: Exception) { }
         true
     }
 

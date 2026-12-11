@@ -3,7 +3,9 @@ import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.j
 import {
   bitgetHistoryKlinesUrl, bitgetKlinesUrl, isValidSymbol, normalizeBitgetKlines, supportedIntervals,
 } from '../../_lib/exchanges.js';
+import { FOREX_ONLY_ERROR, isListedForexPerpetual } from '../../_lib/forex-market.js';
 
+/** Bitget USDT perpetual candles for forex contracts only. Forex CFD candles: /api/market/forex-candles. */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`k:${clientKey(request)}`, 120, 60_000)) return error(429, 'rate_limited');
@@ -14,6 +16,7 @@ export async function onRequestGet({ request, env }) {
   const limit = Math.min(Math.max(parseInt(p.get('limit') || '200', 10) || 200, 1), 1000);
   if (exchange !== 'bitget') return error(400, 'exchange must be bitget');
   if (!isValidSymbol(symbol)) return error(400, 'invalid symbol');
+  if (!isListedForexPerpetual(symbol)) return error(400, FOREX_ONLY_ERROR);
   if (!supportedIntervals.includes(interval)) return error(400, `interval must be one of ${supportedIntervals.join(',')}`);
 
   // Optional: only candles that opened before this time (milliseconds), for backtest history.

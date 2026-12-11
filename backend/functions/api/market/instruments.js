@@ -1,9 +1,13 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { normalizeBitgetInstruments } from '../../_lib/instruments.js';
-import { isForexBitgetPerpetual } from '../../_lib/forex-policy.js';
+import { isListedForexPerpetual } from '../../_lib/forex-market.js';
 
-/** GET /api/market/instruments?exchange=bitget : USDT perpetuals with their contract rules (entries are limited elsewhere). */
+/**
+ * GET /api/market/instruments?exchange=bitget : the forex USDT perpetuals with their contract rules.
+ * JP SIGMA FX lists forex pairs only; crypto, metals and other non-forex contracts are not returned.
+ * Forex CFDs are listed by /api/market/forex-instruments.
+ */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`i:${clientKey(request)}`, 30, 60_000)) return error(429, 'rate_limited');
@@ -15,10 +19,12 @@ export async function onRequestGet({ request, env }) {
     if (!res.ok) return error(502, 'upstream_error');
     const parsed = normalizeBitgetInstruments(await res.json().catch(() => null));
     if (!parsed) return error(502, 'upstream_unexpected_response');
-    const { instruments } = parsed;
+    const instruments = parsed.instruments.filter((item) => isListedForexPerpetual(item.symbol));
     const symbols = instruments.map((item) => item.symbol);
-    const forexPerpetuals = instruments.filter((item) => isForexBitgetPerpetual(item.symbol)).map((item) => item.symbol);
-    return new Response(JSON.stringify({ ok: true, exchange, count: instruments.length, symbols, forexPerpetuals, instruments }), {
+    return new Response(JSON.stringify({
+      ok: true, exchange, policy: 'forex_only', count: instruments.length, catalogueCount: parsed.instruments.length,
+      symbols, forexPerpetuals: symbols, instruments,
+    }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...cors },
     });
   } catch (e) {

@@ -5,6 +5,7 @@ import { resolveBitgetBaseUrl } from '../orders.js';
 import { trailingStopAllowed } from '../positions.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { allowedSymbolsFor, isTradableSymbol } from '../../_lib/trading-universe.js';
+import { isListedForexPerpetual } from '../../_lib/forex-market.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -20,6 +21,8 @@ function safeEqual(a, b) {
 export function validateSignal(s, now = Date.now(), allowed = undefined) {
   if (!s || !/^[A-Z0-9]{3,20}$/.test(String(s.symbol || '')) || !['LONG', 'SHORT'].includes(s.side)) return null;
   if (!/^[a-z_]{3,30}$/.test(String(s.botId || ''))) return null;
+  // Bots and agents trade forex pairs only, whatever a selection or caller says.
+  if (!isListedForexPerpetual(s.symbol)) return null;
   // Every bot and agent is limited to the owner's selected pairs.
   if (!isTradableSymbol(s.symbol, allowed)) return null;
   const barT = Number(s.barT); const score = Number(s.score);

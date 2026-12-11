@@ -1,9 +1,15 @@
 import { bitgetFetch } from '../../_lib/bitget.js';
-import { corsHeaders, error, json, rateLimit, clientKey, log } from '../../_lib/http.js';
+import { corsHeaders, error, rateLimit, clientKey, log } from '../../_lib/http.js';
 import {
   bitgetTickersUrl, isValidSymbol, normalizeBitgetTickers,
 } from '../../_lib/exchanges.js';
+import { isListedForexPerpetual } from '../../_lib/forex-market.js';
 
+/**
+ * GET /api/market/tickers?exchange=bitget : forex perpetual quotes only.
+ * A single-symbol read (&symbol=) is answered for any valid contract so that a position already open on a non-forex
+ * contract can still be priced, managed and closed; such a quote is flagged exitPricingOnly and is never listed.
+ */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`t:${clientKey(request)}`, 120, 60_000)) return error(429, 'rate_limited');
@@ -19,8 +25,11 @@ export async function onRequestGet({ request, env }) {
     const body = await res.json();
     const list = normalizeBitgetTickers(body);
     if (!list) return error(502, 'upstream_unexpected_response');
-    const tickers = symbol ? list.filter((t) => t.symbol === symbol) : list;
-    return new Response(JSON.stringify({ ok: true, exchange, tickers }), {
+    const tickers = symbol
+      ? list.filter((t) => t.symbol === symbol)
+      : list.filter((t) => isListedForexPerpetual(t.symbol));
+    const extra = symbol && !isListedForexPerpetual(symbol) ? { exitPricingOnly: true } : {};
+    return new Response(JSON.stringify({ ok: true, exchange, policy: 'forex_only', ...extra, tickers }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=2', ...cors },
     });
   } catch (e) {

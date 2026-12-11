@@ -14,7 +14,11 @@ object TradingUniverse {
     /** Bitget lists GBP/USD as GBPUSDUSDT; a plain "GBPUSDT" contract does not exist (the exchange answers HTTP 400). */
     val defaultSymbols: List<String> = listOf("GBPUSDUSDT")
     val defaultSelection = PairSelection(scalping = defaultSymbols, day = defaultSymbols)
-    const val MAX_PER_DEPARTMENT = 20
+    /**
+     * Pairs per department. 50 + 50 stays within the server's 100-symbol selection limit, and is above the number of forex
+     * perpetuals Bitget lists, so "All Scalp" / "All Day" select every forex pair instead of silently stopping at 20.
+     */
+    const val MAX_PER_DEPARTMENT = 50
     private val FORMAT = Regex("^[A-Z0-9]{2,16}USDT$")
 
     @Volatile var selection: PairSelection = defaultSelection
