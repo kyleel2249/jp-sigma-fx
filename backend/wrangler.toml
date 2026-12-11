@@ -69,7 +69,7 @@ EVENT_FEED_URL = "https://finnhub.io/api/v1/calendar/economic"
 EXPO_PUBLIC_FIREBASE_API_KEY = "AIzaSyAy-h17mjrQNf7W2zN0YqILyiVy6qByAJ4"
 EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN = "jp-sigma-fx.firebaseapp.com"
 FX_CANDLES_URL = "https://api.twelvedata.com/time_series"
-INFURA_GAS_API_URL: "https://gas.api.infura.io/v3/c68041342eba48a689dd47021deb60e1"
+INFURA_GAS_API_URL = "https://gas.api.infura.io/v3/c68041342eba48a689dd47021deb60e1"
 # Rotate that Infura key, then supply the URL via a GitHub variable / Cloudflare secret instead of git.
 # INFURA_GAS_API_URL = ""
 INVESTOR_MONITOR_INTERVAL_SECONDS = "300"
