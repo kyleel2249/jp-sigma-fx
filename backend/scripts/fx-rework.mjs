@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateFxBreakRetest } from '../functions/_lib/fx-break-retest.js';
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
-import { M15, H1, SIM_DEFAULTS, simulateTrades, dataQuality } from '../functions/_lib/backtest-engine.js';
+import { M15, H1, SIM_DEFAULTS, simulateTrades, dataQuality, stats } from '../functions/_lib/backtest-engine.js';
 import { PROFILES, costFactor, scaleCosts } from '../functions/_lib/research-lab.js';
 import { buildReworkGrid, selectInSample, holdoutVerdict, splitTime } from '../functions/_lib/fx-rework.js';
 
@@ -93,7 +93,9 @@ async function main() {
   if (chosen) judge('selected in-sample', grid.find((g) => g.id === chosen.id));
 
   const row = (r, who, v) => `| ${r.label} | ${who} | ${v.trades} | ${f(v.s1.winRate * 100, 0)}% | ${f(v.s1.profitFactor)} | ${f(v.s1.expectancyR)} | ${f(v.s2.expectancyR)} | ${v.interval ? f(v.interval.lower) : 'n/a'} | ${v.verdict}${v.reasons.length ? ` (${v.reasons.join(', ')})` : ''} |`;
-  const inSampleTop = rows.map((r) => ({ id: r.id, n: r.trades.length, ...stats2(r.trades) })).sort((a, b) => b.e2 - a.e2).slice(0, 5);
+  const scored = rows.map((r) => ({ id: r.id, n: r.trades.length, e1: stats(r.trades).expectancyR, e2: stats(r.trades, 2).expectancyR })).filter((r) => r.n > 0);
+  const inSampleTop = [...scored].sort((a, b) => b.e2 - a.e2).slice(0, 5);
+  const mostActive = [...scored].sort((a, b) => b.n - a.n).slice(0, 5);
   const lines = [
     `# EURUSDUSDT / GBPUSDUSDT rework study ${new Date().toISOString().slice(0, 10)}`, '',
     'Research only: public Bitget candles, no credentials, no orders, no live setting changed. Cautious fill model (next bar open, slippage x1.5, 0.06% fee per side).', '',
@@ -101,8 +103,11 @@ async function main() {
     '## In-sample selection (pooled EUR + GBP)',
     `- Live defaults: ${rows.find((r) => r.base).trades.length} trades in the selection period.`,
     chosen ? `- Selected: \`${chosen.id}\` (${chosen.s2.trades} trades, expectancy ${f(chosen.s1.expectancyR)}R, ${f(chosen.s2.expectancyR)}R at double costs).` : '- Nothing met the selection rule (20 pooled trades, positive at double costs). No rework candidate exists.',
-    '', 'Top five in-sample by double-cost expectancy (for context; the selection rule decides, not this list):',
-    ...inSampleTop.map((t) => `- \`${t.id}\`: ${t.n} trades, ${f(t.e2)}R at double costs`),
+    `- Settings that produced any in-sample trade: ${scored.length} of ${rows.length}.`,
+    '', 'Best five trading settings in-sample by double-cost expectancy (context only; the selection rule decides):',
+    ...inSampleTop.map((t) => `- \`${t.id}\`: ${t.n} trades, ${f(t.e1)}R, ${f(t.e2)}R at double costs`),
+    '', 'Five most active settings in-sample:',
+    ...mostActive.map((t) => `- \`${t.id}\`: ${t.n} trades, ${f(t.e1)}R, ${f(t.e2)}R at double costs`),
     '', '## Untouched holdout (R multiples; interval low = 80% bootstrap lower bound)', '',
     '| Setting | Scope | Trades | Win rate | PF | Exp R | Exp R @2x | Interval low | Verdict |', '|---|---|---|---|---|---|---|---|---|',
     ...report.flatMap((r) => [row(r, 'EUR+GBP', r.pooled), ...Object.entries(r.bySymbol).map(([s, v]) => row(r, s, v))]),
@@ -114,6 +119,4 @@ async function main() {
   fs.writeFileSync(path.join(OUT, 'rework.json'), JSON.stringify({ startT, cut, endT, chosen: chosen ? { id: chosen.id, config: chosen.config } : null, report }, null, 2));
   console.log(lines.join('\n'));
 }
-import { stats } from '../functions/_lib/backtest-engine.js';
-const stats2 = (t) => ({ e2: stats(t, 2).expectancyR });
 main().catch((e) => { console.error('fx-rework failed:', e?.message || e); process.exit(1); });
