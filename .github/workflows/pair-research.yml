@@ -62,3 +62,30 @@ jobs:
             pair-lab/
             pair-lab.log
 
+
+  fx-rework:
+    # EURUSDUSDT and GBPUSDUSDT rework study: choose settings on the earlier 60%, judge once on the untouched 40%.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run rework study
+        env:
+          REWORK_OUT: fx-rework
+        run: |
+          set +e
+          node backend/scripts/fx-rework.mjs > fx-rework.log 2>&1
+          mkdir -p fx-rework
+          if [ -f fx-rework/report.md ]; then cat fx-rework/report.md >> "$GITHUB_STEP_SUMMARY"; else { echo '### Rework study produced no report'; echo '```'; tail -40 fx-rework.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+          sed 's/^/REWORK: /' fx-rework.log | tail -80
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fx-rework
+          path: |
+            fx-rework/
+            fx-rework.log
