@@ -32,12 +32,20 @@ object AgentVoteStore {
         get() = mode
         set(v) { mode = v; prefs?.edit()?.putString("enforcement", v.name)?.apply() }
 
+    private var weightingMode by mutableStateOf(VoteWeighting.TRACK_RECORD)
+
+    /** Track-record weighting can only refuse more than the count rule; with no scored history it changes nothing. */
+    var weighting: VoteWeighting
+        get() = weightingMode
+        set(v) { weightingMode = v; prefs?.edit()?.putString("weighting", v.name)?.apply() }
+
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_votes", Context.MODE_PRIVATE)
         prefs = p
         mode = VoteEnforcement.values().firstOrNull { it.name == p.getString("enforcement", null) } ?: VoteEnforcement.DEMO
+        weightingMode = VoteWeighting.values().firstOrNull { it.name == p.getString("weighting", null) } ?: VoteWeighting.TRACK_RECORD
         records = VoteCodec.decode(p.getString("records", null))
     }
 
@@ -109,7 +117,8 @@ object AgentVoteGate {
             withTimeoutOrNull(TIMEOUT_MS) {
                 val g = gather(intent, interval) ?: return@withTimeoutOrNull VoteCount.noData("no fresh $interval candles for ${intent.symbol}")
                 series = g.series
-                VoteCount.tally(side, VotingAgents.poll(MarketEvidence(g.series, g.flow), g.quote, intent.slPercent))
+                VoteTrackRecord.apply(VoteCount.tally(side, VotingAgents.poll(MarketEvidence(g.series, g.flow), g.quote, intent.slPercent)),
+                    side, AgentVoteStore.records, AgentVoteStore.weighting)
             } ?: VoteCount.noData("market data did not arrive within ${TIMEOUT_MS / 1000}s")
         } catch (e: CancellationException) {
             throw e

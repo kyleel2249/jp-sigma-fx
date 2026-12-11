@@ -34,6 +34,17 @@ Manual orders are not voted on. Pure Test positions are not voted on either, bec
 
 Each vote is written to the decision audit and kept on the phone (last 200) with a SHA-256 of its content. Once 12 more
 candles have closed (read the next time that market is voted on), each directional agent's call is scored against the move.
-The score is information only; it does not change any weight.
+Only moves over 0.02% are used for weighting, so noise does not count as a right call.
+
+## Track-record weighting
+
+Set on the Agents tab: **Also weigh track record** (default) or **Count observations**. Each agent's accuracy is estimated
+with a Beta(4, 4) prior and shown with a 90% range. After 20 scored calls an agent is *proven* when the chance it beats a
+coin flip is at least 90%, *discredited* when it is at most 10%, otherwise *unproven*. Weights: unproven 1, proven 1 plus the
+log-odds of its accuracy (at most 2), discredited 0.
+
+The count rule always runs first. Weighting then also requires 2 supporting observations from agents that are not
+discredited, and weighted support greater than weighted opposition. It can refuse an order the count rule approved, never
+approve one it refused, and with no scored history it changes nothing.
 
 The server-side runner prints the same vote beside each Day signal. It has candles only, so order flow abstains.

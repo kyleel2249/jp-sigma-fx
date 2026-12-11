@@ -54,3 +54,39 @@ export function takeBudget(name, env, now = Date.now()) {
   return true;
 }
 export const resetProviderPolicy = () => spent.clear();
+
+// ---- Measured provider health and adaptive order ---------------------------------------------------------------------
+// Each spot provider's recent success rate and response time are tracked as exponentially weighted averages. A provider
+// that keeps failing for individual feeds (not held as a whole: those are skipped anyway) is tried after a healthier
+// one, so a flaky primary does not cost every request a failed call first. The Bitget CFD source never moves ahead of a
+// spot reference, because it is a different price basis. FX_ADAPTIVE_PROVIDER_ORDER=false keeps the configured order.
+const HEALTH_ALPHA = 0.2;
+const MIN_SAMPLES = 5;
+const DEMOTE_BELOW = 0.5;
+const health = new Map();   // name -> { samples, success, latencyMs, lastAt }
+
+export function noteProviderResult(name, ok, latencyMs, now = Date.now()) {
+  const h = health.get(name) || { samples: 0, success: 1, latencyMs: null, lastAt: 0 };
+  h.samples += 1;
+  h.success = h.success + HEALTH_ALPHA * ((ok ? 1 : 0) - h.success);
+  if (ok && Number.isFinite(latencyMs) && latencyMs >= 0) h.latencyMs = h.latencyMs == null ? latencyMs : h.latencyMs + HEALTH_ALPHA * (latencyMs - h.latencyMs);
+  h.lastAt = now;
+  health.set(name, h);
+}
+
+export function providerHealth(name) {
+  const h = health.get(name);
+  return h ? { samples: h.samples, successRate: Number(h.success.toFixed(3)), latencyMs: h.latencyMs == null ? null : Math.round(h.latencyMs), lastAt: h.lastAt } : null;
+}
+
+const healthy = (name) => { const h = health.get(name); return !h || h.samples < MIN_SAMPLES || h.success >= DEMOTE_BELOW; };
+
+/** The configured order with spot providers that keep failing moved behind healthier spot providers. */
+export function rankProviders(names, env = {}) {
+  if (String(env?.FX_ADAPTIVE_PROVIDER_ORDER ?? 'true').trim().toLowerCase() === 'false') return [...names];
+  const spot = names.filter((n) => n !== 'bitget_cfd');
+  const ranked = [...spot.filter(healthy), ...spot.filter((n) => !healthy(n))];
+  return names.map((n) => (n === 'bitget_cfd' ? n : ranked.shift()));
+}
+
+export const resetProviderHealth = () => health.clear();
