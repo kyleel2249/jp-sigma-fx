@@ -25,3 +25,36 @@ jobs:
             for iv in 1h 15m 5m; do sleep 4; echo "--- candles $s $iv"; curl -sS --max-time 60 "$BASE/api/market/forex-candles?pair=$s&interval=$iv&limit=500" | jq -c '{ok,error,count:(.candles|length),first:.candles[0],last:.candles[-1]}'; done
           done
           echo "--- bitget perpetuals with BRL"; curl -sS --max-time 30 "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES" | jq -c '[.data[]?.symbol | select(test("BRL"))]'
+
+  usdbrl-retest:
+    # Independent retest of the USDBRL perpetual on public Bitget candles: no credentials, no orders, nothing published.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run lab on USDBRLUSDT
+        env:
+          RESEARCH_SYMBOLS: USDBRLUSDT
+          RESEARCH_DAYS: "180"
+          LAB_OUT: usdbrl-lab
+          LAB_STATE_FILE: usdbrl-lab/state.json
+          LAB_FORCE_FREEZE: "true"
+        run: |
+          set +e
+          node backend/scripts/weekend-lab.mjs > usdbrl-lab.log 2>&1
+          code=$?
+          mkdir -p usdbrl-lab
+          if [ -f usdbrl-lab/report.md ]; then cat usdbrl-lab/report.md >> "$GITHUB_STEP_SUMMARY"; else { echo '### USDBRL lab produced no report'; echo '```'; tail -40 usdbrl-lab.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+          tail -60 usdbrl-lab.log | sed 's/^/LAB: /'
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: usdbrl-lab
+          path: |
+            usdbrl-lab/
+            usdbrl-lab.log
+

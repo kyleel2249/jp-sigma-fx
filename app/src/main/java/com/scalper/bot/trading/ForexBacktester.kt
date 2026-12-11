@@ -55,12 +55,13 @@ object ForexBacktester {
 
     /** Independent chronological replay of regime-specific candidates; entries occur at the next candle open. */
     fun runRegimeAware(symbol: String, candles: List<Kline>, sessionsOnly: Boolean = false,
-        roundTripCostPct: Double = if (symbol.equals("USDBRL", true)) USDBRL_STRESS_COST_PCT else ROUND_TRIP_COST_PCT
+        roundTripCostPct: Double = if (symbol.equals("USDBRL", true)) USDBRL_STRESS_COST_PCT else ROUND_TRIP_COST_PCT,
+        entryAllowed: (Long) -> Boolean = { true }
     ): ForexBacktestReport {
         val trades = ArrayList<ForexBacktestTrade>()
         var i = ForexRegimeStrategies.MIN_BARS - 1
         while (i < candles.size - 1) {
-            if (sessionsOnly && !SessionSchedule.status(candles[i + 1].t).canTrade) { i++; continue }
+            if ((sessionsOnly && !SessionSchedule.status(candles[i + 1].t).canTrade) || !entryAllowed(candles[i + 1].t)) { i++; continue }
             val candidate = ForexRegimeStrategies.evaluate(symbol, Series.from(candles.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1)))
             if (candidate == null) { i++; continue }
             val entryBar = candles[i + 1]; val dir = candidate.direction; val entry = entryBar.o
@@ -88,7 +89,8 @@ object ForexBacktester {
     }
     fun run(
         symbol: String, h1: List<Kline>, m5: List<Kline>,
-        sessionsOnly: Boolean = false, roundTripCostPct: Double = ROUND_TRIP_COST_PCT
+        sessionsOnly: Boolean = false, roundTripCostPct: Double = ROUND_TRIP_COST_PCT,
+        entryAllowed: (Long) -> Boolean = { true }
     ): ForexBacktestReport {
         val trades = ArrayList<ForexBacktestTrade>()
         var i = 60
@@ -97,7 +99,7 @@ object ForexBacktester {
             val closeAt = m5[i].t + M5_MS
             while (closedH1 < h1.size && h1[closedH1].t + H1_MS <= closeAt) closedH1++
             if (closedH1 < ForexMultiTimeframeBreakRetest.MIN_H4_BARS * 4 ||
-                (sessionsOnly && !SessionSchedule.status(m5[i + 1].t).canTrade)) { i++; continue }
+                (sessionsOnly && !SessionSchedule.status(m5[i + 1].t).canTrade) || !entryAllowed(m5[i + 1].t)) { i++; continue }
             val decision = ForexMultiTimeframeBreakRetest.evaluateFromH1(
                 symbol,
                 Series.from(h1.subList(maxOf(0, closedH1 - H1_WINDOW), closedH1)),

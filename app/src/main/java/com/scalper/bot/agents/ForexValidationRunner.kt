@@ -8,6 +8,7 @@ import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.ForexBacktestReport
 import com.scalper.bot.trading.ForexBacktester
+import com.scalper.bot.trading.UsdBrlRetest
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.ForexRegimeCandidate
 import com.scalper.bot.trading.ForexRegimeStrategies
@@ -37,21 +38,32 @@ object ForexValidationRunner {
         val out = ArrayList<ForexBacktestReport>()
         for (pair in backtestPairs()) {
             onProgress(pair, out.toList())
-            val h1 = BacktestData.forex(pair, "1h", BacktestData.FOREX_H1_BARS)
-            val m5 = BacktestData.forex(pair, "5m", BacktestData.FOREX_M5_BARS)
+            val usdBrl = UsdBrlRetest.isUsdBrl(pair)
+            var source = "Bitget CFD history"
+            var h1 = BacktestData.forex(pair, "1h", BacktestData.FOREX_H1_BARS)
+            var m5 = BacktestData.forex(pair, "5m", BacktestData.FOREX_M5_BARS)
+            if (usdBrl && (h1.isEmpty() || m5.isEmpty())) {
+                // The CFD feed gave nothing: test the same market on the public USDT perpetual rather than skip it.
+                val perpH1 = BacktestData.forex(UsdBrlRetest.PERPETUAL, "1h", BacktestData.FOREX_H1_BARS)
+                val perpM5 = BacktestData.forex(UsdBrlRetest.PERPETUAL, "5m", BacktestData.FOREX_M5_BARS)
+                if (perpH1.isNotEmpty() && perpM5.isNotEmpty()) { h1 = perpH1; m5 = perpM5; source = "Bitget ${UsdBrlRetest.PERPETUAL} perpetual history (CFD feed empty)" }
+            }
             if (h1.isEmpty() || m5.isEmpty()) {
-                out += ForexBacktestReport(pair, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                val empty = ForexBacktestReport(pair, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
                     h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L, "DATA_UNAVAILABLE")
+                out += if (usdBrl) empty.copy(validationNotes = UsdBrlRetest.lines(UsdBrlRetest.assess(empty, "none: CFD and perpetual history both empty"))) else empty
+            } else if (!usdBrl) {
+                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = ForexBacktester.ROUND_TRIP_COST_PCT) }
             } else {
-                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = if (pair == "USDBRL") ForexBacktester.USDBRL_STRESS_COST_PCT else ForexBacktester.ROUND_TRIP_COST_PCT) }
-                if (pair == "USDBRL") {
-                    // Independent regime-specific replay; BacktestData falls back to the Bitget CFD history route.
-                    val regimeBars = BacktestData.forex(pair, "5m", BacktestData.FOREX_M5_BARS)
-                    if (regimeBars.isNotEmpty()) out += withContext(Dispatchers.Default) {
-                        ForexBacktester.runRegimeAware(pair, regimeBars, sessionsOnly = true,
-                            roundTripCostPct = ForexBacktester.USDBRL_STRESS_COST_PCT)
+                val cost = ForexBacktester.USDBRL_STRESS_COST_PCT
+                withContext(Dispatchers.Default) {
+                    // Both replays use the same stress cost and the same entry window; each gets its own evidence block.
+                    val breakRetest = ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = cost, entryAllowed = UsdBrlRetest::windowOpen)
+                    val regime = ForexBacktester.runRegimeAware(pair, m5, sessionsOnly = true, roundTripCostPct = cost, entryAllowed = UsdBrlRetest::windowOpen)
+                    listOf(breakRetest, regime).map {
+                        it.copy(validationNotes = it.validationNotes + UsdBrlRetest.lines(UsdBrlRetest.assess(it, source)))
                     }
-                }
+                }.let { out += it }
             }
         }
         return out
