@@ -11,6 +11,8 @@ import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexEntryFilters
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.MarketCandle
+import com.scalper.bot.trading.TrendAnalysisEngine
 import com.scalper.bot.risk.OrderIntent
 import org.json.JSONObject
 
@@ -42,6 +44,10 @@ object ForexScalpCycleRunner {
         val last=close.lastIndex;val hLast=hClose.lastIndex
         val valid=listOf(h20[hLast],h50[hLast],e9[last],e21[last],rsi[last],atr[last]).all{it.isFinite()}
         if(!valid||atr[last]<=0||close[last]<=0)return ForexScalpCycleReport(pair,DeptDecision(null,"Forex scalp indicators are not ready"),session,"WAITING","Indicator warm-up required",h1.size,m1.size)
+        // Trend intelligence is attached to every eligible Live/Demo signal as auditable context.
+        // It remains advisory until independently calibrated; existing session, risk and server execution gates stay authoritative.
+        val h1Trend = TrendAnalysisEngine.evaluate(h1.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) })
+        val m1Trend = TrendAnalysisEngine.evaluate(m1.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) })
         val longBias=h20[hLast]>h50[hLast]
         val shortBias=h20[hLast]<h50[hLast]
         val from=(last-2).coerceAtLeast(0)
@@ -59,13 +65,22 @@ object ForexScalpCycleRunner {
         val sl=(atr[last]*1.5/close[last]*100).coerceAtLeast(.03)
         if(sl>.80)return ForexScalpCycleReport(pair,DeptDecision(null,"ATR stop exceeds the scalp risk ceiling"),session,"RISK_BLOCKED","Volatility is too high for the configured scalp stop",h1.size,m1.size)
         val signal=DeptSignal(TradingDept.SCALPING,direction,72,sl*1.8,sl,m1.last().t,
-            listOf("forex_cfd_scalp","h1_ema_trend","m1_ema_alignment","m1_pullback_rejection","rsi_confirmation"),
-            listOf("H1 EMA20/EMA50 trend alignment","M1 EMA9/EMA21 momentum alignment","Recent M1 pullback reclaimed the fast EMA","RSI confirms directional momentum"),
+            listOf("forex_cfd_scalp","h1_ema_trend","m1_ema_alignment","m1_pullback_rejection","rsi_confirmation",
+                "trend_engine_h1_${h1Trend.state.name.lowercase()}","trend_engine_m1_${m1Trend.state.name.lowercase()}"),
+            listOf("H1 EMA20/EMA50 trend alignment","M1 EMA9/EMA21 momentum alignment","Recent M1 pullback reclaimed the fast EMA","RSI confirms directional momentum",
+                "Trend engine H1: ${h1Trend.direction} / ${h1Trend.state}, strength ${h1Trend.strength}/100",
+                "Trend engine M1: ${m1Trend.direction} / ${m1Trend.state}, strength ${m1Trend.strength}/100",
+                *(h1Trend.warnings + m1Trend.warnings)),
             botId="forex_scalp_momentum",botName="Forex Momentum Scalper")
         val decision=DeptDecision(signal,"Bitget Forex CFD M1 momentum/pullback scalp qualified")
         val evidence=JSONObject().apply{
             put("observedAtMs",System.currentTimeMillis());put("h1Bias",signal.side)
             put("m1Pullback",true);put("m1Momentum",true);put("rsiConfirmed",true)
+            put("trendAnalysis", JSONObject().apply {
+                put("h1State",h1Trend.state.name);put("h1Direction",h1Trend.direction.name);put("h1Strength",h1Trend.strength)
+                put("m1State",m1Trend.state.name);put("m1Direction",m1Trend.direction.name);put("m1Strength",m1Trend.strength)
+                put("calibratedProbability",false);put("executionAuthority","ADVISORY_ONLY")
+            })
         }
         ForexCfdGovernance.attach(pair,"FOREX:SCALP_EMA_MOMENTUM",
             "H1 EMA20/EMA50 trend defines the directional structure",
