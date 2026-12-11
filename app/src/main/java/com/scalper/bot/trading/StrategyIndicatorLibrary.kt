@@ -208,7 +208,8 @@ object StrategyIndicatorLibrary {
         signals += auctionSnapshot.signals
         signals += PersonaStrategies.evaluate(c, orderFlow, market)
 
-        val eligible = signals.filter { it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
+        // The composite trend record is visible and auditable, but is not counted as an extra vote beside its component indicators.
+        val eligible = signals.filter { it.strategyId != "institutional_trend_analysis" && it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
             if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
         val longScore = eligible.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
