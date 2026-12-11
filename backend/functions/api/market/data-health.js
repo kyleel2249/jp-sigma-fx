@@ -1,3 +1,4 @@
+import { REQUIRED_FOREX_CFD_PAIRS } from '../../_lib/forex-policy.js';
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { dataCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
@@ -17,7 +18,7 @@ export async function onRequestGet({request,env,nowMs}) {
   const now=Number(nowMs)||Date.now();
   try {
     if(pair) return Response.json({ok:true,priority:marketDataPriority(new Date(now)),report:await dataCompletenessReport(env,pair,timeframe,now)},{headers:{'cache-control':'no-store',...cors}});
-    const pairs=new Set(Object.keys(FX_PAIRS));
+    const pairs=new Set([...Object.keys(FX_PAIRS),...REQUIRED_FOREX_CFD_PAIRS.map(normaliseFxPairCode)]);
     try {
       const observed=await env.LEDGER_DB.prepare(DISTINCT_OBSERVED_PAIRS).all();
       for(const row of observed.results||[]) if(isFxPairCode(row.pair)) pairs.add(normaliseFxPairCode(row.pair));

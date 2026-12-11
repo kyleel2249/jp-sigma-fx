@@ -2,6 +2,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
 import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
+import { withRequiredForexCfdPairs } from '../../_lib/forex-policy.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
@@ -38,7 +39,7 @@ export async function onRequestPost({request,env}) {
  let selected;
  try{selected=await env.LEDGER_DB.prepare('SELECT scalp_json,day_json FROM user_forex_pair_selection WHERE uid=?1').bind(auth.uid).first();}
  catch{return json({ok:false,mode,error:'forex_pair_selection_migration_required'},503,cors);}
- const scalpPairs=JSON.parse(selected?.scalp_json||'[]'),dayPairs=JSON.parse(selected?.day_json||'[]');
+ const scalpPairs=withRequiredForexCfdPairs(JSON.parse(selected?.scalp_json||'[]')),dayPairs=withRequiredForexCfdPairs(JSON.parse(selected?.day_json||'[]'));
  const strategyId=String(body?.strategyId||'');
  const selectedPairs=strategyId===SCALP_STRATEGY?scalpPairs:strategyId===DAY_STRATEGY?dayPairs:[];
  if(!selectedPairs.includes(symbol))return json({ok:false,mode,error:'forex_pair_not_selected_for_strategy'},403,cors);

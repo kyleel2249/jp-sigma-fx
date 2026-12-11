@@ -23,8 +23,12 @@ data class ForexForwardTestReport(
 
 /** Runs each supported Forex pair independently. Missing feeds are reported, never replaced with synthetic history. */
 object ForexValidationRunner {
+    /** Scalp and Day CFD selections as plain pairs (AUDCAD.s -> AUDCAD) so one pair is tested once, not per account suffix. */
+    fun selectedForexPairs(): List<String> =
+        (ForexPairStore.selection.scalping + ForexPairStore.selection.day).map { ForexMarketUniverse.canonicalForexPair(it) }.distinct()
+
     /** Pairs under test; the legacy "GBPUSDT" name is the GBPUSDUSDT contract. */
-    fun backtestPairs(): List<String> = (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day + "USDBRL")
+    fun backtestPairs(): List<String> = (ForexMarketUniverse.STRATEGY_PAIRS + selectedForexPairs() + "USDBRL")
         .map { if (it == ForexMarketUniverse.GBP_USDT_CONTRACT) ForexMarketUniverse.GBP_PERPETUAL else it }
         .distinct().sorted()
 
@@ -57,7 +61,7 @@ object ForexValidationRunner {
         val now = System.currentTimeMillis()
         val session = SessionRuntime.current()?.name
         val out = ArrayList<ForexForwardTestReport>()
-        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + ForexPairStore.selection.day + "USDBRL").distinct().sorted()) {
+        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + selectedForexPairs() + "USDBRL").distinct().sorted()) {
             val h1 = MarketRepository.forexKlines(pair, "1h", 420)
             val m5 = MarketRepository.forexKlines(pair, "5m", 300)
             if (h1.isEmpty() || m5.isEmpty()) {

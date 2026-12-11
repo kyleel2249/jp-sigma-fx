@@ -15,6 +15,13 @@ export function isAutomatedOrderIntent(body) {
  * which independently validates its instrument catalogue and London/New York session evidence.
  * `anyStrategy` (Live) lets every agent strategy order: the instrument and session limits below still apply.
  */
+/** Bitget CFD pairs every user trades in both the Scalp and Day departments, Demo and Live (account suffix is case-sensitive). */
+export const REQUIRED_FOREX_CFD_PAIRS = Object.freeze(['AUDCAD.s']);
+/** Returns the list with the required CFD pairs appended when missing; order of existing entries is kept. */
+export function withRequiredForexCfdPairs(list) {
+  const base = Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  return [...new Set([...base, ...REQUIRED_FOREX_CFD_PAIRS])];
+}
 export function validateAutomatedForexOrder(body, currentSession, { anyStrategy = false } = {}) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();

@@ -18,10 +18,14 @@ data class ForexPairSelection(val scalping:List<String>,val day:List<String>) {
     val all:List<String> get()=(scalping+day).distinct()
 }
 object ForexPairStore {
+    /** CFD pairs always traded in both Scalp and Day, Demo and Live. The suffix is case-sensitive. */
+    val REQUIRED:List<String> = listOf("AUDCAD.s")
+    /** Appends any missing required pair; existing order is kept. */
+    fun withRequired(values:List<String>):List<String> = (values+REQUIRED).distinct()
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private fun clean(values:List<String>)=values.map{ForexMarketUniverse.normaliseBitgetForexCfdSymbol(it)}
-        .filter{it.matches(ForexMarketUniverse.CFD_SYMBOL) && ForexMarketUniverse.isBitgetForexCfd(it)}.distinct().take(200)
-    private fun saved(value:String?)=value?.split(',')?.filter{it.isNotBlank()}?.let(::clean) ?: emptyList()
+        .filter{it.matches(ForexMarketUniverse.CFD_SYMBOL) && ForexMarketUniverse.isBitgetForexCfd(it)}.distinct().take(200).let(::withRequired)
+    private fun saved(value:String?)=clean(value?.split(',')?.filter{it.isNotBlank()} ?: emptyList())
     var selection by mutableStateOf(ForexPairSelection(saved(TradingSettings.forexScalpPairs),saved(TradingSettings.forexDayPairs)))
         private set
     var serverStatus by mutableStateOf("")
@@ -33,9 +37,21 @@ object ForexPairStore {
         TradingSettings.forexDayPairs=selection.day.joinToString(",")
         sync()
     }
+    private suspend fun postSelection(token:String) {
+        val body=JSONObject().put("scalping",JSONArray(selection.scalping)).put("day",JSONArray(selection.day)).toString()
+        val response=ApiClient.postJson("/api/settings/forex-pairs",body,token)
+        serverStatus=if(response.code in 200..299) "Forex selection synced to the server."
+            else "Forex selection sync failed (${response.code}); Live entries will be rejected until synced."
+    }
     fun sync() {
         if(!BackendConfig.isConfigured) { serverStatus="Local selection only; backend is not configured."; return }
         val hasLocalSelection = TradingSettings.forexScalpPairs != null || TradingSettings.forexDayPairs != null
+        if(hasLocalSelection) {
+            // Selections saved before a required pair existed are upgraded in place and re-synced.
+            selection=ForexPairSelection(clean(selection.scalping),clean(selection.day))
+            TradingSettings.forexScalpPairs=selection.scalping.joinToString(",")
+            TradingSettings.forexDayPairs=selection.day.joinToString(",")
+        }
         scope.launch {
             serverStatus="Syncing Forex selection..."
             try {
@@ -54,16 +70,14 @@ object ForexPairStore {
                             TradingSettings.forexScalpPairs=selection.scalping.joinToString(",")
                             TradingSettings.forexDayPairs=selection.day.joinToString(",")
                             serverStatus="Forex selections loaded from the server."
+                            postSelection(token)
                             return@launch
                         }
                     }
                     serverStatus="No saved server Forex selection was available; choose pairs to sync."
                     return@launch
                 }
-                val body=JSONObject().put("scalping",JSONArray(selection.scalping)).put("day",JSONArray(selection.day)).toString()
-                val response=ApiClient.postJson("/api/settings/forex-pairs",body,token)
-                serverStatus=if(response.code in 200..299) "Forex selection synced to the server."
-                    else "Forex selection sync failed (${response.code}); Live entries will be rejected until synced."
+                postSelection(token)
             } catch(e:Exception) { serverStatus="Forex selection sync unavailable; Live entries remain protected." }
         }
     }
