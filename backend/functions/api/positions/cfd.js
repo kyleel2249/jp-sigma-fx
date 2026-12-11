@@ -1,18 +1,23 @@
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../../_lib/http.js';
 import { requireUser } from '../../_lib/auth.js';
-import { listCfdPositions, validateCfdClose, closeCfdPosition } from '../../_lib/bitget-cfd-positions.js';
+import { validateCfdClose, closeCfdPosition } from '../../_lib/bitget-cfd-positions.js';
+import { listCfdPositionsWithNet } from '../../_lib/bitget-cfd-net.js';
 import { resolveExecution } from '../orders.js';
 
-/** GET /api/positions/cfd : the account's open Bitget UTA forex CFD positions. Read-only. */
+/**
+ * GET /api/positions/cfd : the account's open Bitget UTA forex CFD positions, each with gross, estimated costs and net result,
+ * its take-profit and the net result at that take-profit. Read-only.
+ */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`cfdp:${clientKey(request)}`, 30, 60_000)) return error(429, 'rate_limited');
   const auth = await requireUser(request, env);
   if (auth.error) return error(401, auth.error);
   if (!rateLimit(`cfdpu:${auth.uid}`, 20, 60_000)) return error(429, 'rate_limited');
-  const result = await listCfdPositions(env);
+  const result = await listCfdPositionsWithNet(env);
   if (!result.ok) return json({ ok: false, error: result.error }, result.status || 502, cors);
-  return json({ ok: true, exchange: 'bitget-cfd', positions: result.positions, unreadable: result.unreadable, asOf: Date.now() }, 200, cors);
+  return json({ ok: true, exchange: 'bitget-cfd', positions: result.positions, unreadable: result.unreadable,
+    instrumentsAvailable: result.instrumentsAvailable, asOf: Date.now() }, 200, cors);
 }
 
 /**
