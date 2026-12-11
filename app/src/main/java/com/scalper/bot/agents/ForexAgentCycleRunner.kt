@@ -5,6 +5,8 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.TradingUniverse
+import com.scalper.bot.trading.MarketCandle
+import com.scalper.bot.trading.TrendAnalysisEngine
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.TradingModeStore
@@ -35,6 +37,24 @@ data class ForexCycleReport(
  * account-aware CFD route in Demo or Live, while Twelve Data spot FX remains Demo-only.
  */
 object ForexAgentCycleRunner {
+    private const val H1_MS = 60L * 60L * 1000L
+    private const val H4_MS = 4L * H1_MS
+
+    private fun marketCandles(bars: List<com.scalper.bot.data.Kline>): List<MarketCandle> =
+        bars.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
+
+    private fun h4CandlesFromH1(bars: List<com.scalper.bot.data.Kline>): List<MarketCandle> {
+        val groups = bars.indices.groupBy { bars[it].t / H4_MS }.toSortedMap().values
+            .filter { it.size == 4 && bars[it.last()].t - bars[it.first()].t == 3L * H1_MS }
+        return groups.map { group ->
+            MarketCandle(
+                bars[group.first()].t, bars[group.first()].o,
+                group.maxOf { bars[it].h }, group.minOf { bars[it].l },
+                bars[group.last()].c, group.sumOf { bars[it].v }
+            )
+        }
+    }
+
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
         val pair = ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
@@ -54,7 +74,21 @@ object ForexAgentCycleRunner {
             return ForexCycleReport(pair, DeptDecision(null, "Bitget CFD H1/M5 candles are stale"),
                 session, "DATA_UNAVAILABLE", "Stale CFD candles; no order was submitted.", h1.size, m5.size)
         }
-        val decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
+        var decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
+        // Attach true H4/H1/M5 closed-candle trend context to the same approval/execution record.
+        // It is advisory pending out-of-sample calibration; the existing council and server risk gates remain authoritative.
+        val trend = TrendAnalysisEngine.evaluateMultiTimeframe(
+            h4CandlesFromH1(h1), marketCandles(h1), marketCandles(m5)
+        )
+        decision.signal?.let { original ->
+            val trendReasons = trend.timeframes.flatMapIndexed { index, result ->
+                listOf("Trend TF ${listOf("H4", "H1", "M5")[index]}: ${result.direction}/${result.state}, strength ${result.strength}/100")
+            } + trend.warnings
+            decision = decision.copy(signal = original.copy(
+                tags = original.tags + "institutional_mtf_trend_${trend.state.name.lowercase()}",
+                reasons = original.reasons + trendReasons
+            ))
+        }
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
         com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return ForexCycleReport(pair, decision, session, "NEWS_BLACKOUT", "Oracle: $it", h1.size, m5.size)
@@ -68,6 +102,14 @@ object ForexAgentCycleRunner {
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
+                put("trendAnalysis", JSONObject().apply {
+                    put("state", trend.state.name);put("direction", trend.direction.name);put("strength", trend.strength)
+                    put("timeframes", org.json.JSONArray().apply { trend.timeframes.forEachIndexed { i, result ->
+                        put(JSONObject().put("timeframe", listOf("H4", "H1", "M5")[i]).put("state", result.state.name)
+                            .put("direction", result.direction.name).put("strength", result.strength))
+                    } })
+                    put("warnings", org.json.JSONArray(trend.warnings));put("calibratedProbability", false);put("executionAuthority", "ADVISORY_ONLY")
+                })
             }
             ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
                 "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
