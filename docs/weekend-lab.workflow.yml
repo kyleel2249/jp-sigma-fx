@@ -1,0 +1,83 @@
+# Copy this file to .github/workflows/weekend-lab.yml to activate the weekend schedule.
+# (The automation account that wrote it cannot create workflow files, so it lives in docs/ until you move it.)
+name: Weekend backtest and forward test
+
+# Runs every Saturday and Sunday (UTC). Research only: it places no orders, uses no exchange credentials and publishes
+# nothing to the backend, so it cannot bench or change any live strategy. Saturday freezes a new rules snapshot when the
+# previous one is at least six days old; both days forward-test the current snapshot. See docs/WEEKEND_LAB.md.
+on:
+  schedule:
+    - cron: "17 5 * * 6,0"
+  workflow_dispatch:
+    inputs:
+      force_freeze:
+        description: "Freeze a new forward-test snapshot now, even if the last one is recent"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekend-lab
+  cancel-in-progress: false
+
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Restore forward-test state
+        uses: actions/cache@v4
+        with:
+          path: backend/lab-state
+          key: weekend-lab-state-${{ github.run_id }}
+          restore-keys: |
+            weekend-lab-state-
+      - name: Backtest and walk-forward research (no publishing)
+        continue-on-error: true
+        env:
+          RESEARCH_OUT: weekend-research
+        run: node scripts/weekend-research.mjs
+      - name: Backtest sweep and forward test, Demo and Live profiles
+        env:
+          LAB_OUT: weekend-lab
+          LAB_STATE_FILE: lab-state/forward-state.json
+          LAB_FORCE_FREEZE: ${{ github.event.inputs.force_freeze || 'false' }}
+        run: node scripts/weekend-lab.mjs
+      - name: Publish the report to the run summary
+        if: always()
+        run: |
+          for f in weekend-lab/report.md weekend-research/report.md; do
+            if [ -s "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; echo >> "$GITHUB_STEP_SUMMARY"; fi
+          done
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekend-lab-reports
+          path: |
+            backend/weekend-lab
+            backend/weekend-research
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Send phone summary (optional)
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ] || [ ! -s weekend-lab/summary.txt ]; then
+            echo "Telegram summary skipped (secrets or summary missing)."
+            exit 0
+          fi
+          curl --silent --show-error --max-time 30 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text@weekend-lab/summary.txt" > /dev/null || echo "::warning::Telegram summary was not sent."

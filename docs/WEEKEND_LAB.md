@@ -1,6 +1,8 @@
 # Weekend lab: automatic backtesting and forward testing
 
-Runs every Saturday and Sunday (05:17 UTC) from `.github/workflows/weekend-lab.yml`, and on demand from the Actions tab.
+**Activation needed (one step).** The schedule is defined in `docs/weekend-lab.workflow.yml`. The account that pushed this code cannot create files under `.github/workflows/`, so copy that file to `.github/workflows/weekend-lab.yml` and commit it. Until then nothing runs automatically. You can also run the scripts by hand: `cd backend && node scripts/weekend-lab.mjs`.
+
+Once active it runs every Saturday and Sunday (05:17 UTC), and on demand from the Actions tab.
 
 **Research only.** It places no orders, uses no exchange credentials (public Bitget candles), and publishes nothing to the backend. It therefore cannot bench, enable, disable or retune any live strategy, and Live trading stays exactly as configured.
 
@@ -27,4 +29,4 @@ Promotion candidates are suggestions. Changing live parameters is a deliberate c
 
 ## Tests
 
-`backend/test/research-lab.test.js` covers the pure helpers and runs in the backend CI job. The scripts and workflow were not executed when written; the first scheduled or manual run is their first real test.
+`backend/test/research-lab.test.js` covers the pure helpers and runs in the backend CI job. The scripts and workflow were not executed when written; the first run is their first real test.
