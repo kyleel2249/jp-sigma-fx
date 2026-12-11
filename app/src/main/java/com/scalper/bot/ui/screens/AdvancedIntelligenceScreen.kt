@@ -52,6 +52,22 @@ fun AdvancedIntelligenceScreen() {
             ))
         }
         item {
+            val trend = s.trend
+            IntelligencePanel("MULTI-FACTOR TREND ANALYSIS", listOf(
+                "State: " + (trend?.state?.name ?: "WAITING FOR DATA"),
+                "Direction: " + (trend?.direction?.name ?: "NEUTRAL"),
+                "Trend strength: " + (trend?.strength?.toString() ?: "—") + "/100",
+                "Evidence confidence: " + (trend?.confidence?.toString() ?: "—") + "/100",
+                "Continuation score (heuristic): " + (trend?.continuationScore?.toString() ?: "—") + "/100",
+                "Reversal-risk score (heuristic): " + (trend?.reversalRiskScore?.toString() ?: "—") + "/100",
+                "ATR: " + (trend?.atrPercent?.let { String.format(Locale.US, "%.3f%%", it) } ?: "—"),
+                "EMA 20 / 50: " + (trend?.emaFast?.let { String.format(Locale.US, "%.6f", it) } ?: "—") +
+                    " / " + (trend?.emaSlow?.let { String.format(Locale.US, "%.6f", it) } ?: "—")
+            ) + (trend?.reasons ?: listOf("Trend evidence is not yet available.")) +
+                (trend?.warnings ?: emptyList()) +
+                listOf("Scores are heuristic decision-support metrics, not calibrated probabilities or standalone trade instructions."))
+        }
+        item {
             IntelligencePanel("ADAPTIVE MARKET REGIME", listOf(
                 "Regime: " + (s.regime?.regime ?: "Insufficient candle history"),
                 "Volatility: " + (s.regime?.volatilityPct?.let { String.format(Locale.US, "%.3f%%", it) } ?: "—"),
