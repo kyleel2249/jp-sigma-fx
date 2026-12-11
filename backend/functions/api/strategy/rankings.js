@@ -10,7 +10,7 @@ function safeEqual(a, b) {
   return diff === 0;
 }
 function authorised(request, env) {
-  const expected = env.GOLD_SCHEDULER_TOKEN;
+  const expected = env.DEPT_RUNNER_TOKEN;
   const supplied = request.headers.get('x-gold-scheduler-token') || '';
   return Boolean(expected) && expected.length >= 32 && safeEqual(supplied, expected);
 }

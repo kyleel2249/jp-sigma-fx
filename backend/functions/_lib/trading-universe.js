@@ -54,6 +54,21 @@ export async function allowedSymbolsFor(env, uid) {
   }
 }
 
+/**
+ * Pairs the signal-only department runner may journal: the defaults plus every pair any account has ticked.
+ * It places no orders; each order route still checks the ordering user's own selection.
+ */
+export async function allowedSymbolsForSignals(env) {
+  const out = new Set(TRADING_SYMBOLS);
+  try {
+    const { results } = await env.LEDGER_DB.prepare('SELECT symbols_json FROM user_trading_pairs LIMIT 500').all();
+    for (const row of results || []) {
+      try { for (const s of normalizeSymbols(JSON.parse(row.symbols_json)) ?? []) out.add(s); } catch { /* skip a corrupt row */ }
+    }
+  } catch { /* no table yet: defaults only */ }
+  return [...out];
+}
+
 export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {
   return allowed.includes(String(symbol ?? '').trim().toUpperCase());
 }

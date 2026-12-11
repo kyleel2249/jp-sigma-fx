@@ -23,18 +23,18 @@ jobs:
     timeout-minutes: 3
     env:
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
-      GOLD_SCHEDULER_TOKEN: ${{ secrets.GOLD_SCHEDULER_TOKEN }}
+      DEPT_RUNNER_TOKEN: ${{ secrets.DEPT_RUNNER_TOKEN }}
     steps:
       - name: Refresh only when economic release schedule is due
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${GOLD_SCHEDULER_TOKEN}" ]]; then
-            echo "::error::GOLD_SCHEDULER_TOKEN is required for the economic release scheduler."
+          if [[ -z "${DEPT_RUNNER_TOKEN}" ]]; then
+            echo "::error::DEPT_RUNNER_TOKEN is required for the economic release scheduler."
             exit 1
           fi
           curl --fail-with-body --retry 3 --retry-all-errors --retry-delay 10 \
             -X POST "${BACKEND_BASE_URL%/}/api/market/economic-refresh" \
-            -H "x-gold-scheduler-token: ${GOLD_SCHEDULER_TOKEN}" \
+            -H "x-gold-scheduler-token: ${DEPT_RUNNER_TOKEN}" \
             -H "content-type: application/json" \
             --data '{}'

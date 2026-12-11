@@ -21,7 +21,7 @@ export function limitsFromEnv(env) {
  * Owner-controlled execution policy. Code defaults preserve the strict behaviour; deployments opt in via env.
  *  STRATEGY_GOVERNANCE_MODE: enforce (default) | self_approve  - self_approve skips the per-strategy D1 validation/approval lookups
  *  PORTFOLIO_RISK_MODE:      enforce (default) | advisory      - advisory logs exposure breaches instead of blocking
- *  GOLD_EXECUTION_OWNER:     both (default) | server | app    - which side may place live retest-agent orders (name kept for existing deployments)
+ *  GOLD_EXECUTION_OWNER:     app (default) | server | both    - which side may place live retest-agent orders (name kept for existing deployments)
  * Per-trade risk sizing and exchange-attached SL/TP are NOT affected by any of these.
  */
 export function riskPolicyFromEnv(env = {}) {
@@ -32,7 +32,7 @@ export function riskPolicyFromEnv(env = {}) {
   return {
     governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'enforce'),
     portfolio: pick(env.PORTFOLIO_RISK_MODE, ['enforce', 'advisory'], 'enforce'),
-    goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'both'),
+    goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'app'),
   };
 }
 

@@ -101,7 +101,7 @@ export async function loadDaily(db, pair, { from = '0000-00-00', to = '9999-12-3
 }
 
 export function schedulerAuthorised(request, env) {
-  const expected = env?.GOLD_SCHEDULER_TOKEN;
+  const expected = env?.DEPT_RUNNER_TOKEN;
   const supplied = request.headers.get('x-gold-scheduler-token') || '';
   if (typeof expected !== 'string' || expected.length < 32 || supplied.length !== expected.length) return false;
   let diff = 0;

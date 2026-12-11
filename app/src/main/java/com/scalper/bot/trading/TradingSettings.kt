@@ -53,6 +53,11 @@ object TradingSettings {
         get() = prefs?.getBoolean("mirror_demo_to_live", true) ?: false
         set(v) { prefs?.edit()?.putBoolean("mirror_demo_to_live", v)?.apply() }
 
+    /** Most open positions that may lean the same way on one currency before a bot adds another; 0 turns it off. */
+    var maxPerCurrency: Int
+        get() = prefs?.getInt("max_per_currency", 2) ?: 2
+        set(v) { prefs?.edit()?.putInt("max_per_currency", v.coerceIn(0, 10))?.apply() }
+
     /** Comma-separated pairs per department; null until the user changes the default. */
     var scalpPairs: String?
         get() = prefs?.getString("pairs_scalp", null)

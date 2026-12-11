@@ -4,7 +4,7 @@ import { normalizeBitgetPositions } from '../../_lib/positions.js';
 import { resolveBitgetBaseUrl } from '../orders.js';
 import { trailingStopAllowed } from '../positions.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
-import { allowedSymbolsFor, isTradableSymbol } from '../../_lib/trading-universe.js';
+import { allowedSymbolsForSignals, isTradableSymbol } from '../../_lib/trading-universe.js';
 import { isListedForexPerpetual } from '../../_lib/forex-market.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -119,7 +119,7 @@ export async function onRequestPost({ request, env }) {
   try {
     const now = Date.now();
     let recorded = 0;
-    const allowed = await allowedSymbolsFor(env, String(env.GOLD_AUTOTRADE_UID || '').trim());
+    const allowed = await allowedSymbolsForSignals(env);
     for (const raw of body.signals) {
       const s = validateSignal(raw, now, allowed);
       if (!s) continue;

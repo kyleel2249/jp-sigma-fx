@@ -20,4 +20,26 @@ object ForexAutoTradePolicy {
         if (nowMs != null) FxMarketHours.refusal(nowMs)?.let { return it }
         return null
     }
+
+    /**
+     * The gate for every bot or agent entry, Demo and Live alike: a forex pair, while London or New York is open and the
+     * FX market is trading. Open positions are managed regardless.
+     */
+    fun entryRefusal(symbol: String, nowMs: Long = System.currentTimeMillis()): String? =
+        refusal(symbol, "AGENT", SessionSchedule.status(nowMs).open.firstOrNull()?.name, nowMs)
+
+    /** True when the clock (not the pair) allows a bot or agent entry. */
+    fun windowOpen(nowMs: Long): Boolean = SessionSchedule.status(nowMs).canTrade && FxMarketHours.refusal(nowMs) == null
+
+    /** The next minute at which bots and agents may enter, or [nowMs] when they may now. Null if none within a week. */
+    fun nextWindow(nowMs: Long): Long? {
+        if (windowOpen(nowMs)) return nowMs
+        var t = (nowMs / 60_000L + 1) * 60_000L
+        val end = nowMs + 7 * 24 * 60 * 60_000L
+        while (t <= end) {
+            if (windowOpen(t)) return t
+            t += 60_000L
+        }
+        return null
+    }
 }

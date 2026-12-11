@@ -1,4 +1,5 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
+import { fxClosureAt } from "./fx-market-hours.js";
 import { TRADING_SYMBOLS, CONTEXT_SYMBOLS, toMarketSymbol } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
 import { classifyFailure, providerBlock, blockProvider, noteRequest, redact } from "./fx-provider-policy.js";
@@ -22,7 +23,12 @@ function localMinutes(date, timeZone) {
   const hour=Number(parts.find(p=>p.type==="hour")?.value), minute=Number(parts.find(p=>p.type==="minute")?.value);
   return Number.isFinite(hour)&&Number.isFinite(minute)?hour*60+minute:null;
 }
+function localWeekend(date, timeZone) {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(date);
+  return day === "Sat" || day === "Sun";
+}
 function activeWindow(date, timeZone, startHour, endHour) {
+  if (localWeekend(date, timeZone)) return false;
   const minutes=localMinutes(date,timeZone);
   return minutes!==null && minutes>=startHour*60 && minutes<endHour*60;
 }
@@ -32,6 +38,22 @@ export function currentTradingSession(now=new Date()) {
   if(activeWindow(now,"Europe/London",8,17)) return "LONDON";
   // Sydney and Asia are observation-only. Never resolve them as executable sessions.
   return null;
+}
+/** Daily FX rollover (16:45-17:15 New York): spreads widen, so automated entries wait. Mirrors Android FxMarketHours. */
+export function isFxRollover(now=new Date()) {
+  const minutes=localMinutes(now,"America/New_York");
+  return minutes!==null && minutes>=16*60+45 && minutes<17*60+15;
+}
+/** Whether bots and agents may enter now, and the next time they may (to the minute, UTC). */
+export function fxEntryClosed(now=new Date()) {
+  return isFxRollover(now) || Boolean(fxClosureAt(now.getTime()));
+}
+export function autoEntryWindow(now=new Date()) {
+  const open=(d)=>Boolean(currentTradingSession(d)) && !fxEntryClosed(d);
+  if(open(now)) return { open:true, session:currentTradingSession(now), nextOpenAt:null };
+  let t=Math.floor(now.getTime()/60000+1)*60000;
+  for(let i=0;i<7*24*60;i++,t+=60000) if(open(new Date(t))) return { open:false, session:null, nextOpenAt:new Date(t).toISOString() };
+  return { open:false, session:null, nextOpenAt:null };
 }
 export function sessionPolicy(session) { return SESSION_POLICIES[String(session||"").toUpperCase()] || null; }
 // Six evidence families. Individual indicators are evidence details, never independent votes.

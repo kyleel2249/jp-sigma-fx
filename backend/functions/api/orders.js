@@ -5,7 +5,7 @@ import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExpos
 import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
-import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
+import { evaluateSessionSetup, marketIntelligence, currentTradingSession, fxEntryClosed } from '../_lib/session-intelligence.js';
 import { reviewOrderIntent, activeRejection } from '../_lib/order-critic.js';
 import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
@@ -254,6 +254,9 @@ export async function onRequestPost({ request, env }) {
   // This check applies equally to Demo and Live, before either execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
   if (automated) {
+    if (fxEntryClosed(new Date())) {
+      return json({ ok: false, mode, error: 'automated_fx_market_closed', message: 'The FX market is closed or rolling over: automated entries wait.' }, 403, cors);
+    }
     // Owner decision: every agent may trade Live. Demo keeps the single-strategy rule, so the app goes on filling other
     // agents' Demo orders on the phone as before.
     const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()), { anyStrategy: mode === 'live' });

@@ -102,7 +102,7 @@ test('data governance accepts and reports additional selected fiat FX pairs',asy
 
 
 test('historical backfill provider cooldown persists across Worker invocations',async()=>{
-  const token='backfill-scheduler-token-'.padEnd(48,'x'),env={LEDGER_DB:makeD1(),GOLD_SCHEDULER_TOKEN:token};
+  const token='backfill-scheduler-token-'.padEnd(48,'x'),env={LEDGER_DB:makeD1(),DEPT_RUNNER_TOKEN:token};
   const post=async(body,nowMs)=>backfillControl({request:new Request('https://x/api/market/data-backfill',{
     method:'POST',headers:{'content-type':'application/json','x-gold-scheduler-token':token},body:JSON.stringify(body)}),env,nowMs});
   const saved=await post({provider:'twelve_data',pauseUntil:20000,reason:'daily_quota'},10000);

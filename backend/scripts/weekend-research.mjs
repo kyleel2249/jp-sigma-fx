@@ -201,10 +201,10 @@ async function main() {
   console.log(lines.join('\n'));
 
   if (String(env.PUBLISH_RANKINGS).toLowerCase() === 'true') {
-    if (!env.BACKEND_BASE_URL || !env.GOLD_SCHEDULER_TOKEN) { console.error('PUBLISH_RANKINGS needs BACKEND_BASE_URL and GOLD_SCHEDULER_TOKEN'); process.exit(1); }
+    if (!env.BACKEND_BASE_URL || !env.DEPT_RUNNER_TOKEN) { console.error('PUBLISH_RANKINGS needs BACKEND_BASE_URL and DEPT_RUNNER_TOKEN'); process.exit(1); }
     const response = await fetch(`${env.BACKEND_BASE_URL.replace(/\/+$/, '')}/api/strategy/rankings`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-gold-scheduler-token': env.GOLD_SCHEDULER_TOKEN },
+      headers: { 'content-type': 'application/json', 'x-gold-scheduler-token': env.DEPT_RUNNER_TOKEN },
       body: JSON.stringify({ periodDays: DAYS, eligible: eligible.filter((e) => isLiveSymbol(e.symbol)), benched: benched.filter((b) => isLiveSymbol(b.symbol)) }),
       signal: AbortSignal.timeout(20_000),
     }).catch(() => null);

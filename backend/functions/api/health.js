@@ -1,4 +1,5 @@
 import { stopLossEnabled } from '../_lib/stop-policy.js';
+import { autoEntryWindow } from '../_lib/session-intelligence.js';
 import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerStatus } from '../_lib/ledger.js';
 import { probeBitget } from '../_lib/bitget-net.js';
@@ -103,6 +104,7 @@ export async function onRequestGet({ env, request }) {
     nonForexAutoEntriesEnabled: false,
     executionPolicy: riskPolicyFromEnv(env),
     automatedSessions: ['LONDON', 'NEW_YORK'],
+    autoEntry: autoEntryWindow(),
     stopLossEnabled: stopLossEnabled(env),
     trailingProtection: stopLossEnabled(env) ? 'trailing_profit_stop_loss_only' : 'take_profit_only',
     tpslGuardianEnabled: stopLossEnabled(env) && env.DEPT_GUARD_ENABLED === 'true' && readiness.liveMode,

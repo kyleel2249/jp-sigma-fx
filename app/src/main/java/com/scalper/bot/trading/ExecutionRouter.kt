@@ -380,7 +380,7 @@ object ExecutionRouter {
             .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
             .put("strategyId", report?.strategyVersion ?: strategyId ?: JSONObject.NULL)
             .put("botId", strategyId ?: JSONObject.NULL)
-            .put("session", retestApproval?.session?.name ?: report?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
+            .put("session", retestApproval?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
             .put("strategyVersion", retestApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
             .put("holdoutFingerprint", retestApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
             .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA) "paper_approved" else "live_approved")

@@ -462,7 +462,7 @@ object AutoTradeController {
             study(status, cfg)
         }
         if (!entriesAllowed()) {
-            Audit.note("MARKET", "Session clock", AuditOutcome.REJECTED, "No new Live entries: weekend, or no London or New York session is open", AuditStage.SYSTEM, mode)
+            Audit.note("MARKET", "Session clock", AuditOutcome.REJECTED, "No new entries: no London or New York session is open, or the FX market is closed or rolling over", AuditStage.SYSTEM, mode)
             return
         }
         DeptRecords.refreshCalendar()
@@ -514,9 +514,9 @@ object AutoTradeController {
     }
 
     private fun entriesAllowed(): Boolean {
-        if (TradingModeStore.current() == TradingModeStore.DEMO) return true
         val now = System.currentTimeMillis()
-        return !LiveAutoPolicy.weekendClosed(now) && SessionSchedule.status(now).canTrade
+        if (TradingModeStore.current() == TradingModeStore.LIVE && LiveAutoPolicy.weekendClosed(now)) return false
+        return ForexAutoTradePolicy.windowOpen(now)
     }
 
     private fun announce(status: SessionStatus) {
@@ -1075,7 +1075,7 @@ object AutoTradeController {
         cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, strategyId: String, tp: Double, sl: Double,
         dept: TradingDept? = null, agent: String = cfg.bot.botName
     ): ActiveScalpPosition? {
-        AgentControls.refusal(agent, TradingModeStore.DEMO)?.let {
+        (AgentControls.refusal(agent, TradingModeStore.DEMO) ?: ForexAutoTradePolicy.entryRefusal(candidate.symbol))?.let {
             log("[PURE SKIP] ${candidate.symbol}: $it")
             Audit.refused(candidate.symbol, "Agent permission", it, TradingModeStore.DEMO)
             return null
@@ -1136,6 +1136,8 @@ object AutoTradeController {
         DayTradingBotPersona.values().firstOrNull { it.botId == agent }
             ?.let { dayBotDailyLossBlock(it, TradingModeStore.LIVE, intent.capitalUsd, intent.leverage, intent.slPercent) }
             ?.let { return it }
+        val liveOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
+        CurrencyExposure.refusal(liveOpen, intent.symbol, intent.side, TradingSettings.maxPerCurrency)?.let { return it }
         return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
     }
 

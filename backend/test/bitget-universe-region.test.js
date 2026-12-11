@@ -103,3 +103,11 @@ test('retired Bybit, MT5 and correlation settings are deleted from both Pages en
   assert.equal(result.removed.length, 3);
   assert.deepEqual(Object.keys(project.deployment_configs.production.env_vars), ['BITGET_API_KEY']);
 });
+
+test('retired Gold settings are on the removal list', async () => {
+  const { RETIRED } = await import('../scripts/remove-retired-settings.mjs');
+  for (const name of ['GOLD_AUTOTRADE_UID', 'GOLD_AUTO_CAPITAL_USD', 'GOLD_AUTO_EXECUTE', 'GOLD_AUTO_LEVERAGE',
+    'GOLD_AUTO_MAX_RISK_USD', 'GOLD_EXECUTION_OWNER', 'GOLD_MAX_ENTRY_DRIFT_ATR', 'GOLD_SCHEDULER_TOKEN']) {
+    assert.ok(RETIRED.includes(name), name);
+  }
+});

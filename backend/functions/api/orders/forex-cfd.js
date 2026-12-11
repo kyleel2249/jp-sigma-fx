@@ -4,7 +4,7 @@ import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normali
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
-import { currentTradingSession, marketIntelligence } from '../../_lib/session-intelligence.js';
+import { currentTradingSession, marketIntelligence, fxEntryClosed } from '../../_lib/session-intelligence.js';
 
 const DAY_STRATEGY='FOREX:MTF_BREAK_RETEST';
 const SCALP_STRATEGY='FOREX:SCALP_EMA_MOMENTUM';
@@ -41,6 +41,7 @@ export async function onRequestPost({request,env}) {
  const strategyId=String(body?.strategyId||'');
  const selectedPairs=strategyId===SCALP_STRATEGY?scalpPairs:strategyId===DAY_STRATEGY?dayPairs:[];
  if(!selectedPairs.includes(symbol))return json({ok:false,mode,error:'forex_pair_not_selected_for_strategy'},403,cors);
+ if(fxEntryClosed(new Date()))return json({ok:false,mode,error:'automated_fx_market_closed'},403,cors);
  const session=currentTradingSession(new Date());
  if(!validForexCfdSessionEvidence(body,side,session))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
  let intelligence;try{intelligence=await marketIntelligence(env);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}

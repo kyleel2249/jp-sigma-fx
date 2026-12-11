@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.agents.LossQueue
+import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.CurrencyExposure
+import com.scalper.bot.trading.ForexAutoTradePolicy
+import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.TradingSession
@@ -58,6 +64,23 @@ fun SessionCard() {
                 Text("${s.label}: ${if (open) "open now" else "opens ${local(next)}, study from ${local(next - SessionSchedule.STUDY_LEAD_MS)}"}", color = TextSecondary, fontSize = 10.sp)
             }
             Text("Entries are permitted only while at least one named session is open. Existing positions remain managed outside sessions.", color = TextSecondary, fontSize = 10.sp)
+            val window = remember(now / 60_000L) { ForexAutoTradePolicy.nextWindow(now) }
+            Text(
+                when {
+                    ForexAutoTradePolicy.windowOpen(now) -> "Bot entries: OPEN"
+                    window == null -> "Bot entries: closed"
+                    else -> "Bot entries: closed. Next window in ${(window - now) / 3_600_000L}h ${(window - now) / 60_000L % 60}m"
+                },
+                color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold
+            )
+            val lean = CurrencyExposure.net(AutoTradeController.openPositions.map { it.position.symbol to it.position.side })
+            if (lean.isNotEmpty()) Text("Demo currency exposure: " + lean.entries.joinToString(", ") { "${it.key} ${if (it.value > 0) "+" else ""}${it.value}" }, color = TextPrimary, fontSize = 10.sp)
+            var limit by remember { mutableIntStateOf(TradingSettings.maxPerCurrency) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Max positions leaning one way per currency: ${if (limit == 0) "off" else limit.toString()}", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { TradingSettings.maxPerCurrency = limit - 1; limit = TradingSettings.maxPerCurrency }) { Text("−") }
+                TextButton(onClick = { TradingSettings.maxPerCurrency = limit + 1; limit = TradingSettings.maxPerCurrency }) { Text("+") }
+            }
             Text("Losses queued for the Critic: ${LossQueue.size()}", color = TextSecondary, fontSize = 10.sp)
             SessionStore.opportunities.take(5).forEach { Text("${it.symbol}: ${it.note}", color = TextPrimary, fontSize = 10.sp) }
         }

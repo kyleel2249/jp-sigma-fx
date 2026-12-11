@@ -11,18 +11,21 @@ import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
+import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.CurrencyExposure
+import com.scalper.bot.trading.ForexAutoTradePolicy
+import com.scalper.bot.trading.LiveMirrorPolicy
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.RankingPolicy
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.SessionRuntime
-import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.AgentVoteGate
 import com.scalper.bot.trading.DeptApproval
 import com.scalper.bot.trading.DeptApprovals
 import com.scalper.bot.trading.EvidenceBallot
 import com.scalper.bot.trading.FundingFilter
-import com.scalper.bot.trading.LiveMirrorPolicy
 import com.scalper.bot.trading.OrderBallots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +52,10 @@ object ExecutionRepository {
     /** Backend answers that mean "the service cannot take this order right now" rather than "the order is invalid". */
     private val BACKEND_UNAVAILABLE_CODES = setOf(401, 403, 404, 408, 429)
 
+    /** Server refusals the phone must not override with a local Demo fill. */
+    internal val BINDING_REFUSALS = setOf("automated_forex_instrument_required", "automated_session_not_allowed",
+        "automated_session_mismatch", "automated_fx_market_closed", "forex_high_impact_event_block")
+
     /**
      * [clientOrderId] is kept for source compatibility; the durable order ledger issues the idempotency key that is
      * actually sent on live orders so the backend and the direct route always share one id.
@@ -69,17 +76,30 @@ object ExecutionRepository {
         DecisionAudit.bind(clientOrderId, flow)
         Audit.note(intent.symbol, strategyId ?: "Manual order", AuditOutcome.PASSED,
             "Order requested: ${intent.side}, ${intent.capitalUsd} USDT x${intent.leverage}, TP ${intent.tpPercent}% SL ${intent.slPercent}%", AuditStage.ORDER, requestedMode, flowId = flow)
+        // A bot or agent order (Demo or Live) passes the forex, session and currency-exposure gates here, before any route.
+        val automated = agent != null || strategyId != null
         val blocked = agent?.let { AgentControls.refusal(it, requestedMode) }
+            ?: if (automated) automatedRefusal(intent, requestedMode) else null
         // Read before the Demo gate consumes it, so the Live copy carries the same evidence.
         val ballot = OrderBallots.peek(intent.symbol)
         val result = if (blocked != null) OrderResult(false, "none", blocked, null)
-            else dispatch(intent, clientOrderId, requestedMode, botName, strategyId, session, sessionEvidence)
+            else dispatch(intent, clientOrderId, requestedMode, botName, strategyId, session, sessionEvidence, agent = agent)
         if (result.accepted && agent != null) AgentControls.opened(agent, requestedMode, intent.symbol, intent.side)
         Audit.order(intent.symbol, requestedMode, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
         if (result.accepted && agent != null && mirrorWanted(requestedMode, agent)) {
             mirrorToLive(intent, agent, strategyId, botName, ballot, sessionEvidence)
         }
         return result
+    }
+
+    private fun automatedRefusal(intent: OrderIntent, mode: String): String? {
+        ForexAutoTradePolicy.entryRefusal(intent.symbol)?.let { return it }
+        val open = if (mode == TradingModeStore.LIVE) {
+            OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
+        } else {
+            AutoTradeController.openPositions.map { it.position.symbol to it.position.side }
+        }
+        return CurrencyExposure.refusal(open, intent.symbol, intent.side, TradingSettings.maxPerCurrency)
     }
 
     private val mirrorScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }
@@ -157,6 +177,7 @@ object ExecutionRepository {
             "Forex CFD order requested: ${intent.side}, capital ${intent.capitalUsd}, TP ${intent.tpPercent}% SL ${intent.slPercent}%",
             AuditStage.ORDER, requestedMode, flowId = flow)
         val blocked = AgentControls.refusal(agent, requestedMode)
+            ?: automatedRefusal(intent, requestedMode)
         val mismatch = if (mirrored) null else accountMismatch(requestedMode, TradingModeStore.current())
         val ballot = OrderBallots.peek(intent.symbol)
         val verdict = if (blocked == null && mismatch == null && ExchangePolicy.allowed(intent.broker))
@@ -244,7 +265,7 @@ object ExecutionRepository {
 
     private suspend fun dispatch(
         intent: OrderIntent, clientOrderId: String, requestedMode: String, botName: String, strategyId: String?,
-        session: String?, sessionEvidence: JSONObject?, mirrored: Boolean = false
+        session: String?, sessionEvidence: JSONObject?, mirrored: Boolean = false, agent: String? = null
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
@@ -262,10 +283,12 @@ object ExecutionRepository {
             if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
-        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence)
+        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence, agent)
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         // Owner decision: the weekend ranking no longer restricts Live orders.
-        return ExecutionRouter.executeLive(intent, clientOrderId, botName, strategyId ?: strategyFor(intent), sessionEvidence)
+        // A manual order never gets a strategy id (it would be judged as a bot order); an agent order always has one.
+        val liveStrategy = strategyId ?: agent?.let { strategyFor(intent) ?: LiveMirrorPolicy.strategyId(null, it) }
+        return ExecutionRouter.executeLive(intent, clientOrderId, botName, liveStrategy, sessionEvidence)
     }
 
     /** Why a Demo order is malformed, or null when it can be simulated. The same basics the server checks. */
@@ -282,7 +305,7 @@ object ExecutionRepository {
         OrderResult(true, "demo", "Demo order simulated on this phone at the live Bitget price ($why). No exchange order was sent.", "local-demo-$clientOrderId", null)
 
     private suspend fun placeDemo(intent: OrderIntent, clientOrderId: String, botName: String, strategyId: String?,
-        session: String?, sessionEvidence: JSONObject?): OrderResult {
+        session: String?, sessionEvidence: JSONObject?, agent: String?): OrderResult {
         demoRefusal(intent)?.let { return OrderResult(false, "demo", it, null) }
         if (!BackendConfig.isConfigured) return localDemo(clientOrderId, "the Demo backend is not configured")
         val token = AuthRepository.idToken() ?: return localDemo(clientOrderId, "not signed in, so the server could not record it")
@@ -296,17 +319,20 @@ object ExecutionRepository {
             put("leverage", intent.leverage)
             put("tpPercent", intent.tpPercent)
             put("slPercent", intent.slPercent)
-            put("agentExecution", strategyId != null)
+            put("agentExecution", agent != null || strategyId != null)
             if (strategyId != null) put("strategyId", strategyId)
             put("strategyApproval", "observed_not_required")
             put("strategyValidation", "observational_only")
-            put("botName", botName)
+            // The server reads a bot name as a bot order, so a manual order sends none.
+            if (agent != null || strategyId != null) put("botName", botName)
             if (session != null) put("session", session)
             if (sessionEvidence != null) put("sessionEvidence", sessionEvidence)
         }.toString()
         return try {
             val response = ApiClient.postJson("/api/orders", payload, token)
-            if (response.code >= 500 || response.code in BACKEND_UNAVAILABLE_CODES) {
+            val policyRefusal = response.code == 403 && runCatching { JSONObject(response.body).optString("error") }
+                .getOrDefault("") in BINDING_REFUSALS
+            if (!policyRefusal && (response.code >= 500 || response.code in BACKEND_UNAVAILABLE_CODES)) {
                 localDemo(clientOrderId, "the Demo backend answered HTTP ${response.code}")
             } else {
                 val body = JSONObject(response.body)

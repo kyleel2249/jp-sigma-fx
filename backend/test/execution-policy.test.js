@@ -10,9 +10,9 @@ const limits = limitsFromEnv({});
 const order = { symbol: 'GBPUSDUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
 
 test('policy defaults keep the strict behaviour', () => {
-  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'enforce', portfolio: 'enforce', goldOwner: 'both' });
+  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
   assert.deepEqual(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'bogus', PORTFOLIO_RISK_MODE: '', GOLD_EXECUTION_OWNER: 'x' }),
-    { governance: 'enforce', portfolio: 'enforce', goldOwner: 'both' });
+    { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
 });
 
 test('policy accepts explicit owner-controlled modes', () => {
