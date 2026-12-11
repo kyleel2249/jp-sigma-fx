@@ -10,7 +10,7 @@ The Kotlin engine provides deterministic, closed-candle trend context. It is dec
 - Volatility/path efficiency: net movement relative to travelled path.
 - Price location: close relative to EMA20 normalized by ATR.
 
-The engine deliberately reports independent evidence families rather than counting correlated indicators as independent votes. It reports direction, strength, confidence, continuation estimate, reversal risk, ATR%, state and reasons/warnings.
+The engine deliberately reports independent evidence families rather than counting correlated indicators as independent votes. It reports direction, strength, confidence, heuristic continuation and reversal-risk scores, ATR%, state and reasons/warnings. These scores are not calibrated probabilities and must not be interpreted as likelihoods until calibrated and validated on independent out-of-sample data.
 
 ## States
 
