@@ -1,0 +1,27 @@
+name: Forex pair research
+
+on:
+  push:
+    branches: ["research/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
+    steps:
+      - name: Probe USDBRL availability
+        run: |
+          BASE="${BASE%/}"
+          echo "--- health"; curl -sS --max-time 30 "$BASE/api/health" | head -c 1500; echo
+          echo "--- instruments"; curl -sS --max-time 30 "$BASE/api/market/forex-instruments" | jq -c '{ok,error,count,tradableCount, brl: [.instruments[]? | select(.symbol|test("BRL"))]}'
+          sleep 3
+          echo "--- tickers"; curl -sS --max-time 30 "$BASE/api/market/forex-tickers" | jq -c '{ok,error, brl: [.tickers[]? | select(.symbol|test("BRL"))], eurusd: [.tickers[]? | select(.symbol|test("^EURUSD"))]}'
+          for s in $(curl -sS --max-time 30 "$BASE/api/market/forex-instruments" | jq -r '.instruments[]? | select(.symbol|test("BRL")) | .symbol'); do
+            for iv in 1h 15m 5m; do sleep 4; echo "--- candles $s $iv"; curl -sS --max-time 60 "$BASE/api/market/forex-candles?pair=$s&interval=$iv&limit=500" | jq -c '{ok,error,count:(.candles|length),first:.candles[0],last:.candles[-1]}'; done
+          done
+          echo "--- bitget perpetuals with BRL"; curl -sS --max-time 30 "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES" | jq -c '[.data[]?.symbol | select(test("BRL"))]'
