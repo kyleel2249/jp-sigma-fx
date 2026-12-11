@@ -67,10 +67,10 @@ object ForexScalpCycleRunner {
         val signal=DeptSignal(TradingDept.SCALPING,direction,72,sl*1.8,sl,m1.last().t,
             listOf("forex_cfd_scalp","h1_ema_trend","m1_ema_alignment","m1_pullback_rejection","rsi_confirmation",
                 "trend_engine_h1_${h1Trend.state.name.lowercase()}","trend_engine_m1_${m1Trend.state.name.lowercase()}"),
-            listOf("H1 EMA20/EMA50 trend alignment","M1 EMA9/EMA21 momentum alignment","Recent M1 pullback reclaimed the fast EMA","RSI confirms directional momentum",
+            (listOf("H1 EMA20/EMA50 trend alignment","M1 EMA9/EMA21 momentum alignment","Recent M1 pullback reclaimed the fast EMA","RSI confirms directional momentum",
                 "Trend engine H1: ${h1Trend.direction} / ${h1Trend.state}, strength ${h1Trend.strength}/100",
-                "Trend engine M1: ${m1Trend.direction} / ${m1Trend.state}, strength ${m1Trend.strength}/100",
-                *(h1Trend.warnings + m1Trend.warnings)),
+                "Trend engine M1: ${m1Trend.direction} / ${m1Trend.state}, strength ${m1Trend.strength}/100") +
+                h1Trend.warnings + m1Trend.warnings),
             botId="forex_scalp_momentum",botName="Forex Momentum Scalper")
         val decision=DeptDecision(signal,"Bitget Forex CFD M1 momentum/pullback scalp qualified")
         val evidence=JSONObject().apply{
