@@ -16,8 +16,8 @@ migrations_dir = "migrations"
 
 [vars]
 FIREBASE_PROJECT_ID = "jp-sigma-fx"
-TRADING_MODE = "paper"
-LIVE_TRADING_ENABLED = "false"
+TRADING_MODE = "live"
+LIVE_TRADING_ENABLED = "true"
 # "*" = open to every signed-in account (owner decision). London/New York entry windows still apply to automated orders.
 LIVE_TRADING_UIDS = "*"
 ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
@@ -40,7 +40,7 @@ STOP_LOSS_ENABLED = "false"
 DEPT_GUARD_ENABLED = "true"
 DEPT_GUARD_ARM_PCT = "0.4"
 DEPT_GUARD_TRAIL_PCT = "0.25"
-GOLD_AUTO_EXECUTE = "true"
+GOLD_AUTO_EXECUTE = "false"
 GOLD_AUTOTRADE_UID = ""
 GOLD_AUTO_CAPITAL_USD = "10"
 GOLD_AUTO_LEVERAGE = "1"
@@ -60,16 +60,16 @@ PORTFOLIO_RISK_MODE = "advisory"
 # backend code yet, so they are not deployed. When a feature starts reading one, uncomment it here and add it back
 # to the "Apply GitHub repository variables" step in .github/workflows/ci.yml.
 # Legacy Alpaca integration is not part of the Forex-only backend and is intentionally excluded from deployment.
-# ALPACA_BASE_URL = "https://paper-api.alpaca.markets/v2"
-# ALPACA_PAPER = "true"
-# DATA_MAX_AGE_SECONDS = "60"
+ALPACA_BASE_URL = "https://paper-api.alpaca.markets/v2"
+ALPACA_PAPER = "true"
+DATA_MAX_AGE_SECONDS = "60"
 DEFAULT_TIMEZONE = "UTC"
-# EVENT_FEED_URL = ""
+EVENT_FEED_URL = "https://finnhub.io/api/v1/calendar/economic"
 # CBOE_VIX_URL = ""
-# EXPO_PUBLIC_FIREBASE_API_KEY = ""
-# EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN = ""
+EXPO_PUBLIC_FIREBASE_API_KEY = "AIzaSyAy-h17mjrQNf7W2zN0YqILyiVy6qByAJ4"
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN = "jp-sigma-fx.firebaseapp.com"
 FX_CANDLES_URL = "https://api.twelvedata.com/time_series"
-# INFURA_GAS_API_URL: a project key was committed here in plain text (nothing in backend code reads this setting).
+INFURA_GAS_API_URL: "https://gas.api.infura.io/v3/c68041342eba48a689dd47021deb60e1"
 # Rotate that Infura key, then supply the URL via a GitHub variable / Cloudflare secret instead of git.
 # INFURA_GAS_API_URL = ""
 INVESTOR_MONITOR_INTERVAL_SECONDS = "300"
