@@ -6,8 +6,14 @@ const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 
 test('deployed variables and secrets fit the Workers Free limit of 64', () => {
   const vars = [...read('../wrangler.toml').split('[vars]')[1].matchAll(/^([A-Z][A-Z0-9_]*)\s*=/gm)].map((m) => m[1]);
-  const secrets = read('../../.github/workflows/ci.yml').match(/for name in ([A-Z0-9_ ]+); do/)[1].trim().split(' ');
-  assert.ok(vars.length + secrets.length <= 64, `${vars.length} variables + ${secrets.length} secrets`);
+  // The secret loop is the one in "Configure backend secrets"; the first "for name in" in ci.yml only reports
+  // market-data keys, and matching that one let a 67-variable deploy pass this test.
+  const step = read('../../.github/workflows/ci.yml').split('Configure backend secrets in Cloudflare Pages')[1];
+  const secrets = step.match(/for name in ([A-Z0-9_ ]+); do/)[1].trim().split(/\s+/);
+  assert.ok(secrets.length > 10, `secret loop not found (${secrets.length})`);
+  // Secrets stay on the Pages project after they leave ci.yml, so keep headroom for a few set by hand.
+  const HEADROOM = 4;
+  assert.ok(vars.length + secrets.length + HEADROOM <= 64, `${vars.length} variables + ${secrets.length} secrets + ${HEADROOM} headroom`);
 });
 
 test('every variable the deploy step writes exists in wrangler.toml', () => {
