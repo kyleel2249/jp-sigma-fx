@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.AgentBallot
 import com.scalper.bot.trading.AgentVoteStore
 import com.scalper.bot.trading.VoteEnforcement
+import com.scalper.bot.trading.VoteTrackRecord
+import com.scalper.bot.trading.VoteWeighting
 import com.scalper.bot.trading.VoteOutcome
 import com.scalper.bot.trading.VoteScorecard
 import com.scalper.bot.ui.theme.BearRed
@@ -73,6 +75,23 @@ fun AgentVoteCard() {
             }
             Text("A Demo order that is stopped is not mirrored to Live.", color = TextSecondary, fontSize = 10.sp)
 
+            Text("HOW VOTES ARE WEIGHED", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            VoteWeighting.values().forEach { w ->
+                val chosen = AgentVoteStore.weighting == w
+                VoteButton(w.label + if (chosen) " (selected)" else "", chosen) { AgentVoteStore.weighting = w }
+            }
+            Text("Track record never approves an order the count rule refused. It discounts agents proven wrong over " +
+                "${VoteTrackRecord.MIN_SCORED}+ scored calls and requires weighted support to beat weighted opposition.",
+                color = TextSecondary, fontSize = 10.sp)
+            val book = VoteTrackRecord.records(records)
+            if (book.isNotEmpty()) {
+                Text("TRACK RECORD (moves over ${VoteTrackRecord.MIN_MOVE_PCT}% scored)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                book.values.forEach { a ->
+                    Text(String.format(java.util.Locale.US, "%s: %d/%d right, accuracy %.0f%% (90%% range %.0f-%.0f%%), %s, weight %.2f",
+                        a.agent, a.right, a.scored, a.accuracy * 100, a.low * 100, a.high * 100, a.standing.label, a.weight),
+                        color = TextPrimary, fontSize = 11.sp)
+                }
+            }
             val scores = VoteScorecard.accuracy(records)
             if (scores.isNotEmpty()) {
                 Text("HOW OFTEN EACH AGENT WAS RIGHT (${VoteScorecard.HORIZON_BARS} candles later)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)

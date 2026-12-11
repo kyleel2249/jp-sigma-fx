@@ -28,6 +28,11 @@ The backtest runs after each session (council) and at least daily while Live is 
 - A venue may keep less history than requested. The report's **Coverage** line shows what was actually tested.
 - Each report also shows profitable time slices (of 5), a 90% range for the average trade and, when the sample is small,
   the number of trades needed. These are information only; the pass rules are unchanged.
+- Risk lines (information only): the drawdown of the running total when the same trades are reshuffled 2,000 times
+  (typical and 1-in-20 bad case, plus the share of reshuffles ending in profit), and the probabilistic Sharpe ratio: the
+  chance the true average per trade is positive, allowing for sample size, skew and fat tails.
+- Pooled lines add a selection check: with several pairs tested, the best pair's Sharpe ratio is compared with what the
+  best of that many unrelated pairs would show by luck (deflated Sharpe ratio).
 - The Forex multi-timeframe backtest (Departments > Backtest) uses up to 6,000 5-minute candles per pair, London and New
   York entries, a 0.18% round-trip cost and no news blackout.
 

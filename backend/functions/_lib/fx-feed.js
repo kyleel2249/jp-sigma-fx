@@ -10,8 +10,8 @@
 // `data_unavailable`: a DATA state that agents must treat as "cannot decide", never as "no opportunity".
 import { closedCandles, validateCandles, INTERVAL_MS } from './feed-validation.js';
 import { cooldown, recordFailure, recordSuccess, shouldReport, snapshot } from './feed-breaker.js';
-import { classifyFailure, redact, providerBlock, blockProvider, takeBudget, requestsPerMinute, resetProviderPolicy } from './fx-provider-policy.js';
-import { fxOpenMsBetween, isFxMarketOpen } from './fx-market-hours.js';
+import { classifyFailure, redact, providerBlock, blockProvider, takeBudget, requestsPerMinute, resetProviderPolicy, noteProviderResult, providerHealth, rankProviders, resetProviderHealth } from './fx-provider-policy.js';
+import { fxOpenMsBetween, isFxMarketOpen, fxClosureAt } from './fx-market-hours.js';
 import { loadCandles, saveCandles, loadHolds, saveHold } from './fx-store.js';
 import { getBitgetCfdCandles, bitgetCfdBase } from './bitget-cfd.js';
 import { log } from './http.js';
@@ -195,7 +195,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
   for (const hold of holds) blockProvider(hold.provider, hold.reason, hold.until);
 
   const attempts = [];
-  for (const name of providerOrder(env)) {
+  for (const name of rankProviders(providerOrder(env), env)) {
     const provider = PROVIDERS[name];
     if (!provider.configured(env)) { attempts.push({ provider: name, status: 'not_configured' }); continue; }
     if (name === 'bitget_cfd' && String(env?.FX_ALLOW_CFD_PRICE_FALLBACK || '').toLowerCase() !== 'true') {
@@ -207,6 +207,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
     const wait = cooldown(key, now);
     if (wait) { attempts.push({ provider: name, status: 'cooling_down', reason: wait.reason, retryInMs: wait.retryInMs }); continue; }
     if (!takeBudget(name, env, now)) { attempts.push({ provider: name, status: 'throttled', reason: 'per_minute_budget', retryInMs: 60_000 }); continue; }
+    const started = Date.now();
     try {
       const closed = closedCandles(await provider.candles(env, pair, interval, size, { fetchImpl, now }), interval, now);
       const verdict = validate(closed, interval, now);
@@ -216,6 +217,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
         if (!parity.ok) throw new Error(`rejected:provider_price_divergence_${parity.maxDifferenceBps.toFixed(2)}bps`);
       }
       recordSuccess(key);
+      noteProviderResult(name, true, Date.now() - started, now);
       attempts.push({ provider: name, status: 'ok' });
       const entry = { at: now, size, provider: name, priceBasis: name === 'bitget_cfd' ? 'venue_cfd' : 'spot_fx_reference', candles: closed.slice(-size) };
       cache.set(feedKey, entry);
@@ -226,6 +228,8 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
       await recordProviderFailure(env, name, pair, interval, now).catch(() => false);
       const full = redact(e?.message || e, env);
       const failure = classifyFailure(full, e?.httpStatus, now);
+      // Quota and key problems hold the whole provider already; only feed-level failures lower its health score.
+      if (failure.scope !== 'provider') noteProviderResult(name, false, null, now);
       const reason = full.slice(0, 100);
       let retryInMs;
       if (failure.scope === 'provider') {
@@ -250,7 +254,7 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
   return { entry: null, attempts, ...(waits.length ? { retryInMs: Math.min(...waits) } : {}) };
 }
 
-export const resetFxFeed = () => { cache.clear(); inflight.clear(); resetProviderPolicy(); };
+export const resetFxFeed = () => { cache.clear(); inflight.clear(); resetProviderPolicy(); resetProviderHealth(); };
 
 /**
  * What the rate feeds look like right now, without making any request: which providers have keys, which providers are held
@@ -265,10 +269,12 @@ export function fxFeedHealth(env, now = Date.now()) {
   const providers = providerOrder(env).map((name) => {
     const held = providerBlock(name, now);
     return { name, configured: PROVIDERS[name].configured(env), requestsPerMinute: requestsPerMinute(name, env),
-      ...(held ? { held: held.reason, retryInMs: held.retryInMs } : {}) };
+      health: providerHealth(name), ...(held ? { held: held.reason, retryInMs: held.retryInMs } : {}) };
   });
   return {
     marketOpen: isFxMarketOpen(now),
+    closure: fxClosureAt(now),
+    attemptOrder: rankProviders(providerOrder(env), env),
     providers,
     cooling: snapshot(now).filter((f) => f.key.startsWith('fx:') && f.retryInMs > 0),
     lastGood: [...cache.entries()].map(([key, v]) => ({ feed: key, provider: v.provider, lastBarAt: v.candles[v.candles.length - 1].t, answeredAgoMs: now - v.at })),
