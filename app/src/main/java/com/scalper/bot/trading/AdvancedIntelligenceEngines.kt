@@ -26,6 +26,7 @@ data class AdvancedIntelligenceSnapshot(
     val updatedAt: Long = 0L,
     val liquidity: LiquidityMap? = null,
     val regime: RegimeAssessment? = null,
+    val trend: TrendAnalysisResult? = null,
     val correlations: List<CorrelationLink> = emptyList(),
     val execution: ExecutionAssessment? = null,
     val portfolio: PortfolioAssessment? = null,
@@ -53,7 +54,9 @@ object AdvancedIntelligenceEngines {
         val valid = candles.takeLast(300).filter { it.isValid() }
         val liquidity = liquidity(valid)
         val regime = regime(valid)
+        val trend = TrendAnalysisEngine.evaluate(valid)
         if (valid.size < 60) warnings += "Liquidity/regime analysis has fewer than 60 valid bars."
+        if (!trend.valid) warnings += "Trend analysis requires at least 60 valid, ordered closed candles."
         if (book == null || book.bids.isEmpty() || book.asks.isEmpty()) warnings += "Order book unavailable; execution quality is unscored."
         val links = peers.mapNotNull { (peer, bars) -> correlation(symbol, valid, peer, bars) }
             .sortedByDescending { abs(it.correlation) }
@@ -62,8 +65,9 @@ object AdvancedIntelligenceEngines {
         val validation = validate(closedTradeReturnsPct)
         if (validation.samples < 30) warnings += "Strategy validation requires at least 30 closed, fee-adjusted outcomes; no learning adjustment is enabled."
         val result = AdvancedIntelligenceSnapshot(
-            symbol, exchange, System.currentTimeMillis(), liquidity, regime, links,
-            execution(book), portfolio, validation, warnings
+            symbol = symbol, exchange = exchange, updatedAt = System.currentTimeMillis(),
+            liquidity = liquidity, regime = regime, trend = trend, correlations = links,
+            execution = execution(book), portfolio = portfolio, validation = validation, dataWarnings = warnings
         )
         snapshot = result
         return result
