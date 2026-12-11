@@ -116,6 +116,17 @@ object StrategyIndicatorLibrary {
             signals += StrategySignal(id, family, dir, score.coerceIn(0,100), why)
         }
 
+        // Independent trend intelligence: structure, momentum, participation, volatility and price location.
+        // This remains an analytical vote; execution and all existing live approval gates remain authoritative.
+        val trendAnalysis = TrendAnalysisEngine.evaluate(c)
+        add(
+            "institutional_trend_analysis",
+            StrategyFamily.TREND_FOLLOWING,
+            trendAnalysis.direction,
+            if (trendAnalysis.valid) trendAnalysis.strength else 0,
+            (trendAnalysis.reasons + trendAnalysis.warnings).joinToString("; ")
+                .ifBlank { "Trend engine requires more valid, strictly ordered closed candles." }
+        )
         // Trend-following: EMA stack and price location.
         add("ema_trend", StrategyFamily.TREND_FOLLOWING,
             when { ema9 > ema21 && ema21 > ema50 && last.close > ema21 -> SetupDirection.LONG
