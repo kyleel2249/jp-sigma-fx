@@ -30,7 +30,7 @@ Unit tests cover rising/falling markets, insufficient and out-of-order candles, 
 
 ## Production signal-path integration
 
-- `StrategyIndicatorLibrary` emits `institutional_trend_analysis` as a named, explainable trend-family signal. The app's 5m/15m/1h strategy analysis therefore records the trend evidence on each timeframe.
+- `StrategyIndicatorLibrary` emits `institutional_trend_analysis` as a named, explainable trend-family evidence record on each timeframe. It is intentionally excluded from aggregate eligible-vote totals so it cannot double-count EMA/VWAP/momentum components already represented elsewhere.
 - The shared crypto department signal path attaches the trend state, direction, strength, continuation score, reversal-risk score, reasons and warnings to both Scalping and Day Trading signal records.
 - Forex Scalping attaches H1 and M1 trend results to its signal tags/reasons and the order's session-evidence payload.
 - Forex Day attaches H4/H1/M5 trend results to its signal and session-evidence payload.
