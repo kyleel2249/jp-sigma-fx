@@ -54,6 +54,8 @@ class AdvancedIntelligenceEnginesTest {
         assertTrue(result.updatedAt > 0L)
         assertNotNull(result.portfolio)
         assertNotNull(result.execution)
+        assertNotNull(result.trend)
+        assertEquals(TrendState.INSUFFICIENT_DATA, result.trend?.state)
         assertTrue(result.dataWarnings.isNotEmpty())
         assertEquals("BTCUSDT", AdvancedIntelligenceEngines.snapshot.symbol)
     }
