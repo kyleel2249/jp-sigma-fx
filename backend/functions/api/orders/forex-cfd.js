@@ -1,6 +1,7 @@
 import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
+import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
@@ -67,7 +68,10 @@ export async function onRequestPost({request,env}) {
   return json({ok:false,mode,error:'forex_cfd_margin_level_too_low'},409,cors);
  const configuredRisk=env.FX_CFD_RISK_PERCENT==null?1:Number(env.FX_CFD_RISK_PERCENT);
  if(!Number.isFinite(configuredRisk)||configuredRisk<0)return json({ok:false,mode,error:'forex_cfd_risk_configuration_invalid'},503,cors);
- const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent:body.tpPercent,slPercent:body.slPercent,
+ // Net-profit rule: the take-profit never sits closer to the entry than the round-trip cost band, so a fill is always a net profit.
+ // The planned stop distance (slPercent) only sizes the position against the risk budget; it is not sent to the exchange.
+ const tpPercent=Math.max(Number(body.tpPercent),minNetTakeProfitPercent(env));
+ const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent,slPercent:body.slPercent,
   maxRiskPercent:Math.min(configuredRisk,1),maxMarginFraction:.2});
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
@@ -81,22 +85,22 @@ export async function onRequestPost({request,env}) {
    plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
  }
  const order={clientOrderId,symbol,side,exchange:'bitget-cfd',capitalUsd:Number(body.capitalUsd),leverage:plan.leverage,
-  tpPercent:Number(body.tpPercent),slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd,qty:plan.qty,
-  stopLossPrice:plan.stopLoss,takeProfitPrice:plan.takeProfit,botId:String(body.botId||''),botName:String(body.botName||''),
+  tpPercent,slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd,qty:plan.qty,
+  stopLossPrice:null,takeProfitPrice:plan.takeProfit,botId:String(body.botId||''),botName:String(body.botName||''),
   agent:String(body.agent||'forex'),strategyId,session,sessionEvidence:body.sessionEvidence,
   contractSize:instrument.contractSize,exchangeRate:instrument.exchangeRate,marginUsdRate:instrument.marginUsdRate,
   estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd};
  if(mode==='demo') {
   const sim=await executeDemoOrder(env,order,plan.entryPrice,{uid:auth.uid,source:'forex-cfd-agent',agentId:String(body.botId||'day_vector'),
    session,strategyId,strategyApproval:'server_session_approved',strategyValidation:strategyId===SCALP_STRATEGY?'bitget_cfd_h1_m1_ema_momentum':'bitget_cfd_h4_h1_m5_break_retest',
-   forceStopLoss:true,contractSize:instrument.contractSize,profitCurrencyConversion:instrument.exchangeRate,now:Date.now()});
+   forceStopLoss:false,noStopLoss:true,contractSize:instrument.contractSize,profitCurrencyConversion:instrument.exchangeRate,now:Date.now()});
   if(!sim.ok)return json({ok:false,mode:'demo',error:sim.error},sim.status||503,cors);
-  return json({...sim,mode:'demo',exchange:'bitget-cfd',symbol,qty:plan.qty,stopLoss:plan.stopLoss,takeProfit:plan.takeProfit,
-   message:'Forex CFD Demo position simulated from Bitget CFD market data; no exchange order was sent.'},200,cors);
+  return json({...sim,mode:'demo',exchange:'bitget-cfd',symbol,qty:plan.qty,stopLoss:null,takeProfit:plan.takeProfit,takeProfitPercent:tpPercent,
+   message:'Forex CFD Demo position simulated from Bitget CFD market data; no exchange order was sent. It carries a net-profit take-profit and no loss-side stop.'},200,cors);
  }
  const recorded=await recordIntentOnce(env,auth.uid,order,'live');
  if(!recorded)return json({ok:false,mode:'live',error:'order_ledger_unavailable_or_duplicate'},503,cors);
- const requestBody={symbol,orderType:'market',side:side==='LONG'?'buy':'sell',qty:plan.qty,takeProfit:plan.takeProfit,stopLoss:plan.stopLoss};
+ const requestBody={symbol,orderType:'market',side:side==='LONG'?'buy':'sell',qty:plan.qty,takeProfit:plan.takeProfit};
  const sent=await bitgetCfdRequest(env,'/api/v3/cfd/trade/place-order',{method:'POST',body:JSON.stringify(requestBody)});
  if(!sent.ok){const ambiguous=sent.error==='bitget_cfd_write_outcome_unknown';await recordOutcome(env,auth.uid,clientOrderId,
   {status:ambiguous?'ambiguous':'rejected',mode:'live',httpStatus:sent.status,error:sent.error});return json({ok:false,mode:'live',error:sent.error,ambiguous},sent.status||503,cors);}
@@ -112,10 +116,10 @@ export async function onRequestPost({request,env}) {
   exchangeRequestId:String(trxId),exchangeOrderStatus:matched?.status||'pending_reconciliation',filledQty:matched?.cumExecQty||null,
   orderHistoryChecked:history.ok});
  log('bitget_cfd_live_order_accepted',{uid:auth.uid,symbol,side,qty:plan.qty,clientOrderId,trxId,exchangeOrderId});
- return json({ok:true,mode:'live',exchange:'bitget-cfd',symbol,side,qty:plan.qty,entryPrice:plan.entryPrice,stopLoss:plan.stopLoss,
-  takeProfit:plan.takeProfit,estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,
+ return json({ok:true,mode:'live',exchange:'bitget-cfd',symbol,side,qty:plan.qty,entryPrice:plan.entryPrice,stopLoss:null,
+  takeProfit:plan.takeProfit,takeProfitPercent:tpPercent,estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,
   exchangeOrderId:matched?.orderId?String(matched.orderId):null,exchangeRequestId:String(trxId),
   exchangeOrderStatus:matched?.status||'pending_reconciliation',filledQty:matched?.cumExecQty||null,
-  message:'Bitget accepted the CFD order request; order history was checked without retrying the order.'},200,cors);
+  message:'Bitget accepted the CFD order request with a net-profit take-profit and no loss-side stop; order history was checked without retrying the order.'},200,cors);
 }
 export function onRequestOptions({request,env}){return new Response(null,{status:204,headers:corsHeaders(request,env)});}
