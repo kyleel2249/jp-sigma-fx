@@ -4,6 +4,7 @@
 // on Bitget's other documented REST host. The edge refuses before the trading API, so nothing was executed and repeating
 // it (including a POST) cannot duplicate an order.
 // Signatures cover only timestamp, method, path and body, so changing the host does not invalidate them.
+import { isClassicPrivateCall, utaTranslate } from './bitget-uta-futures.js';
 
 const BITGET_HOSTS = new Set(['api.bitget.com', 'capi.bitget.com']);
 export const BITGET_TIMEOUT_MS = 12_000;
@@ -54,6 +55,9 @@ export function bitgetFetch(env, fetchImpl = fetch) {
     let url;
     try { url = new URL(String(input)); } catch { return fetchImpl(input, init); }
     if (!BITGET_HOSTS.has(url.hostname)) return fetchImpl(input, init);
+    if (isClassicPrivateCall(env, url, init)) {
+      return utaTranslate(env, url, init, (target, options) => directFetch(new URL(target), target, options, fetchImpl));
+    }
     return directFetch(url, input, init, fetchImpl);
   };
 }

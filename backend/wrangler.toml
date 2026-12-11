@@ -22,6 +22,8 @@ LIVE_TRADING_ENABLED = "true"
 LIVE_TRADING_UIDS = "*"
 ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
 BITGET_BASE_URL = "https://api.bitget.com"
+# "uta": the API key belongs to a Unified Trading Account, so private futures calls use /api/v3.
+BITGET_ACCOUNT_MODE = "uta"
 MAX_CAPITAL_USD = "1000"
 MAX_LEVERAGE = "50"
 MAX_SL_PERCENT = "2.5"
