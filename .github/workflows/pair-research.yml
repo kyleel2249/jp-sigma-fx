@@ -26,8 +26,12 @@ jobs:
           done
           echo "--- bitget perpetuals with BRL"; curl -sS --max-time 30 "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES" | jq -c '[.data[]?.symbol | select(test("BRL"))]'
 
-  usdbrl-retest:
-    # Independent retest of the USDBRL perpetual on public Bitget candles: no credentials, no orders, nothing published.
+  pair-retest:
+    # Independent retest of one FX perpetual on public Bitget candles: no credentials, no orders, nothing published.
+    strategy:
+      fail-fast: false
+      matrix:
+        symbol: [USDBRLUSDT, EURUSDUSDT, GBPUSDUSDT]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -35,26 +39,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Run lab on USDBRLUSDT
+      - name: Run lab on ${{ matrix.symbol }}
         env:
-          RESEARCH_SYMBOLS: USDBRLUSDT
+          RESEARCH_SYMBOLS: ${{ matrix.symbol }}
           RESEARCH_DAYS: "180"
-          LAB_OUT: usdbrl-lab
-          LAB_STATE_FILE: usdbrl-lab/state.json
+          LAB_OUT: pair-lab
+          LAB_STATE_FILE: pair-lab/state.json
           LAB_FORCE_FREEZE: "true"
         run: |
           set +e
-          node backend/scripts/weekend-lab.mjs > usdbrl-lab.log 2>&1
+          node backend/scripts/weekend-lab.mjs > pair-lab.log 2>&1
           code=$?
-          mkdir -p usdbrl-lab
-          if [ -f usdbrl-lab/report.md ]; then cat usdbrl-lab/report.md >> "$GITHUB_STEP_SUMMARY"; else { echo '### USDBRL lab produced no report'; echo '```'; tail -40 usdbrl-lab.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
-          tail -60 usdbrl-lab.log | sed 's/^/LAB: /'
+          mkdir -p pair-lab
+          if [ -f pair-lab/report.md ]; then cat pair-lab/report.md >> "$GITHUB_STEP_SUMMARY"; else { echo '### Lab produced no report'; echo '```'; tail -40 pair-lab.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; fi
+          tail -60 pair-lab.log | sed 's/^/LAB: /'
           exit 0
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: usdbrl-lab
+          name: pair-lab-${{ matrix.symbol }}
           path: |
-            usdbrl-lab/
-            usdbrl-lab.log
+            pair-lab/
+            pair-lab.log
 
