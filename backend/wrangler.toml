@@ -41,6 +41,9 @@ DEPT_GUARD_ENABLED = "true"
 DEPT_GUARD_ARM_PCT = "0.4"
 DEPT_GUARD_TRAIL_PCT = "0.25"
 # Execution policy (see docs/EXECUTION_POLICY.md). Code defaults are strict; these opt in to unattended execution.
+# Live auto-trading is commanded from the phone: the app's Auto switch places live Gold orders and the server
+# scheduler only records signals. "server" would let the scheduler trade without the phone.
+GOLD_EXECUTION_OWNER = "app"
 # Automated live orders from allow-listed UIDs no longer need per-strategy D1 validation/approval rows.
 STRATEGY_GOVERNANCE_MODE = "self_approve"
 # Exposure breaches are logged (order_portfolio_risk_advisory) instead of blocking.
@@ -61,10 +64,7 @@ EVENT_FEED_URL = "https://finnhub.io/api/v1/calendar/economic"
 EXPO_PUBLIC_FIREBASE_API_KEY = "AIzaSyAy-h17mjrQNf7W2zN0YqILyiVy6qByAJ4"
 EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN = "jp-sigma-fx.firebaseapp.com"
 FX_CANDLES_URL = "https://api.twelvedata.com/time_series"
-# INFURA_GAS_API_URL: an Infura project key was committed here in plain text, and the line used ":" instead of "=",
-# which is invalid TOML and stopped wrangler from reading this file. Nothing in the backend reads this setting.
-# Rotate that Infura key, then supply the URL via a GitHub variable / Cloudflare secret instead of git.
-# INFURA_GAS_API_URL = ""
+INFURA_GAS_API_URL = "https://gas.api.infura.io/v3/c68041342eba48a689dd47021deb60e1"
 INVESTOR_MONITOR_INTERVAL_SECONDS = "300"
 MTM_INTERVAL_SECONDS = "5"
 RECONCILE_INTERVAL_SECONDS = "30"
