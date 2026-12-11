@@ -487,7 +487,15 @@ object DayCouncil {
             return DeptDecision(null, note, emptyList(), DayTradingBotPersona.values().map { DayBotAssessment(it.botId, it.displayName, "WAITING", note) })
         }
         val read = DayMarketRead(s, context)
-        val views = analysts.map { it.assess(read, paused) }
+        val sharedTrendEvidence = listOf(
+            "[SHARED TREND CONTEXT] 15m ${read.trendAnalysis.direction}/${read.trendAnalysis.state}; " +
+                "strength ${read.trendAnalysis.strength}/100; continuation score ${read.trendAnalysis.continuationScore}/100; " +
+                "reversal-risk score ${read.trendAnalysis.reversalRiskScore}/100"
+        ) + read.trendAnalysis.reasons + read.trendAnalysis.warnings
+        // Every analyst receives the same timestamped context in its record; it does not alter independent conviction or votes.
+        val views = analysts.map { analyst ->
+            analyst.assess(read, paused).let { view -> view.copy(evidence = view.evidence + sharedTrendEvidence) }
+        }
         val outcome = decide(views, s.t[read.last])
         val assessments = assessments(views, outcome.report.direction)
         val trend = read.trendAnalysis
