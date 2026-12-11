@@ -27,3 +27,15 @@ The shared StrategyIndicatorLibrary publishes a trend-analysis signal alongside 
 ## Validation
 
 Unit tests cover rising/falling markets, insufficient and out-of-order candles, lower-timeframe pullbacks, and higher/middle conflicts. Backtests and forward tests must still establish net-of-cost expectancy before any strategy promotion.
+
+## Production signal-path integration
+
+- `StrategyIndicatorLibrary` emits `institutional_trend_analysis` as a named, explainable trend-family signal. The app's 5m/15m/1h strategy analysis therefore records the trend evidence on each timeframe.
+- The shared crypto department signal path attaches the trend state, direction, strength, continuation score, reversal-risk score, reasons and warnings to both Scalping and Day Trading signal records.
+- Forex Scalping attaches H1 and M1 trend results to its signal tags/reasons and the order's session-evidence payload.
+- Forex Day attaches H4/H1/M5 trend results to its signal and session-evidence payload.
+- The Advanced Intelligence refresh snapshot evaluates the current live candle feed and publishes trend results to the Institutional Intelligence screen.
+
+All additions are advisory and auditable. They do not change the existing live/demo mode setting, session windows, exchange route, account permissions, strategy promotion, safety gate, order ledger, risk guard, or exchange-side protective-order handling. They are not used as a new live-order veto or as a bypass around existing checks.
+
+The continuation and reversal metrics are heuristic scores, not calibrated probabilities. The current validation proxy must not be mistaken for a strategy-level, cost-adjusted walk-forward proof. Promotion of the trend signal to an execution veto or sizing input requires pair/session-specific out-of-sample and forward validation with spread, fees, slippage, funding and rejected-order effects included.
