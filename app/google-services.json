@@ -1,21 +1,21 @@
 {
   "project_info": {
-    "project_number": "758979864077",
-    "project_id": "com-scalper-bot",
-    "storage_bucket": "com-scalper-bot.firebasestorage.app"
+    "project_number": "740313659234",
+    "project_id": "jp-sigma-fx",
+    "storage_bucket": "jp-sigma-fx.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:758979864077:android:193ab6a67a92db33b65744",
+        "mobilesdk_app_id": "1:740313659234:android:a951c036e2cc8fb7d15e3b",
         "android_client_info": {
-          "package_name": "com.scalper.bot"
+          "package_name": "com.jpsigmafx.app"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyCSr7ONJRoWBwSp885GcQ45g1dXznMsqnU"
+          "current_key": "AIzaSyB1z3aumxtUWBIdsEqugBDEG4vKfeHSQx4"
         }
       ],
       "services": {
