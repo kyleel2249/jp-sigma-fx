@@ -84,6 +84,17 @@ private class Tally(private val paused: Set<String> = emptySet()) {
 
 private fun f(v: Double) = String.format(Locale.US, "%.2f", v)
 
+private fun Series.toTrendCandles(): List<MarketCandle> =
+    (0 until size).map { i -> MarketCandle(t[i], o[i], h[i], l[i], c[i], v[i]) }
+
+private fun trendTags(result: TrendAnalysisResult): List<String> =
+    listOf("institutional_trend_${result.state.name.lowercase(Locale.US)}")
+
+private fun trendReasons(result: TrendAnalysisResult): List<String> =
+    listOf("Trend engine: ${result.direction}/${result.state}, strength ${result.strength}/100, " +
+        "continuation score ${result.continuationScore}/100, reversal-risk score ${result.reversalRiskScore}/100") +
+        result.reasons + result.warnings
+
 /**
  * Scalping department. [s] holds closed 1m candles only. Order flow comes from real trade prints when supplied:
  * [bars] carries per-candle aggressor volume and measured absorption ([OrderFlowHub]); [measured] carries the rolling CVD,
@@ -174,7 +185,11 @@ object ScalpingStrategy {
         val structural = (price - (extreme - dir * 0.1 * atr[last])) * dir / price * 100.0
         if (structural > MAX_SL) return DeptDecision(null, "stop ${f(structural)}% is too wide for a scalp")
         val sl = max(structural, MIN_SL)
-        return DeptDecision(DeptSignal(TradingDept.SCALPING, dir, best.score.coerceAtMost(100), sl * REWARD, sl, s.t[last], best.tags, best.reasons), "signal")
+        val trend = TrendAnalysisEngine.evaluate(s.toTrendCandles())
+        return DeptDecision(DeptSignal(
+            TradingDept.SCALPING, dir, best.score.coerceAtMost(100), sl * REWARD, sl, s.t[last],
+            best.tags + trendTags(trend), best.reasons + trendReasons(trend)
+        ), "signal")
     }
 }
 
@@ -253,7 +268,11 @@ object DayTradingStrategy {
         val g = structuralGeometry(s, atr, st, h1, dir)
         val geometry = g.geometry ?: return DeptDecision(null, g.note)
         t.reasons += geometry.basis
-        return DeptDecision(DeptSignal(TradingDept.DAY, dir, t.score.coerceAtMost(100), geometry.tpPercent, geometry.slPercent, s.t[last], t.tags, t.reasons), "signal")
+        val trend = TrendAnalysisEngine.evaluate(s.toTrendCandles())
+        return DeptDecision(DeptSignal(
+            TradingDept.DAY, dir, t.score.coerceAtMost(100), geometry.tpPercent, geometry.slPercent, s.t[last],
+            t.tags + trendTags(trend), t.reasons + trendReasons(trend)
+        ), "signal")
     }
 
     /** A structural stop/target proposal, or the reason there is none. */

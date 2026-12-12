@@ -33,10 +33,12 @@ class StrategyIndicatorLibraryTest {
             "ema_trend", "macd_rsi_momentum", "bollinger_rsi_reversion",
             "donchian_volume_breakout", "vwap_bias", "smc_fvg_sweep_bos",
             "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation",
-            "atr_volatility_guard", "volume_profile_value_area", "poc_reclaim_rejection",
+            "atr_volatility_guard", "institutional_trend_analysis", "volume_profile_value_area", "poc_reclaim_rejection",
             "ict_prior_day_liquidity_raid", "wyckoff_spring_upthrust", "auction_hvn_lvn_context"
         )))
         assertTrue(result.signals.all { it.score in 0..100 && it.explanation.isNotBlank() })
+        assertTrue(result.signals.first { it.strategyId == "institutional_trend_analysis" }.explanation.isNotBlank())
+        assertFalse(result.eligibleStrategies.contains("institutional_trend_analysis"))
     }
 
     @Test fun insufficientCandlesFailClosed() {
