@@ -10,13 +10,14 @@
 // where the live scheduler uses it to bench every strategy that did not make the cut.
 //
 // Sample coverage: the research universe is wider than the symbols that may trade (RESEARCH_SYMBOLS, default the traded
-// symbol plus the FX contracts the retest agents watch) and every strategy gets a pooled result across them. Only symbols
-// that may actually trade are published. Robustness measures are always reported; they change a verdict only for the
+// symbol plus the FX contracts the retest agents watch) and every strategy gets a pooled result across them. Every contract
+// a retest agent can order is published (the live gate refuses a symbol the ranking does not list). Robustness measures are always reported; they change a verdict only for the
 // check ids listed in RESEARCH_ENFORCE_CHECKS (default none, so live eligibility is unchanged unless you opt in).
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateFxBreakRetest, FX_RETEST_AGENTS } from '../functions/_lib/fx-break-retest.js';
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
+import { RANKABLE_SYMBOLS } from '../functions/_lib/strategy-rankings.js';
 import { TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
 import {
   M15, H1, SIM_DEFAULTS, ROBUSTNESS_THRESHOLDS, CHECK_IDS, simulateTrades, evaluateStrategy, pooledEvaluation, dataQuality, parseEnforce,
@@ -59,7 +60,7 @@ const CONTRACT = /^[A-Z0-9]{2,16}USDT$/;
 const RESEARCH_SYMBOLS = (env.RESEARCH_SYMBOLS
   ? env.RESEARCH_SYMBOLS.split(',').map((s) => s.trim().toUpperCase()).filter((s) => CONTRACT.test(s))
   : [...new Set([...TRADING_SYMBOLS, ...FX_RETEST_AGENTS.map((a) => a.contract)])]);
-const isLiveSymbol = (symbol) => TRADING_SYMBOLS.includes(symbol);
+const isLiveSymbol = (symbol) => RANKABLE_SYMBOLS.includes(symbol);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -170,7 +171,7 @@ async function main() {
     `# Weekend research ${payload.generatedAt.slice(0, 10)}`, '',
     `Backtest of the live breakout/retest strategy on ${RESEARCH_SYMBOLS.length} FX contract${RESEARCH_SYMBOLS.length === 1 ? '' : 's'} over the last ${DAYS} days of Bitget USDT-futures history.`,
     `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. Entry model: ${ENTRY_MODEL === 'next_open' ? 'next bar open' : 'signal price'}. A bar touching both stop and target counts as the stop. First ${IN_SAMPLE_SHARE * 100}% of the period is in-sample, the rest out-of-sample.`,
-    `Only ${TRADING_SYMBOLS.join(', ')} can trade live; the other contracts widen the sample and are never published.`, '',
+    `Published contracts: ${RANKABLE_SYMBOLS.join(', ')}. Any other contract only widens the sample.`, '',
     '## Data', ...dataNotes.map((d) => `- ${d}`), '',
     '## Results (R = multiples of the trade risk)', '',
     '| Symbol | Strategy | Trades | OOS trades | OOS win% | OOS PF | OOS exp R | OOS exp R @2x costs | OOS max DD R | Verdict |',

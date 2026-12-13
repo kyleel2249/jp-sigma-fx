@@ -11,6 +11,7 @@ import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.DeptRecords
 import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.DeptBacktester
 import com.scalper.bot.trading.DepartmentStore
@@ -65,8 +66,10 @@ import java.io.File
 object StrategyLab {
     private const val FORWARD_CAP = 500
     private const val AUTO_MS = 10L * 60_000L
-    private const val BACKTEST_EVERY_MS = 6L * 3_600_000L
     private const val SCHEDULER_TICK_MS = 60_000L
+    private const val FOREX_BACKTEST_EVERY_MS = 24L * 3_600_000L
+    private const val FOREX_FORWARD_EVERY_MS = 3_600_000L
+    private const val KEY_FOREX_BACKTEST_AT = "forex_backtest_at"
     private const val MAX_PROBLEMS_SHOWN = 3
     private const val PREFS = "jp_sigma_lab"
     private const val KEY_FORWARD = "forward_v1"
@@ -130,10 +133,9 @@ object StrategyLab {
         publishForward()
         // The refresh loop is on unless the person has switched it off themselves. Without it, forward tests never gain trades.
         forwardAuto = if (p.getBoolean(KEY_AUTO_SET, false)) p.getBoolean(KEY_AUTO, true) else true
-        autoBacktest = p.getBoolean(KEY_AUTO_BACKTEST, false)
-        autoForwardWinners = p.getBoolean(KEY_AUTO_WINNERS, false)
+        autoBacktest = p.getBoolean(KEY_AUTO_BACKTEST, true)
+        autoForwardWinners = p.getBoolean(KEY_AUTO_WINNERS, true)
         if (forwardAuto) startAutoLoop()
-        startScheduler()
         // Bring back the last backtest without blocking start-up.
         scope.launch {
             val saved = withContext(Dispatchers.Default) {
@@ -145,6 +147,8 @@ object StrategyLab {
                 lastRunMs = saved.atMs
                 status = "Showing the saved backtest from ${LabReport.time(saved.atMs)}. Run a new one to refresh it."
             }
+            // Started only now, so a restart does not repeat a backtest that is still recent.
+            startScheduler()
         }
     }
 
@@ -171,7 +175,7 @@ object StrategyLab {
 
     fun cancel() { runJob?.cancel() }
 
-    /** Backtest automatically every six hours (when the app is running and no backtest is already going). */
+    /** Backtest automatically every six hours, and the Forex multi-timeframe tests (when the app is running and no backtest is already going). */
     fun enableAutoBacktest(on: Boolean) {
         autoBacktest = on
         prefs?.edit()?.putBoolean(KEY_AUTO_BACKTEST, on)?.apply()
@@ -186,9 +190,24 @@ object StrategyLab {
     private fun startScheduler() {
         schedulerJob?.cancel()
         schedulerJob = scope.launch {
+            var lastAttemptMs = 0L
+            var forexForwardAtMs = 0L
             while (isActive) {
-                if (autoBacktest && !running && System.currentTimeMillis() - lastRunMs >= BACKTEST_EVERY_MS) runBacktest()
-                delay(SCHEDULER_TICK_MS)
+                delay(SCHEDULER_TICK_MS) // the first tick also lets app start-up finish
+                if (!autoBacktest) continue
+                val now = System.currentTimeMillis()
+                if (!running && LabSchedule.backtestDue(now, lastRunMs, lastAttemptMs)) {
+                    lastAttemptMs = now
+                    runBacktest()
+                }
+                if (now - (prefs?.getLong(KEY_FOREX_BACKTEST_AT, 0L) ?: 0L) >= FOREX_BACKTEST_EVERY_MS) {
+                    prefs?.edit()?.putLong(KEY_FOREX_BACKTEST_AT, now)?.apply()
+                    DeptRecords.runForexBacktests()
+                }
+                if (now - forexForwardAtMs >= FOREX_FORWARD_EVERY_MS) {
+                    forexForwardAtMs = now
+                    DeptRecords.runForexForwardTest()
+                }
             }
         }
     }

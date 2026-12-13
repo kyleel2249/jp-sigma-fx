@@ -12,6 +12,7 @@
 //
 // Output: <LAB_OUT>/report.md, lab.json, summary.txt. State: LAB_STATE_FILE (kept between runs by the workflow cache).
 // Nothing here is published to the backend, so it can never bench or enable a live strategy.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateFxBreakRetest, FX_RETEST_AGENTS } from '../functions/_lib/fx-break-retest.js';
@@ -22,7 +23,7 @@ import {
 } from '../functions/_lib/backtest-engine.js';
 import {
   PROFILES, costFactor, scaleCosts, netResults, monteCarloRisk, fractionalKelly, parseNumberList, buildGrid,
-  parameterStability, adjustedConfidence, forwardEvaluate, makeSnapshot, validateState, shouldRefreeze,
+  parameterStability, adjustedConfidence, forwardEvaluate, makeSnapshot, validateState, shouldRefreeze, mergeForwardTrades, carryForward,
 } from '../functions/_lib/research-lab.js';
 
 const env = process.env;
@@ -62,6 +63,12 @@ const SYMBOLS = (env.RESEARCH_SYMBOLS
   : [...new Set([...TRADING_SYMBOLS, ...FX_RETEST_AGENTS.map((a) => a.contract)])]);
 const COSTS = { feePctPerSide: FEE_PCT, slippagePctPerSide: SLIPPAGE_PCT };
 const simBase = { feePctPerSide: FEE_PCT, slippagePctPerSide: SLIPPAGE_PCT, maxHoldBars: SIM_DEFAULTS.maxHoldBars };
+
+// Identifies the rules a forward sample was collected under: a change to the strategy, the simulator or the costs restarts it.
+const RULES = crypto.createHash('sha256')
+  .update(['../functions/_lib/fx-break-retest.js', '../functions/_lib/backtest-engine.js'].map((file) => fs.readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n'))
+  .update(JSON.stringify(COSTS)).digest('hex').slice(0, 16);
+const fingerprint = (config) => `${RULES}:${JSON.stringify(config)}`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -160,17 +167,22 @@ async function main() {
     process.exit(1);
   }
 
-  // Forward test of the rules frozen at the previous snapshot.
+  // Forward test: every frozen entry keeps a ledger of the trades its rules produced after it was first frozen.
   const forward = [];
   if (previous) {
     for (const entry of previous.entries) {
-      if (!data.has(entry.symbol)) { forward.push({ entry, verdict: 'no_data', forward: null }); continue; }
-      const trades = profileTrades(entry.symbol, entry.config, PROFILES[entry.profile]);
-      forward.push({ entry, ...forwardEvaluate({ trades, frozenAt: previous.frozenAt, expected: entry.expected, minTrades: FORWARD_MIN_TRADES }) });
+      // Entries whose rules have since changed are not extended; they are replaced at the next freeze.
+      const current = entry.fingerprint === undefined || entry.fingerprint === fingerprint(entry.config);
+      if (data.has(entry.symbol) && current) {
+        entry.trades = mergeForwardTrades(entry.trades, profileTrades(entry.symbol, entry.config, PROFILES[entry.profile]), entry.since);
+        entry.rules = RULES;
+        entry.fingerprint = fingerprint(entry.config);
+      }
+      forward.push({ entry, ...forwardEvaluate({ trades: entry.trades, frozenAt: entry.since, expected: entry.expected, minTrades: FORWARD_MIN_TRADES }) });
     }
   }
 
-  // Freeze a new snapshot when the last one is old enough (the Saturday run); the Sunday run only evaluates.
+  // Freeze a new snapshot when the last one is old enough; other runs only extend the ledger.
   const refreeze = FORCE_FREEZE || shouldRefreeze(previous, now, FREEZE_EVERY_DAYS);
   let activeState = previous;
   if (refreeze) {
@@ -183,14 +195,15 @@ async function main() {
         for (const r of [base, best]) {
           if (!r) continue;
           const o = r.evaluation.oos;
-          entries.push({ profile: profile.id, symbol, strategyId: r.cfg.id, config: r.cfg.config, deployable: r.cfg.base, expected: { expectancyR: o.expectancyR, profitFactor: o.profitFactor, trades: o.trades } });
+          entries.push({ profile: profile.id, symbol, strategyId: r.cfg.id, config: r.cfg.config, deployable: r.cfg.base, rules: RULES, fingerprint: fingerprint(r.cfg.config), expected: { expectancyR: o.expectancyR, profitFactor: o.profitFactor, trades: o.trades } });
         }
       }
     }
-    activeState = makeSnapshot({ now, entries });
-    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
-    fs.writeFileSync(STATE_FILE, JSON.stringify(activeState, null, 2));
+    activeState = makeSnapshot({ now, entries: carryForward(previous, entries, now) });
   }
+  // Saved on every run, so trades are kept even after they leave the history window.
+  fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+  fs.writeFileSync(STATE_FILE, JSON.stringify(activeState, null, 2));
 
   const candidates = runs.filter((r) => !r.cfg.base && r.evaluation.passed && r.stability?.stable !== false && r.adjLower !== null && r.adjLower > 0);
   const tally = (v) => forward.filter((x) => x.verdict === v).length;
@@ -207,12 +220,12 @@ async function main() {
     ...runs.map((r) => `| ${r.profile} | ${r.symbol} | ${r.cfg.id}${r.cfg.base ? ' (live strategy)' : ' (research)'} | ${r.evaluation.all.trades} | ${r.evaluation.oos.trades} | ${f(r.evaluation.oos.profitFactor)} | ${f(r.evaluation.oos.expectancyR)} | ${f(r.evaluation.oosDoubleCosts.expectancyR)} | ${f(r.adjLower)} | ${r.stability?.stable === null || r.stability === undefined ? 'n/a' : r.stability.stable ? 'stable' : 'fragile'} | ${f(r.risk?.drawdownR.p95)} | ${r.kelly ? pct(r.kelly.suggestedRiskFraction, 2) : 'n/a'} | ${r.evaluation.passed ? 'PASS' : r.evaluation.reasons.join(', ')} |`),
     '', '## Forward test',
     previous
-      ? `Rules frozen ${previous.frozenAtIso.slice(0, 10)}; only trades after that time count (verdict needs at least ${FORWARD_MIN_TRADES} trades).`
+      ? `Each row counts trades since its rules were first frozen and keeps them across weeks; changed rules start again (verdict needs at least ${FORWARD_MIN_TRADES} trades).`
       : 'No earlier snapshot exists, so there is nothing to forward-test yet. This run froze the first one; results start next weekend.',
     '',
     ...(forward.length ? [
-      '| Profile | Symbol | Setting | Forward trades | Forward exp R | Forward PF | Expected OOS exp R | Verdict |', '|---|---|---|---|---|---|---|---|',
-      ...forward.map((x) => `| ${x.entry.profile} | ${x.entry.symbol} | ${x.entry.strategyId}${x.entry.deployable ? ' (live strategy)' : ' (research)'} | ${x.forward ? x.forward.trades : 'n/a'} | ${x.forward ? f(x.forward.expectancyR) : 'n/a'} | ${x.forward ? f(x.forward.profitFactor) : 'n/a'} | ${f(x.entry.expected?.expectancyR)} | ${x.verdict} |`),
+      '| Profile | Symbol | Setting | Since | Forward trades | Forward exp R | Forward PF | Expected OOS exp R | Verdict |', '|---|---|---|---|---|---|---|---|---|',
+      ...forward.map((x) => `| ${x.entry.profile} | ${x.entry.symbol} | ${x.entry.strategyId}${x.entry.deployable ? ' (live strategy)' : ' (research)'} | ${day(x.entry.since)} | ${x.forward ? x.forward.trades : 'n/a'} | ${x.forward ? f(x.forward.expectancyR) : 'n/a'} | ${x.forward ? f(x.forward.profitFactor) : 'n/a'} | ${f(x.entry.expected?.expectancyR)} | ${x.verdict} |`),
     ] : []),
     '', refreeze ? `A new snapshot was frozen at ${activeState.frozenAtIso} with ${activeState.entries.length} entries.` : `Snapshot kept (frozen ${activeState.frozenAtIso.slice(0, 10)}); the next one is due after ${FREEZE_EVERY_DAYS} days.`,
     '', '## Promotion candidates (research only)',
@@ -234,7 +247,7 @@ async function main() {
   const summary = [
     `JP SIGMA FX weekend lab ${new Date(now).toISOString().slice(0, 10)} (research only, no orders)`,
     `Backtest gates passed: demo ${passedBy('demo')}, live ${passedBy('live')}.`,
-    previous ? `Forward test (frozen ${previous.frozenAtIso.slice(0, 10)}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}.` : 'Forward test: first snapshot frozen, results next weekend.',
+    previous ? `Forward test (since ${day(Math.min(...previous.entries.map((e) => e.since), previous.frozenAt))}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}.` : 'Forward test: first snapshot frozen, results next weekend.',
     `Promotion candidates: ${candidates.length}.`,
   ].join('\n');
   fs.writeFileSync(path.join(OUT, 'summary.txt'), summary + '\n');

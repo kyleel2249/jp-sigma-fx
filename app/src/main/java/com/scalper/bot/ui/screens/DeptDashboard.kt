@@ -206,6 +206,12 @@ fun DeptDashboard() {
                 }
             }
 
+            Action("Run Forex forward test") { DeptRecords.runForexForwardTest() }
+            if (DeptRecords.forexForwardStatus.isNotEmpty()) Text(DeptRecords.forexForwardStatus, color = TextSecondary, fontSize = 10.sp)
+            DeptRecords.forexForward.forEach { r ->
+                Text("${r.symbol}: ${r.status.lowercase().replace('_', ' ')}. ${r.note}", color = TextSecondary, fontSize = 9.sp)
+            }
+
             Heading("NEWS PAUSE")
             Action(if (DeptRecords.calendarEnabled) "Economic calendar: ON" else "Economic calendar: OFF") { DeptRecords.setCalendar(!DeptRecords.calendarEnabled) }
             if (DeptRecords.calendarEnabled) {

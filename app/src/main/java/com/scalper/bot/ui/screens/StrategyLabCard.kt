@@ -95,7 +95,7 @@ fun StrategyLabCard() {
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = StrategyLab.autoBacktest, onCheckedChange = { StrategyLab.enableAutoBacktest(it) })
-                Text("Backtest again every 6 hours", color = TextSecondary, fontSize = 10.sp)
+                Text("Test automatically (strategies every 6 hours, Forex daily, forward check hourly)", color = TextSecondary, fontSize = 10.sp)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = StrategyLab.autoForwardWinners, onCheckedChange = { StrategyLab.enableAutoForwardWinners(it) })

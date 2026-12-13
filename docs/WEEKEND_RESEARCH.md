@@ -69,3 +69,11 @@ Outputs: `report.md` (sections: Results, Sample coverage and robustness, Pooled)
 The automation token used to push this change cannot create files under `.github/workflows`. Copy
 `docs/weekend-research.workflow.yml` to `.github/workflows/weekend-research.yml` once. Then run it by hand from
 Actions > Weekend research with `publish` off to preview the report without changing live behaviour.
+
+## Scheduled publishing is opt-in
+
+Scheduled runs produce the report only. To let them publish the ranking (which benches any live strategy that did not pass),
+set the repository variable `PUBLISH_RANKINGS_ON_SCHEDULE` to `true`. A manual run publishes only when `publish` is ticked.
+Once a ranking has been published it blocks live trading after 14 days unless a newer one is published, so turning the
+variable off again after publishing needs a manual publish to stay current. Every contract a retest agent can order
+(EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT) is published.

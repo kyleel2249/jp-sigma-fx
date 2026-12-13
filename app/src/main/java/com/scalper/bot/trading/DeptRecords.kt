@@ -41,6 +41,10 @@ object DeptRecords {
         private set
     var forexBacktestStatus by mutableStateOf("")
         private set
+    var forexForward by mutableStateOf<List<com.scalper.bot.agents.ForexForwardTestReport>>(emptyList())
+        private set
+    var forexForwardStatus by mutableStateOf("")
+        private set
     var newsText by mutableStateOf("")
         private set
     var pausedUntilMs by mutableStateOf(0L)
@@ -186,6 +190,24 @@ object DeptRecords {
                 throw e
             } catch (e: Exception) {
                 forexBacktestStatus = "Forex backtest failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    /** Checks every Forex pair against the newest closed candles. Places no orders. */
+    fun runForexForwardTest() {
+        if (forexForwardStatus.startsWith("Running")) return
+        forexForwardStatus = "Running Forex forward test..."
+        scope.launch {
+            try {
+                val out = ForexValidationRunner.forwardTestAll()
+                forexForward = out
+                forexForwardStatus = "Checked ${out.count { it.status != "DATA_UNAVAILABLE" }} of ${out.size} pair(s) at ${java.time.Instant.ofEpochMilli(System.currentTimeMillis())}."
+            } catch (e: CancellationException) {
+                forexForwardStatus = ""
+                throw e
+            } catch (e: Exception) {
+                forexForwardStatus = "Forex forward test failed: ${e.message ?: e.javaClass.simpleName}"
             }
         }
     }
