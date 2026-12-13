@@ -5,6 +5,7 @@
     <!-- Required by ConnectivityManager.registerDefaultNetworkCallback, which drives reconnect-on-network-return. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Background auto-trading: foreground service (no 6-hour cap), CPU wake lock with the screen off,
@@ -13,6 +14,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Lets the app see a leftover install under the previous app ID (see LegacyAppNotice). -->
+    <queries>
+        <package android:name="com.scalper.bot" />
+    </queries>
 
     <!-- allowBackup is off: Android Keystore-backed API credentials remain device-bound. -->
     <application

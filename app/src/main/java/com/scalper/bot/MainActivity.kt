@@ -24,6 +24,7 @@ import com.scalper.bot.ui.screens.AgentsScreen
 import com.scalper.bot.ui.screens.AssetsScreen
 import com.scalper.bot.ui.screens.ExecutionStatusBar
 import com.scalper.bot.ui.screens.HomeScreen
+import com.scalper.bot.ui.screens.LegacyAppNotice
 import com.scalper.bot.ui.screens.MarketScreen
 import com.scalper.bot.ui.screens.SessionReportPopup
 import com.scalper.bot.trading.ExchangePolicy
@@ -94,6 +95,8 @@ fun MainAppScaffold() {
         Column(modifier = Modifier.padding(innerPadding).fillMaxSize().background(BgBlack)) {
             // Backend health, active execution route and any trading suspension, visible on every tab.
             ExecutionStatusBar(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            // Two installs could both place orders, so a leftover copy under the old app ID is flagged on every tab.
+            LegacyAppNotice(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             if (selectedTab == 0 || selectedTab == 2 || selectedTab == 3) {
                 TradingFloor(
                     expanded = when (selectedTab) { 0 -> floorExpandedHome; 2 -> floorExpandedTrade; else -> floorExpandedAgents },

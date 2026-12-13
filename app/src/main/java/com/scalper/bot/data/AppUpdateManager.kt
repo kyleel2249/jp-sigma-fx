@@ -36,16 +36,13 @@ object AppUpdateManager {
             if (!response.isSuccessful) error("GitHub update check failed (HTTP ${response.code}).")
             response.body?.string() ?: error("GitHub returned an empty release response.")
         }
-        val releases = JSONArray(releaseJson)
-        var release: JSONObject? = null
-        for (i in 0 until releases.length()) {
-            val candidate = releases.optJSONObject(i) ?: continue
-            if (!candidate.optBoolean("draft", false)) {
-                release = candidate
-                break
-            }
+        val selectedRelease = newestRelease(JSONArray(releaseJson)) ?: error("No published app release is available yet.")
+        // CI tags every release v1.1.<versionCode>, so an up-to-date app can say so without downloading the APK.
+        val publishedBuild = buildNumber(selectedRelease.optString("tag_name"))
+        val installedBuild = installedVersionCode(context)
+        require(publishedBuild < 0 || publishedBuild > installedBuild) {
+            "This app is already up to date (installed version code $installedBuild)."
         }
-        val selectedRelease = release ?: error("No published app release is available yet.")
         val assets = selectedRelease.optJSONArray("assets") ?: error("The latest release has no APK assets.")
         var asset: JSONObject? = null
         for (i in 0 until assets.length()) {
@@ -81,17 +78,31 @@ object AppUpdateManager {
         val archiveInfo = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
             ?: error("The downloaded file is not a readable Android package.")
         require(archiveInfo.packageName == context.packageName) {
-            "The release belongs to a different app package and was rejected."
+            packageMismatchMessage(context.packageName, archiveInfo.packageName)
         }
-        @Suppress("DEPRECATION")
-        val installedInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         val newVersion = PackageInfoCompat.getLongVersionCode(archiveInfo)
-        val installedVersion = PackageInfoCompat.getLongVersionCode(installedInfo)
-        require(newVersion > installedVersion) {
-            "This app is already up to date (installed version code $installedVersion)."
+        require(newVersion > installedBuild) {
+            "This app is already up to date (installed version code $installedBuild)."
         }
         return apk
     }
+
+    /** Run number from a release tag such as v1.1.1017, or -1 when the tag does not follow that form. */
+    internal fun buildNumber(tag: String): Long = Regex("""^v\d+\.\d+\.(\d+)$""").find(tag)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+
+    /** Highest-numbered published release. GitHub's list order follows commit dates, so the first entry can be older. */
+    internal fun newestRelease(releases: JSONArray): JSONObject? =
+        (0 until releases.length())
+            .mapNotNull { releases.optJSONObject(it) }
+            .filter { !it.optBoolean("draft", false) }
+            .maxByOrNull { buildNumber(it.optString("tag_name")) }
+
+    internal fun packageMismatchMessage(installed: String, published: String): String =
+        "The update is app ID $published but this install is $installed. Android cannot update across app IDs. " +
+            "Stop auto-trading here, install the new APK once from github.com/kyleel2249/jp-sigma-fx/releases, then uninstall this copy."
+
+    private fun installedVersionCode(context: Context): Long =
+        PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0))
 
     fun requestInstallPermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || context.packageManager.canRequestPackageInstalls()) return true
