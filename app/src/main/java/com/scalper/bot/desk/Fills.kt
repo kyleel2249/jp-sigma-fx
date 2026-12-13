@@ -103,7 +103,9 @@ object DataQuality {
 data class WalkForwardResult(val testable: Int, val failed: Int, val decayed: Boolean, val summary: String)
 
 object WalkForward {
-    fun check(agent: DeskAgent, params: StyleParams, s: Series, folds: Int = 3, share: Double = 0.45): WalkForwardResult {
+    fun check(
+        agent: DeskAgent, params: StyleParams, s: Series, folds: Int = 3, share: Double = 0.45, costs: CostModel = CostModel()
+    ): WalkForwardResult {
         val n = s.size
         if (n < 300) return WalkForwardResult(0, 0, false, "Not enough data to re-validate")
         val start = (n * (1.0 - share)).toInt()
@@ -114,7 +116,7 @@ object WalkForward {
         for (k in 0 until folds) {
             val from = start + k * len
             val to = if (k == folds - 1) n else from + len
-            val r = DeskBacktester.run(s, signal, params, from = from, to = to)
+            val r = DeskBacktester.run(s, signal, params, from = from, to = to, costs = costs)
             if (r.trades >= 4) {
                 testable++
                 if (r.profitFactor < 1.0 && r.netPct < 0.0) failed++

@@ -120,6 +120,8 @@ data class LabConfig(
     val regimeMinSealedTrades: Int = 5,
     val regimeCandidates: Int = 40,
     val ensembleCandidates: Int = 32,
+    /** Size stops and targets from the measured volatility (see [DeskCalibration]). */
+    val volatilityScaled: Boolean = true,
     /** Costs applied to every design, validation and sealed run. */
     val costs: CostModel = CostModel()
 ) {
@@ -156,25 +158,38 @@ data class ResearchResult(
 object AgentLab {
     private class Draw(val params: StyleParams, val partnerParams: StyleParams?)
 
+    /** Volatility is read from the design slice only, so the validation and sealed data stay unseen. */
+    private fun rangeFor(style: AgentStyle, s: Series, cfg: LabConfig): ParamRange =
+        if (!cfg.volatilityScaled) style.range else DeskCalibration.range(
+            style, DeskCalibration.atrPct(s, (s.size * cfg.designEnd).toInt()), 2 * (cfg.costs.feePctPerSide + cfg.costs.slippagePct)
+        )
+
     fun research(
         agentId: String, style: AgentStyle, s: Series, seed: Long, cfg: LabConfig = LabConfig(),
         priorTrials: Int = 0, confirm: List<Series> = emptyList()
-    ): ResearchResult = pipeline(
-        agentId, style, null, null, s, seed, cfg, cfg.candidates, priorTrials, confirm,
-        cfg.minDesignTrades, cfg.minSealedTrades, sampler = { Draw(style.range.sample(it), null) },
-        build = { ser, d -> StyleSignals.build(style, ser, d.params) }
-    )
+    ): ResearchResult {
+        val range = rangeFor(style, s, cfg)
+        return pipeline(
+            agentId, style, null, null, s, seed, cfg, cfg.candidates, priorTrials, confirm,
+            cfg.minDesignTrades, cfg.minSealedTrades, sampler = { Draw(range.sample(it), null) },
+            build = { ser, d -> StyleSignals.build(style, ser, d.params) }
+        )
+    }
 
     /** An ensemble: [style] signals that count only when [partner] has agreed in the same direction within the last few bars. */
     fun researchEnsemble(
         agentId: String, style: AgentStyle, partner: AgentStyle, s: Series, seed: Long, cfg: LabConfig = LabConfig(),
         priorTrials: Int = 0, confirm: List<Series> = emptyList()
-    ): ResearchResult = pipeline(
-        agentId, style, partner, null, s, seed, cfg, cfg.ensembleCandidates, priorTrials, confirm,
-        cfg.minDesignTrades, cfg.minSealedTrades,
-        sampler = { Draw(style.range.sample(it), partner.range.sample(it)) },
-        build = { ser, d -> AgentSignals.build(style, partner, ser, d.params, d.partnerParams) }
-    )
+    ): ResearchResult {
+        val range = rangeFor(style, s, cfg)
+        val partnerRange = rangeFor(partner, s, cfg)
+        return pipeline(
+            agentId, style, partner, null, s, seed, cfg, cfg.ensembleCandidates, priorTrials, confirm,
+            cfg.minDesignTrades, cfg.minSealedTrades,
+            sampler = { Draw(range.sample(it), partnerRange.sample(it)) },
+            build = { ser, d -> AgentSignals.build(style, partner, ser, d.params, d.partnerParams) }
+        )
+    }
 
     /** Tunes parameters for one market regime only: the signal is silenced on every bar that is not in [regime]. */
     fun researchRegime(
@@ -183,10 +198,11 @@ object AgentLab {
     ): ResearchResult {
         val masks = java.util.IdentityHashMap<Series, Array<MarketRegime>>()
         fun mask(ser: Series) = masks.getOrPut(ser) { RegimeMask.compute(ser) }
+        val range = rangeFor(style, s, cfg)
         return pipeline(
             agentId, style, partner, partnerParams, s, seed xor regime.ordinal.toLong() * 7919L, cfg, cfg.regimeCandidates, priorTrials, confirm,
             cfg.regimeMinDesignTrades, cfg.regimeMinSealedTrades,
-            sampler = { Draw(style.range.sample(it), partnerParams) },
+            sampler = { Draw(range.sample(it), partnerParams) },
             build = { ser, d ->
                 val base = AgentSignals.build(style, partner, ser, d.params, d.partnerParams)
                 val m = mask(ser)

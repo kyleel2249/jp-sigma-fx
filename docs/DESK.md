@@ -100,3 +100,12 @@ Promotions, activations, re-qualifications and suspensions are also posted to th
 **Replay** (`DeskReplay`). Re-runs the desk over the last 1000 candles on a copy, faster than real time. It is in-sample (parameters were tuned on part of that history) and is labelled so.
 
 **Desk tab, notifications, cloud backup.** The Desk tab shows regimes over time, every agent's verified equity curve, rules, capital weight, the paper-trade journal and replay. Promotions, activations, suspensions and demotions raise notifications, plus a daily report. When signed in, state (not open trades) is backed up to `users/{uid}/deskState/current` (rules in `firebase/firestore.rules`); the cloud copy replaces the local one only if it holds strictly more verified evidence (`DeskSync`).
+
+## Sizing the lab to forex
+
+- Stops and targets are sampled as multiples of the typical 5m candle range (ATR), measured on the design slice only.
+  A target is never below twice the round-trip cost and a stop never inside it.
+- Research uses about 6,000 candles (roughly three weeks), cached on the phone.
+- The fee is Bitget's published taker rate for the tested contracts; slippage comes from the live book, never below 0.02%.
+- The pass marks are unchanged, so an agent with no edge after costs stays UNPROVEN.
+- While research runs, the desk gives live trades a neutral opinion instead of making them wait.

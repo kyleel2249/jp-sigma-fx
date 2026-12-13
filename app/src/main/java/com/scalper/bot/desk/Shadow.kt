@@ -40,6 +40,9 @@ data class ShadowPosition(
  * at entry; a trade ends on its profit-lock trailing stop, target, holding limit or a simulated liquidation. Pure Kotlin; single-threaded use by the desk loop.
  */
 class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
+    /** Taker fee charged per side on paper trades; the runtime sets the exchange's quoted rate. */
+    var feePctPerSide: Double = cfg.feePctPerSide
+
     private val positions = LinkedHashMap<String, ShadowPosition>()
     private val lastSignalBar = HashMap<String, Long>()
 
@@ -77,7 +80,7 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
             } else {
                 val exitAdj = exit * (1 - pos.side * slip)
                 val funding = pos.side * pos.fundingPctPerBar * held
-                val pct = pos.side * (exitAdj / pos.entry - 1.0) * 100.0 - 2 * cfg.feePctPerSide - funding
+                val pct = pos.side * (exitAdj / pos.entry - 1.0) * 100.0 - 2 * feePctPerSide - funding
                 positions.remove(k)
                 done += Outcome(pos.agentId, exitT, pct, reason, pos.regime, OutcomeSource.DEMO)
             }

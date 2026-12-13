@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.data.ApiClient
+import com.scalper.bot.data.CandleHistory
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Series
@@ -68,6 +70,13 @@ object DeskRuntime {
     private const val INTERVAL = "5m"
     private const val INTERVAL_MS = 300_000L
     private const val CANDLES = 1000
+    /** About three weeks of 5m candles for research, cached on the phone between rounds. */
+    private const val RESEARCH_CANDLES = 6000
+    private const val PAGE_PAUSE_MS = 120L
+    private const val MAX_RESEARCH_SLIPPAGE_PCT = 0.1
+    private const val CONTRACTS_URL = "https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES"
+    /** Bump when the lab's rules change, so research runs right after the update instead of waiting out the interval. */
+    private const val LAB_VERSION = 2
     private const val PASS_MS = 60_000L
     /** Research looks at a fresh window at most this often, so repeated attempts cannot be used to fish for a lucky sealed result. */
     private const val RESEARCH_MS = 6 * 60 * 60_000L
@@ -83,6 +92,8 @@ object DeskRuntime {
 
     @Volatile private var started = false
     @Volatile private var researchRequested = false
+    /** True while the lab holds the desk; callers that must not wait check it first. */
+    @Volatile private var researching = false
     @Volatile private var lastResearchMs = 0L
     @Volatile private var lastAdvice = "No live trade has asked the desk yet"
     private var appContext: Context? = null
@@ -121,6 +132,8 @@ object DeskRuntime {
             book = ShadowBook()
         }
         publish("Waiting for the first market pass", 0L)
+        val prefs = context.applicationContext.getSharedPreferences("desk_state", Context.MODE_PRIVATE)
+        if (prefs.getInt("lab_version", 1) < LAB_VERSION) researchRequested = true
         scope.launch {
             while (isActive) {
                 try {
@@ -146,6 +159,7 @@ object DeskRuntime {
      * malformed data it returns a neutral vote, so live trading is never blocked or delayed by the desk.
      */
     suspend fun advise(symbol: String, long: Boolean): DeskVote {
+        if (researching) return noAdvice(symbol, "research in progress")
         return try {
             val now = System.currentTimeMillis()
             val cached = synchronized(adviceCache) { adviceCache[symbol]?.takeIf { now - it.first < ADVICE_CACHE_MS } }
@@ -175,10 +189,10 @@ object DeskRuntime {
 
     /** Re-runs the desk over saved candles on a copy, so the live desk is untouched. Shown on the Desk tab. */
     fun replay(symbol: String) {
-        if (replayState.running) return
+        if (replayState.running || researching) return
         replayState = ReplayState(running = true)
-        publish(view.status, view.updatedMs)
         scope.launch {
+            publish(view.status, view.updatedMs)
             replayState = try {
                 val klines = MarketRepository.klines(symbol, BROKER, INTERVAL, CANDLES)
                 if (klines.size < 400) ReplayState(error = "Only ${klines.size} candles available")
@@ -244,16 +258,30 @@ object DeskRuntime {
             researchRequested = false
             lastResearchMs = now
             val primarySymbol = fetched.keys.firstOrNull { it == "GBPUSDUSDT" } ?: fetched.keys.first()
-            val primary = fetched.getValue(primarySymbol).let { it.slice(0, it.size - 1) }
+            publish("Researching: loading candle history", now)
+            val symbols = listOf(primarySymbol) + fetched.keys.filter { it != primarySymbol }.take(3)
+            val history = symbols.associateWith { researchSeries(it, fetched.getValue(it), now) }
+            val primary = history.getValue(primarySymbol)
             // Other symbols confirm a promotion: an edge that loses money elsewhere on the same market is treated as overfit.
-            val confirm = fetched.filterKeys { it != primarySymbol }.values.take(3).map { it.slice(0, it.size - 1) }
-            val base = desk.research(primary, now, now, confirm)
-            val regimes = desk.researchRegimes(primary, now, now, confirm)
-            val ensembles = desk.researchEnsembles(primary, now, now, confirm)
-            val demoted = desk.revalidate(primary, now)
-            researchNote = "Research on $primarySymbol: ${base.size} agent(s) tried, ${base.count { it.promoted }} promoted; " +
-                "${regimes.count { it.promoted }} regime tuning(s) kept of ${regimes.size}; ${ensembles.count { it.promoted }} ensemble(s) of ${ensembles.size}; " +
-                "${demoted.size} demoted by walk-forward check"
+            val confirm = symbols.drop(1).map { history.getValue(it) }
+            val costs = researchCosts(symbols, primarySymbol)
+            desk.labConfig = desk.labConfig.copy(costs = costs)
+            book.feePctPerSide = costs.feePctPerSide
+            publish("Researching ${primary.size} candles of $primarySymbol; this can take a few minutes", now)
+            researching = true
+            try {
+                val base = desk.research(primary, now, now, confirm)
+                val regimes = desk.researchRegimes(primary, now, now, confirm)
+                val ensembles = desk.researchEnsembles(primary, now, now, confirm)
+                val demoted = desk.revalidate(primary, now)
+                researchNote = "Research on $primarySymbol (${primary.size} candles, fee ${pct(costs.feePctPerSide)} and " +
+                    "slippage ${pct(costs.slippagePct)} per side): ${base.size} agent(s) tried, ${base.count { it.promoted }} promoted; " +
+                    "${regimes.count { it.promoted }} regime tuning(s) kept of ${regimes.size}; ${ensembles.count { it.promoted }} ensemble(s) of ${ensembles.size}; " +
+                    "${demoted.size} demoted by walk-forward check"
+            } finally {
+                researching = false
+            }
+            appContext?.getSharedPreferences("desk_state", Context.MODE_PRIVATE)?.edit()?.putInt("lab_version", LAB_VERSION)?.apply()
             desk.logResearch(now, researchNote)
         } else if (due) {
             researchRequested = false
@@ -279,6 +307,45 @@ object DeskRuntime {
         syncCloud(now)
         publish(researchNote.ifEmpty { "Watching ${fetched.keys.size} symbols on live $INTERVAL candles" }, now)
     }
+
+    /** Long closed-candle history for the lab; the recent window already fetched is used if the download fails or is shorter. */
+    private suspend fun researchSeries(symbol: String, recent: Series, now: Long): Series {
+        val fallback = recent.slice(0, recent.size - 1)
+        return try {
+            val history = CandleHistory.load(
+                "desk_${symbol}_$INTERVAL", RESEARCH_CANDLES, INTERVAL_MS, now,
+                { end -> if (end == null) MarketRepository.klines(symbol, BROKER, INTERVAL, CANDLES) else MarketRepository.klinesBefore(symbol, BROKER, INTERVAL, end) },
+                { delay(PAGE_PAUSE_MS) }
+            )
+            if (history.fresh && history.bars.size > fallback.size) Series.from(history.bars) else fallback
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "history unavailable for $symbol", e)
+            fallback
+        }
+    }
+
+    /**
+     * The exchange's published taker fee (the highest among the tested pairs; an account tier may pay less) and the live
+     * book's slippage, never below the backtester's default. Falls back to the default fee when the exchange is unreachable.
+     */
+    private suspend fun researchCosts(symbols: List<String>, primary: String): CostModel {
+        val base = CostModel()
+        val fees = try {
+            val r = ApiClient.getUrl(CONTRACTS_URL)
+            if (r.code == 200) DeskCalibration.parseTakerFees(r.body) else emptyMap()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap()
+        }
+        val fee = symbols.mapNotNull { fees[it] }.maxOrNull() ?: base.feePctPerSide
+        val slip = (fills[primary]?.slipPct ?: 0.0).coerceIn(base.slippagePct, MAX_RESEARCH_SLIPPAGE_PCT)
+        return base.copy(feePctPerSide = fee, slippagePct = slip)
+    }
+
+    private fun pct(d: Double) = String.format(java.util.Locale.US, "%.3f%%", d)
 
     private fun dailyReport(now: Long) {
         val c = appContext ?: return
