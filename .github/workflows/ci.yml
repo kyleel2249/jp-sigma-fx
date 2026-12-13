@@ -65,7 +65,6 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
-      FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'jp-sigma-fx' }}
       GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v7
@@ -74,38 +73,46 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
-      - name: Configure matching Firebase Android client (optional)
-        if: env.GOOGLE_SERVICES_JSON_BASE64 != ''
+      # app/google-services.json is the source of truth. A repository secret may replace it only when it is for the same
+      # Firebase project and package, so a stale secret can never point the APK somewhere else.
+      - name: Configure Firebase Android client
         shell: bash
         run: |
-          rm -f app/google-services.json
           node <<'NODE'
           const fs = require('fs');
-          const raw = process.env.GOOGLE_SERVICES_JSON_BASE64.trim();
-          let json;
-          try { json = JSON.parse(raw); }
-          catch {
-            try { json = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); }
-            catch { throw new Error('Firebase Android config is neither valid JSON nor valid Base64 JSON.'); }
+          const file = 'app/google-services.json';
+          const expectedPackage = 'com.jpsigmafx.app';
+          const hasPackage = (json) => Array.isArray(json?.client) && json.client.some(c => c.client_info?.android_client_info?.package_name === expectedPackage);
+          const committed = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (!hasPackage(committed)) throw new Error(file + ' has no client for ' + expectedPackage);
+          const project = committed.project_info.project_id;
+          const raw = (process.env.GOOGLE_SERVICES_JSON_BASE64 || '').trim();
+          if (raw) {
+            let secret = null;
+            try { secret = JSON.parse(raw); }
+            catch { try { secret = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); } catch { /* reported below */ } }
+            if (hasPackage(secret) && secret.project_info?.project_id === project) fs.writeFileSync(file, JSON.stringify(secret, null, 2));
+            else console.log('::warning::The google-services secret is for another project or package and was ignored. Update or delete it.');
           }
-          const expectedPackage = 'com.scalper.bot';
-          const expectedProject = process.env.FIREBASE_PROJECT_ID || 'jp-sigma-fx';
-          if (!json.project_info?.project_id || !Array.isArray(json.client)) {
-            throw new Error('Firebase Android config is missing project_info or client entries.');
-          }
-          if (json.project_info.project_id !== expectedProject) {
-            throw new Error('Firebase project mismatch: google-services.json is for ' + json.project_info.project_id + ' but backend is configured for ' + expectedProject + '. Both must use the same Firebase project.');
-          }
-          const matches = json.client.filter(client =>
-            client.client_info?.android_client_info?.package_name === expectedPackage
-          );
-          if (!matches.length) {
-            console.warn('Firebase config belongs to a different Android package; skipping Firebase client injection so APK builds remain healthy. Expected package: ' + expectedPackage);
-            process.exit(0);
-          }
-          json.client = matches;
-          fs.writeFileSync('app/google-services.json', JSON.stringify(json, null, 2));
-          console.log('Configured Firebase Android client for ' + expectedPackage + ' in Firebase project ' + expectedProject);
+          console.log('Firebase Android client: ' + expectedPackage + ' in project ' + project);
+          NODE
+      - name: Check Firebase sign-in and database are available
+        shell: bash
+        run: |
+          node <<'NODE'
+          const json = JSON.parse(require('fs').readFileSync('app/google-services.json', 'utf8'));
+          const project = json.project_info.project_id;
+          const key = json.client[0].api_key[0].current_key;
+          (async () => {
+            // An account that does not exist: an enabled Email/Password provider answers "invalid credentials".
+            const auth = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + key, {
+              method: 'POST', headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ email: 'ci-probe@invalid.example', password: 'ci-probe-not-a-password', returnSecureToken: true }),
+            });
+            console.log('FIREBASE_AUTH_PROBE ' + auth.status + ' ' + ((await auth.json()).error?.message || 'ok'));
+            const db = await fetch('https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/ci_probe/none?key=' + key);
+            console.log('FIRESTORE_PROBE ' + db.status + ' ' + ((await db.json()).error?.message || 'ok').slice(0, 160));
+          })().catch((error) => console.log('::warning::Firebase probe failed: ' + error.message));
           NODE
       - name: Android unit tests
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
@@ -241,7 +248,6 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID || vars.FIREBASE_PROJECT_ID || 'jp-sigma-fx' }}
       TRADING_MODE: ${{ vars.TRADING_MODE || 'live' }}
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED || 'true' }}
       LIVE_TRADING_UIDS: ${{ vars.LIVE_TRADING_UIDS }}
@@ -298,6 +304,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # The backend must accept tokens from the project the app signs in to, so both read the same file.
+      - name: Take the Firebase project from app/google-services.json
+        shell: bash
+        run: node -p '"FIREBASE_PROJECT_ID=" + require("./app/google-services.json").project_info.project_id' >> "$GITHUB_ENV"
       - name: Validate Cloudflare deployment credentials
         shell: bash
         run: |

@@ -2,7 +2,7 @@
 
 ## 1. Firebase (Auth + Firestore)
 1. Create a Firebase project; enable **Authentication → Email/Password**.
-2. Add an Android app with package `com.scalper.bot`; download `google-services.json` to `app/google-services.json` (git-ignored). Without it the app still builds, but sign-in is disabled and Live orders cannot be sent.
+2. Add an Android app with package `com.jpsigmafx.app`; download `google-services.json` to `app/google-services.json` (CI reads the Firebase project for both the APK and the backend from this file). Without it the app still builds, but sign-in is disabled and Live orders cannot be sent.
 3. The project id in that file must equal the backend `FIREBASE_PROJECT_ID`; otherwise the backend rejects the app's ID tokens (`bad_audience`).
 4. Create Firestore, then deploy rules: `firebase deploy --only firestore` (rules in `firebase/`).
 5. Run rules tests locally with `cd firebase/rules-test && npm install && npm test` (needs Java 21+). The active CI workflow runs the same emulator suite in its `firestore-rules` job.

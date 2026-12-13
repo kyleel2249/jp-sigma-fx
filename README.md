@@ -6,8 +6,8 @@ JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margin
 
 ## Project identity
 
-- Android application ID: `com.scalper.bot`
-- Intended Firebase project ID: `jp-sigma-fx` (current GitHub Actions configuration resolves to `com-scalper-bot`; the repository variable/secret and `google-services.json` must be reconciled before production deployment)
+- Android application ID: `com.jpsigmafx.app` (Kotlin namespace `com.scalper.bot`)
+- Firebase project ID: `jp-sigma-fx`, taken from `app/google-services.json` by both the APK build and the backend deploy
 - Cloudflare Pages backend project: `jp-bots`
 - Default backend URL: `https://jp-bots.pages.dev`
 - D1 order-audit database: `jp-sigma-fx-ledger`
