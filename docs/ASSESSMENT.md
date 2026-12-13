@@ -25,8 +25,8 @@ Residual exposure of these settings, recorded for reference: any signed-in accou
 ## Other items (not risk settings)
 
 1. **Leaked key in git history.** `wrangler.toml` comments say an Infura project key was committed in plain text. Rotate it; removing the line does not remove it from history.
-2. **Firebase project mismatch.** The README says CI resolves to `com-scalper-bot` while the intended project is `jp-sigma-fx`. Reconcile before production deployment.
-3. **Unvalidated execution.** The README states the forex strategy has not been validated, the CFD engine has not been exercised against Bitget, and the Android release signing key needs repair.
+2. **Firebase project (resolved).** The app, `google-services.json` and the backend all use `com-scalper-bot`.
+3. **Unvalidated execution.** The README states the forex strategy has not been validated, and the CFD engine has not been exercised against Bitget.
 4. **Workflow hygiene.** Review the signing-key backup/restore/generate workflows for secret exposure, and confirm that `ci.yml` does not print secrets.
 5. **Bitget egress.** The backend is placed in `aws:sa-east-1` to avoid Bitget geo-blocks. Confirm that this complies with Bitget's terms for your jurisdiction.
 

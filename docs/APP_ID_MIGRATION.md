@@ -1,16 +1,20 @@
-# Moving from `com.scalper.bot` to `com.jpsigmafx.app`
+# App ID: `com.scalper.bot`
 
-Releases up to 1.1.1015 use app ID `com.scalper.bot`. Releases from 1.1.1017 use `com.jpsigmafx.app`, which matches
-`app/google-services.json`. All are signed with the same key, but Android never updates one app ID with another, so an
-old install rejects the update ("The release belongs to a different app package").
+The installed app ID is `com.scalper.bot`, matching `app/google-services.json` (Firebase project `com-scalper-bot`).
+Releases 1.1.1017 and 1.1.1018 were built as `com.jpsigmafx.app` by mistake. Android never updates one app ID with
+another, so existing installs rejected them.
 
-Do this once on each phone:
+## If you have `com.scalper.bot` (1.1.1015 or earlier)
 
-1. In the old app, stop auto-trading and check open positions.
-2. Download `app-release.apk` from the newest [release](https://github.com/kyleel2249/jp-sigma-fx/releases) and install it.
-3. Sign in and enter the exchange API keys again. Keys and settings are stored per app and do not transfer.
-4. Uninstall the old app. The new app shows a button for this while the old one is installed.
+Use **Assets > Update App**. It installs over the current app and keeps your sign-in, API keys and settings.
 
-Later updates work from **Assets > Update App**.
+## If you installed 1.1.1017 or 1.1.1018
 
-The Kotlin namespace stays `com.scalper.bot`. It names source packages only and is not the installed app ID.
+That is a second app. Stop its auto-trading and check open positions, then uninstall it from Android settings.
+Its "uninstall old app" button removes the **correct** app, so do not use it. Then install or update the
+`com.scalper.bot` build.
+
+## Changing the app ID or signing key
+
+Do not. CI fails if the release APK has a different app ID or signing certificate from the published releases.
+The Kotlin namespace is also `com.scalper.bot`.

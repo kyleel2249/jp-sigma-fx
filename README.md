@@ -6,8 +6,8 @@ JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margin
 
 ## Project identity
 
-- Android application ID: `com.jpsigmafx.app` (Kotlin namespace `com.scalper.bot`)
-- Firebase project ID: `jp-sigma-fx`, taken from `app/google-services.json` by both the APK build and the backend deploy
+- Android application ID: `com.scalper.bot` (Kotlin namespace `com.scalper.bot`)
+- Firebase project ID: `com-scalper-bot`, taken from `app/google-services.json` by both the APK build and the backend deploy
 - Cloudflare Pages backend project: `jp-bots`
 - Default backend URL: `https://jp-bots.pages.dev`
 - D1 order-audit database: `jp-sigma-fx-ledger`
@@ -158,7 +158,7 @@ Configure GitHub Actions secrets/variables for the Cloudflare API token/account,
 
 Important variables include:
 
-- `FIREBASE_PROJECT_ID=jp-sigma-fx`
+- `FIREBASE_PROJECT_ID=com-scalper-bot`
 - `TRADING_MODE=live` and `LIVE_TRADING_ENABLED=true` to expose Live mode
 - `LIVE_TRADING_UIDS` with the Firebase UID(s) authorized to use server-held venue keys
 - `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`
@@ -169,7 +169,7 @@ See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules]
 
 - Exchange market-data and order routes have fixture/mock coverage, not end-to-end real-account certification.
 - No guarantee is made about profitability, continuous background operation, or execution availability during exchange/network outages.
-- The production Android signing key currently needs repair/validation before production updates can be signed.
+- In-app updates depend on the original release signing key. CI refuses to publish an APK signed with any other key.
 
 See [docs/DEPARTMENT_EDGE.md](docs/DEPARTMENT_EDGE.md) for the backtester, live feed, flow filters, partial exits, alerts and server runner.
 

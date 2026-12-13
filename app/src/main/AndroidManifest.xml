@@ -15,9 +15,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Lets the app see a leftover install under the previous app ID (see LegacyAppNotice). -->
+    <!-- Lets the app see a second copy installed under the retired app ID (see LegacyAppNotice). -->
     <queries>
-        <package android:name="com.scalper.bot" />
+        <package android:name="com.jpsigmafx.app" />
     </queries>
 
     <!-- allowBackup is off: Android Keystore-backed API credentials remain device-bound. -->

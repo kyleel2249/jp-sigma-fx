@@ -17,8 +17,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.scalper.bot.ui.theme.*
 
-/** App ID used by releases up to 1.1.1015. Android treats it as a different app from the current one. */
-private const val LEGACY_APP_ID = "com.scalper.bot"
+/** App ID used only by releases 1.1.1017 and 1.1.1018. Android treats it as a different app from this one. */
+private const val LEGACY_APP_ID = "com.jpsigmafx.app"
 
 private fun legacyInstalled(context: Context): Boolean =
     runCatching { context.packageManager.getPackageInfo(LEGACY_APP_ID, 0) }.isSuccess
@@ -40,7 +40,7 @@ fun LegacyAppNotice(modifier: Modifier = Modifier) {
 
     Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Old JP SIGMA FX is still installed", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("A second JP SIGMA FX is installed", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
             Text(
                 "It can keep auto-trading on the same account and place duplicate orders. Stop it, then uninstall it.",
                 color = TextSecondary,
@@ -52,7 +52,7 @@ fun LegacyAppNotice(modifier: Modifier = Modifier) {
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
                 shape = RoundedCornerShape(10.dp)
-            ) { Text("Uninstall old app", fontWeight = FontWeight.Bold) }
+            ) { Text("Uninstall the other copy", fontWeight = FontWeight.Bold) }
         }
     }
 }

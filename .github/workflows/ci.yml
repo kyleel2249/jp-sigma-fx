@@ -81,7 +81,7 @@ jobs:
           node <<'NODE'
           const fs = require('fs');
           const file = 'app/google-services.json';
-          const expectedPackage = 'com.jpsigmafx.app';
+          const expectedPackage = 'com.scalper.bot';
           const hasPackage = (json) => Array.isArray(json?.client) && json.client.some(c => c.client_info?.android_client_info?.package_name === expectedPackage);
           const committed = JSON.parse(fs.readFileSync(file, 'utf8'));
           if (!hasPackage(committed)) throw new Error(file + ' has no client for ' + expectedPackage);
@@ -209,6 +209,28 @@ jobs:
           test -s "$RELEASE_APK"
           mkdir -p build/apk-checksums
           sha256sum app/build/outputs/apk/debug/app-debug.apk "$RELEASE_APK" > build/apk-checksums/SHA256SUMS.txt
+      # Android rejects an update whose app ID or signing certificate differs from the installed app, or whose
+      # version code is not higher. Fail here, before such an APK can reach the in-app updater.
+      - name: Verify the release APK can update installed apps
+        shell: bash
+        env:
+          SIGNING_VALID: ${{ steps.release-signing.outputs.valid }}
+          EXPECTED_PACKAGE: com.scalper.bot
+          # SHA-256 of the certificate that signed every published release. Public value, not a secret.
+          EXPECTED_CERT_SHA256: a7965020fc4e45e98e802b307591f0b995f6197c6b623b5f12e76543096a2495
+        run: |
+          set -euo pipefail
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -type f | head -n 1)"
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          badging="$("$tools/aapt2" dump badging "$apk")"
+          head -n 1 <<<"$badging"
+          grep -q "^package: name='$EXPECTED_PACKAGE' versionCode='${{ github.run_number }}' " <<<"$badging" \
+            || { echo "::error::Release APK must be $EXPECTED_PACKAGE with version code ${{ github.run_number }}."; exit 1; }
+          if [[ "$SIGNING_VALID" == true ]]; then
+            certs="$("$tools/apksigner" verify --print-certs "$apk")"
+            grep -qi "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" <<<"$certs" \
+              || { echo "::error::Release APK is signed with a different key. Installed apps would reject it. Restore the original signing secrets."; exit 1; }
+          fi
       - name: Upload Debug APK
         uses: actions/upload-artifact@v7
         with:
@@ -325,7 +347,7 @@ jobs:
           const file = 'wrangler.toml';
           let config = fs.readFileSync(file, 'utf8');
           const values = {
-            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'jp-sigma-fx',
+            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'com-scalper-bot',
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
             LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '*',
