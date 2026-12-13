@@ -15,7 +15,8 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.scalper.bot"
+        // Installed package name; must match app/google-services.json. The Kotlin packages keep the namespace above.
+        applicationId = "com.jpsigmafx.app"
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("APP_VERSION_CODE") as String?)?.toIntOrNull() ?: 2
