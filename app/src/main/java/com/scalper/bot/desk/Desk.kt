@@ -65,7 +65,7 @@ fun defaultAgents(): List<DeskAgent> = AgentStyle.values().map { DeskAgent("${it
 class TradingDesk(
     initialAgents: List<DeskAgent> = defaultAgents(),
     val policy: RetirementPolicy = RetirementPolicy(),
-    val labConfig: LabConfig = LabConfig(),
+    labConfig: LabConfig = LabConfig(),
     initialOutcomes: List<Outcome> = emptyList(),
     initialEvents: List<DeskEvent> = emptyList()
 ) {
@@ -74,6 +74,9 @@ class TradingDesk(
         const val MAX_EVENTS = 500
         const val HISTORY = 300
     }
+
+    /** Replaced before each research round so the lab charges the costs currently quoted. */
+    @Volatile var labConfig: LabConfig = labConfig
 
     private val lock = Any()
     private val agents = LinkedHashMap<String, DeskAgent>().apply { initialAgents.forEach { put(it.id, it) } }
@@ -198,7 +201,7 @@ class TradingDesk(
         for (agent in agents.values.toList()) {
             val params = agent.params
             if (agent.status != AgentStatus.ACTIVE || params == null) continue
-            val r = WalkForward.check(agent, params, s)
+            val r = WalkForward.check(agent, params, s, costs = labConfig.costs)
             if (r.decayed) {
                 val detail = "Walk-forward check failed: ${r.summary}. Back to probation."
                 agents[agent.id] = agent.copy(status = AgentStatus.PROBATION, sinceMs = nowMs, note = detail)
