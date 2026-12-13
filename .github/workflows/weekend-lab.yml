@@ -5,7 +5,8 @@ name: Weekend backtest and forward test
 # previous one is at least six days old; both days forward-test the current snapshot. See docs/WEEKEND_LAB.md.
 on:
   schedule:
-    - cron: "17 5 * * 6,0"
+    # Wednesday only extends the forward-test ledger and keeps its cache from expiring after 7 idle days.
+    - cron: "17 5 * * 3,6,0"
   workflow_dispatch:
     inputs:
       force_freeze:

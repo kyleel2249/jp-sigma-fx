@@ -159,8 +159,48 @@ export function validateState(raw) {
   if (!raw || typeof raw !== 'object' || raw.version !== 1) return null;
   if (!Number.isFinite(raw.frozenAt) || !Array.isArray(raw.entries)) return null;
   const entries = raw.entries.filter((e) => e && typeof e.symbol === 'string' && typeof e.strategyId === 'string'
-    && PROFILES[e.profile] && e.config && typeof e.config === 'object');
+    && PROFILES[e.profile] && e.config && typeof e.config === 'object')
+    // Snapshots written before the ledger existed start their sample at the snapshot time.
+    .map((e) => ({ ...e, since: Number.isFinite(e.since) ? e.since : raw.frozenAt, trades: Array.isArray(e.trades) ? e.trades.filter((t) => t && Number.isFinite(t.t) && Number.isFinite(t.gross) && Number.isFinite(t.costR)) : [] }));
   return { version: 1, frozenAt: raw.frozenAt, frozenAtIso: new Date(raw.frozenAt).toISOString(), entries };
+}
+
+const ledgerKey = (e) => `${e.profile}|${e.symbol}|${e.strategyId}`;
+export const LEDGER_MAX_TRADES = 500;
+export const LEDGER_MAX_ENTRIES = 100;
+
+/**
+ * Adds newly simulated trades to an entry's forward ledger. Only trades opened after the entry's start count. A recorded
+ * trade is never dropped when it leaves the history window, and a re-simulated trade overlapping a recorded one is ignored.
+ */
+export function mergeForwardTrades(recorded, simulated, since, barMs = 900_000) {
+  const out = [...(recorded || [])];
+  const overlaps = (t) => out.some((r) => t.t <= r.t + (r.bars || 0) * barMs && r.t <= t.t + (t.bars || 0) * barMs);
+  for (const t of simulated) {
+    if (t.t >= since && !overlaps(t)) out.push({ t: t.t, gross: t.gross, costR: t.costR, bars: t.bars });
+  }
+  return out.sort((a, b) => a.t - b.t).slice(-LEDGER_MAX_TRADES);
+}
+
+/**
+ * Entries of a new snapshot. Unchanged rules (same fingerprint) keep their start time, expectation and trades, so the
+ * forward sample grows week after week. Changed rules start again. Unchanged entries that were not reselected are kept
+ * while they have trades.
+ */
+export function carryForward(previous, fresh, now) {
+  const old = new Map((previous?.entries || []).map((e) => [ledgerKey(e), e]));
+  const out = fresh.map((e) => {
+    const prior = old.get(ledgerKey(e));
+    old.delete(ledgerKey(e));
+    return prior && prior.fingerprint === e.fingerprint
+      ? { ...e, since: prior.since, expected: prior.expected, trades: prior.trades || [] }
+      : { ...e, since: now, trades: [] };
+  });
+  const current = new Map(fresh.map((e) => [`${e.profile}|${e.symbol}`, e.rules]));
+  for (const e of old.values()) {
+    if (e.trades?.length && e.rules !== undefined && current.get(`${e.profile}|${e.symbol}`) === e.rules) out.push(e);
+  }
+  return out.slice(0, LEDGER_MAX_ENTRIES);
 }
 
 export function shouldRefreeze(state, now, everyDays = 6) {
