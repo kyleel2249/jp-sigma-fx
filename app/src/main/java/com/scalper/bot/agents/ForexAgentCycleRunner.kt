@@ -7,7 +7,6 @@ import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.InstitutionalCandleIntelligence
-import com.scalper.bot.trading.MultiTimeframeIntelligenceGate
 import com.scalper.bot.trading.TrendAnalysisEngine
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
@@ -245,13 +244,17 @@ object ForexAgentCycleRunner {
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
-                put("h1CloseBreakout", true)
-                put("m5Retest", true)
-                put("m5Rejection", true)
+                put("h1CloseBreakout", h1CloseBreakoutConfirmed)
+                put("m5Retest", m5RetestConfirmed)
+                put("m5Rejection", m5RejectionConfirmed)
                 put("m5RejectionDirection", signal.side)
-                put("intelligenceDirection", mtfIntelligence.direction.name)
-                put("intelligenceScore", minOf(intelligence5m.score, intelligence15m.score))
-                put("intelligenceApproved", mtfIntelligence.allowed)
+                put("intelligenceDirection", intelligenceDirection)
+                put("intelligenceScore", intelligenceScore)
+                put("intelligenceApproved", h4h1Aligned)
+                put("m15ContextDirection", intelligence15m.direction.name)
+                put("m15ContextScore", intelligence15m.score)
+                put("m5TriggerContextDirection", intelligence5m.direction.name)
+                put("m5TriggerContextScore", intelligence5m.score)
                 put("trendAnalysis", trendEvidence(trend))
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
