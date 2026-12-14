@@ -47,7 +47,7 @@ object ForexAgentCycleRunner {
     private const val H4_MS = 4L * H1_MS
 
     /** Provider timestamps are candle-open times. Only candles whose close time has passed may form a signal. */
-    private fun closedKlines(bars: List<com.scalper.bot.data.Kline>, intervalMs: Long, nowMs: Long) =
+    internal fun closedKlines(bars: List<com.scalper.bot.data.Kline>, intervalMs: Long, nowMs: Long) =
         bars.filter { it.t + intervalMs <= nowMs }
 
     private fun marketCandles(bars: List<com.scalper.bot.data.Kline>): List<MarketCandle> =
