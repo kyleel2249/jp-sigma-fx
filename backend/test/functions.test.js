@@ -4,7 +4,7 @@ import { onRequestGet as health, liveReadiness } from '../functions/api/health.j
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
 import {
   onRequestPost as orders, tradingMode, placeBitgetLiveOrder, resolveBitgetBaseUrl,
-  resolveExecution, liveTradingUids, floorToStep, roundToTick, reconcileBitgetOrder,
+  resolveExecution, liveTradingUids, floorToStep, roundToTick, reconcileBitgetOrder, normalizeBitgetClientOid,
 } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
@@ -178,7 +178,7 @@ test('trailing stop: first stop must lock profit; later stops only tighten; neve
 
 
 test('ambiguous Bitget market-order POST is reconciled by clientOid without resubmitting', async () => {
-  const order = { clientOrderId: 'abcd1234-efgh-4567-8901-abcdef123456', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd1234-efab-4567-8901-abcdef123456', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const calls = [];
   const fake = async (url, init = {}) => {
     calls.push({ url, init });
@@ -186,7 +186,7 @@ test('ambiguous Bitget market-order POST is reconciled by clientOid without resu
     if (url.includes('/set-leverage')) return new Response(JSON.stringify({ code: '00000', data: 'success' }), { status: 200 });
     if (url.includes('/place-order')) throw new Error('simulated socket timeout after request write');
     if (url.includes('/order/detail?')) return new Response(JSON.stringify({ code: '00000', data: {
-      orderId: 'bitget-confirmed-1', clientOid: order.clientOrderId, state: 'filled', baseVolume: '0.5', priceAvg: '100.2'
+      orderId: 'bitget-confirmed-1', clientOid: order.clientOrderId.replaceAll('-', ''), state: 'filled', baseVolume: '0.5', priceAvg: '100.2'
     } }), { status: 200 });
     throw new Error('unexpected request');
   };
@@ -204,7 +204,7 @@ test('ambiguous Bitget market-order POST is reconciled by clientOid without resu
 });
 
 test('ambiguous Bitget order remains explicitly unknown when exchange detail cannot confirm it', async () => {
-  const order = { clientOrderId: 'abcd1234-efgh-4567-8901-abcdef123456', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const order = { clientOrderId: 'abcd1234-efab-4567-8901-abcdef123456', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
   const calls = [];
   const fake = async (url) => {
     calls.push(url);
@@ -221,4 +221,10 @@ test('ambiguous Bitget order remains explicitly unknown when exchange detail can
   assert.equal(result.error, 'bitget_order_outcome_unknown');
   assert.equal(calls.filter((x) => x.includes('/place-order')).length, 1);
   assert.equal(calls.filter((x) => x.includes('/order/detail?')).length, 1);
+});
+
+test('Bitget clientOid compacts UUIDs to 32 characters and rejects unsupported long IDs', () => {
+  assert.equal(normalizeBitgetClientOid('abcd1234-efab-4567-8901-abcdef123456'), 'abcd1234efab45678901abcdef123456');
+  assert.equal(normalizeBitgetClientOid('manual-order-123'), 'manual-order-123');
+  assert.equal(normalizeBitgetClientOid('this-id-is-too-long-to-send-to-bitget'), null);
 });
