@@ -3,6 +3,48 @@ import { requireUser } from '../../_lib/auth.js';
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
+
+const FAMILY_RULES = [
+  ['market_structure', /structure|trend|breakout|retest|swing|bias/],
+  ['liquidity', /liquidity|sweep|fvg|fair_value|order_block/],
+  ['momentum_volume', /momentum|volume|rsi|macd|roc|vwap/],
+  ['order_flow', /order_flow|cvd|tape|aggression|footprint/],
+  ['execution_conditions', /spread|slippage|execution|latency|fill|exchange/],
+  ['risk_controls', /risk|exposure|drawdown|stop|target|position/],
+  ['market_data_and_universe', /data|freshness|universe|instrument|symbol|candle/],
+];
+const familyFor = (filter) => FAMILY_RULES.find(([, re]) => re.test(filter))?.[0] || 'signal_validation';
+
+/** Co-failure diagnostics are observational only; they never relax trading gates. */
+export function summarizeIdeaAudit(items = []) {
+  const counts = new Map(), pairs = new Map(), classifications = {}, modes = {};
+  for (const item of items) {
+    classifications[item.classification] = (classifications[item.classification] || 0) + 1;
+    modes[item.mode] = (modes[item.mode] || 0) + 1;
+    const fs = [...new Set((item.filters || []).filter(Boolean))].sort();
+    for (const f of fs) counts.set(f, (counts.get(f) || 0) + 1);
+    for (let i = 0; i < fs.length; i++) for (let j = i + 1; j < fs.length; j++) {
+      const k = fs[i] + '::' + fs[j]; pairs.set(k, (pairs.get(k) || 0) + 1);
+    }
+  }
+  const dominantFilters = [...counts].map(([filter, count]) => ({
+    filter, count, family: familyFor(filter), share: items.length ? count / items.length : 0,
+  })).sort((a,b) => b.count-a.count).slice(0,8);
+  const coFailurePairs = [...pairs].map(([key,count]) => {
+    const [a,b] = key.split('::');
+    const overlap = count / Math.max(1, Math.min(counts.get(a), counts.get(b)));
+    return { filters:[a,b], count, overlap:Number(overlap.toFixed(3)), reviewCandidate:count >= 5 && overlap >= 0.8 };
+  }).sort((a,b) => b.count-a.count).slice(0,12);
+  const familyCounts = {};
+  for (const [filter,count] of counts) { const f=familyFor(filter); familyCounts[f]=(familyCounts[f]||0)+count; }
+  return {
+    sampleSize:items.length, classifications, modes, dominantFilters,
+    evidenceFamilies:Object.entries(familyCounts).map(([family,observations])=>({family,observations})).sort((a,b)=>b.observations-a.observations),
+    coFailurePairs, redundancyReviewCandidates:coFailurePairs.filter(x=>x.reviewCandidate).slice(0,8),
+    policy:'Diagnostics only. Co-failure does not prove logical redundancy; no filter is auto-relaxed and no Live gate is bypassed.',
+  };
+}
+
 const ownerAllowed = (env, uid) => String(env.LIVE_TRADING_UIDS || '').split(',').map((x) => x.trim()).filter(Boolean).includes(uid);
 
 /** GET /api/strategy/ideas: owner-only explanation of discarded scheduler ideas. */
@@ -49,7 +91,7 @@ export async function onRequestGet({ request, env }) {
       evidence: (() => { try { return JSON.parse(r.payload || '{}'); } catch { return {}; } })(),
     }));
     return json({
-      ok: true, items, rejectedStrategies,
+      ok: true, items, rejectedStrategies, summary: summarizeIdeaAudit(items),
       nextBefore: items.length ? items[items.length - 1].at : null,
     });
   } catch {
