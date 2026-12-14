@@ -4,12 +4,77 @@ import android.content.Context
 import com.scalper.bot.desk.DeskNotifier
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Human-readable trade lifecycle notifications. Values come from the local position model or confirmed exchange
  * ledger/history; a submitted order is never described as a filled position.
  */
 object TradePositionNotifier {
+    private data class MarkDelivery(val atMs: Long, val netUsd: Double)
+    private val markDeliveries = HashMap<String, MarkDelivery>()
+    private val deliveryLock = Any()
+    private const val MARK_INTERVAL_MS = 60_000L
+    private const val MIN_PNL_CHANGE_USD = 0.05
+
+    /** Throttle mark-to-market notifications by time and material P/L movement. */
+    private fun shouldDeliverMark(key: String, netUsd: Double, now: Long = System.currentTimeMillis()): Boolean =
+        synchronized(deliveryLock) {
+            val previous = markDeliveries[key]
+            val changed = previous == null || abs(netUsd - previous.netUsd) >= max(MIN_PNL_CHANGE_USD, abs(previous.netUsd) * 0.10)
+            val due = previous == null || now - previous.atMs >= MARK_INTERVAL_MS
+            if (!changed && !due) false else { markDeliveries[key] = MarkDelivery(now, netUsd); true }
+        }
+
+    fun demoMarked(context: Context, m: ManagedPosition, pnl: OpenPnl) {
+        val p = m.position
+        if (!shouldDeliverMark("demo:${p.id}", pnl.netUsd)) return
+        val text = listOf(
+            "Status: OPEN (Demo mark-to-market)",
+            "Position: ${p.symbol} • ${p.side} • ${p.botName}",
+            "Entry: ${fmt(p.entryPrice)} • Mark: ${fmt(pnl.markPrice)}",
+            "Unrealised gross P/L: ${fmt(pnl.grossUsd)} USDT",
+            "Estimated round-trip costs: ${fmt(pnl.costsUsd)} USDT",
+            "Estimated net P/L: ${fmt(pnl.netUsd)} USDT",
+            "Margin remaining: ${fmt(p.allocatedCapitalUsd, 2)} USDT • ${m.leverage}x",
+            "Take profit: ${fmt(p.takeProfitPrice)} • Stop: ${fmt(p.stopLossPrice)}",
+            "Strategy: ${m.strategyId ?: "Manual / scanner"}"
+        ).joinToString("\n")
+        DeskNotifier.send(context, id(p.id, "demo-mark"), "DEMO POSITION UPDATE • ${p.symbol} ${p.side}", text)
+    }
+
+    /** Live P/L is explicitly labelled estimated; exchange close history remains authoritative. */
+    fun liveMarked(context: Context, e: LedgerEntry, pnl: OpenPnl) {
+        if (!shouldDeliverMark("live:${e.clientOrderId}", pnl.netUsd)) return
+        val text = listOf(
+            "Status: OPEN on Bitget • mark-to-market estimate",
+            "Position: ${e.symbol} • ${e.side} • ${e.botName}",
+            "Entry: ${fmt(e.entryPrice ?: Double.NaN)} • Mark: ${fmt(pnl.markPrice)}",
+            "Estimated unrealised gross P/L: ${fmt(pnl.grossUsd)} USDT",
+            "Estimated round-trip costs: ${fmt(pnl.costsUsd)} USDT",
+            "Estimated net P/L: ${fmt(pnl.netUsd)} USDT",
+            "Capital / margin: ${fmt(e.capitalUsd, 2)} USDT • ${e.leverage}x",
+            "Protection: ${if (e.protectionVerified) "verified" else "verification pending"}",
+            "Exchange order: ${e.exchangeOrderId ?: e.clientOrderId}",
+            "Note: exchange-reported close history remains authoritative."
+        ).joinToString("\n")
+        DeskNotifier.send(context, id(e.clientOrderId, "live-mark"), "LIVE POSITION UPDATE • ${e.symbol} ${e.side}", text)
+    }
+
+    fun liveProgress(context: Context, e: LedgerEntry, stage: String) {
+        val text = listOf(
+            "Status: $stage",
+            "Position request: ${e.symbol} • ${e.side} • ${e.botName}",
+            "Capital: ${fmt(e.capitalUsd, 2)} USDT • Notional: ${fmt(e.notionalUsd, 2)} USDT",
+            "Exchange order: ${e.exchangeOrderId ?: e.clientOrderId}",
+            "Details: ${e.note.ifBlank { "Awaiting exchange reconciliation." }}"
+        ).joinToString("\n")
+        DeskNotifier.send(context, id(e.clientOrderId, "live-progress-$stage"), "LIVE ORDER • ${e.symbol}", text)
+    }
+
+    fun riskAlert(context: Context, key: String, title: String, detail: String) {
+        DeskNotifier.send(context, id(key, "risk"), title, detail)
+    }
     private fun fmt(value: Double, digits: Int = 4): String =
         if (value.isFinite()) String.format(Locale.US, "%,.${digits}f", value) else "—"
 

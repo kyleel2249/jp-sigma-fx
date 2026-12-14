@@ -10,6 +10,7 @@ import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
 import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.history.TradeHistory
@@ -133,6 +134,23 @@ object LiveCloseRecorder {
         }
     }
 
+    /** Periodic visibility for confirmed Live positions; estimates never drive execution or replace exchange P/L. */
+    private suspend fun monitorOpenLivePositions() {
+        val context = appContext ?: return
+        for (entry in OrderLedger.openLive().take(20)) {
+            if (!entry.exchange.equals("bitget", ignoreCase = true)) continue
+            val entryPrice = entry.entryPrice?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+            val mark = try { MarketRepository.lastPrice(entry.symbol, ExchangePolicy.LABEL) }
+            catch (c: CancellationException) { throw c }
+            catch (_: Exception) { null }
+            ?.takeIf { it.isFinite() && it > 0.0 } ?: continue
+            // Ledger stores intended notional, not exchange base quantity: this is an explicitly estimated P/L.
+            val estimatedSize = entry.notionalUsd / entryPrice
+            OpenPositionPnl.live(entry.side, estimatedSize, entryPrice, mark)?.let {
+                TradePositionNotifier.liveMarked(context, entry, it)
+            }
+        }
+    }
     private fun isDone(id: String) = synchronized(done) { id in done }
 
     private fun markDone(id: String) {
@@ -145,6 +163,7 @@ object LiveCloseRecorder {
     }
 
     suspend fun processOnce() {
+        monitorOpenLivePositions()
         val now = System.currentTimeMillis()
         val pending = OrderLedger.all().filter {
             it.mode == TradingModeStore.LIVE && it.state == OrderState.CLOSED && ExchangePolicy.allowed(it.exchange) && !isDone(it.clientOrderId)

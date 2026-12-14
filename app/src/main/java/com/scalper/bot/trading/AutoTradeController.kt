@@ -191,6 +191,10 @@ object AutoTradeController {
             if (ctx != null && next.mode == TradingModeStore.LIVE) {
                 if (next.state == OrderState.CONFIRMED && old?.state != OrderState.CONFIRMED) {
                     TradePositionNotifier.liveOpened(ctx, next)
+                } else if (next.state == OrderState.SENT && old?.state != OrderState.SENT) {
+                    TradePositionNotifier.liveProgress(ctx, next, "SUBMITTED • exchange acknowledgement pending")
+                } else if (next.state == OrderState.AMBIGUOUS && old?.state != OrderState.AMBIGUOUS) {
+                    TradePositionNotifier.liveProgress(ctx, next, "OUTCOME UNKNOWN • reconciliation required; do not resubmit")
                 } else if (next.state == OrderState.CLOSED && old?.state != OrderState.CLOSED) {
                     TradePositionNotifier.liveAwaitingClosePnl(ctx, next)
                 } else if (next.state == OrderState.REJECTED && old?.state != OrderState.REJECTED) {
@@ -2087,6 +2091,7 @@ object AutoTradeController {
             if (LiquidationRisk.shouldAlert(pos.id, v.level)) {
                 val text = "LIQUIDATION RISK (Demo): ${pos.symbol} ${pos.side} is ${(v.usedShare * 100).toInt()}% of the way to liquidation at ${LiquidationRisk.describe(v)}."
                 log("[LIQUIDATION] $text")
+                appContext?.let { TradePositionNotifier.riskAlert(it, pos.id, "DEMO LIQUIDATION RISK • ${pos.symbol}", text) }
                 TelegramBridge.alert(text)
             }
         }
@@ -2149,6 +2154,7 @@ object AutoTradeController {
             }
             next = next.copy(profitStopPrice = demoProfitStop(next, live))
             openPositions = openPositions.map { if (it.position.id == pos.id) next else it }
+            appContext?.let { ctx -> OpenPositionPnl.demo(next, live)?.let { TradePositionNotifier.demoMarked(ctx, next, it) } }
         }
     }
 
