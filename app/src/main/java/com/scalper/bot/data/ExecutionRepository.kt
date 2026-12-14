@@ -6,6 +6,7 @@ import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.trading.AgentControls
 import com.scalper.bot.trading.Audit
 import com.scalper.bot.trading.Governance
+import com.scalper.bot.trading.mustRefuseGovernance
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
@@ -194,7 +195,8 @@ object ExecutionRepository {
             blocked != null -> OrderResult(false, "none", blocked, null)
             mismatch != null -> OrderResult(false, "none", mismatch, null)
             requestedMode !in setOf(TradingModeStore.DEMO, TradingModeStore.LIVE) -> OrderResult(false, "none", "Unknown execution mode.", null)
-            verdict != null && !verdict.passed && requestedMode != TradingModeStore.LIVE && !EntryPolicy.bypass("Order governance") ->
+            verdict != null && mustRefuseGovernance(requestedMode, verdict.passed,
+                requestedMode != TradingModeStore.LIVE && !verdict.passed && EntryPolicy.bypass("Order governance")) ->
                 OrderResult(false, "none", "Governance refused the Forex CFD order: ${verdict.reasons.joinToString(" | ")}", null)
             voteRefusal != null -> OrderResult(false, "none", voteRefusal, null)
             switched != null -> OrderResult(false, "none", switched, null)
@@ -280,8 +282,11 @@ object ExecutionRepository {
             // The independent agents judge the same order from fresh market data. Governance above has already taken the ballot,
             // so waiting here cannot hand it to another order.
             val voteRefusal = AgentVoteGate.review(intent, strategyId, requestedMode)
-            // Owner decision: strategy criteria no longer stop Live orders (the verdict is still written to the audit above). Demo keeps the gate.
-            if (!verdict.passed && requestedMode != TradingModeStore.LIVE && !EntryPolicy.bypass("Order governance")) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
+            // OPEN may record a Demo quality-gate bypass; mandatory Live governance always blocks a failed verdict.
+            val bypassed = !verdict.passed && requestedMode != TradingModeStore.LIVE && EntryPolicy.bypass("Order governance")
+            if (mustRefuseGovernance(requestedMode, verdict.passed, bypassed)) {
+                return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
+            }
             if (voteRefusal != null) return OrderResult(false, "none", voteRefusal, null)
             // Reading the market takes seconds; the account may have been switched meanwhile.
             if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
