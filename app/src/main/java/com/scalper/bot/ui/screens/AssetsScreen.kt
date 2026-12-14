@@ -43,7 +43,7 @@ fun AssetsScreen(
     val subTabs = listOf("Overview", "Spot", "Futures", "Onchain", "Earn")
     var selectedSubTab by remember { mutableStateOf("Overview") }
     var showUpgradeBanner by remember { mutableStateOf(true) }
-    var hideBalances by remember { mutableStateOf(true) }
+    var hideBalances by remember { mutableStateOf(false) }
     var expandBreakdown by remember { mutableStateOf(false) }
     var activeSection by remember { mutableStateOf("Assets") }
     var showApiSheet by remember { mutableStateOf(false) }
