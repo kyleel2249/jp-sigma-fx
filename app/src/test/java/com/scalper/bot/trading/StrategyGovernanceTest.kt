@@ -30,7 +30,7 @@ class StrategyGovernanceTest {
             "H1 trend structure", "M1 pullback rejection", "EMA momentum and RSI confirmation")
         val ballot = OrderBallots.take("EURUSD.s")
         assertNotNull(ballot)
-        val checks = ballot!!.check(TradingSession.LONDON)
+        val checks = ballot!!.check(TradingSession.LONDON.name)
         assertTrue(checks.first { it.name == "Directional family quorum" }.passed)
         assertTrue(checks.filter { it.name.startsWith("Mandatory gate") }.all { it.passed })
         assertFalse(checks.any { it.name.contains("order_flow") })
@@ -52,7 +52,7 @@ class StrategyGovernanceTest {
     }
 
     @Test fun sessionEvidenceBallotFollowsTheFourDirectionalFamilies() {
-        val none = EvidenceFamilies.fromSession("cycle", false, false, false, false, true, true).check(TradingSession.NEW_YORK)
+        val none = EvidenceFamilies.fromSession("cycle", false, false, false, false, true, true).check(TradingSession.NEW_YORK.name)
         assertEquals("0 of 4 required (none)", none.first { it.name == "Directional family quorum" }.detail)
         assertEquals(3, ApprovalStandard.minDirectionalFamilies(TradingSession.LONDON.name))
         assertEquals(4, ApprovalStandard.minDirectionalFamilies(TradingSession.NEW_YORK.name))
