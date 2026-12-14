@@ -39,6 +39,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.sqrt
 import java.io.File
 
 /**
@@ -381,28 +382,42 @@ object StrategyLab {
     // ---- Forward testing ---------------------------------------------------------------------------------------------
 
     /** Starts forward tests for the strategies that passed (or, with [includePromising], also the promising ones). */
+    /** A preliminary baseline is for Demo observation only; it never satisfies Live promotion. */
+    private fun provisionalExpectation(r: LabResult): Expectation? {
+        val values = r.trades.map { it.netPct }
+        if (values.isEmpty()) return null
+        val mean = values.average()
+        val variance = if (values.size > 1) values.sumOf { (it - mean) * (it - mean) } / (values.size - 1) else 0.0
+        return Expectation(values.size, mean, values.count { it > 0.0 } * 100.0 / values.size, sqrt(variance))
+    }
+
     fun startForward(includePromising: Boolean) {
         val wanted = results.filter {
             forexOnly(it.target.symbol) &&
-                (it.assessment.verdict == LabVerdict.PROFITABLE || (includePromising && it.assessment.verdict == LabVerdict.PROMISING))
+                (it.assessment.verdict == LabVerdict.PROFITABLE ||
+                    (includePromising && it.assessment.verdict in setOf(LabVerdict.PROMISING, LabVerdict.INSUFFICIENT)))
         }
         if (wanted.isEmpty()) {
-            forwardStatus = "Nothing to forward-test yet: run a backtest first, and a strategy must be profitable or promising."
+            forwardStatus = "Nothing eligible to forward-test yet: run a backtest first. Thin-sample candidates are available through the promising/insufficient experiment action."
             return
         }
         val now = System.currentTimeMillis()
         var added = 0
+        var provisional = 0
         for (r in wanted) {
             if (forwardEntries.containsKey(r.target.key)) continue
-            forwardEntries[r.target.key] = ForwardEntry(r.target, now, r.expectation, emptyList())
+            val baseline = r.expectation ?: provisionalExpectation(r)
+            val isProvisional = r.assessment.verdict == LabVerdict.INSUFFICIENT || r.expectation == null
+            forwardEntries[r.target.key] = ForwardEntry(r.target, now, baseline, emptyList(), isProvisional)
+            if (isProvisional) provisional++
             added++
         }
         save()
         publishForward()
         // Trades only appear when the newest candles are checked again, so the refresh loop has to be running.
         if (forwardEntries.isNotEmpty() && !forwardAuto) setForwardAuto(true)
-        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; ${forwardEntries.size} in total. " +
-            "Only candles that arrive after this moment count, and a trade is counted once it has closed, so the first results can take hours."
+        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; $provisional use provisional baselines and are Demo-only, ${forwardEntries.size} in total. " +
+            "Only candles that arrive after this moment count, and a trade is counted once it has closed. Provisional tests can never establish Live approval."
         refreshForward()
     }
 
@@ -576,6 +591,7 @@ object StrategyLab {
             array.put(JSONObject()
                 .put("kind", e.target.kind.name).put("id", e.target.id).put("label", e.target.label)
                 .put("symbol", e.target.symbol).put("interval", e.target.interval).put("start", e.startMs)
+                .put("expProvisional", e.expectationProvisional)
                 .put("exp", e.expectation?.let { JSONObject().put("n", it.trades).put("avg", finite(it.averagePct)).put("win", finite(it.winRatePct)).put("sd", finite(it.stdevPct)) })
                 .put("trades", JSONArray().also { rows ->
                     e.trades.forEach { t -> rows.put(JSONArray().put(t.entryMs).put(t.exitMs).put(t.side).put(finite(t.netPct)).put(t.reason)) }
@@ -595,7 +611,7 @@ object StrategyLab {
                     val r = rows.getJSONArray(k)
                     LabTrade(r.getLong(0), r.getLong(1), r.getInt(2), r.getDouble(3), r.getString(4))
                 }
-                ForwardEntry(target, o.getLong("start"), exp, trades)
+                ForwardEntry(target, o.getLong("start"), exp, trades, o.optBoolean("expProvisional", false))
             } catch (_: Exception) {
                 null
             }

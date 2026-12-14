@@ -8,6 +8,7 @@
 //     coverage reports, pooled results) are always computed and reported. They only affect a verdict for the check ids
 //     listed in `enforce` (RESEARCH_ENFORCE_CHECKS in the job).
 import { evaluateFxBreakRetest } from './fx-break-retest.js';
+import { classifyStrategyEvidence } from './strategy-evidence.js';
 
 export const M15 = 900_000;
 export const H1 = 3_600_000;
@@ -280,7 +281,8 @@ export function evaluateStrategy({ trades, startT, endT, gates, options = {} }) 
   const robustness = assessRobustness({ base, walkForward, confidence, coverage, quality: o.quality, thresholds: o.thresholds });
   const enforced = robustness.checks.filter((c) => !c.pass && o.enforce.includes(c.id)).map((c) => `robustness_${c.id}`);
   const reasons = [...base.reasons, ...enforced];
-  return { ...base, reasons, passed: reasons.length === 0, walkForward, confidence, coverage, robustness, quality: o.quality };
+  const evidence = classifyStrategyEvidence({ reasons, base, walkForward, confidence, quality: o.quality });
+  return { ...base, reasons, passed: reasons.length === 0, walkForward, confidence, coverage, robustness, quality: o.quality, evidence };
 }
 
 /** One evaluation over several symbols' trades together: a larger sample than any single symbol gives. */

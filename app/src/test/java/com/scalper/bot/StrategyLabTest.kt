@@ -72,6 +72,14 @@ class StrategyLabTest {
         assertEquals(LabVerdict.INSUFFICIENT, LabAnalyzer.analyze(target(), thin, 600, 0L, 5_000L).assessment.verdict)
     }
 
+    @Test fun enoughTotalTradesButTooFewOutOfSampleTradesIsStillInsufficient() {
+        val trades = (0 until 30).map { i -> LabTrade(i * 1_000L, i * 1_000L + 500L, 1, if (i % 4 == 0) -0.1 else 0.4, "TP") }
+        val result = LabAnalyzer.analyze(target(), trades, 1000, 0L, 100_000L)
+        assertEquals(LabVerdict.INSUFFICIENT, result.assessment.verdict)
+        assertTrue(result.assessment.unmet.first(), result.assessment.unmet.first().contains("out-of-sample sample"))
+        assertTrue(LabReport.detail(result).any { it.contains("NOT A STRATEGY FAILURE") })
+    }
+
     @Test fun replayTradesWithoutLookAheadAndWithFiniteResults() {
         val s = rising(300)
         val atr = Indicators.atr(s.h, s.l, s.c, 14)
@@ -113,6 +121,10 @@ class StrategyLabTest {
         assertTrue(ForwardView(entry, ForwardComparison(ForwardState.ON_TRACK, 0.1, 0.1, 25, "ok")).established)
         assertFalse(ForwardView(entry, ForwardComparison(ForwardState.ON_TRACK, 0.1, 0.1, 5, "few")).established)
         assertFalse(ForwardView(entry, ForwardComparison(ForwardState.DIVERGING, 0.1, -0.1, 30, "bad")).established)
+        val provisional = entry.copy(expectationProvisional = true)
+        val thinView = ForwardView(provisional, ForwardComparison(ForwardState.ON_TRACK, 0.1, 0.1, 30, "ok"))
+        assertFalse(thinView.established)
+        assertTrue(LabReport.forwardLine(thinView).contains("PROVISIONAL DEMO"))
     }
 
     @Test fun csvHasOneRowPerTrade() {

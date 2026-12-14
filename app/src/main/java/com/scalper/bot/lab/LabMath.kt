@@ -183,7 +183,14 @@ object LabJudge {
 
     fun judge(all: LabMetrics, oos: LabMetrics, folds: List<LabFold>, mc: MonteCarlo?, stressNet: Double): LabAssessment {
         if (all.trades < MIN_TRADES) {
-            return LabAssessment(LabVerdict.INSUFFICIENT, emptyList(), listOf("only ${all.trades} trades, $MIN_TRADES needed to judge"))
+            return LabAssessment(LabVerdict.INSUFFICIENT, emptyList(), listOf(
+                "insufficient total sample: ${all.trades}/$MIN_TRADES closed trades; this is not evidence of strategy failure"
+            ))
+        }
+        if (oos.trades < MIN_OOS_TRADES) {
+            return LabAssessment(LabVerdict.INSUFFICIENT, emptyList(), listOf(
+                "insufficient out-of-sample sample: ${oos.trades}/$MIN_OOS_TRADES trades; continue controlled Demo forward testing, not Live promotion"
+            ))
         }
         val passed = ArrayList<String>()
         val unmet = ArrayList<String>()

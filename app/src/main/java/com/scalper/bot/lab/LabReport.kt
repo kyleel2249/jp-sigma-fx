@@ -12,12 +12,14 @@ data class ForwardEntry(
     val target: LabTarget,
     val startMs: Long,
     val expectation: com.scalper.bot.trading.Expectation?,
-    val trades: List<LabTrade>
+    val trades: List<LabTrade>,
+    /** True when the baseline comes from a thin historical sample; it can guide Demo only, never establish Live readiness. */
+    val expectationProvisional: Boolean = false
 )
 
 data class ForwardView(val entry: ForwardEntry, val comparison: ForwardComparison) {
     /** Backtest and forward test agree: enough forward trades, and they are keeping up with what testing promised. */
-    val established: Boolean get() = comparison.state == ForwardState.ON_TRACK && comparison.trades >= ForwardCheck.MIN_TRADES
+    val established: Boolean get() = !entry.expectationProvisional && comparison.state == ForwardState.ON_TRACK && comparison.trades >= ForwardCheck.MIN_TRADES
 }
 
 /** Text for the screen and for the session PDF. Pure Kotlin. */
@@ -30,6 +32,18 @@ object LabReport {
     fun detail(r: LabResult): List<String> {
         val m = r.metrics
         val lines = ArrayList<String>()
+        when (r.assessment.verdict) {
+            LabVerdict.INSUFFICIENT -> {
+                lines += "DISPOSITION: INSUFFICIENT EVIDENCE — NOT A STRATEGY FAILURE."
+                lines += "This strategy must remain eligible for controlled Demo forward testing. It is not eligible for Live promotion from this result."
+            }
+            LabVerdict.REJECTED -> {
+                lines += "DISPOSITION: GENUINE STRATEGY FAILURE — the minimum total and out-of-sample samples were met, but one or more performance/risk tests failed."
+            }
+            LabVerdict.PROMISING -> lines += "DISPOSITION: PROMISING — preliminary edge detected; continue independent forward/holdout validation. Not Live-approved."
+            LabVerdict.PROFITABLE -> lines += "DISPOSITION: HISTORICALLY PROFITABLE — independent Critic, holdout, forward and Live execution approvals are still required."
+        }
+        lines += "Sample gate: ${r.metrics.trades}/${LabJudge.MIN_TRADES} total trades; ${r.outOfSample.trades}/${LabJudge.MIN_OOS_TRADES} out-of-sample trades."
         lines += "History: ${r.bars} candles, ${time(r.firstMs)} to ${time(r.lastMs)}. Costs: 0.06% fee per side, 0.03% slippage and half-spread per fill."
         lines += "All trades: ${m.describe()}"
         lines += "Avg win ${String.format(Locale.US, "%+.3f", m.avgWinPct)}%, avg loss ${String.format(Locale.US, "%+.3f", m.avgLossPct)}%, payoff ${m.payoff?.let { f(it) } ?: "-"}, " +
@@ -48,7 +62,7 @@ object LabReport {
         r.byRegime.toSortedMap().forEach { (k, v) -> lines += "Market ${k.lowercase(Locale.US).replace('_', ' ')}: ${v.describe()}" }
         r.bySession.toSortedMap().forEach { (k, v) -> lines += "Session $k: ${v.describe()}" }
         r.assessment.passed.forEach { lines += "Passed: $it" }
-        r.assessment.unmet.forEach { lines += "Unmet: $it" }
+        r.assessment.unmet.forEach { lines += "Unmet condition: $it" }
         return lines
     }
 
@@ -73,8 +87,9 @@ object LabReport {
             if (v.bestNow.isEmpty()) "; no strategy has proven itself in this kind of market yet" else "; earning in this market: ${v.bestNow.joinToString(", ")}"
 
     fun forwardLine(v: ForwardView): String =
-        (if (v.established) "ESTABLISHED " else "") +
-            "${v.entry.target.label} ${v.entry.target.symbol} ${v.entry.target.interval}, started ${time(v.entry.startMs)}: ${v.comparison.state.name.lowercase(Locale.US).replace('_', ' ')} - ${v.comparison.message}"
+        (if (v.established) "ESTABLISHED " else if (v.entry.expectationProvisional) "PROVISIONAL DEMO " else "") +
+            "${v.entry.target.label} ${v.entry.target.symbol} ${v.entry.target.interval}, started ${time(v.entry.startMs)}: ${v.comparison.state.name.lowercase(Locale.US).replace('_', ' ')} - ${v.comparison.message}" +
+            if (v.entry.expectationProvisional) " Thin historical baseline; this forward test cannot establish Live approval." else ""
 
     /** The whole lab as text lines, for the end-of-session PDF. */
     fun full(results: List<LabResult>, markets: List<MarketView>, forward: List<ForwardView>): List<String> {
@@ -99,7 +114,9 @@ object LabReport {
             lines += ""
             lines += "OTHER STRATEGIES"
             results.filter { it.assessment.verdict == LabVerdict.INSUFFICIENT || it.assessment.verdict == LabVerdict.REJECTED }.forEach { r ->
-                lines += "${r.assessment.verdict.label}: ${r.target.label} ${r.target.symbol} ${r.target.interval}: ${headline(r)}${r.assessment.unmet.firstOrNull()?.let { " (first unmet: $it)" } ?: ""}"
+                lines += ""
+                lines += "${r.assessment.verdict.label}: ${r.target.label} ${r.target.symbol} ${r.target.interval}"
+                detail(r).forEach { lines += "  $it" }
             }
         }
         lines += ""
