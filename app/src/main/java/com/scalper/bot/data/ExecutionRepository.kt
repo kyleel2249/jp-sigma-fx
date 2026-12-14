@@ -286,7 +286,12 @@ object ExecutionRepository {
             if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
-        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence, agent)
+        if (requestedMode == TradingModeStore.DEMO) {
+            // Agent Demo orders carry an explicit identity and server-resolved session just like their Live counterpart.
+            val demoStrategy = strategyId ?: agent?.let { LiveMirrorPolicy.strategyId(null, it) }
+            val demoSession = session ?: if (agent != null || strategyId != null) SessionRuntime.current()?.name else null
+            return placeDemo(intent, clientOrderId, botName, demoStrategy, demoSession, sessionEvidence, agent)
+        }
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         // Owner decision: the weekend ranking no longer restricts Live orders.
         // A manual order never gets a strategy id (it would be judged as a bot order); an agent order always has one.
