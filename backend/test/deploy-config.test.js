@@ -34,12 +34,13 @@ test('production config keeps Live enabled, strategy and portfolio gates enforce
 });
 
 
-test('production deploy applies and verifies D1 audit migrations, and quota retry targets only that job', () => {
+test('production deploy applies and verifies D1 audit migrations in its existing migration step, and quota retry targets only that job', () => {
   const ci = read('../../.github/workflows/ci.yml');
   const deploy = ci.slice(ci.indexOf('  deploy-backend:'));
+  assert.match(deploy, /name: Apply and verify D1 migrations/);
   assert.match(deploy, /wrangler d1 migrations apply jp-sigma-fx-ledger --remote/);
   assert.match(deploy, /strategy_idea_audit/);
-  assert.ok(!ci.slice(0, ci.indexOf('  deploy-backend:')).includes('Apply and verify remote D1 migrations'));
+  assert.ok(!ci.slice(0, ci.indexOf('  deploy-backend:')).includes('Apply and verify D1 migrations'));
   const retry = read('../../.github/workflows/d1-reset-redeploy.yml');
   assert.match(retry, /gh run rerun "\$run_id" --job "\$deploy_job_id"/);
   assert.doesNotMatch(retry, /gh run rerun "\$run_id" --failed/);
