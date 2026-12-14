@@ -19,7 +19,7 @@ export function limitsFromEnv(env) {
 
 /**
  * Owner-controlled execution policy.
- *  STRATEGY_GOVERNANCE_MODE: self_approve (default) | enforce
+ *  STRATEGY_GOVERNANCE_MODE: enforce (default) | self_approve
  *    self_approve: the Live UID allow-list is the owner's approval, so a strategy order needs no per-strategy D1 validation
  *    or approval row. enforce: Live strategy orders also need a validated experiment (score >= 80), a live approval row and
  *    no permanent rejection. Set it explicitly to bring those strategy gates back. An unknown value means the default.
@@ -34,7 +34,7 @@ export function riskPolicyFromEnv(env = {}) {
     return allowed.includes(s) ? s : fallback;
   };
   return {
-    governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'self_approve'),
+    governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'enforce'),
     portfolio: pick(env.PORTFOLIO_RISK_MODE, ['enforce', 'advisory'], 'enforce'),
     goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'app'),
   };
