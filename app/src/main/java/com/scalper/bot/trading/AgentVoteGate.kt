@@ -125,7 +125,7 @@ object AgentVoteGate {
         } catch (e: Exception) {
             VoteCount.noData("market data failed: ${e.message ?: e.javaClass.simpleName}")
         }
-        val stopped = !tally.passed && AgentVoteStore.enforcement.blocks(live)
+        val stopped = !tally.passed && AgentVoteStore.enforcement.blocks(live) && !EntryPolicy.bypass("Independent agent vote")
         val s = series
         AgentVoteStore.add(
             VoteRecord(System.currentTimeMillis(), intent.symbol, interval, s?.let { it.t[it.size - 1] } ?: 0L,

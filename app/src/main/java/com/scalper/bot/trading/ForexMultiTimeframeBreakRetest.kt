@@ -45,7 +45,7 @@ object ForexMultiTimeframeBreakRetest {
         if ((h1.c[h1Last] - zone) * dir <= 0.0) return DeptDecision(null, "H1 breakout no longer holds beyond the structural zone")
         val breakoutClosedAt = h1.t[breakout] + 60L * 60L * 1000L
         val h1Atr = Indicators.atr(h1.h, h1.l, h1.c, ATR_PERIOD)[breakout]
-        if (h1Atr.isNaN() || h1Atr <= 0.0 || (h1.c[breakout] - zone) * dir < 0.05 * h1Atr)
+        if (h1Atr.isNaN() || h1Atr <= 0.0 || (h1.c[breakout] - zone) * dir < 0.05 * h1Atr && !EntryPolicy.bypass("H1 breakout size"))
             return DeptDecision(null, "H1 close did not decisively clear the H4 zone")
         val m5Atr = Indicators.atr(m5.h, m5.l, m5.c, ATR_PERIOD)
         val last = m5.size - 1
@@ -57,14 +57,18 @@ object ForexMultiTimeframeBreakRetest {
         }
         if (!touched) return DeptDecision(null, "waiting for M5 retest of the broken H4 zone")
         ForexEntryFilters.structureRefusal(h1, breakout, zone, dir, h1Atr, m5.c[last], m5.t[last])
-            ?.let { return DeptDecision(null, it) }
+            ?.let {
+                // A closed market always blocks; a failed or extended breakout is a quality judgement.
+                if (ForexEntryFilters.marketClosed(m5.t[last] + 5 * 60_000L) || !EntryPolicy.bypass("Breakout structure")) return DeptDecision(null, it)
+            }
         val range = m5.h[last] - m5.l[last]
         if (range <= 0.0) return DeptDecision(null, "M5 confirmation candle is invalid")
         val body = (m5.c[last] - m5.o[last]) * dir
         val wick = if (dir > 0) min(m5.o[last], m5.c[last]) - m5.l[last] else m5.h[last] - max(m5.o[last], m5.c[last])
         val wickShare = wick / range
         val closeLocation = if (dir > 0) (m5.c[last] - m5.l[last]) / range else (m5.h[last] - m5.c[last]) / range
-        if ((m5.c[last] - zone) * dir <= 0.0 || body <= 0.0 || wickShare < MIN_WICK_SHARE || closeLocation < MIN_CLOSE_LOCATION)
+        if ((m5.c[last] - zone) * dir <= 0.0 || body <= 0.0 ||
+            (wickShare < MIN_WICK_SHARE || closeLocation < MIN_CLOSE_LOCATION) && !EntryPolicy.bypass("M5 rejection shape"))
             return DeptDecision(null, "M5 retest has not produced a directional rejection close")
         val price = m5.c[last]
         var extreme = if (dir > 0) m5.l[last] else m5.h[last]

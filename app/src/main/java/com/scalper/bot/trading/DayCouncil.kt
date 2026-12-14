@@ -543,16 +543,16 @@ object DayCouncil {
 
         val corroborated = supporters.size >= MIN_SUPPORTERS && supportWeight + EPS >= MIN_SUPPORT_WEIGHT
         val dedicated = supporters.any { it.trigger && it.setup != null }
-        if (supporters.none { it.trigger }) return no("the supporters offer bias and context but no entry-grade trigger")
-        if (!corroborated && !dedicated) {
+        if (supporters.none { it.trigger } && !EntryPolicy.bypass("Day council trigger")) return no("the supporters offer bias and context but no entry-grade trigger")
+        if (!corroborated && !dedicated && !EntryPolicy.bypass("Day council corroboration")) {
             return no("${supporters.size} bot(s) support it (weight ${f(supportWeight)}); generic evidence needs $MIN_SUPPORTERS supporters with weight ${f(MIN_SUPPORT_WEIGHT)}, " +
                 "or a bot's own confirmed setup")
         }
         val opposeLimit = if (corroborated) MAX_OPPOSE_WEIGHT else LONE_SETUP_MAX_OPPOSE
-        if (opposeWeight >= opposeLimit - EPS) return no("contested: ${dissenters.joinToString { it.bot.displayName }} dissent with weight ${f(opposeWeight)}")
-        if (consensus < MIN_CONSENSUS) return no("consensus is below $MIN_CONSENSUS")
+        if (opposeWeight >= opposeLimit - EPS && !EntryPolicy.bypass("Day council dissent")) return no("contested: ${dissenters.joinToString { it.bot.displayName }} dissent with weight ${f(opposeWeight)}")
+        if (consensus < MIN_CONSENSUS && !EntryPolicy.bypass("Day council consensus")) return no("consensus is below $MIN_CONSENSUS")
 
-        val capable = supporters.filter { it.trigger && (corroborated || it.setup != null) }.sortedWith(
+        val capable = supporters.filter { EntryPolicy.open || it.trigger && (corroborated || it.setup != null) }.sortedWith(
             compareByDescending<DayBotView> { weight(it.bot) * it.conviction }.thenByDescending { it.conviction }
         )
         val refusals = ArrayList<String>()
@@ -561,7 +561,7 @@ object DayCouncil {
             val refusal = when {
                 v.geometry == null -> "${v.bot.displayName} has no valid stop and target"
                 v.riskRefusal() != null -> v.riskRefusal()
-                consensus < v.bot.minScore -> "${v.bot.displayName} needs a department score of ${v.bot.minScore}, the council has $consensus"
+                consensus < v.bot.minScore && !EntryPolicy.open -> "${v.bot.displayName} needs a department score of ${v.bot.minScore}, the council has $consensus"
                 else -> null
             }
             if (refusal == null) { owner = v; break }

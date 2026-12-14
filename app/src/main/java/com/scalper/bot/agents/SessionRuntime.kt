@@ -1,5 +1,6 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import java.time.LocalTime
@@ -26,7 +27,9 @@ data class SessionEvidence(
     /** "long" or "short": the side the sweep-led setup points to, or null when there is no sweep. */
     val setupDirection: String? = null
 )
-data class SessionGate(val allowed: Boolean, val session: TradingSession?, val executionMode: String, val agents: List<String>, val reasons: List<String>, val evidence: SessionEvidence?)
+data class SessionGate(val allowed: Boolean, val session: TradingSession?, val executionMode: String, val agents: List<String>, val reasons: List<String>, val evidence: SessionEvidence?,
+    /** Confirmations that were missing but did not block, under the OPEN entry policy. */
+    val advisories: List<String> = emptyList())
 
 object SessionRuntime {
     private val assignments = mapOf(
@@ -159,6 +162,17 @@ object SessionRuntime {
         if(e?.spreadBps==null||e.expectedSlippageBps==null) reasons+="spread_slippage_unavailable"
         if(e?.spreadBps?.let{it>if(session==TradingSession.ASIA)10.0 else 12.0}!=false) reasons+="spread_limit_failed"
         if(e?.expectedSlippageBps?.let{it>if(session==TradingSession.ASIA)6.0 else 8.0}!=false) reasons+="slippage_limit_failed"
-        return SessionGate(reasons.isEmpty(),session,if(session==TradingSession.ASIA)"paper" else if(live)"live" else "paper",agents(session),reasons,e)
+        val advisories = if (EntryPolicy.open) reasons.filter { !isProtection(it, session, e) } else emptyList()
+        advisories.forEach { EntryPolicy.bypass("Session: $it") }
+        reasons.removeAll(advisories.toSet())
+        return SessionGate(advisories=advisories,allowed=reasons.isEmpty(),session=session,executionMode=if(session==TradingSession.ASIA)"paper" else if(live)"live" else "paper",agents=agents(session),reasons=reasons,evidence=e)
+    }
+
+    /** Reasons that block in both entry policies: the trading window, news events and a measured spread or slippage that is too wide. */
+    private fun isProtection(reason: String, session: TradingSession?, e: SessionEvidence?): Boolean = when (reason) {
+        "outside_configured_trading_sessions", "asia_session_observation_only", "asia_paper_only", "high_impact_event_window" -> true
+        "spread_limit_failed" -> e?.spreadBps?.let { it > if (session == TradingSession.ASIA) 10.0 else 12.0 } == true
+        "slippage_limit_failed" -> e?.expectedSlippageBps?.let { it > if (session == TradingSession.ASIA) 6.0 else 8.0 } == true
+        else -> false
     }
 }

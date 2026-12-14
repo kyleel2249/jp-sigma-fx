@@ -12,7 +12,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { FX_RETEST_AGENTS } from '../_lib/fx-break-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
-import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent } from '../_lib/forex-policy.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -281,7 +281,7 @@ export async function onRequestPost({ request, env }) {
         message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
     }
     const forexIntelligence = await marketIntelligence(env);
-    if (forexIntelligence.economicEvents?.status !== 'ok') {
+    if (forexIntelligence.economicEvents?.status !== 'ok' && entryPolicy(env) !== 'open') {
       return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
     }
     if (forexIntelligence.highImpactEventBlocked) {

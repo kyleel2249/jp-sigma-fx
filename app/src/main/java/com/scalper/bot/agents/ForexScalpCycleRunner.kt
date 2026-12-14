@@ -7,6 +7,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.DeptSignal
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexEntryFilters
 import com.scalper.bot.trading.ForexPairStore
@@ -51,11 +52,13 @@ object ForexScalpCycleRunner {
         val longBias=h20[hLast]>h50[hLast]
         val shortBias=h20[hLast]<h50[hLast]
         val from=(last-2).coerceAtLeast(0)
-        val tolerance=.25*atr[last]
+        val tolerance=(if(EntryPolicy.open).75 else .25)*atr[last]
+        val longRsi=if(EntryPolicy.open)50.0..75.0 else 52.0..68.0
+        val shortRsi=if(EntryPolicy.open)25.0..50.0 else 32.0..48.0
         val longPullback=(from..last).any{low[it]<=e9[it]+tolerance}
         val shortPullback=(from..last).any{high[it]>=e9[it]-tolerance}
-        val long=longBias&&e9[last]>e21[last]&&close[last]>e9[last]&&close[last]>open[last]&&rsi[last] in 52.0..68.0&&longPullback
-        val short=shortBias&&e9[last]<e21[last]&&close[last]<e9[last]&&close[last]<open[last]&&rsi[last] in 32.0..48.0&&shortPullback
+        val long=longBias&&e9[last]>e21[last]&&close[last]>e9[last]&&close[last]>open[last]&&rsi[last] in longRsi&&longPullback
+        val short=shortBias&&e9[last]<e21[last]&&close[last]<e9[last]&&close[last]<open[last]&&rsi[last] in shortRsi&&shortPullback
         val direction=when{long->1;short->-1;else->0}
         if(direction==0)return ForexScalpCycleReport(pair,DeptDecision(null,"Waiting for H1 trend, M1 EMA alignment, pullback rejection and RSI confirmation"),session,"NO_SIGNAL","No qualified candle-based scalp setup",h1.size,m1.size)
         if(ForexEntryFilters.marketClosed(m1.last().t+60_000L))return ForexScalpCycleReport(pair,DeptDecision(null,"FX market is closed"),session,"WAITING","FX market is closed (Friday 22:00 to Sunday 22:00 UTC)",h1.size,m1.size)

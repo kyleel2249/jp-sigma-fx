@@ -583,6 +583,8 @@ fun TradeScreen(
             }
         }
 
+        item { EntryPolicyCard() }
+
         item { LiveReadinessCard(accountMode = executionMode, autoRunning = isAutoRunning) }
 
         item { BackgroundRunCard(running = isAutoRunning) }

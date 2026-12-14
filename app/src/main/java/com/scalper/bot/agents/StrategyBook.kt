@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.strategy.StrategyCodec
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.RejectedRegistry
 import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.StrategySpec
@@ -32,12 +33,16 @@ class StrategyBook(
 
     fun get(id: String): BookEntry? = entries[id]
 
-    fun isDemoted(id: String): Boolean = entries[id]?.status == StrategyStatus.DEMOTED ||
+    fun isDemoted(id: String): Boolean = !EntryPolicy.open && isFailed(id)
+
+    /** The stored verdict, whatever the entry policy. */
+    fun isFailed(id: String): Boolean = entries[id]?.status == StrategyStatus.DEMOTED ||
         entries[id]?.let { RejectedRegistry.get(RejectedRegistry.specKey(StrategyCodec.fingerprint(it.spec))) != null } == true
 
     /** In live mode only PROVEN strategies may trade; otherwise any non-demoted approved strategy may. */
     fun isTradable(id: String, requireProven: Boolean): Boolean {
         val e = entries[id] ?: return false
+        if (EntryPolicy.open) return true
         if (RejectedRegistry.get(RejectedRegistry.specKey(StrategyCodec.fingerprint(e.spec))) != null) return false
         return when (e.status) {
             StrategyStatus.DEMOTED -> false
@@ -76,7 +81,7 @@ class StrategyBook(
 
     /** Saved strategies worth re-testing on fresh data: everything not demoted. They still must pass every gate again. */
     fun reusable(): List<BookEntry> = entries.values.filter {
-        it.status != StrategyStatus.DEMOTED && RejectedRegistry.get(RejectedRegistry.specKey(StrategyCodec.fingerprint(it.spec))) == null
+        EntryPolicy.open || it.status != StrategyStatus.DEMOTED && RejectedRegistry.get(RejectedRegistry.specKey(StrategyCodec.fingerprint(it.spec))) == null
     }
 
     @Synchronized

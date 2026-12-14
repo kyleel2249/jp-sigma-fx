@@ -23,6 +23,7 @@ import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.trading.AgentVoteGate
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.DeptApproval
 import com.scalper.bot.trading.DeptApprovals
 import com.scalper.bot.trading.EvidenceBallot
@@ -192,7 +193,7 @@ object ExecutionRepository {
             blocked != null -> OrderResult(false, "none", blocked, null)
             mismatch != null -> OrderResult(false, "none", mismatch, null)
             requestedMode !in setOf(TradingModeStore.DEMO, TradingModeStore.LIVE) -> OrderResult(false, "none", "Unknown execution mode.", null)
-            verdict != null && !verdict.passed && requestedMode != TradingModeStore.LIVE ->
+            verdict != null && !verdict.passed && requestedMode != TradingModeStore.LIVE && !EntryPolicy.bypass("Order governance") ->
                 OrderResult(false, "none", "Governance refused the Forex CFD order: ${verdict.reasons.joinToString(" | ")}", null)
             voteRefusal != null -> OrderResult(false, "none", voteRefusal, null)
             switched != null -> OrderResult(false, "none", switched, null)
@@ -279,7 +280,7 @@ object ExecutionRepository {
             // so waiting here cannot hand it to another order.
             val voteRefusal = AgentVoteGate.review(intent, strategyId, requestedMode)
             // Owner decision: strategy criteria no longer stop Live orders (the verdict is still written to the audit above). Demo keeps the gate.
-            if (!verdict.passed && requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
+            if (!verdict.passed && requestedMode != TradingModeStore.LIVE && !EntryPolicy.bypass("Order governance")) return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
             if (voteRefusal != null) return OrderResult(false, "none", voteRefusal, null)
             // Reading the market takes seconds; the account may have been switched meanwhile.
             if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
