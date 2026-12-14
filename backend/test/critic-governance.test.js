@@ -17,6 +17,16 @@ const trades = (oosR, costR = 0.1, n = 120) => [
 ];
 const metrics = { holdoutSealed: true, holdoutFingerprint: HASH, maxDrawdownPct: 8, executionSuccessRate: 0.99 };
 
+test("canonical Live approval thresholds match the Android promotion gates", () => {
+  assert.equal(APPROVAL_STANDARD.minOosTrades, 30);
+  assert.equal(APPROVAL_STANDARD.minOosProfitFactor, 1.1);
+  assert.equal(APPROVAL_STANDARD.costStress, 2);
+  assert.equal(APPROVAL_STANDARD.maxDrawdownPct, 20);
+  assert.equal(APPROVAL_STANDARD.minRegimes, 2);
+  assert.equal(APPROVAL_STANDARD.minScore, 80);
+  assert.deepEqual(APPROVAL_STANDARD.minDirectionalFamilies, { NEW_YORK: 4, LONDON: 3, ASIA: 3 });
+});
+
 test("canonical Critic score threshold matches the paper-approval requirement", () => {
   assert.equal(APPROVAL_STANDARD.minScore, 80);
 });
