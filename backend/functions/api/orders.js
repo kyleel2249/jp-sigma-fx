@@ -382,6 +382,17 @@ export async function onRequestPost({ request, env }) {
       return json({ ok:false, mode, error:'intelligence_not_approved', message:'The intelligence verdict explicitly recommends waiting; no order was sent.' }, 422, cors);
     }
     if (x.marketDataFresh === false) return json({ ok:false, mode, error:'market_data_stale', message:'The setup was evaluated with stale market data.' }, 503, cors);
+    if (mtfRetest) {
+      const spread = Number(x.spreadBps), slippage = Number(x.expectedSlippageBps);
+      if (!Number.isFinite(spread) || !Number.isFinite(slippage)) {
+        return json({ ok:false, mode, error:'mtf_execution_measurement_missing',
+          message:'The Forex MTF entry requires measured spread and size-aware order-book slippage.' }, 422, cors);
+      }
+      if (spread > 12 || slippage > 8) {
+        return json({ ok:false, mode, error:'mtf_execution_cost_too_high', spreadBps:spread, expectedSlippageBps:slippage,
+          message:'Measured spread or expected slippage exceeds the configured Forex MTF entry limit.' }, 422, cors);
+      }
+    }
     const intelligence = await marketIntelligence(env);
     if (intelligence.oracleMarketContext?.status !== 'ok') {
       log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
