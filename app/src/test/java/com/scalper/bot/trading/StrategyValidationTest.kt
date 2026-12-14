@@ -35,7 +35,26 @@ class StrategyValidationTest {
     }
 
     @Test fun tooFewTradesIsNotProof() {
-        assertFalse(StrategyValidation.assess(report(List(8) { 0.5 }, listOf(MarketRegime.TRENDING)), 1L).passed)
+        val v = StrategyValidation.assess(report(List(8) { 0.5 }, listOf(MarketRegime.TRENDING)), 1L)
+        assertFalse(v.passed)
+        assertEquals(StrategyEvidenceClass.INSUFFICIENT_EVIDENCE, v.evidenceClass)
+        assertTrue(v.reasons.toString(), v.reasons.any { it.contains("trades") })
+    }
+
+    @Test fun adequateSampleWithNegativeExpectancyIsGenuineFailure() {
+        val v = StrategyValidation.assess(report(List(30) { -0.2 }, listOf(MarketRegime.TRENDING)), 1L)
+        assertFalse(v.passed)
+        assertEquals(StrategyEvidenceClass.GENUINE_FAILURE, v.evidenceClass)
+    }
+
+    @Test fun insufficientEvidenceIsNotAddedToStickyRejectedRegistry() {
+        RejectedRegistry.attach(null) { }
+        ValidationRegistry.attach(null) { }
+        val v = StrategyValidation.assess(report(List(8) { 0.5 }, listOf(MarketRegime.TRENDING)), 1L)
+        ValidationRegistry.record(v)
+        assertEquals(StrategyEvidenceClass.INSUFFICIENT_EVIDENCE, v.evidenceClass)
+        assertNull(RejectedRegistry.reason(RejectedRegistry.pairKey(day, "BTCUSDT"), live = true))
+        ValidationRegistry.clear()
     }
 
     @Test fun losingRegimeIsExcluded() {
