@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.sqrt
+import kotlin.math.max
 
 /** The three consecutive stretches of history every strategy is judged on, oldest first. */
 enum class Segment(val label: String) { HISTORICAL("Historical"), VALIDATION("Validation"), UNSEEN("Unseen") }
@@ -45,16 +46,33 @@ data class ValidationReport(
     }
 }
 
+/** Conventional compounded peak-to-trough drawdown on the out-of-sample trade sequence. */
+internal fun maxDrawdownPct(netPcts: List<Double>): Double? {
+    if (netPcts.isEmpty() || netPcts.any { !it.isFinite() }) return null
+    var equity = 1.0
+    var peak = 1.0
+    var worst = 0.0
+    for (net in netPcts) {
+        equity *= (1.0 + net / 100.0).coerceAtLeast(0.0)
+        peak = max(peak, equity)
+        if (peak > 0.0) worst = max(worst, (peak - equity) / peak * 100.0)
+    }
+    return worst
+}
+
 object StrategyValidation {
     const val MIN_TOTAL_TRADES = 15
     const val MIN_SEGMENT_TRADES = 3
-    const val MIN_FIT_FREE_TRADES = 8
-    const val MIN_PROFIT_FACTOR = 1.15
-    const val MIN_UNSEEN_PROFIT_FACTOR = 1.05
+    /** Must match the server Live approval minimum for independent out-of-sample observations. */
+    const val MIN_FIT_FREE_TRADES = 30
+    const val MIN_PROFIT_FACTOR = 1.10
+    const val MIN_UNSEEN_PROFIT_FACTOR = 1.10
     /** Share of the historical average the unseen average must keep, so a result that fades on new data is refused. */
     const val MIN_UNSEEN_KEEP = 0.4
     const val MIN_REGIME_TRADES = 3
+    const val MIN_ALLOWED_REGIMES = 2
     const val REGIME_MIN_PROFIT_FACTOR = 1.1
+    const val MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT = 20.0
     const val SPLIT_FIRST = 0.6
     const val SPLIT_SECOND = 0.8
 
@@ -96,6 +114,11 @@ object StrategyValidation {
 
         // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
         CostStress.failure("out-of-sample trades", fitFree)?.let { reasons += it }
+        val oosMaxDrawdown = maxDrawdownPct(fitFree)
+        if (oosMaxDrawdown != null && oosMaxDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
+            reasons += "out-of-sample max drawdown ${fmt(oosMaxDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%"
+        }
+        if (oosMaxDrawdown != null) lines += "Out-of-sample max drawdown: ${fmt(oosMaxDrawdown)}%"
         if (unseen.trades >= MIN_SEGMENT_TRADES) {
             CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })?.let { reasons += it }
         }
@@ -110,7 +133,7 @@ object StrategyValidation {
             if (s.trades >= MIN_REGIME_TRADES && s.netPct > 0.0 && (regimePf == null || regimePf >= REGIME_MIN_PROFIT_FACTOR)) allowed += regime
         }
         if (regimes.isEmpty()) reasons += "market regimes could not be classified"
-        else if (allowed.isEmpty()) reasons += "no market regime shows repeatable profit"
+        else if (allowed.size < MIN_ALLOWED_REGIMES) reasons += "only ${allowed.size} profitable market regimes, $MIN_ALLOWED_REGIMES needed"
 
         val expectation = if (fitFree.isEmpty()) null else {
             val mean = fitFreeStats.averagePct
@@ -129,7 +152,7 @@ data class ForwardComparison(val state: ForwardState, val expectedPct: Double?, 
 
 /** Compares what testing promised with what Demo trading on live prices delivered. */
 object ForwardCheck {
-    const val MIN_TRADES = 10
+    const val MIN_TRADES = 20
     /** One-sided 95% limit: actual may sit this many standard errors under the expectation before it counts as a miss. */
     const val Z_LIMIT = 1.64
 
@@ -139,7 +162,10 @@ object ForwardCheck {
         if (n < MIN_TRADES) return ForwardComparison(ForwardState.PENDING, expectation.averagePct, null, n, "$n/$MIN_TRADES forward trades")
         val actual = forwardNetPcts.average()
         val sd = if (n > 1) sqrt(forwardNetPcts.sumOf { (it - actual) * (it - actual) } / (n - 1)) else 0.0
-        val se = (sd / sqrt(n.toDouble())).coerceAtLeast(1e-9)
+        // A zero-variance or near-zero-variance paper sample must not turn a tiny mean difference into an infinite z-score.
+        // Keep a 5% expectation / 0.01 percentage-point floor while retaining the measured standard error when larger.
+        val seFloor = max(0.01, kotlin.math.abs(expectation.averagePct) * 0.05)
+        val se = max(sd / sqrt(n.toDouble()), seFloor)
         val text = String.format(Locale.US, "forward %.3f%% vs expected %.3f%% per trade over %d trades", actual, expectation.averagePct, n)
         return when {
             actual <= 0.0 -> ForwardComparison(ForwardState.DIVERGING, expectation.averagePct, actual, n, "$text: forward trading is not profitable")
@@ -148,6 +174,10 @@ object ForwardCheck {
         }
     }
 }
+
+/** Open setup-quality policy may bypass Demo regime checks, never a Live regime restriction. */
+internal fun mustBlockLiveRegime(live: Boolean, openPolicyBypassed: Boolean): Boolean =
+    live || !openPolicyBypassed
 
 /** Latest validation of each department pair, kept across restarts. */
 object ValidationRegistry {
@@ -166,7 +196,7 @@ object ValidationRegistry {
     @Synchronized fun record(r: ValidationReport) {
         // Only a sufficiently evidenced performance failure becomes a sticky rejection.
         // Thin samples and technical/data failures remain eligible for controlled Demo investigation.
-        if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE && !EntryPolicy.open) {
+        if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE) {
             RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), r.reasons.first(), "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
         }
         reports = reports + (key(r.dept, r.symbol) to r)
@@ -181,7 +211,6 @@ object ValidationRegistry {
 
     /** Why this pair is not validated for Live, or null when it is. */
     fun refusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, nowMs: Long): String? {
-        if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
         if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
         if (!r.passed) return when (r.evidenceClass) {
@@ -201,7 +230,6 @@ object ValidationRegistry {
 
     /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
     fun regimeRefusal(dept: TradingDept, symbol: String, regime: MarketRegime?): String? {
-        if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return null
         if (!r.passed) return null
         if (regime == null || regime == MarketRegime.UNKNOWN) return "market regime is unavailable; a validated strategy cannot trade without a confirmed allowed regime"
@@ -216,7 +244,7 @@ object ValidationRegistry {
             StrategyEvidenceClass.PROMISING -> "Validation: PROMISING in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
             StrategyEvidenceClass.INSUFFICIENT_EVIDENCE -> "Validation: INSUFFICIENT EVIDENCE (not a strategy failure: ${r.reasons.first()})"
             StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE -> "Validation: TECHNICAL / DATA INCONCLUSIVE (${r.reasons.first()})"
-            StrategyEvidenceClass.GENUINE_FAILURE -> if (EntryPolicy.open) "Validation: PROVISIONAL PASS (open entry policy; strict test failed: ${r.reasons.first()})" else "Validation: GENUINE FAILURE (${r.reasons.first()})"
+            StrategyEvidenceClass.GENUINE_FAILURE -> "Validation: GENUINE FAILURE (${r.reasons.first()})"
         }
         return "$head • ${fwd.message}"
     }

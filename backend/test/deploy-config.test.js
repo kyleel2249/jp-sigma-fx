@@ -21,3 +21,29 @@ test('every variable the deploy step writes exists in wrangler.toml', () => {
   const block = read('../../.github/workflows/ci.yml').split('const values = {')[1].split('};')[0];
   for (const [, key] of block.matchAll(/^\s+([A-Z][A-Z0-9_]*):/gm)) assert.match(toml, new RegExp(`^${key}\\s*=`, 'm'), key);
 });
+
+
+test('production config keeps Live enabled, strategy and portfolio gates enforced, and stop-losses disabled', () => {
+  const toml = read('../wrangler.toml');
+  assert.match(toml, /^TRADING_MODE = "live"$/m);
+  assert.match(toml, /^LIVE_TRADING_ENABLED = "true"$/m);
+  assert.match(toml, /^STRATEGY_GOVERNANCE_MODE = "enforce"$/m);
+  assert.match(toml, /^PORTFOLIO_RISK_MODE = "enforce"$/m);
+  assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
+  assert.match(toml, /^DEPT_GUARD_ENABLED = "true"$/m);
+  assert.match(toml, /^DEPT_GUARD_ARM_PCT = "0.4"$/m);
+  assert.match(toml, /^DEPT_GUARD_TRAIL_PCT = "0.25"$/m);
+});
+
+
+test('production deploy applies and verifies D1 audit migrations in its existing migration step, and quota retry targets only that job', () => {
+  const ci = read('../../.github/workflows/ci.yml');
+  const deploy = ci.slice(ci.indexOf('  deploy-backend:'));
+  assert.match(deploy, /name: Apply and verify D1 migrations/);
+  assert.match(deploy, /wrangler d1 migrations apply jp-sigma-fx-ledger --remote/);
+  assert.match(deploy, /strategy_idea_audit/);
+  assert.ok(!ci.slice(0, ci.indexOf('  deploy-backend:')).includes('Apply and verify D1 migrations'));
+  const retry = read('../../.github/workflows/d1-reset-redeploy.yml');
+  assert.match(retry, /gh run rerun "\$run_id" --job "\$deploy_job_id"/);
+  assert.doesNotMatch(retry, /gh run rerun "\$run_id" --failed/);
+});

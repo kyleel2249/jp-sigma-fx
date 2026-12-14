@@ -1,44 +1,55 @@
 # Entry policy: Open and Strict
 
-The entry policy decides what a strategy-quality check does to an automated entry.
+The entry policy has two related but separate controls: the phone's setup-quality policy and the server's economic-calendar policy.
 
-| Policy | A failed quality check |
-| --- | --- |
-| **Open** (default) | is counted and shown, and the entry continues |
-| **Strict** | refuses the entry |
+| Surface | Open | Strict |
+| --- | --- | --- |
+| Phone setup-quality checks | Selected non-mandatory quality checks may be advisory and are recorded. Mandatory Live governance still blocks. | Selected quality checks refuse the order. |
+| Server economic calendar | An explicit server-side Open override may proceed when the calendar is unavailable; a known high-impact event still blocks. | Default: refuse automated entries when event risk cannot be verified. |
 
 ## Switching
 
 | Where | How |
 | --- | --- |
 | Phone | Trade screen, **Entry policy** card. The choice is saved on the phone. |
+| Production server | Strict is the code default; no extra Cloudflare variable is required. |
 | Signal runner (GitHub Actions) | repository variable `ENTRY_POLICY=STRICT` |
 | Server | Worker variable `ENTRY_POLICY=strict` |
 
-The Workers Free plan allows 64 variables and secrets, and the project is at that limit. Adding a server
-variable means removing another one first.
+The production deployment uses the strict code default. An explicit Open override requires an owner-controlled Worker variable or phone setting; the production default is not relaxed.
 
-## Relaxed in Open
+## What Open changes
 
-Testing gates and Breaker results (strategies pass as provisional), permanent hypothesis and pair rejections,
-demotion, session confirmations, AMD waits, order-book quality and imbalance, multi-timeframe agreement, candle
-intelligence, regime and funding checks, council thresholds and unanimity, the agent vote, and order governance
-for Demo orders.
+The phone's Open setting can make selected setup-quality checks advisory (for example, some strategy-quality,
+confirmation, agent-vote and ranking checks). Those pass-throughs are recorded by the app. Strict makes those checks
+blocking.
+
+**Open cannot bypass mandatory Live governance.** Genuine strategy failures remain in the rejection registry until explicitly released. For Live orders, the app requires the strategy not to be rejected, a passing Critic standing, the session-specific
+evidence-family quorum (four directional families in New York, three in London), local out-of-sample validation,
+2x cost robustness, promotion, forward evidence and an allowed regime. The backend additionally requires a sealed
+holdout fingerprint, its recomputed approval metrics, Critic score of at least 80 and an owner approval row. Direct-device
+fallback cannot independently verify those server-side records while Bitget egress is blocked; see the Device execution
+limitations. Portfolio exposure, account integrity,
+market-data freshness, session, execution and risk controls remain mandatory in both modes.
+
+The server's separate `ENTRY_POLICY` controls what happens when the economic calendar itself is unavailable. Its code
+default is Strict; an explicit server-side Open override only permits proceeding without a readable calendar. A known
+high-impact release still blocks in either mode.
 
 ## Enforced in both policies
 
 - Trading sessions (London and New York), Asia observation only
 - Known high-impact news events
 - Fresh price, spread and slippage limits
-- Stop and target geometry, liquidation distance
+- Entry/target geometry, risk-reference validation and liquidation distance (loss-side stop attachment remains disabled)
 - Position, exposure and currency limits, duplicate orders
 - Agent Off / Demo / Live switches, risk guard, safety gate
 
-## Before using Open with Live
+## Before using the explicit Open override with Live
 
-- A strategy that has not passed its tests can place orders with real money.
+- Open may relax selected non-mandatory setup-quality checks; mandatory Live Critic, holdout, promotion, cost-stress and forward-test requirements still block unapproved strategies.
 - **Demo to Live mirroring is on by default.** Turn it off on the Trade screen to keep agent Demo orders in Demo.
-- Forex CFD positions are opened without a stop-loss.
+- Loss-side stop attachment remains disabled; the existing take-profit / profit-lock TPSL configuration is unchanged.
 - When the economic calendar cannot be read, the server does not block Forex entries in Open.
 
 ## Forex CFD minimum lot

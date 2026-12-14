@@ -7,7 +7,7 @@ export const APPROVAL_STANDARD = Object.freeze({
   maxDrawdownPct: 20,
   minRegimes: 2,
   minExecutionSuccess: 0.95,
-  minScore: 70,
+  minScore: 80,
   metricTolerance: 0.05,
   minDirectionalFamilies: Object.freeze({ NEW_YORK: 4, LONDON: 3, ASIA: 3 }),
 });

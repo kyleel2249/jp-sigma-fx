@@ -9,10 +9,10 @@ import { onRequest as middleware } from '../functions/api/_middleware.js';
 const limits = limitsFromEnv({});
 const order = { symbol: 'GBPUSDUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
 
-test('policy defaults: strategy governance is self-approved, money protections stay strict', () => {
-  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'self_approve', portfolio: 'enforce', goldOwner: 'app' });
+test('policy defaults enforce strategy governance and portfolio protections', () => {
+  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
   assert.deepEqual(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'bogus', PORTFOLIO_RISK_MODE: '', GOLD_EXECUTION_OWNER: 'x' }),
-    { governance: 'self_approve', portfolio: 'enforce', goldOwner: 'app' });
+    { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
 });
 
 test('strategy governance can still be switched back to enforce explicitly', () => {

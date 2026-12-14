@@ -9,9 +9,10 @@ const instrument = { stepVolume: '0.01', minVolume: 0.01, maxVolume: 100, contra
 const base = { instrument, ticker: { bid: 1.0999, ask: 1.1 }, account: { balance: 100, marginFree: 100, leverage: 500 },
   side: 'LONG', capitalUsd: 1, tpPercent: 0.64, slPercent: 0.32 };
 
-test('entry policy is open unless set to strict', () => {
-  assert.equal(entryPolicy({}), 'open');
+test('entry policy is strict unless the owner explicitly opts into open', () => {
+  assert.equal(entryPolicy({}), 'strict');
   assert.equal(entryPolicy({ ENTRY_POLICY: ' STRICT ' }), 'strict');
+  assert.equal(entryPolicy({ ENTRY_POLICY: ' OPEN ' }), 'open');
 });
 
 test('a risk budget below the smallest lot is refused without the fallback', () => {

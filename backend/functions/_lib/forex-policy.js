@@ -1,10 +1,11 @@
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
 /**
- * "open" (default): an economic calendar that cannot be read does not stop an automated entry. A high-impact release that
- * IS known still blocks, as do the instrument, session, quote, spread, exposure and risk checks. ENTRY_POLICY="strict"
- * blocks on an unreadable calendar. Not set in wrangler.toml because the Workers Free variable limit is already reached.
+ * "strict" (default): an unavailable economic calendar blocks automated entries until event risk can be verified.
+ * "open" is an explicit owner override. Known high-impact releases, instrument, session, quote, spread, exposure and risk
+ * checks block in either mode. Live strategy promotion and order governance are enforced independently of this setting.
+ * The strict code default avoids consuming another Cloudflare Worker variable under the 64-entry deployment limit.
  */
-export const entryPolicy = (env = {}) => (String(env.ENTRY_POLICY || '').trim().toLowerCase() === 'strict' ? 'strict' : 'open');
+export const entryPolicy = (env = {}) => (String(env.ENTRY_POLICY || 'strict').trim().toLowerCase() === 'open' ? 'open' : 'strict');
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
 const PAIRS = new Set(FOREX_SPOT_PAIRS);
 

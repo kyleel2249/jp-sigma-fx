@@ -1632,7 +1632,8 @@ object AutoTradeController {
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
                 val regimeRefusal = if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime) else null
-                if (regimeRefusal != null && !EntryPolicy.bypass("Regime gate")) {
+                val regimeBypassed = regimeRefusal != null && !live && EntryPolicy.bypass("Regime gate")
+                if (regimeRefusal != null && mustBlockLiveRegime(live, regimeBypassed)) {
                     Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
                     continue
                 }

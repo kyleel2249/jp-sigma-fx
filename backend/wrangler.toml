@@ -46,10 +46,10 @@ DEPT_GUARD_TRAIL_PCT = "0.25"
 # Live auto-trading is commanded from the phone: the app's Auto switch places live Gold orders and the server
 # scheduler only records signals. "server" would let the scheduler trade without the phone.
 GOLD_EXECUTION_OWNER = "app"
-# Automated live orders from allow-listed UIDs no longer need per-strategy D1 validation/approval rows.
-STRATEGY_GOVERNANCE_MODE = "self_approve"
-# Exposure breaches are logged (order_portfolio_risk_advisory) instead of blocking.
-PORTFOLIO_RISK_MODE = "advisory"
+# Live automated orders require validated strategy evidence and an explicit Live approval row.
+STRATEGY_GOVERNANCE_MODE = "enforce"
+# Exchange exposure must be verified and remain within configured portfolio limits.
+PORTFOLIO_RISK_MODE = "enforce"
 # The tradable symbols (FX contracts only) are fixed in backend/functions/_lib/trading-universe.js.
 # Market listings are forex-only as well: see backend/functions/_lib/forex-market.js and docs/FOREX_ONLY_UNIVERSE.md.
 

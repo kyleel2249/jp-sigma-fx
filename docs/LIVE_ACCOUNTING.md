@@ -27,6 +27,12 @@ Home (Live mode): equity, wallet, unrealised, available, realised profit today a
 time and the reconciliation badge with per-check detail. Trade reports card: DEMO and LIVE totals for the chosen period
 plus the Bitget ledger line.
 
+## Pre-entry reconciliation
+
+Before a new Live entry, the Android execution router forces an exchange-position refresh when there are open Live positions
+and the last successful reconciliation is older than 45 seconds. If the exchange cannot be read, the existing Live
+safety gate remains fail-closed; the refresh does not mark stale positions as reconciled.
+
 ## Reconciliation checks
 | Check | JP SIGMA | Bitget |
 |---|---|---|

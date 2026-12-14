@@ -21,10 +21,18 @@ object ApprovalStandard {
     const val CRITIC_LOSS_STREAK = 3
     const val BALLOT_TTL_MS = 2 * 60_000L
 
+    /** Server-matching directional evidence quorum. Only New York/London are executable sessions. */
+    fun minDirectionalFamilies(session: String?): Int = when (session?.uppercase(Locale.ROOT)) {
+        "NEW_YORK" -> 4
+        "LONDON" -> 3
+        else -> 4
+    }
+
     fun describe(): String =
-        "Every strategy order needs: a clean record (not rejected, not demoted), a Critic check, and at least " +
-            "$MIN_DIRECTIONAL_FAMILIES independent evidence families plus the execution and risk gates. Live also needs " +
-            "profitable out-of-sample results that still pass at ${COST_STRESS.toInt()}x costs, promotion, and a passing forward test."
+        "Every strategy order needs a clean record, Critic review, session-specific independent evidence quorum " +
+            "(4 New York / 3 London), execution and risk gates. Live also needs profitable out-of-sample results, " +
+            "2x cost robustness, promotion and a passing forward test."
+
 }
 
 data class GovernanceCheck(val name: String, val passed: Boolean, val detail: String = "")
@@ -50,15 +58,16 @@ data class FamilyVote(val family: EvidenceFamily, val confirmed: Boolean, val si
 class EvidenceBallot(val source: String, val votes: List<FamilyVote>) {
     private val confirmedDirectional get() = votes.filter { it.family.directional && it.confirmed && it.signals.isNotEmpty() }
 
-    fun check(): List<GovernanceCheck> {
+    fun check(session: String? = null): List<GovernanceCheck> {
         val count = confirmedDirectional.size
+        val required = ApprovalStandard.minDirectionalFamilies(session)
         val out = ArrayList<GovernanceCheck>()
         votes.forEach { v ->
             out += GovernanceCheck("Evidence family ${v.family.key}", v.confirmed && v.signals.isNotEmpty(),
                 if (v.confirmed && v.signals.isNotEmpty()) v.signals.joinToString("; ") else "not confirmed")
         }
-        out += GovernanceCheck("Directional family quorum", count >= ApprovalStandard.MIN_DIRECTIONAL_FAMILIES,
-            "$count of ${ApprovalStandard.MIN_DIRECTIONAL_FAMILIES} required (${confirmedDirectional.joinToString { it.family.key }.ifEmpty { "none" }})")
+        out += GovernanceCheck("Directional family quorum", count >= required,
+            "$count of $required required (${confirmedDirectional.joinToString { it.family.key }.ifEmpty { "none" }})")
         votes.filter { !it.family.directional }.forEach { v ->
             out += GovernanceCheck("Mandatory gate ${v.family.key}", v.confirmed, if (v.confirmed) "passed" else "not passed")
         }
