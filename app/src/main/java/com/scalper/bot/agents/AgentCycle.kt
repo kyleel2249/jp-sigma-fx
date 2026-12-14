@@ -449,11 +449,17 @@ object AgentCycle {
             val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
             // OPEN relaxes a strategy-confidence threshold only. Invalid indicators or a conflicting shared direction
             // are integrity failures and can never be overridden by the entry policy.
-            if (!sharedLibrary.indicators.valid || sharedLibrary.direction != expected) {
+            val reversalConfirmed = c.sessionEvidence?.let { e ->
+                e.bias?.equals(side, ignoreCase = true) == false &&
+                    e.setupDirection?.equals(side, ignoreCase = true) == true &&
+                    e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
+                    e.cvdConfirmed && e.tapeAggressionConfirmed
+            } == true
+            if (!sharedLibrary.indicators.valid || (sharedLibrary.direction != expected && !reversalConfirmed)) {
                 say(AgentRole.TRADER, "Shared directional evidence conflicts with the proposed $side: " +
                     "library direction=${sharedLibrary.direction}, valid=${sharedLibrary.indicators.valid}. " +
-                    "No opposite-side order is permitted.")
-                return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
+                    if (reversalConfirmed) "A fully confirmed reversal is present." else "No opposite-side order is permitted.")
+                if (!reversalConfirmed || !sharedLibrary.indicators.valid) return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
             }
             if (sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
                 !EntryPolicy.bypass("Shared indicator confidence")) {
@@ -482,11 +488,17 @@ object AgentCycle {
         }
         val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
         // A Price analyst's explicit counter-trend finding is directional evidence, not a discretionary quality vote.
+        val reversalConfirmed = c.sessionEvidence?.let { e ->
+            e.bias?.equals(side, ignoreCase = true) == false &&
+                e.setupDirection?.equals(side, ignoreCase = true) == true &&
+                e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
+                e.cvdConfirmed && e.tapeAggressionConfirmed
+        } == true
         val priceDirectionConflict = panel.notes.any { note ->
             note.agent == "Price" && note.stance == Stance.OPPOSE &&
                 note.reasons.any { it.contains("Trade direction is against the EMA20/50 trend") || it.contains("Fading a ") }
         }
-        if (priceDirectionConflict) {
+        if (priceDirectionConflict && !reversalConfirmed) {
             say(AgentRole.TRADER, "$side signal refused: Price analyst confirmed that the proposed side conflicts with the prevailing trend.")
             return withPanel.copy(decision = CycleDecision.NO_TRADE)
         }
