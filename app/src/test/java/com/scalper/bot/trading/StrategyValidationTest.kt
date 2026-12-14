@@ -53,7 +53,7 @@ class StrategyValidationTest {
         val v = StrategyValidation.assess(report(List(8) { 0.5 }, listOf(MarketRegime.TRENDING)), 1L)
         ValidationRegistry.record(v)
         assertEquals(StrategyEvidenceClass.INSUFFICIENT_EVIDENCE, v.evidenceClass)
-        assertNull(RejectedRegistry.reason(RejectedRegistry.pairKey(day, "BTCUSDT"), live = true))
+        assertNull(RejectedRegistry.get(RejectedRegistry.pairKey(day, "BTCUSDT")))
         ValidationRegistry.clear()
     }
 
