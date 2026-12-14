@@ -38,6 +38,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** How one attempt to send an order through the backend ended. */
+/** Refresh exchange positions before a new Live entry when the periodic reconciliation is aging out. */
+internal fun shouldReconcileBeforeLiveEntry(openPositions: Int, lastReconcileAt: Long?, nowMs: Long, maxAgeMs: Long = 45_000L): Boolean =
+    openPositions > 0 && (lastReconcileAt == null || nowMs < lastReconcileAt || nowMs - lastReconcileAt > maxAgeMs)
+
 sealed interface BackendAttempt {
     /** The backend itself answered (accepted or refused). Never fall back after this. */
     data class Done(val result: OrderResult, val serverFailure: Boolean, val egressBlocked: Boolean = false) : BackendAttempt
@@ -293,6 +297,10 @@ object ExecutionRouter {
             return fail(it)
         }
         if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
+        // Refresh exchange positions before a new entry if the background reconciliation is aging out.
+        // If the exchange cannot be read, the existing safety gate still fails closed.
+        val reconcileNow = System.currentTimeMillis()
+        if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, reconcileNow)) tick(full = true)
         // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
         // Owner decision: council rulings no longer refuse Live orders.
         val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))
