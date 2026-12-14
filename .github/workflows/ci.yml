@@ -27,6 +27,18 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm install --no-audit --no-fund
+      - name: Apply and verify remote D1 migrations before deployment
+        working-directory: backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
+          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command \"SELECT name FROM sqlite_master WHERE type='table' AND name='strategy_idea_audit';\")"
+          printf '%s\\n' "$verification"
+          grep -q 'strategy_idea_audit' <<<"$verification" || {
+            echo "::error::D1 migration verification failed: strategy_idea_audit table is missing."
+            exit 1
+          }
       - name: Backend unit tests
         working-directory: backend
         run: npm test
