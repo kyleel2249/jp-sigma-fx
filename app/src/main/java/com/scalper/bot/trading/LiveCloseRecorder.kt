@@ -11,7 +11,6 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.data.MarketRepository
-import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.history.TradeHistory
