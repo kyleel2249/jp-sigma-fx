@@ -149,6 +149,10 @@ object ForwardCheck {
     }
 }
 
+/** Open setup-quality policy may bypass Demo regime checks, never a Live regime restriction. */
+internal fun mustBlockLiveRegime(live: Boolean, openPolicyBypassed: Boolean): Boolean =
+    live || !openPolicyBypassed
+
 /** Latest validation of each department pair, kept across restarts. */
 object ValidationRegistry {
     const val MAX_AGE_MS = 3L * 86_400_000L
