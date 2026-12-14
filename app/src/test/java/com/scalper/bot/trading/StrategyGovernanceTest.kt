@@ -18,7 +18,7 @@ class StrategyGovernanceTest {
 
     @Test fun dayStructureLiquidityAndFvgWinTheVote() {
         val b = EvidenceFamilies.fromTags("Atlas", listOf("htf_bias", "bos", "session_sweep", "fvg_retest"), true, true)
-        val checks = b.check(TradingSession.LONDON)
+        val checks = b.check(TradingSession.LONDON.name)
         assertTrue(checks.first { it.name == "Directional family quorum" }.passed)
         assertTrue(checks.filter { it.name.startsWith("Mandatory gate") }.all { it.passed })
         // Order flow is not evidence here, and the ballot says so rather than hiding it.
@@ -44,7 +44,7 @@ class StrategyGovernanceTest {
     @Test fun oneFamilyOrAFailedGateIsRefused() {
         val one = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep"), true, true).check(TradingSession.LONDON)
         assertFalse(one.first { it.name == "Directional family quorum" }.passed)
-        val two = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep", "tape_aggression"), true, true).check(TradingSession.NEW_YORK)
+        val two = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep", "tape_aggression"), true, true).check(TradingSession.NEW_YORK.name)
         assertFalse(two.first { it.name == "Directional family quorum" }.passed)
         val gate = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep", "tape_aggression", "bos"), true, false).check(TradingSession.LONDON)
         assertTrue(gate.first { it.name == "Directional family quorum" }.passed)
@@ -54,8 +54,8 @@ class StrategyGovernanceTest {
     @Test fun sessionEvidenceBallotFollowsTheFourDirectionalFamilies() {
         val none = EvidenceFamilies.fromSession("cycle", false, false, false, false, true, true).check(TradingSession.NEW_YORK)
         assertEquals("0 of 4 required (none)", none.first { it.name == "Directional family quorum" }.detail)
-        assertEquals(3, ApprovalStandard.minDirectionalFamilies(TradingSession.LONDON))
-        assertEquals(4, ApprovalStandard.minDirectionalFamilies(TradingSession.NEW_YORK))
+        assertEquals(3, ApprovalStandard.minDirectionalFamilies(TradingSession.LONDON.name))
+        assertEquals(4, ApprovalStandard.minDirectionalFamilies(TradingSession.NEW_YORK.name))
     }
 
     @Test fun openPolicyCannotBypassMandatoryLiveGovernance() {
