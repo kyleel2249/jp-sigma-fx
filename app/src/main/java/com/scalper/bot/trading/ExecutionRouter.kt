@@ -303,6 +303,9 @@ object ExecutionRouter {
             return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
+        if (strategyId == "FOREX:MTF_BREAK_RETEST" && callerEvidence?.optString("setupType") != "forex_mtf_break_retest") {
+            return fail("Forex MTF Live orders require explicit H4/H1/M5 breakout-retest evidence.")
+        }
         callerEvidenceRefusal(callerEvidence, intent.side, System.currentTimeMillis())?.let {
             Audit.note(intent.symbol, "Caller directional evidence", AuditOutcome.REJECTED, it, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
             return fail(it)
