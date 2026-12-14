@@ -27,6 +27,7 @@ import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,7 +98,9 @@ fun StrategyIdeaAuditCard() {
                     }
                 }
             }
-        } catch (t: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Exception) {
             error = "Could not load audit: ${t.message ?: "network error"}"
         } finally {
             loading = false
