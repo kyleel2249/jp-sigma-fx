@@ -42,11 +42,11 @@ class StrategyGovernanceTest {
     }
 
     @Test fun oneFamilyOrAFailedGateIsRefused() {
-        val one = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep"), true, true).check(TradingSession.LONDON)
+        val one = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep"), true, true).check(TradingSession.LONDON.name)
         assertFalse(one.first { it.name == "Directional family quorum" }.passed)
         val two = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep", "tape_aggression"), true, true).check(TradingSession.NEW_YORK.name)
         assertFalse(two.first { it.name == "Directional family quorum" }.passed)
-        val gate = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep", "tape_aggression", "bos"), true, false).check(TradingSession.LONDON)
+        val gate = EvidenceFamilies.fromTags("X", listOf("liquidity_sweep", "tape_aggression", "bos"), true, false).check(TradingSession.LONDON.name)
         assertTrue(gate.first { it.name == "Directional family quorum" }.passed)
         assertFalse(gate.first { it.name == "Mandatory gate risk_market_regime" }.passed)
     }
