@@ -224,3 +224,18 @@ test("wrong-direction evidence does not reserve a correlation group against a va
  assert.equal(r.rejectedSignals.length,1);
  assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
 });
+
+test("asymmetric economic-event windows apply only to confirmed high-impact events in traded currencies",()=>{
+ const now=new Date("2026-12-14T12:00:00Z");
+ const events=[
+  {importance:3,currency:"GBP",time:"2026-12-14T12:15:00Z"},
+  {importance:3,currency:"USD",time:"2026-12-14T11:50:00Z"},
+  {importance:2,currency:"GBP",time:"2026-12-14T12:05:00Z"},
+  {importance:3,currency:"JPY",time:"2026-12-14T12:05:00Z"}
+ ];
+ const {eventBlockWindows}=await import("../functions/_lib/session-intelligence.js");
+ const windows=eventBlockWindows({EVENT_BLOCK_MINUTES:"30",EVENT_BLOCK_PRE_MINUTES:"20",EVENT_BLOCK_POST_MINUTES:"10"});
+ assert.deepEqual(windows,{preMinutes:20,postMinutes:10});
+ assert.deepEqual(blockingEvents(events,now,30,["USD","GBP"],windows).map(e=>e.currency),["GBP","USD"]);
+ assert.equal(blockingEvents(events,new Date("2026-12-14T12:12:00Z"),30,["USD","GBP"],windows).length,0);
+});
