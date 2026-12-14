@@ -79,6 +79,19 @@ test("higher-timeframe direction conflict blocks an otherwise valid order",()=>{
  assert.ok(result.reasons.includes("timeframe_direction_conflict:h1Bias"));
  assert.equal(result.allowed,false);
 });
+test("countertrend entries require a fully confirmed reversal rather than OPEN-style bias override",()=>{
+ const longFamilies=Object.fromEntries(Object.entries(families).map(([name,entry])=>[name,{
+  ...entry,signals:entry.signals.map(signal=>({...signal,direction:"long"}))
+ }]));
+ const common={...base,evidenceFamilies:longFamilies,direction:"long",bias:"short",setupDirection:"long",
+  liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,bosConfirmed:true,retestConfirmed:true,
+  cvdConfirmed:true,tapeAggressionConfirmed:true,setupType:"reversal"};
+ const approved=evaluateSessionSetup("LONDON",common);
+ assert.equal(approved.allowed,true,approved.reasons.join(";"));
+ const weak=evaluateSessionSetup("LONDON",{...common,setupType:"trend_continuation",retestConfirmed:false});
+ assert.equal(weak.allowed,false);
+ assert.ok(weak.reasons.includes("15m_bias_conflicts_with_entry"));
+});
 test("zero-score or explicitly rejected intelligence cannot approve an order",()=>{
  const common={...base,evidenceFamilies:families,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
    liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true};
