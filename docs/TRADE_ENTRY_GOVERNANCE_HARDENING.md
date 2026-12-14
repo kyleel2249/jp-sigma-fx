@@ -18,3 +18,14 @@ A failed calendar feed must be represented as unknown, never as a clean calendar
 
 ## Strategy qualification
 Insufficient OOS trades means insufficient evidence, not a failed strategy. Keep the existing paper/live qualification thresholds, sealed holdout, 2x-cost, drawdown, regime, execution and owner-approval gates. Candidates should collect independent paper-forward evidence until they can be judged; do not convert a low sample into terminal rejection or bypass full Live qualification.
+
+## Market-data and provider-quota alternatives
+
+Keep the configured Twelve Data request ceiling at 8 requests/minute. Improve throughput without raising the quota by:
+- coalescing identical pair/timeframe requests across bots and agents into one in-flight fetch;
+- using a shared priority queue (active London/New York execution pairs first, then context pairs, then research);
+- caching validated closed candles by pair/timeframe and reusing the last-good series only within its explicit freshness limit;
+- applying provider-aware exponential backoff with jitter after 429/5xx responses, rather than retry storms;
+- reserving quota headroom for order-time validation and reconciliation instead of letting background scans consume every request;
+- recording provider, candle close time, age, fallback source and rejection reason for every candidate.
+If another provider is later configured, use it only after schema, timestamp, spread and candle-integrity validation. A fallback can restore a missing observation; it must not disguise stale prices or claim that daily bars are tick-level CVD/tape data. Never exceed the configured provider quota.
