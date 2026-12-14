@@ -4,6 +4,7 @@ import com.scalper.bot.trading.BackendAttempt
 import com.scalper.bot.trading.ExchangePositions
 import com.scalper.bot.trading.classifyBackendResponse
 import com.scalper.bot.trading.callerEvidenceRefusal
+import com.scalper.bot.trading.shouldReconcileBeforeLiveEntry
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
@@ -14,6 +15,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExecutionRouterTest {
+    @Test fun liveEntryRefreshesAgingPositionReconciliationButNotAnEmptyAccount() {
+        assertFalse(shouldReconcileBeforeLiveEntry(0, null, 100_000L))
+        assertTrue(shouldReconcileBeforeLiveEntry(1, null, 100_000L))
+        assertTrue(shouldReconcileBeforeLiveEntry(1, 40_000L, 100_000L))
+        assertFalse(shouldReconcileBeforeLiveEntry(1, 60_000L, 100_000L))
+        assertTrue(shouldReconcileBeforeLiveEntry(1, 110_000L, 100_000L))
+    }
+
     @Test fun acceptedBackendAnswerIsFinal() {
         val a = classifyBackendResponse(200, "{\"ok\":true,\"mode\":\"live\",\"exchangeOrderId\":\"1\",\"message\":\"ok\"}")
         assertTrue(a is BackendAttempt.Done)
