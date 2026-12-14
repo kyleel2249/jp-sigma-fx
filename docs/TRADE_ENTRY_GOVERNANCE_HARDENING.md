@@ -32,7 +32,7 @@ If another provider is later configured, use it only after schema, timestamp, sp
 
 ## Production economic-event configuration
 
-The runtime supports separate `EVENT_BLOCK_PRE_MINUTES` and `EVENT_BLOCK_POST_MINUTES` values. The deployment workflow now forwards both repository variables into `wrangler.toml`; when either is unset, it falls back to `EVENT_BLOCK_MINUTES` (30 minutes by default), preserving the current 30/30 behaviour.
+The runtime supports a compact `EVENT_BLOCK_MINUTES` value: a number such as `30` preserves the legacy 30/30 window; `20/10` means 20 minutes before and 10 minutes after. Optional per-side environment overrides remain supported for deployments that inject them directly. This avoids adding more Cloudflare variables while retaining the 64-variable budget.
 
 Recommended starting profiles for evaluation, not automatic strategy approval:
 - Ordinary high-impact scheduled releases: 20 minutes before / 10 minutes after.
