@@ -118,7 +118,9 @@ object ForexAgentCycleRunner {
                 "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
-                put("h4Bias", signal.side)
+                put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
+                put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
+                put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
@@ -149,7 +151,9 @@ object ForexAgentCycleRunner {
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
-                put("h4Bias", signal.side)
+                put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
+                put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
+                put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
@@ -194,7 +198,9 @@ object ForexAgentCycleRunner {
             put("session", session)
             put("sessionEvidence", JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
-                put("h4Bias", signal.side)
+                put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
+                put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
+                put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
