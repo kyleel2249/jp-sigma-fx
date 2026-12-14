@@ -18,7 +18,7 @@ class StrategyValidationTest {
         return BacktestReport(day, "BTCUSDT", 1000, trades, nets.indices.map { regimes[it % regimes.size] }, 0L, span)
     }
 
-    private val steady = List(30) { if (it % 4 == 3) -0.2 else 0.6 }
+    private val steady = List(75) { if (it % 4 == 3) -0.2 else 0.6 }
 
     @Test fun steadyProfitOnAllPeriodsPasses() {
         val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
@@ -42,7 +42,7 @@ class StrategyValidationTest {
     }
 
     @Test fun adequateSampleWithNegativeExpectancyIsGenuineFailure() {
-        val v = StrategyValidation.assess(report(List(30) { -0.2 }, listOf(MarketRegime.TRENDING)), 1L)
+        val v = StrategyValidation.assess(report(List(75) { -0.2 }, listOf(MarketRegime.TRENDING)), 1L)
         assertFalse(v.passed)
         assertEquals(StrategyEvidenceClass.GENUINE_FAILURE, v.evidenceClass)
     }
@@ -75,11 +75,21 @@ class StrategyValidationTest {
     }
 
     @Test fun losingRegimeIsExcluded() {
-        val nets = List(30) { if (it % 2 == 0) 0.5 else -0.1 }
+        val nets = List(75) { if (it % 2 == 0) 0.5 else -0.1 }
         val v = StrategyValidation.assess(report(nets, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
         // Even indices (trending) earn; odd indices (ranging) lose slightly.
-        assertTrue(MarketRegime.TRENDING in v.allowedRegimes)
-        assertFalse(MarketRegime.RANGING in v.allowedRegimes)
+        assertFalse(v.passed)
+        assertTrue(v.reasons.toString(), v.reasons.any { it.contains("only 1 profitable market regimes") })
+        assertTrue(v.allowedRegimes.isEmpty())
+    }
+
+    @Test fun departmentLivePromotionMatchesCanonicalServerSampleAndRiskThresholds() {
+        assertEquals(30, StrategyValidation.MIN_FIT_FREE_TRADES)
+        assertEquals(1.10, StrategyValidation.MIN_PROFIT_FACTOR, 1e-9)
+        assertEquals(1.10, StrategyValidation.MIN_UNSEEN_PROFIT_FACTOR, 1e-9)
+        assertEquals(2, StrategyValidation.MIN_ALLOWED_REGIMES)
+        assertEquals(20.0, StrategyValidation.MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT, 1e-9)
+        assertEquals(20, ForwardCheck.MIN_TRADES)
     }
 
     @Test fun forwardResultsAreComparedWithExpectation() {
@@ -96,7 +106,7 @@ class StrategyValidationTest {
         val now = 10_000_000_000L
         val demo = List(30) { DeptTrade(now - 1000L * (30 - it), day, "BTCUSDT", false, 0.4, listOf("bos"), "LONDON") }
         assertNotNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
-        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now - 31_000L)
+        val good = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), now - 31_000L)
         ValidationRegistry.record(good)
         assertNull(ValidationRegistry.refusal(demo, day, "BTCUSDT", now))
         val bad = demo.map { it.copy(netPct = -0.05) }
@@ -112,7 +122,7 @@ class StrategyValidationTest {
     @Test fun livePromotionWaitsForTwentyPostValidationDemoTrades() {
         ValidationRegistry.attach(null) { }
         val now = 20_000_000_000L
-        val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now)
+        val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), now)
         ValidationRegistry.record(validation)
         val preValidation = List(30) { i -> DeptTrade(now - 60_000L + i, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
         assertTrue(ValidationRegistry.refusal(preValidation, day, "BTCUSDT", now)!!.contains("forward Demo evidence incomplete"))
