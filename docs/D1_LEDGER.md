@@ -6,7 +6,8 @@ An audit trail of every order request made through `POST /api/orders`. It is **b
 |---|---|
 | D1 database | `jp-sigma-fx-ledger` (`d7dd1a0e-5344-4ed9-afde-6652e9336305`) |
 | Worker/Pages binding | `LEDGER_DB` (declared in `backend/wrangler.toml`) |
-| Schema | `backend/migrations/0001_order_ledger.sql` |
+| Order schema | `backend/migrations/0001_order_ledger.sql` |
+| Strategy idea audit | `backend/migrations/0015_strategy_idea_audit.sql` (`strategy_idea_audit`) |
 | Writer | `backend/functions/api/_middleware.js` (intent before processing, outcome after) |
 | Reader | `GET /api/ledger?limit=50&before=<id>`: the signed-in user's own orders, newest first |
 | Health | `GET /api/health` -> `ledger`: `ready`, `not_bound`, `migration_missing` or `unreachable` |
