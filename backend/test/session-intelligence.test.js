@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {blockingEvents,SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {resetEventCache} from "../functions/_lib/event-intelligence.js";
-import {scoreValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
+import {scoreValidation,auditValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 import {validateSignal} from "../functions/api/strategy/dept-run.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
@@ -238,4 +238,16 @@ test("asymmetric economic-event windows apply only to confirmed high-impact even
  assert.deepEqual(windows,{preMinutes:20,postMinutes:10});
  assert.deepEqual(blockingEvents(events,now,30,["USD","GBP"],windows).map(e=>e.currency),["GBP","USD"]);
  assert.equal(blockingEvents(events,new Date("2026-12-14T12:31:00Z"),30,["USD","GBP"],windows).length,0);
+});
+
+test("insufficient OOS evidence stays in collection instead of becoming a terminal rejection",()=>{
+ const low=scoreValidation({outOfSampleTrades:7,outOfSampleProfitFactor:1.8,outOfSampleExpectancyR:0.1,
+  expectancyAt2xCostsR:0.05,maxDrawdownPct:4,regimeExpectanciesR:{trend:0.2},executionSuccessRate:0.99});
+ assert.equal(low.decision,"collecting_evidence");
+ assert.equal(low.evidencePending,true);
+ assert.ok(low.pendingReasons.includes("insufficient_out_of_sample_trades"));
+ assert.equal(low.eligibleForLive,false);
+ const empty=auditValidation({metrics:{},trades:[]});
+ assert.equal(empty.decision,"collecting_evidence");
+ assert.equal(empty.independent,false);
 });
