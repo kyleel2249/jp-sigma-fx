@@ -2,6 +2,7 @@ package com.scalper.bot.trading
 
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.history.AuditCondition
 import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.history.AuditStage
@@ -12,6 +13,9 @@ import com.scalper.bot.strategy.StrategyCodec
  * The single approval gate in front of every strategy order, whichever bot or agent sent it and in either account.
  * Manual orders placed by hand are not strategy orders and are not judged here.
  */
+internal fun mustRefuseGovernance(mode: String, passed: Boolean, openPolicyBypassed: Boolean): Boolean =
+    !passed && (mode == TradingModeStore.LIVE || !openPolicyBypassed)
+
 object Governance {
     /** Null for a manual order, otherwise the checks that were run. The caller refuses the order unless [GovernanceVerdict.passed]. */
     fun review(intent: OrderIntent, strategyId: String?, mode: String): GovernanceVerdict? {
@@ -42,7 +46,7 @@ object Governance {
 
         // 3. Mandatory evidence-family vote.
         if (ballot == null) checks += GovernanceCheck("Evidence ballot", false, "no evidence-family ballot was attached to this order")
-        else checks += ballot.check()
+        else checks += ballot.check(SessionRuntime.current())
 
         // 4. Live needs independent out-of-sample and cost-stress proof, promotion and a passing forward test.
         if (live) checks += liveApproval(intent, strategyId, dept)
