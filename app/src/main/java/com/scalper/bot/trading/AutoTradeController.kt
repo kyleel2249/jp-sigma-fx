@@ -6,6 +6,7 @@ import com.scalper.bot.history.AuditCondition
 import com.scalper.bot.history.AuditStage
 import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.desk.DeskRuntime
+import com.scalper.bot.desk.DeskNotifier
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -184,6 +185,19 @@ object AutoTradeController {
         val app = context.applicationContext
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Surface actual exchange lifecycle changes; never infer a fill from an order submission.
+        OrderLedger.observer = { old, next ->
+            val ctx = appContext
+            if (ctx != null && next.mode == TradingModeStore.LIVE) {
+                if (next.state == OrderState.CONFIRMED && old?.state != OrderState.CONFIRMED) {
+                    TradePositionNotifier.liveOpened(ctx, next)
+                } else if (next.state == OrderState.CLOSED && old?.state != OrderState.CLOSED) {
+                    TradePositionNotifier.liveAwaitingClosePnl(ctx, next)
+                } else if (next.state == OrderState.REJECTED && old?.state != OrderState.REJECTED) {
+                    TradePositionNotifier.liveRejected(ctx, next)
+                }
+            }
+        }
         TradingSettings.init(app)
         EntryPolicy.attach(prefs?.getString("entry_policy", null)) { prefs?.edit()?.putString("entry_policy", it)?.apply() }
         InstrumentRepository.init(app)
@@ -1990,6 +2004,7 @@ object AutoTradeController {
             closedCycle, bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id,
             grossPnlUsd = breakdown.grossRemainingUsd + m.bankedUsd, feesUsd = breakdown.feesUsd, fundingUsd = breakdown.fundingUsd)
         log("[CLOSED NET] ${p.symbol}: gross ${String.format(Locale.US, "%+.4f", breakdown.grossRemainingUsd + m.bankedUsd)} USD, fees/charges ${String.format(Locale.US, "%.4f", breakdown.feesUsd)} USD, funding ${String.format(Locale.US, "%+.4f", breakdown.fundingUsd)} USD, net ${String.format(Locale.US, "%+.4f", total)} USD.")
+        appContext?.let { TradePositionNotifier.demoClosed(it, m, exitPrice, total, reason, mode) }
         log("[REPORT] " + rep.notes.joinToString(" "))
         queueIfLost(p, total, m.strategyId, closedCycle?.session?.name ?: rep.entrySession)
         if (openPositions.isEmpty()) pickedPair = null
@@ -2178,6 +2193,7 @@ object AutoTradeController {
     private fun add(m: ManagedPosition, cycle: CycleReport?) {
         if (cycle != null) cycles[m.position.id] = cycle
         openPositions = openPositions + m
+        appContext?.let { TradePositionNotifier.demoOpened(it, m) }
         pickedPair = PickedPair(m.position.symbol, m.position.broker, m.position.entryPrice)
         persist()
     }

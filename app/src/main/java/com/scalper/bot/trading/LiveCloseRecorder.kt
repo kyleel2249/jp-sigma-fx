@@ -208,6 +208,7 @@ object LiveCloseRecorder {
         }
         val f = { d: Double, dp: Int -> String.format(Locale.US, "%.${dp}f", d) }
         val summary = "LIVE ${e.side} closed ${e.symbol}: net ${f(net, 4)} USDT (${f(pct, 3)}% price move)"
+        AppGraph.applicationContextOrNull()?.let { TradePositionNotifier.liveClosed(it, e, m, net, pct) }
         TradeHistory.record("[LIVE CLOSED] ${e.symbol} ${e.side} net ${f(net, 4)} USDT, entry ${m.openAvg}, exit ${m.closeAvg}", now)
         TradeHistory.event(
             JournalEvent(
