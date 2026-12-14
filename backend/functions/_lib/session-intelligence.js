@@ -115,14 +115,21 @@ export function evaluateSessionSetup(session, x={}) {
   const directionalFields=mtfRetest?["h4Bias","h1Bias"]:["h4Bias","h1Bias","m15Bias","m5Bias"];
   for (const field of directionalFields) {
     const observed=String(x[field]||"").toLowerCase();
-    if (requestedDirection && ["long","short"].includes(observed) && observed!==requestedDirection) {
+    if (requestedDirection && ["long","short"].includes(observed) && observed!==requestedDirection && !counterTrendReversalConfirmed) {
       reasons.push("timeframe_direction_conflict:"+field);
     }
   }
-  if (mtfRetest && (!String(x.h4Bias||"").toLowerCase() || !String(x.h1Bias||"").toLowerCase() ||
-      !String(x.h1Bias).toLowerCase().includes(requestedDirection) ||
-      !String(x.h4Bias).toLowerCase().includes(requestedDirection))) {
+  if (mtfRetest && (String(x.h4Bias||"").toLowerCase()!==requestedDirection ||
+      String(x.h1Bias||"").toLowerCase()!==requestedDirection)) {
     reasons.push("forex_mtf_h4_h1_alignment_missing");
+  }
+  if (mtfRetest) {
+    const m5Bias=String(x.m5Bias||"").toLowerCase();
+    const m5Rejection=String(x.m5RejectionDirection||"").toLowerCase()===requestedDirection &&
+      x.m5Retest===true && x.m5Rejection===true;
+    if (["long","short"].includes(m5Bias) && m5Bias!==requestedDirection && !m5Rejection) {
+      reasons.push("m5_retest_direction_not_confirmed");
+    }
   }
   const intelligenceDirection=String(x.intelligenceDirection||"").toLowerCase();
   if (requestedDirection && ["long","short"].includes(intelligenceDirection) && intelligenceDirection!==requestedDirection) {
