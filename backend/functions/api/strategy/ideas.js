@@ -1,0 +1,45 @@
+import { requireUser } from '../../_lib/auth.js';
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+});
+const ownerAllowed = (env, uid) => String(env.LIVE_TRADING_UIDS || '').split(',').map((x) => x.trim()).filter(Boolean).includes(uid);
+
+/** GET /api/strategy/ideas: owner-only explanation of discarded scheduler ideas. */
+export async function onRequestGet({ request, env }) {
+  const auth = await requireUser(request, env);
+  if (auth.error) return json({ ok: false, error: 'unauthorized' }, 401);
+  if (!ownerAllowed(env, auth.uid)) return json({ ok: false, error: 'owner_only' }, 403);
+  if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
+
+  const url = new URL(request.url);
+  const limit = Math.max(1, Math.min(100, Number.parseInt(url.searchParams.get('limit') || '50', 10) || 50));
+  const before = Number(url.searchParams.get('before') || Date.now() + 1);
+  const mode = url.searchParams.get('mode');
+  const classification = url.searchParams.get('classification');
+  const symbol = String(url.searchParams.get('symbol') || '').slice(0, 32).toUpperCase();
+  if (!Number.isFinite(before) || (mode && !['demo', 'live'].includes(mode)) ||
+      (classification && !['discarded', 'technical_failure', 'insufficient_evidence', 'genuine_failure', 'promising'].includes(classification))) {
+    return json({ ok: false, error: 'invalid_filter' }, 400);
+  }
+  const where = ['created_at < ?'];
+  const values = [before];
+  if (mode) { where.push('mode = ?'); values.push(mode); }
+  if (classification) { where.push('classification = ?'); values.push(classification); }
+  if (symbol) { where.push('symbol = ?'); values.push(symbol); }
+  try {
+    const rows = await env.LEDGER_DB.prepare(
+      `SELECT idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json
+       FROM strategy_idea_audit WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`
+    ).bind(...values, limit).all();
+    const items = (rows?.results || []).map((r) => ({
+      id: r.idea_id, at: Number(r.created_at), mode: r.mode, symbol: r.symbol,
+      agent: r.agent_id, direction: r.direction, classification: r.classification,
+      filters: String(r.filter_code || '').split(',').filter(Boolean), reason: r.reason,
+      evidence: (() => { try { return JSON.parse(r.evidence_json || '[]'); } catch { return []; } })(),
+    }));
+    return json({ ok: true, items, nextBefore: items.length ? items[items.length - 1].at : null });
+  } catch {
+    return json({ ok: false, error: 'idea_audit_unavailable' }, 503);
+  }
+}
