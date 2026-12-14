@@ -140,6 +140,7 @@ object AutoTradeController {
     private val returns = HashMap<String, DoubleArray>()
     private var lastBlackout: String? = null
     @Volatile private var liveCooldownUntilMs = 0L
+    private val candleRotation = CandleRotation()
     private var pureCursor = 0
     private var lastSessionLabel = ""
     private var lastStudyMs = 0L
@@ -287,6 +288,7 @@ object AutoTradeController {
         dayBotActivity.clear()
         retestScanAt = 0L
         liveCooldownUntilMs = 0L
+        candleRotation.clear()
         isRunning = true
         persist()
         val ctx = appContext
@@ -671,7 +673,8 @@ object AutoTradeController {
             val ex = candidate.broker.lowercase(Locale.US)
             ExchangePolicy.allowed(ex) && (ex to candidate.symbol) !in busy &&
                 candidate.spreadScoreOk && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
-        }
+        }.filter { candleRotation.due("$mode:${it.symbol}", System.currentTimeMillis()) }
+        val waiting = candleRotation.waiting(mode, System.currentTimeMillis())
         val ranked = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
         val briefed = briefedFirst(ranked)
         // Do not let one stale top-ranked quote starve every other candidate.
@@ -690,6 +693,10 @@ object AutoTradeController {
             val noSignal = scanned.count { it.signal == TradeSignalType.NONE }
             val lowConfidence = scanned.count { it.confidence < ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE }
             val noExecutablePrice = briefed.size
+            if (ranked.isEmpty() && waiting > 0) {
+                AgentActivityBus.operation(stage = "WAITING", detail = "$waiting pair(s) already analysed on this 15m candle; they are re-checked when it closes.")
+                return
+            }
             val detail = "No executable candidate. universe=${scanned.size}, ranked=${ranked.size}, briefed=${briefed.size}, spreadRejected=$spreadRejected, noSignal=$noSignal, lowConfidence=$lowConfidence, missingFreshPrice=$noExecutablePrice."
             AgentActivityBus.operation(stage = "NO CANDIDATE", detail = detail)
             if (scanned.isEmpty() || (ranked.isNotEmpty() && briefed.isNotEmpty())) {
@@ -713,6 +720,8 @@ object AutoTradeController {
             return
         }
         cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
+        // The strategy verdict cannot change until the next 15m candle closes, so the next pass tries another pair.
+        if (cycle.decision != CycleDecision.TRADE) candleRotation.judged("$mode:${picked.symbol}", System.currentTimeMillis())
         AgentActivityBus.operation(picked.symbol, "AGENT DECISION", "Agent cycle returned ${cycle.decision}; side=${cycle.side ?: "none"}.", cycle.side, cycle.decision)
         if (cycle.decision != CycleDecision.TRADE) {
             val idea = cycle.chosen?.spec
@@ -759,10 +768,10 @@ object AutoTradeController {
         val finalEvidence = structural.copy(
             cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
             expectedSlippageBps = slip, marketIntelligenceAvailable = marketContext.oracleMarketStatus == "ok",
-            bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
-            fvgLower = fvgGap15m?.lower, fvgUpper = fvgGap15m?.upper
+            bosConfirmed = structural.bosConfirmed || institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
+            fvgLower = structural.fvgLower ?: fvgGap15m?.lower, fvgUpper = structural.fvgUpper ?: fvgGap15m?.upper
         )
-        val finalGate = SessionRuntime.evaluate(cycle.session, finalEvidence, cycle.chosen?.spec?.family ?: "", live, marketContext.economicEventBlocked)
+        val finalGate = SessionRuntime.evaluate(cycle.session, finalEvidence, cycle.chosen?.spec?.family ?: "", live, marketContext.economicEventBlocked, cycle.side)
         AppGraph.hub.lastReport = cycle.copy(sessionGate = finalGate)
         if (cycle.session == null || cycle.session != SessionRuntime.current() || !finalGate.allowed) {
             val reasons = finalGate.reasons.joinToString("; ")

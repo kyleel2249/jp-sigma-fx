@@ -22,7 +22,9 @@ data class SessionEvidence(
     val vwapPrice: Double? = null,
     val vwapDistancePct: Double? = null,
     val fvgLower: Double? = null,
-    val fvgUpper: Double? = null
+    val fvgUpper: Double? = null,
+    /** "long" or "short": the side the sweep-led setup points to, or null when there is no sweep. */
+    val setupDirection: String? = null
 )
 data class SessionGate(val allowed: Boolean, val session: TradingSession?, val executionMode: String, val agents: List<String>, val reasons: List<String>, val evidence: SessionEvidence?)
 
@@ -54,17 +56,63 @@ object SessionRuntime {
         TradingSession.ASIA -> false
         null -> false
     }
+    /** Closed candles in which a sweep, displacement, break of structure and retest may follow one another. */
+    const val SETUP_WINDOW = 8
+    private const val LOOKBACK = 20
+
+    private data class Setup(
+        val direction: String, val displacement: Boolean, val fvg: Boolean, val bos: Boolean, val retest: Boolean,
+        val gapLower: Double?, val gapUpper: Double?, val sweptAt: Int
+    ) {
+        val steps: Int get() = listOf(displacement, fvg, bos, retest).count { it }
+    }
+
+    /**
+     * The latest still-valid sweep-and-reclaim on one side and what followed it. These steps happen on successive
+     * candles; asking one candle to show all of them meant the session gate refused almost every signal.
+     */
+    private fun setup(bars: List<MarketCandle>, long: Boolean): Setup? {
+        val d = if (long) 1.0 else -1.0
+        for (at in bars.lastIndex downTo maxOf(LOOKBACK, bars.size - SETUP_WINDOW)) {
+            val prior = bars.subList(at - LOOKBACK, at)
+            val level = if (long) prior.minOf { it.low } else prior.maxOf { it.high }
+            val bar = bars[at]
+            val swept = if (long) bar.low < level && bar.close > level else bar.high > level && bar.close < level
+            if (!swept) continue
+            val extreme = if (long) bar.low else bar.high
+            // A later close beyond the sweep's extreme cancels the reclaim.
+            if ((at + 1..bars.lastIndex).any { (bars[it].close - extreme) * d < 0 }) continue
+            val avgBody = prior.map { abs(it.close - it.open) }.average().coerceAtLeast(1e-9)
+            val structure = if (long) prior.takeLast(10).maxOf { it.high } else prior.takeLast(10).minOf { it.low }
+            var displacedAt = -1
+            var gap: Pair<Double, Double>? = null
+            var gapAt = -1
+            var bos = false
+            for (k in at..bars.lastIndex) {
+                val c = bars[k]
+                if (displacedAt < 0 && (c.close - c.open) * d >= avgBody * 1.5) displacedAt = k
+                if ((c.close - structure) * d > 0) bos = true
+                // The gap must be left by the move itself: its third candle is after the sweep, at or after displacement.
+                if (gap == null && displacedAt >= 0 && k >= at + 2) {
+                    val a = bars[k - 2]
+                    if (long && c.low > a.high) { gap = a.high to c.low; gapAt = k }
+                    if (!long && c.high < a.low) { gap = c.high to a.low; gapAt = k }
+                }
+            }
+            // Retest: a candle after the gap trades back into it and price still closes on the setup's side.
+            val retest = gap != null && (gapAt + 1..bars.lastIndex).any {
+                val c = bars[it]
+                if (long) c.low <= gap.second && c.close >= gap.first else c.high >= gap.first && c.close <= gap.second
+            }
+            return Setup(if (long) "long" else "short", displacedAt >= 0, gap != null, bos, retest, gap?.first, gap?.second, at)
+        }
+        return null
+    }
+
     /** Structural proxies only. No CVD, tape, spread or slippage is fabricated from OHLCV. */
     fun analyze(candles:List<MarketCandle>,fresh:Boolean):SessionEvidence {
         if(candles.size<25) return SessionEvidence()
-        val bars=candles.dropLast(1); val last=bars.last(); val prior=bars.dropLast(1).takeLast(20)
-        val hi=prior.maxOf{it.high}; val lo=prior.minOf{it.low}
-        val sweepHi=last.high>hi && last.close<hi; val sweepLo=last.low<lo && last.close>lo
-        val avgBody=prior.map{abs(it.close-it.open)}.average().coerceAtLeast(1e-9)
-        val displacement=abs(last.close-last.open)>=avgBody*1.5
-        val twoBack=bars[bars.lastIndex-2]
-        val fvg=last.low>twoBack.high || last.high<twoBack.low
-        val retest=fvg && (last.close in minOf(twoBack.high,last.low)..maxOf(twoBack.high,last.low) || last.close in minOf(twoBack.low,last.high)..maxOf(twoBack.low,last.high))
+        val bars=candles.dropLast(1); val last=bars.last()
         val recent=bars.takeLast(20); val rangeHigh=recent.maxOf{it.high}; val rangeLow=recent.minOf{it.low}
         val avgRange=recent.map{it.high-it.low}.average().coerceAtLeast(1e-9)
         val range=rangeHigh-rangeLow<=avgRange*4.0
@@ -72,7 +120,12 @@ object SessionRuntime {
         val vwap=recent.sumOf{((it.high+it.low+it.close)/3.0)*it.volume}/v
         val meanRev=range && abs(last.close-vwap)>=avgRange*0.35 && abs(last.close-vwap)<=avgRange*1.5
         val bias=when { bars.takeLast(10).last().close>bars.takeLast(10).first().close->"long"; bars.takeLast(10).last().close<bars.takeLast(10).first().close->"short"; else->null }
-        return SessionEvidence(bias,sweepHi||sweepLo,sweepHi||sweepLo,displacement,fvg,retest,range,meanRev,sweepHi||sweepLo,marketDataFresh=fresh,vwapPrice=vwap,vwapDistancePct=abs(last.close-vwap)/last.close*100.0)
+        // The side that agrees with the bias wins, then the more complete and more recent sequence.
+        val best=listOfNotNull(setup(bars,true),setup(bars,false)).maxWithOrNull(compareBy<Setup>({it.direction==bias},{it.steps},{it.sweptAt}))
+        val swept=best!=null
+        return SessionEvidence(bias,swept,swept,best?.displacement==true,best?.fvg==true,best?.retest==true,range,meanRev,swept,
+            marketDataFresh=fresh,bosConfirmed=best?.bos==true,vwapPrice=vwap,vwapDistancePct=abs(last.close-vwap)/last.close*100.0,
+            fvgLower=best?.gapLower,fvgUpper=best?.gapUpper,setupDirection=best?.direction)
     }
     fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean,direction:String?=null):SessionGate {
         val reasons=mutableListOf<String>()
@@ -83,6 +136,7 @@ object SessionRuntime {
         if(e?.marketIntelligenceAvailable!=true) reasons+="twelve_data_market_context_unavailable"
         if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) && direction != null && e?.bias?.let { it != direction.lowercase() } == true) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
+        if(direction != null && e?.setupDirection?.let { it != direction.lowercase() } == true) reasons+="sweep_setup_points_the_other_way"
         when(session) {
             TradingSession.NEW_YORK -> {
                 if(e?.bias==null) reasons+="15m_bias_missing"

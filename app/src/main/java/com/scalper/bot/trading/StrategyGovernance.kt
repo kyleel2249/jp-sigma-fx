@@ -139,13 +139,20 @@ object RejectedRegistry {
     private var entries: Map<String, Rejection> = emptyMap()
     private var store: ((String) -> Unit)? = null
 
+    /** True when the only Breaker finding was too few sealed trades: no evidence for or against the idea. */
+    fun isInconclusive(reason: String): Boolean =
+        reason.substringAfter("BREAKER: ").startsWith("inconclusive:") && ';' !in reason
+
     fun specKey(fingerprint: String) = "SPEC:$fingerprint"
     fun pairKey(dept: TradingDept, symbol: String) = "PAIR:${dept.name}:$symbol"
 
     @Synchronized
     fun attach(saved: String?, save: (String) -> Unit) {
         store = save
-        entries = saved?.let { decode(it) } ?: emptyMap()
+        val loaded = saved?.let { decode(it) } ?: emptyMap()
+        // Older builds banned a strategy for good when the Breaker merely had too few sealed trades to judge it.
+        entries = loaded.filterValues { !(it.key.startsWith("SPEC:") && isInconclusive(it.reason)) }
+        if (entries.size != loaded.size) save(encode(entries.values))
     }
 
     /** The first rejection stands; later failures never rewrite the record. */

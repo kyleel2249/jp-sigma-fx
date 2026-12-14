@@ -123,6 +123,10 @@ data class CycleReport(
 
 object AgentCycle {
     private const val MAX_SL_PCT = 2.0
+    /** Twice the backtester's round-trip cost (0.06% fee and 0.02% slippage per side). */
+    const val MIN_STOP_PCT = 0.32
+    /** Candles per cycle: the most the exchange returns in one request, so trade-count gates have enough history. */
+    const val HISTORY_BARS = 1000
 
     // ---- Research -------------------------------------------------------------------------------
     fun research(s: Series): Research? {
@@ -144,7 +148,9 @@ object AgentCycle {
 
     // ---- Code: agents author strategies in the sandboxed DSL --------------------------------------
     fun generate(r: Research): List<StrategySpec> {
-        val slBase = min(max(r.atrPct * 1.2, 0.15), MAX_SL_PCT / 1.5)
+        // Forex candles are quiet: a stop sized from ATR alone put the target barely above fees and slippage, so no
+        // strategy could be profitable after costs. The stop (and so the target) is at least two round trips wide.
+        val slBase = min(max(r.atrPct * 1.2, MIN_STOP_PCT), MAX_SL_PCT / 1.5)
         val families = mutableListOf<List<StrategySpec>>()
         val trend = ArrayList<StrategySpec>()
         val meanRev = ArrayList<StrategySpec>()
@@ -159,6 +165,22 @@ object AgentCycle {
                     id = "TREND-EMA$f/$sIdx-SL${r2(sl)}-RR$rr", family = "trend",
                     longEntry = listOf(Condition(Ema(f), Op.CROSS_ABOVE, Ema(sIdx)), Condition(Rsi(14), Op.GT, Const(50.0))),
                     shortEntry = listOf(Condition(Ema(f), Op.CROSS_BELOW, Ema(sIdx)), Condition(Rsi(14), Op.LT, Const(50.0))),
+                    tpPct = tp, slPct = sl, maxBars = 60
+                )
+            }
+            // An EMA cross happens a few times in a whole history, too few to ever meet the trade-count gates. These
+            // trade the same trend each time a pullback ends, which gives the Tester enough trades to judge.
+            for ((f, sIdx) in listOf(9 to 21, 20 to 50)) {
+                trend += StrategySpec(
+                    id = "TREND-PULL-RSI$f/$sIdx-SL${r2(sl)}-RR$rr", family = "trend",
+                    longEntry = listOf(Condition(Ema(f), Op.GT, Ema(sIdx)), Condition(Rsi(14), Op.CROSS_ABOVE, Const(50.0))),
+                    shortEntry = listOf(Condition(Ema(f), Op.LT, Ema(sIdx)), Condition(Rsi(14), Op.CROSS_BELOW, Const(50.0))),
+                    tpPct = tp, slPct = sl, maxBars = 60
+                )
+                trend += StrategySpec(
+                    id = "TREND-PULL-EMA$f/$sIdx-SL${r2(sl)}-RR$rr", family = "trend",
+                    longEntry = listOf(Condition(Ema(f), Op.GT, Ema(sIdx)), Condition(Close, Op.CROSS_ABOVE, Ema(f))),
+                    shortEntry = listOf(Condition(Ema(f), Op.LT, Ema(sIdx)), Condition(Close, Op.CROSS_BELOW, Ema(f))),
                     tpPct = tp, slPct = sl, maxBars = 60
                 )
             }
@@ -210,6 +232,21 @@ object AgentCycle {
         if (oosR.profitFactor < g.minOosToIsPfRatio * isR.profitFactor) f += "out-of-sample PF decays below ${(g.minOosToIsPfRatio * 100).toInt()}% of in-sample"
         return if (f.isEmpty()) null else f.joinToString("; ")
     }
+
+    /** Counts gate failures by kind, most common first, so the log says why a whole batch was turned down. */
+    fun failureSummary(reasons: List<String>): String = reasons
+        .flatMap { it.split("; ") }
+        .map { r ->
+            when {
+                "trades" in r -> "too few trades"
+                "decays" in r -> "edge fades out of sample"
+                "drawdown" in r -> "drawdown too high"
+                "PF" in r -> "profit factor too low"
+                else -> "not profitable after costs"
+            }
+        }
+        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+        .joinToString { "${it.key} ${it.value}" }
 
     fun passes(isR: BacktestResult, oosR: BacktestResult, g: Gates): Boolean = gateFailure(isR, oosR, g) == null
 
@@ -301,6 +338,8 @@ object AgentCycle {
         failed0.forEach { (sp, why) -> checks += AuditCondition("Tester ${sp.id}", false, why) }
         failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs, c.session?.name) }
         say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size} failures written to the ledger.")
+        if (failed0.isNotEmpty()) say(AgentRole.TESTER, "Why they failed: ${failureSummary(failed0.map { it.second })}.")
+        if (fresh.isEmpty() && skipped > 0) say(AgentRole.TESTER, "Nothing new to test: every idea was judged recently or rejected. Window verdicts are re-tested after ${HypothesisLedger.RETEST_AFTER_MS / 60_000} minutes.")
 
         // Independent Critic records competing explanations before any parameter change.
         say(AgentRole.CRITIC, "Competing root-cause hypotheses: " + Critic.competingHypotheses().joinToString(" | ") { "${it.id}: ${it.title}" })
@@ -337,7 +376,10 @@ object AgentCycle {
                 c.book.register(p.spec, p.inSample)
                 c.observer?.approved(c.symbol, p.spec, "Survived 2x costs on sealed data.")
             } else {
-                c.ledger.record(p.spec, c.symbol, regime, "BREAKER", v.reasons.joinToString("; "), parents[p.spec.id], c.nowMs, c.session?.name)
+                val why = v.reasons.joinToString("; ")
+                // Too few sealed trades is not a failure: the idea waits for more data instead of being banned.
+                val stage = if (HypothesisLedger.isInconclusive(why)) "INCONCLUSIVE" else "BREAKER"
+                c.ledger.record(p.spec, c.symbol, regime, stage, why, parents[p.spec.id], c.nowMs, c.session?.name)
             }
         }
         say(AgentRole.BREAKER, "${approved.size}/${ranked.size} survived 2x costs on sealed data and its worst windows" +

@@ -172,7 +172,7 @@ class AgentsHub(
         running = true
         status = "Running cycle for $symbol..."
         try {
-            var klines = MarketRepository.klines(symbol, broker, interval, 600)
+            var klines = MarketRepository.klines(symbol, broker, interval, AgentCycle.HISTORY_BARS)
             var label = "REAL"
             var market = MarketContext(null, null, null, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
             if (klines.size >= 120) {
@@ -213,8 +213,8 @@ class AgentsHub(
                 cvdConfirmed = cvdConfirmed, tapeAggressionConfirmed = tapeConfirmed,
                 spreadBps = bookFlow.spreadBps, expectedSlippageBps = slippageEstimate,
                 marketIntelligenceAvailable = market.oracleMarketStatus == "ok",
-                bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
-                fvgLower = fvgGap?.lower, fvgUpper = fvgGap?.upper
+                bosConfirmed = structural.bosConfirmed || institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
+                fvgLower = structural.fvgLower ?: fvgGap?.lower, fvgUpper = structural.fvgUpper ?: fvgGap?.upper
             )
             val institutional = InstitutionalCandleIntelligence.analyze(strategyCandles)
             val sharedStrategies = StrategyIndicatorLibrary.evaluate(strategyCandles, institutional.regime, market = market.toContextInputs())
