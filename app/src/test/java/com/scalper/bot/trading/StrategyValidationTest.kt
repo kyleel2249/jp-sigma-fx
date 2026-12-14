@@ -63,7 +63,7 @@ class StrategyValidationTest {
         try {
             RejectedRegistry.attach(null) { }
             ValidationRegistry.attach(null) { }
-            val failed = StrategyValidation.assess(report(List(30) { -0.2 }, listOf(MarketRegime.TRENDING)), 2L)
+            val failed = StrategyValidation.assess(report(List(75) { -0.2 }, listOf(MarketRegime.TRENDING)), 2L)
             assertEquals(StrategyEvidenceClass.GENUINE_FAILURE, failed.evidenceClass)
             ValidationRegistry.record(failed)
             assertNotNull(RejectedRegistry.get(RejectedRegistry.pairKey(day, "BTCUSDT")))
@@ -137,7 +137,7 @@ class StrategyValidationTest {
             ValidationRegistry.attach(null) { }
             val now = 30_000_000_000L
             assertNotNull(ValidationRegistry.refusal(emptyList(), day, "BTCUSDT", now))
-            val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now)
+            val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), now)
             ValidationRegistry.record(validation)
             val forward = List(30) { i -> DeptTrade(now + i + 1, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
             assertNull(ValidationRegistry.refusal(forward, day, "BTCUSDT", now + 100L))
