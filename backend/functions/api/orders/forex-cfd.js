@@ -20,18 +20,22 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
  if(!common||!['LONG','SHORT'].includes(side))return false;
  if(body?.strategyId!==DAY_STRATEGY&&body?.strategyId!==SCALP_STRATEGY)return false;
  const direction=String(side).toUpperCase();
+ const isMtf=e.setupType==='forex_mtf_break_retest';
  if(e.h1Bias&&String(e.h1Bias).toUpperCase()!==direction)return false;
  if(e.h4Bias&&['LONG','SHORT'].includes(String(e.h4Bias).toUpperCase())&&String(e.h4Bias).toUpperCase()!==direction)return false;
- if(e.m5Bias&&['LONG','SHORT'].includes(String(e.m5Bias).toUpperCase())&&String(e.m5Bias).toUpperCase()!==direction)return false;
+ const m5RejectsSide=String(e.m5RejectionDirection||'').toUpperCase()===direction&&e.m5Retest===true&&e.m5Rejection===true;
+ if(!isMtf&&e.m5Bias&&['LONG','SHORT'].includes(String(e.m5Bias).toUpperCase())&&String(e.m5Bias).toUpperCase()!==direction)return false;
+ if(isMtf&&e.m5Bias&&['LONG','SHORT'].includes(String(e.m5Bias).toUpperCase())&&String(e.m5Bias).toUpperCase()!==direction&&!m5RejectsSide)return false;
  const trend=e.trendAnalysis&&typeof e.trendAnalysis==='object'?e.trendAnalysis:{};
- if(['LONG','SHORT'].includes(String(trend.direction||'').toUpperCase())&&String(trend.direction).toUpperCase()!==direction)return false;
+ if(!isMtf&&['LONG','SHORT'].includes(String(trend.direction||'').toUpperCase())&&String(trend.direction).toUpperCase()!==direction)return false;
  for(const frame of Array.isArray(trend.timeframes)?trend.timeframes:[]){
+  if(isMtf&&String(frame?.timeframe||'').toUpperCase()==='M5'&&m5RejectsSide)continue;
   const observed=String(frame?.direction||'').toUpperCase();
   if(['LONG','SHORT'].includes(observed)&&observed!==direction)return false;
  }
  if(Number.isFinite(Number(e.intelligenceScore))&&Number(e.intelligenceScore)<=0)return false;
  if(e.intelligenceApproved===false)return false;
- if(body?.strategyId===DAY_STRATEGY)return String(e.h4Bias||'').toUpperCase()===direction&&String(e.h1Bias||'').toUpperCase()===direction&&String(e.m5Bias||'').toUpperCase()===direction&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
+ if(body?.strategyId===DAY_STRATEGY)return String(e.h4Bias||'').toUpperCase()===direction&&String(e.h1Bias||'').toUpperCase()===direction&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true&&(!isMtf||String(e.m5RejectionDirection||'').toUpperCase()===direction);
  return String(e.h1Bias||'').toUpperCase()===direction&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
 }
 /**
