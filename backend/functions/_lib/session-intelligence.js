@@ -178,24 +178,31 @@ function iso(d) { return d.toISOString().slice(0,10); }
 export async function economicEvents(env={},now=new Date()) {
   return (await fetchEventIntelligence(env,now)).economicEvents;
 }
-/** Minutes either side of a high-impact USD release in which automated Live entries wait. "0" disables. */
+/** Legacy symmetric event-window size; accepts a number or an asymmetric "pre/post" pair. */
 export function eventBlockMinutes(env={}) {
-  const raw=String(env.EVENT_BLOCK_MINUTES??"").trim(), value=raw===""?30:Number(raw);
+  const raw=String(env.EVENT_BLOCK_MINUTES??"").trim();
+  if(raw==="") return 30;
+  const pair=raw.split(/[\/,]/).map(Number);
+  if(pair.length===2&&pair.every(x=>Number.isFinite(x)&&x>=0)) return Math.min(240,Math.max(...pair));
+  const value=Number(raw);
   return Number.isFinite(value)&&value>=0?Math.min(value,240):30;
 }
 /**
- * Configurable asymmetric event window. Legacy EVENT_BLOCK_MINUTES remains the fallback,
- * so deployments keep their existing behaviour until they opt into pre/post values.
+ * Backward-compatible configuration: "30" means 30/30; "20/10" means 20 before
+ * and 10 after. Explicit per-side env values override the compact setting when present.
  */
 export function eventBlockWindows(env={}) {
+  const raw=String(env.EVENT_BLOCK_MINUTES??"").trim();
+  const pair=raw.split(/[\/,]/).map(Number);
+  const validPair=pair.length===2&&pair.every(x=>Number.isFinite(x)&&x>=0);
   const fallback=eventBlockMinutes(env);
-  const read=(key)=> {
-    const raw=String(env[key]??"").trim();
-    if(raw==="") return fallback;
-    const value=Number(raw);
+  const read=(key,index)=> {
+    const override=String(env[key]??"").trim();
+    if(override==="") return validPair?Math.min(pair[index],240):fallback;
+    const value=Number(override);
     return Number.isFinite(value)&&value>=0?Math.min(value,240):fallback;
   };
-  return {preMinutes:read("EVENT_BLOCK_PRE_MINUTES"),postMinutes:read("EVENT_BLOCK_POST_MINUTES")};
+  return {preMinutes:read("EVENT_BLOCK_PRE_MINUTES",0),postMinutes:read("EVENT_BLOCK_POST_MINUTES",1)};
 }
 /** High-impact releases affecting either traded currency; only the confirmed release window blocks. */
 export function blockingEvents(events,now,minutes,currencies=["USD"],windows={}) {
