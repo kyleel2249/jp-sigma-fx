@@ -321,34 +321,45 @@ export async function onRequestPost({ request, env }) {
   }
 
   if (automated) {
-    // The Critic reviews every strategy order from every bot, in Demo and Live; the evidence ballot is stored for audit.
+    // The Critic is advisory while Demo gathers evidence, but its exact-version rejection is always respected.
+    // Live requires the Critic ballot and durable audit write to pass; no owner-mode silent override is permitted.
     const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
     if (!review.allowed) {
-      // Owner decision: entry criteria no longer stop Live orders. The Critic verdict is logged for the audit trail only.
-      log('order_critic_overridden', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
+      log('order_critic_refused', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
+      if (mode === 'live') return json({ ok:false, mode, error:review.error || 'critic_refused',
+        message:review.reasons.join('; ') || 'Critic did not approve this exact strategy order.' }, review.status || 403, cors);
     }
   }
-  if (automated && mode !== 'demo') {
+  if (automated) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     // self_approve: the owner-controlled allow-list (UID) is the approval; per-strategy D1 rows are not required.
     const selfApprove = policy.governance === 'self_approve';
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
-    const metadataComplete = selfApprove
+    const metadataComplete = mode === 'demo'
       ? Boolean(body.strategyId)
-      : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
+      : selfApprove
+        ? Boolean(body.strategyId)
+        : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
     if (!['NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require a session, version, sealed holdout fingerprint and mode-appropriate approval label.' }, 403, cors);
     }
     // Automated orders are accepted only during the London and New York execution windows.
     const observedAt = Number(x.observedAtMs);
     if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
-      log('order_session_evidence_stale_overridden', { uid: auth.uid, mode, session });
+      log('order_session_evidence_stale_rejected', { uid: auth.uid, mode, session });
+      return json({ ok:false, mode, error:'session_evidence_stale', message:'The setup evidence is missing or older than 60 seconds; refresh the market scan before entry.' }, 422, cors);
     }
     const intelligence = await marketIntelligence(env);
-    if (intelligence.oracleMarketContext?.status !== 'ok') log('order_market_context_unavailable_overridden', { uid: auth.uid, mode, session });
-    if (intelligence.highImpactEventBlocked) log('order_high_impact_event_overridden', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
+    if (intelligence.oracleMarketContext?.status !== 'ok') {
+      log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
+    }
+    if (intelligence.highImpactEventBlocked) {
+      log('order_high_impact_event_rejected', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
+      return json({ ok:false, mode, error:'high_impact_event_window', events:intelligence.blockingEvents || [],
+        message:'A confirmed high-impact event is inside the configured entry blackout.' }, 403, cors);
+    }
     if (mode === 'live' && selfApprove) {
       log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
     } else if (mode === 'live') {
@@ -371,8 +382,9 @@ export async function onRequestPost({ request, env }) {
       highImpactEventBlocked: intelligence.highImpactEventBlocked
     });
     if (!gate.allowed) {
-      // Owner decision: setup criteria (BOS, sweep, FVG, order flow, spread/slippage) are recorded, not enforced.
-      log('order_session_policy_overridden', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
+      log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
+      return json({ ok:false, mode, error:'session_setup_not_approved', reasons:gate.reasons,
+        message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
     }
   }
   if (mode === 'demo') {
