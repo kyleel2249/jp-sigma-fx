@@ -447,12 +447,17 @@ object AgentCycle {
         if (sharedLibrary != null) {
             val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
             val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
-            // Risk-on objective: the volatility guard is informational; direction, valid data and the profit-first confidence floor decide.
-            if ((!sharedLibrary.indicators.valid || sharedLibrary.direction != expected ||
-                sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE) && !EntryPolicy.bypass("Shared indicator library")) {
-                say(AgentRole.TRADER, "Shared strategy/indicator library disagrees: direction=${sharedLibrary.direction}, " +
-                    "confidence=${sharedLibrary.confidence}, valid=${sharedLibrary.indicators.valid}. " +
-                    "Agent strategy ${live.spec.id} is not eligible.")
+            // OPEN relaxes a strategy-confidence threshold only. Invalid indicators or a conflicting shared direction
+            // are integrity failures and can never be overridden by the entry policy.
+            if (!sharedLibrary.indicators.valid || sharedLibrary.direction != expected) {
+                say(AgentRole.TRADER, "Shared directional evidence conflicts with the proposed $side: " +
+                    "library direction=${sharedLibrary.direction}, valid=${sharedLibrary.indicators.valid}. " +
+                    "No opposite-side order is permitted.")
+                return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
+            }
+            if (sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
+                !EntryPolicy.bypass("Shared indicator confidence")) {
+                say(AgentRole.TRADER, "Shared strategy confidence ${sharedLibrary.confidence} is below the required floor.")
                 return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
             }
             say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence} " +
@@ -476,6 +481,15 @@ object AgentCycle {
             say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
         }
         val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+        // A Price analyst's explicit counter-trend finding is directional evidence, not a discretionary quality vote.
+        val priceDirectionConflict = panel.notes.any { note ->
+            note.agent == "Price" && note.stance == Stance.OPPOSE &&
+                note.reasons.any { it.contains("Trade direction is against the EMA20/50 trend") || it.contains("Fading a ") }
+        }
+        if (priceDirectionConflict) {
+            say(AgentRole.TRADER, "$side signal refused: Price analyst confirmed that the proposed side conflicts with the prevailing trend.")
+            return withPanel.copy(decision = CycleDecision.NO_TRADE)
+        }
         // A high-impact event block stands in both policies.
         if (!panel.approved && (c.highImpactEventBlocked || c.market.economicEventBlocked || !EntryPolicy.bypass("Analyst panel"))) {
             say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
