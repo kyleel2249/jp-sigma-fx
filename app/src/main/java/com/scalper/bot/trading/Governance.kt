@@ -46,7 +46,7 @@ object Governance {
 
         // 3. Mandatory evidence-family vote.
         if (ballot == null) checks += GovernanceCheck("Evidence ballot", false, "no evidence-family ballot was attached to this order")
-        else checks += ballot.check(SessionRuntime.current())
+        else checks += ballot.check(SessionRuntime.current()?.name)
 
         // 4. Live needs independent out-of-sample and cost-stress proof, promotion and a passing forward test.
         if (live) checks += liveApproval(intent, strategyId, dept)
