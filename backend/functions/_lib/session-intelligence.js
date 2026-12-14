@@ -111,11 +111,18 @@ export function evaluateSessionSetup(session, x={}) {
   }
   // A timeframe is a context observation, not an extra vote. But a confirmed opposing directional
   // timeframe must never be silently relabelled to match the requested order side.
-  for (const field of ["h4Bias","h1Bias","m15Bias","m5Bias"]) {
+  const mtfRetest=x.setupType==="forex_mtf_break_retest";
+  const directionalFields=mtfRetest?["h4Bias","h1Bias"]:["h4Bias","h1Bias","m15Bias","m5Bias"];
+  for (const field of directionalFields) {
     const observed=String(x[field]||"").toLowerCase();
     if (requestedDirection && ["long","short"].includes(observed) && observed!==requestedDirection) {
       reasons.push("timeframe_direction_conflict:"+field);
     }
+  }
+  if (mtfRetest && (!String(x.h4Bias||"").toLowerCase() || !String(x.h1Bias||"").toLowerCase() ||
+      !String(x.h1Bias).toLowerCase().includes(requestedDirection) ||
+      !String(x.h4Bias).toLowerCase().includes(requestedDirection))) {
+    reasons.push("forex_mtf_h4_h1_alignment_missing");
   }
   const intelligenceDirection=String(x.intelligenceDirection||"").toLowerCase();
   if (requestedDirection && ["long","short"].includes(intelligenceDirection) && intelligenceDirection!==requestedDirection) {
@@ -123,7 +130,12 @@ export function evaluateSessionSetup(session, x={}) {
   }
   if (finite(x.intelligenceScore) && Number(x.intelligenceScore)<=0) reasons.push("intelligence_score_zero");
   if (x.intelligenceApproved===false) reasons.push("intelligence_explicitly_not_approved");
-  if (s === "NEW_YORK") {
+  if (mtfRetest) {
+    if (!x.h1CloseBreakout) reasons.push("h1_close_breakout_missing");
+    if (!x.m5Retest || !x.m5Rejection || String(x.m5RejectionDirection||"").toLowerCase()!==requestedDirection) {
+      reasons.push("m5_retest_rejection_not_aligned");
+    }
+  } else if (s === "NEW_YORK") {
     if (!x.structure15m || !["long","short"].includes(x.bias)) reasons.push("15m_structure_or_bias_missing");
     if (x.bosConfirmed !== true) reasons.push("15m_break_of_structure_missing");
     if (!x.liquiditySweep || !x.reclaim) reasons.push("sweep_reclaim_not_confirmed");
