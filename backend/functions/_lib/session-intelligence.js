@@ -99,8 +99,15 @@ export function evaluateSessionSetup(session, x={}) {
   const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.direction || x.bias || "short", s);
   if (!familyResult.allowed) reasons.push(...familyResult.reasons);
   const requestedDirection=String(x.direction||"").toLowerCase();
-  if (s === "NEW_YORK" || s === "LONDON") {
-    if (x.bias && requestedDirection && String(x.bias).toLowerCase() !== requestedDirection) reasons.push("15m_bias_conflicts_with_entry");
+  const counterTrendReversalConfirmed = Boolean(requestedDirection && x.bias &&
+    String(x.bias).toLowerCase() !== requestedDirection &&
+    String(x.setupDirection || "").toLowerCase() === requestedDirection &&
+    x.setupType === "reversal" && x.liquiditySweep === true && x.reclaim === true &&
+    x.displacement === true && x.fvgConfirmed === true && x.bosConfirmed === true &&
+    x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true);
+  if ((s === "NEW_YORK" || s === "LONDON") && x.bias && requestedDirection &&
+      String(x.bias).toLowerCase() !== requestedDirection && !counterTrendReversalConfirmed) {
+    reasons.push("15m_bias_conflicts_with_entry");
   }
   // A timeframe is a context observation, not an extra vote. But a confirmed opposing directional
   // timeframe must never be silently relabelled to match the requested order side.
