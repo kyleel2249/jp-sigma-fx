@@ -11,6 +11,7 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.history.TradeHistory
@@ -137,13 +138,12 @@ object LiveCloseRecorder {
     /** Periodic visibility for confirmed Live positions; estimates never drive execution or replace exchange P/L. */
     private suspend fun monitorOpenLivePositions() {
         val context = appContext ?: return
-        val credentials = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials(ExchangePolicy.ONLY_EXCHANGE) } ?: return
-        val exchangePositions = try { DirectExchange().positions(ExchangePolicy.LABEL, credentials) }
-            catch (c: CancellationException) { throw c }
-            catch (_: Exception) { null } ?: return // Never substitute intended notional for exchange-reported size.
+        // ExecutionRouter reconciles through either the backend or signed device route and exposes the
+        // exchange-reported base size, entry price, stop and liquidation price by durable client order id.
+        val exchangePositions = ExecutionRouter.livePositions.value
         val ledgerEntries = OrderLedger.openLive().filter { ExchangePolicy.allowed(it.exchange) }
         for (entry in ledgerEntries.take(20)) {
-            val actual = exchangePositions.firstOrNull { it.symbol == entry.symbol && it.side == entry.side } ?: continue
+            val actual = exchangePositions[entry.clientOrderId] ?: continue
             val entryPrice = actual.entryPrice.takeIf { it.isFinite() && it > 0.0 } ?: continue
             val mark = try { MarketRepository.lastPrice(entry.symbol, ExchangePolicy.LABEL) }
             catch (c: CancellationException) { throw c }
@@ -158,8 +158,8 @@ object LiveCloseRecorder {
             }
         }
         // Surface exchange positions that have no corresponding confirmed app ledger entry (manual or orphaned positions).
-        for (actual in exchangePositions) {
-            if (ledgerEntries.none { it.symbol == actual.symbol && it.side == actual.side }) {
+        for ((clientOrderId, actual) in exchangePositions) {
+            if (ledgerEntries.none { it.clientOrderId == clientOrderId }) {
                 TradePositionNotifier.liveUntrackedPosition(context, actual)
             }
         }
