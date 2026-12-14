@@ -70,10 +70,12 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
       if (!signal || signal.confirmed===false) continue;
       const group=String(signal.correlationGroup||"");
       if (!group) { rejected.push({family,signal:signal.name||"unknown",reason:"missing_correlation_group"}); continue; }
-      if (globalGroups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
-      globalGroups.add(group);
+      // Validate direction before reserving the correlation group. A conflicting signal must
+      // not consume the group and suppress a later, correctly aligned signal from that family.
       const signalDirection=String(signal.direction||direction).toLowerCase();
       if (signalDirection!==String(direction).toLowerCase()) { rejected.push({family,signal:signal.name||group,reason:"direction_conflict"}); continue; }
+      if (globalGroups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
+      globalGroups.add(group);
       independent.push({name:String(signal.name||group),correlationGroup:group,direction:signalDirection});
     }
     const ok=entry.confirmed===true && (independent.length>0 || entry.independentEvidence===true);
