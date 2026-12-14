@@ -111,7 +111,11 @@ test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/o
   assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'LONDON'},'LONG','NEW_YORK',now),false);
   const weak={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,m5Rejection:false}};
   assert.equal(validForexCfdSessionEvidence(weak,'LONG','LONDON',now),false);
-  assert.equal(validForexCfdSessionEvidence(weak,'LONG','LONDON',now,true),true);
+  assert.equal(validForexCfdSessionEvidence(weak,'LONG','LONDON',now,true),false);
+  const opposing={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,trendAnalysis:{direction:'SHORT',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'SHORT'},{timeframe:'M5',direction:'LONG'}]}}};
+  assert.equal(validForexCfdSessionEvidence(opposing,'LONG','LONDON',now),false);
+  const aligned={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,trendAnalysis:{direction:'LONG',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'LONG'},{timeframe:'M5',direction:'LONG'}]}}};
+  assert.equal(validForexCfdSessionEvidence(aligned,'LONG','LONDON',now),true);
   assert.equal(validForexCfdSessionEvidence({...weak,session:'ASIA'},'LONG','ASIA',now,true),false);
   assert.equal(validForexCfdSessionEvidence({...weak,strategyId:'OTHER'},'LONG','LONDON',now,true),false);
  }
