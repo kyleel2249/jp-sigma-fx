@@ -225,7 +225,7 @@ test("wrong-direction evidence does not reserve a correlation group against a va
  assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
 });
 
-test("asymmetric economic-event windows apply only to confirmed high-impact events in traded currencies",()=>{
+test("asymmetric economic-event windows apply only to confirmed high-impact events in traded currencies",async()=>{
  const now=new Date("2026-12-14T12:00:00Z");
  const events=[
   {importance:3,currency:"GBP",time:"2026-12-14T12:15:00Z"},
