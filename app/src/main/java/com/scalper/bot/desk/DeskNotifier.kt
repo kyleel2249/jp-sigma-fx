@@ -35,4 +35,33 @@ object DeskNotifier {
             Log.w("DeskNotifier", "notification not shown", e)
         }
     }
+    /** High-priority channel for risk and execution-integrity alerts. */
+    fun sendCritical(context: Context, id: Int, title: String, text: String) {
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = "desk_critical"
+            if (nm.getNotificationChannel(channel) == null) {
+                nm.createNotificationChannel(NotificationChannel(channel, "Critical trading alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Risk, execution and account-integrity alerts"
+                    enableVibration(true)
+                })
+            }
+            val open = PendingIntent.getActivity(
+                context, id, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            nm.notify(id, NotificationCompat.Builder(context, channel)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(title)
+                .setContentText(text.lineSequence().first())
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(open)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build())
+        } catch (e: Exception) {
+            Log.w("DeskNotifier", "critical notification not shown", e)
+        }
+    }
 }

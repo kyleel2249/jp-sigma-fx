@@ -73,7 +73,7 @@ object TradePositionNotifier {
     }
 
     fun riskAlert(context: Context, key: String, title: String, detail: String) {
-        DeskNotifier.send(context, id(key, "risk"), title, detail)
+        DeskNotifier.sendCritical(context, id(key, "risk"), title, detail)
     }
     private fun fmt(value: Double, digits: Int = 4): String =
         if (value.isFinite()) String.format(Locale.US, "%,.${digits}f", value) else "—"
@@ -146,7 +146,7 @@ object TradePositionNotifier {
             "Capital: ${fmt(e.capitalUsd, 2)} USDT • Notional: ${fmt(e.notionalUsd, 2)} USDT",
             "Reason: ${e.note.ifBlank { "Exchange rejected or order was not accepted." }}"
         ).joinToString("\n")
-        DeskNotifier.send(context, id(e.clientOrderId, "live-rejected"), "LIVE ORDER REJECTED • ${e.symbol}", text)
+        DeskNotifier.sendCritical(context, id(e.clientOrderId, "live-rejected"), "LIVE ORDER REJECTED • ${e.symbol}", text)
     }
 
     fun liveClosed(context: Context, e: LedgerEntry, closed: ClosedPosition, net: Double, movePct: Double) {

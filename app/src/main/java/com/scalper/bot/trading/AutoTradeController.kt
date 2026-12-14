@@ -195,6 +195,10 @@ object AutoTradeController {
                     TradePositionNotifier.liveProgress(ctx, next, "SUBMITTED • exchange acknowledgement pending")
                 } else if (next.state == OrderState.AMBIGUOUS && old?.state != OrderState.AMBIGUOUS) {
                     TradePositionNotifier.liveProgress(ctx, next, "OUTCOME UNKNOWN • reconciliation required; do not resubmit")
+                } else if (next.protectionVerified && old?.protectionVerified != true) {
+                    TradePositionNotifier.liveProgress(ctx, next, "EXCHANGE PROTECTIVE ORDERS VERIFIED")
+                } else if (next.partialState != null && next.partialState != old?.partialState) {
+                    TradePositionNotifier.liveProgress(ctx, next, "PARTIAL EXIT STATE: ${next.partialState}")
                 } else if (next.state == OrderState.CLOSED && old?.state != OrderState.CLOSED) {
                     TradePositionNotifier.liveAwaitingClosePnl(ctx, next)
                 } else if (next.state == OrderState.REJECTED && old?.state != OrderState.REJECTED) {
