@@ -103,6 +103,24 @@ class StrategyValidationTest {
         assertNull(ValidationRegistry.refusal(postValidation, day, "BTCUSDT", now + 100L))
         ValidationRegistry.clear()
     }
+    @Test fun openEntryPolicyCannotBypassLivePromotionOrRegimeGates() {
+        val previous = EntryPolicy.mode
+        EntryPolicy.select(EntryPolicyMode.OPEN)
+        try {
+            ValidationRegistry.attach(null) { }
+            val now = 30_000_000_000L
+            assertNotNull(ValidationRegistry.refusal(emptyList(), day, "BTCUSDT", now))
+            val validation = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), now)
+            ValidationRegistry.record(validation)
+            val forward = List(30) { i -> DeptTrade(now + i + 1, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
+            assertNull(ValidationRegistry.refusal(forward, day, "BTCUSDT", now + 100L))
+            assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.RANGING))
+        } finally {
+            ValidationRegistry.clear()
+            EntryPolicy.select(previous)
+        }
+    }
+
     @Test fun savedValidationReadsBack() {
         val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING)), 5L)
         val back = ValidationRegistry.decode(ValidationRegistry.encode(listOf(v)))!!.values.single()
