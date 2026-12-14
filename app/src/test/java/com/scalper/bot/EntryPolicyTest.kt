@@ -68,5 +68,18 @@ class EntryPolicyTest {
         assertFalse(gate(TradingSession.NEW_YORK, eventBlocked = true).allowed)
         assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(spreadBps = 40.0)).allowed)
         assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(expectedSlippageBps = 40.0)).allowed)
+        assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(marketDataFresh = false)).allowed)
+        assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(spreadBps = null)).allowed)
+        assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(expectedSlippageBps = null)).allowed)
+    }
+
+    @Test
+    fun openNeverReversesAConfirmedDirectionalBias() {
+        EntryPolicy.attach(null) {}
+        val bearish = unconfirmed.copy(bias = "short", setupDirection = "short", marketIntelligenceAvailable = true)
+        val result = SessionRuntime.evaluate(TradingSession.LONDON, bearish, "trend", false, false, "LONG")
+        assertFalse(result.allowed)
+        assertTrue(result.reasons.contains("15m_bias_conflicts_with_entry"))
+        assertTrue(result.reasons.contains("sweep_setup_points_the_other_way"))
     }
 }
