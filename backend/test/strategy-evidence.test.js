@@ -39,3 +39,12 @@ test('passing configured gates means promising, never automatic Live promotion',
   assert.equal(result.classification, 'promising');
   assert.equal(result.eligibleForLivePromotion, false);
 });
+
+test('a negative preliminary result with too few trades remains insufficient evidence', () => {
+  const result = classifyStrategyEvidence({
+    reasons: ['only_3_trades_need_30', 'not_profitable_after_costs'],
+    base: { all: { trades: 3, expectancyR: -0.4 }, oos: { trades: 1, expectancyR: -0.4 } },
+  });
+  assert.equal(result.classification, 'insufficient_evidence');
+  assert.equal(result.reasons.find((r) => r.code === 'not_profitable_after_costs').category, 'provisional_performance');
+});
