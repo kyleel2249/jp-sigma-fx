@@ -137,7 +137,14 @@ object SessionRuntime {
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
         if(e?.marketIntelligenceAvailable!=true) reasons+="twelve_data_market_context_unavailable"
-        if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) && direction != null && e?.bias?.let { it != direction.lowercase() } == true) reasons+="15m_bias_conflicts_with_entry"
+        val counterTrendReversalConfirmed = direction != null && e != null &&
+            e.bias?.equals(direction, ignoreCase = true) == false &&
+            e.setupDirection?.equals(direction, ignoreCase = true) == true &&
+            e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
+            e.cvdConfirmed && e.tapeAggressionConfirmed
+        if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) &&
+            direction != null && e?.bias?.let { !it.equals(direction, ignoreCase = true) } == true &&
+            !counterTrendReversalConfirmed) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         if(direction != null && e?.setupDirection?.let { it != direction.lowercase() } == true) reasons+="sweep_setup_points_the_other_way"
         when(session) {
