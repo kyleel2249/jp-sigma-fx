@@ -347,12 +347,9 @@ export async function onRequestPost({ request, env }) {
     // Demo remains a genuine market-execution simulator: it may gather incomplete strategy-quality evidence,
     // but it must never simulate a stale or directionally contradictory setup.
     const observedAt = Number(x.observedAtMs);
-    if (mode === 'live' && (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000)) {
+    if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
       log('order_session_evidence_stale_rejected', { uid: auth.uid, mode, session });
       return json({ ok:false, mode, error:'session_evidence_stale', message:'The setup evidence is missing or older than 60 seconds; refresh the market scan before entry.' }, 422, cors);
-    }
-    if (mode === 'demo' && Number.isFinite(observedAt) && Math.abs(Date.now() - observedAt) > 60_000) {
-      return json({ ok:false, mode, error:'session_evidence_stale', message:'The Demo signal is older than 60 seconds; refresh the market scan.' }, 422, cors);
     }
     const requestedDirection = String(v.order.side || '').toLowerCase();
     const effectiveSetupType = String(x.setupType || body.setupType || '');
@@ -370,18 +367,31 @@ export async function onRequestPost({ request, env }) {
       }
     }
     if (mtfRetest) {
+      const h4Bias = String(x.h4Bias || '').toLowerCase();
+      const h1Bias = String(x.h1Bias || '').toLowerCase();
+      if (h4Bias !== requestedDirection || h1Bias !== requestedDirection) {
+        return json({ ok:false, mode, error:'forex_mtf_h4_h1_alignment_missing',
+          message:'Forex MTF entries require independently observed H4 and H1 structure aligned with the requested direction.' }, 422, cors);
+      }
+      if (x.h1CloseBreakout !== true || x.m5Retest !== true || x.m5Rejection !== true ||
+          String(x.m5RejectionDirection || '').toLowerCase() !== requestedDirection) {
+        return json({ ok:false, mode, error:'forex_mtf_break_retest_incomplete',
+          message:'The strategy must prove a closed H1 breakout and a matching closed M5 retest rejection.' }, 422, cors);
+      }
       const m5Bias = String(x.m5Bias || '').toLowerCase();
       const m5RejectionDirection = String(x.m5RejectionDirection || '').toLowerCase();
       if (['long','short'].includes(m5Bias) && m5Bias !== requestedDirection &&
           !(m5RejectionDirection === requestedDirection && x.m5Retest === true && x.m5Rejection === true)) {
         return json({ ok:false, mode, error:'m5_retest_direction_not_confirmed',
-          message:'M5 trend opposes the order and there is no matching retest rejection.' }, 422, cors);
+          message:'M5 trend opposes the order without a matching retest rejection.' }, 422, cors);
       }
     }
     if ((Number.isFinite(Number(x.intelligenceScore)) && Number(x.intelligenceScore) <= 0) || x.intelligenceApproved === false) {
       return json({ ok:false, mode, error:'intelligence_not_approved', message:'The intelligence verdict explicitly recommends waiting; no order was sent.' }, 422, cors);
     }
-    if (x.marketDataFresh === false) return json({ ok:false, mode, error:'market_data_stale', message:'The setup was evaluated with stale market data.' }, 503, cors);
+    if ((mtfRetest && x.marketDataFresh !== true) || x.marketDataFresh === false) {
+      return json({ ok:false, mode, error:'market_data_stale', message:'The setup lacks fresh, measured execution market data.' }, 503, cors);
+    }
     if (mtfRetest) {
       const spread = x.spreadBps == null ? NaN : Number(x.spreadBps);
       const slippage = x.expectedSlippageBps == null ? NaN : Number(x.expectedSlippageBps);
