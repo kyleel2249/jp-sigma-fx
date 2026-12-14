@@ -118,10 +118,19 @@ test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/o
   assert.equal(validForexCfdSessionEvidence(aligned,'LONG','LONDON',now),true);
   const mtf={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,setupType:'forex_mtf_break_retest',
     h4Bias:'LONG',h1Bias:'LONG',m5Bias:'SHORT',m5RejectionDirection:'LONG',
-    trendAnalysis:{direction:'NEUTRAL',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'LONG'},{timeframe:'M5',direction:'SHORT'}]}}};
-  assert.equal(validForexCfdSessionEvidence(mtf,'LONG','LONDON',now),true);
+    trendAnalysis:{direction:'LONG',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'LONG'},{timeframe:'M5',direction:'SHORT'}]}}};
+  assert.equal(validForexCfdSessionEvidence(mtf,'LONG','LONDON',now),true,
+    'a valid M5 pullback is allowed when H4/H1 agree and the actual M5 rejection is in the entry direction');
   const noRejection={...mtf,sessionEvidence:{...mtf.sessionEvidence,m5RejectionDirection:'SHORT'}};
   assert.equal(validForexCfdSessionEvidence(noRejection,'LONG','LONDON',now),false);
+  const noH4={...mtf,sessionEvidence:{...mtf.sessionEvidence,h4Bias:'NEUTRAL'}};
+  assert.equal(validForexCfdSessionEvidence(noH4,'LONG','LONDON',now),false);
+  const noH1={...mtf,sessionEvidence:{...mtf.sessionEvidence,h1Bias:'NEUTRAL'}};
+  assert.equal(validForexCfdSessionEvidence(noH1,'LONG','LONDON',now),false);
+  const noBreakout={...mtf,sessionEvidence:{...mtf.sessionEvidence,h1CloseBreakout:false}};
+  assert.equal(validForexCfdSessionEvidence(noBreakout,'LONG','LONDON',now),false);
+  const missingTimestamp={...mtf,sessionEvidence:{...mtf.sessionEvidence,observedAtMs:undefined}};
+  assert.equal(validForexCfdSessionEvidence(missingTimestamp,'LONG','LONDON',now),false);
   const intelligenceOpposes={...mtf,sessionEvidence:{...mtf.sessionEvidence,intelligenceDirection:'SHORT',intelligenceScore:65,intelligenceApproved:true}};
   assert.equal(validForexCfdSessionEvidence(intelligenceOpposes,'LONG','LONDON',now),false);
   assert.equal(validForexCfdSessionEvidence({...weak,session:'ASIA'},'LONG','ASIA',now,true),false);
