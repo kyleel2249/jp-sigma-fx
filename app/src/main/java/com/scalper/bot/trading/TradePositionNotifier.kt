@@ -44,7 +44,7 @@ object TradePositionNotifier {
     }
 
     /** Live P/L is explicitly labelled estimated; exchange close history remains authoritative. */
-    fun liveMarked(context: Context, e: LedgerEntry, pnl: OpenPnl) {
+    fun liveMarked(context: Context, e: LedgerEntry, pnl: OpenPnl, actual: ExchangePosition? = null) {
         if (!shouldDeliverMark("live:${e.clientOrderId}", pnl.netUsd)) return
         val text = listOf(
             "Status: OPEN on Bitget • mark-to-market estimate",
@@ -53,14 +53,28 @@ object TradePositionNotifier {
             "Estimated unrealised gross P/L: ${fmt(pnl.grossUsd)} USDT",
             "Estimated round-trip costs: ${fmt(pnl.costsUsd)} USDT",
             "Estimated net P/L: ${fmt(pnl.netUsd)} USDT",
+            "Exchange-reported size: ${actual?.let { fmt(it.size, 6) } ?: "unavailable"} base units • notional ${actual?.let { fmt(it.notionalUsd, 2) } ?: "unavailable"} USDT",
             "Capital / margin: ${fmt(e.capitalUsd, 2)} USDT • ${e.leverage}x",
-            "Protection: ${if (e.protectionVerified) "verified" else "verification pending"}",
+            "Protection: ${if (actual?.isProtected == true) "exchange stop verified" else "not verified by position snapshot"}",
             "Exchange order: ${e.exchangeOrderId ?: e.clientOrderId}",
             "Note: exchange-reported close history remains authoritative."
         ).joinToString("\n")
         DeskNotifier.send(context, id(e.clientOrderId, "live-mark"), "LIVE POSITION UPDATE • ${e.symbol} ${e.side}", text)
     }
 
+    fun liveProtectionMissing(context: Context, e: LedgerEntry, p: ExchangePosition) {
+        val key = "protection:${e.clientOrderId}"
+        if (!shouldDeliverMark(key, 0.0)) return
+        DeskNotifier.sendCritical(context, id(e.clientOrderId, "protection-missing"), "LIVE PROTECTION WARNING • ${p.symbol}",
+            "Bitget currently reports no stop-loss on this open ${p.side} position. Verify protection in the exchange immediately.\nSize: ${fmt(p.size, 6)} • Entry: ${fmt(p.entryPrice)}\nThe app will not claim protection is active until Bitget reports it.")
+    }
+
+    fun liveUntrackedPosition(context: Context, p: ExchangePosition) {
+        val key = "untracked:${p.symbol}:${p.side}"
+        if (!shouldDeliverMark(key, 0.0)) return
+        DeskNotifier.sendCritical(context, id(key, "untracked"), "UNTRACKED LIVE POSITION • ${p.symbol}",
+            "Bitget reports an open ${p.side} position that has no matching confirmed JP SIGMA order-ledger entry.\nSize: ${fmt(p.size, 6)} • Entry: ${fmt(p.entryPrice)} • Notional: ${fmt(p.notionalUsd, 2)} USDT\nCheck whether this was opened manually or whether the local order ledger needs reconciliation. No automatic close was sent.")
+    }
     fun liveProgress(context: Context, e: LedgerEntry, stage: String) {
         val text = listOf(
             "Status: $stage",
