@@ -355,12 +355,23 @@ export async function onRequestPost({ request, env }) {
       return json({ ok:false, mode, error:'session_evidence_stale', message:'The Demo signal is older than 60 seconds; refresh the market scan.' }, 422, cors);
     }
     const requestedDirection = String(v.order.side || '').toLowerCase();
-    for (const field of ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection']) {
+    const mtfRetest = x.setupType === 'forex_mtf_break_retest';
+    const directionFields = mtfRetest ? ['h4Bias','h1Bias','intelligenceDirection'] : ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection'];
+    for (const field of directionFields) {
       const observed = String(x[field] || '').toLowerCase();
       if (['long','short'].includes(observed) && observed !== requestedDirection) {
         log('order_direction_conflict_rejected', { uid: auth.uid, mode, session, field, requestedDirection, observed });
         return json({ ok:false, mode, error:'timeframe_direction_conflict', field,
           message:'The requested order side conflicts with confirmed directional market evidence.' }, 422, cors);
+      }
+    }
+    if (mtfRetest) {
+      const m5Bias = String(x.m5Bias || '').toLowerCase();
+      const m5RejectionDirection = String(x.m5RejectionDirection || '').toLowerCase();
+      if (['long','short'].includes(m5Bias) && m5Bias !== requestedDirection &&
+          !(m5RejectionDirection === requestedDirection && x.m5Retest === true && x.m5Rejection === true)) {
+        return json({ ok:false, mode, error:'m5_retest_direction_not_confirmed',
+          message:'M5 trend opposes the order and there is no matching retest rejection.' }, 422, cors);
       }
     }
     if ((Number.isFinite(Number(x.intelligenceScore)) && Number(x.intelligenceScore) <= 0) || x.intelligenceApproved === false) {
