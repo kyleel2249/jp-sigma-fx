@@ -113,6 +113,35 @@ internal fun useDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean
 internal fun useDepartmentDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean, backendMode: String?): Boolean =
     enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live"
 
+/**
+ * A Forex/MTF caller carries its own directional evidence instead of a 15m agent-cycle report.
+ * Validate that evidence at the device boundary too, because Device execution bypasses Pages Functions.
+ */
+internal fun callerEvidenceRefusal(evidence: JSONObject?, side: String, nowMs: Long): String? {
+    if (evidence == null) return null
+    val requested = side.lowercase()
+    val observedAt = evidence.optLong("observedAtMs", 0L)
+    if (observedAt <= 0L || nowMs - observedAt !in 0L..60_000L) return "The caller's market evidence is missing or older than 60 seconds."
+    for (field in listOf("bias", "h4Bias", "h1Bias", "m15Bias", "m5Bias", "intelligenceDirection")) {
+        val direction = evidence.optString(field).lowercase()
+        if (direction in setOf("long", "short") && direction != requested) return "The requested $side conflicts with $field=$direction."
+    }
+    val trend = evidence.optJSONObject("trendAnalysis")
+    if (trend != null) {
+        val overall = trend.optString("direction").lowercase()
+        if (overall in setOf("long", "short") && overall != requested) return "The requested $side conflicts with the multi-timeframe trend ($overall)."
+        val frames = trend.optJSONArray("timeframes")
+        if (frames != null) for (i in 0 until frames.length()) {
+            val frame = frames.optJSONObject(i) ?: continue
+            val direction = frame.optString("direction").lowercase()
+            if (direction in setOf("long", "short") && direction != requested) return "The requested $side conflicts with ${frame.optString("timeframe", "a timeframe")}=$direction."
+        }
+    }
+    if (evidence.has("intelligenceScore") && evidence.optDouble("intelligenceScore", 0.0) <= 0.0) return "Intelligence scored this setup zero; wait for a valid directional setup."
+    if (evidence.has("intelligenceApproved") && !evidence.optBoolean("intelligenceApproved", false)) return "Intelligence explicitly did not approve this setup."
+    return null
+}
+
 data class RouteStatus(
     val lastRoute: String = "none",
     val lastDetail: String = "No live orders yet",
@@ -248,6 +277,10 @@ object ExecutionRouter {
             return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
+        callerEvidenceRefusal(callerEvidence, intent.side, System.currentTimeMillis())?.let {
+            Audit.note(intent.symbol, "Caller directional evidence", AuditOutcome.REJECTED, it, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            return fail(it)
+        }
         var approvedReport: CycleReport? = null
         // Department orders carry their own signal approval; they are not products of the 15m strategy cycle.
         val deptOrder = DeptApprovals.isDepartmentId(strategyId)
