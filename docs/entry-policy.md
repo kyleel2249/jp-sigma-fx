@@ -24,10 +24,12 @@ The phone's Open setting can make selected setup-quality checks advisory (for ex
 confirmation, agent-vote and ranking checks). Those pass-throughs are recorded by the app. Strict makes those checks
 blocking.
 
-**Open cannot bypass mandatory Live governance.** Genuine strategy failures remain in the rejection registry until explicitly released. For Live orders, the app and server still require the strategy not to
-be rejected, a passing Critic review, the session-specific evidence-family quorum (four directional families in New
-York, three in London), sealed out-of-sample validation, the required cost-stress result, promotion and a passing
-forward test. The server independently applies its Live approval policy. Portfolio exposure, account integrity,
+**Open cannot bypass mandatory Live governance.** Genuine strategy failures remain in the rejection registry until explicitly released. For Live orders, the app requires the strategy not to be rejected, a passing Critic standing, the session-specific
+evidence-family quorum (four directional families in New York, three in London), local out-of-sample validation,
+2x cost robustness, promotion, forward evidence and an allowed regime. The backend additionally requires a sealed
+holdout fingerprint, its recomputed approval metrics, Critic score of at least 80 and an owner approval row. Direct-device
+fallback cannot independently verify those server-side records while Bitget egress is blocked; see the Device execution
+limitations. Portfolio exposure, account integrity,
 market-data freshness, session, execution and risk controls remain mandatory in both modes.
 
 The server's separate `ENTRY_POLICY` controls what happens when the economic calendar itself is unavailable. Its code
