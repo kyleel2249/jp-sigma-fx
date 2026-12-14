@@ -18,9 +18,13 @@ data class ForexPairSelection(val scalping:List<String>,val day:List<String>) {
     val all:List<String> get()=(scalping+day).distinct()
 }
 object ForexPairStore {
-    /** CFD pairs always traded in both Scalp and Day, Demo and Live. The suffix is case-sensitive. */
-    val REQUIRED:List<String> = listOf("AUDCAD.s")
-    /** Appends any missing required pair; existing order is kept. */
+    /**
+     * CFD pairs forced into every Scalp and Day selection. Empty: AUDCAD.s (the suffix is case-sensitive) is an optional
+     * pair, selected or cleared per department like every other CFD pair, Demo and Live. Kept so existing callers still
+     * compile; a non-empty list would force those pairs back on.
+     */
+    val REQUIRED:List<String> = emptyList()
+    /** Appends any missing required pair (none by default) and drops duplicates; existing order is kept. */
     fun withRequired(values:List<String>):List<String> = (values+REQUIRED).distinct()
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private fun clean(values:List<String>)=values.map{ForexMarketUniverse.normaliseBitgetForexCfdSymbol(it)}
@@ -47,7 +51,7 @@ object ForexPairStore {
         if(!BackendConfig.isConfigured) { serverStatus="Local selection only; backend is not configured."; return }
         val hasLocalSelection = TradingSettings.forexScalpPairs != null || TradingSettings.forexDayPairs != null
         if(hasLocalSelection) {
-            // Selections saved before a required pair existed are upgraded in place and re-synced.
+            // Saved selections are re-normalised in place and re-synced.
             selection=ForexPairSelection(clean(selection.scalping),clean(selection.day))
             TradingSettings.forexScalpPairs=selection.scalping.joinToString(",")
             TradingSettings.forexDayPairs=selection.day.joinToString(",")
