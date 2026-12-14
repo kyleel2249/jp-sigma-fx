@@ -8,6 +8,7 @@ import com.scalper.bot.trading.DirectHttp
 import com.scalper.bot.trading.DirectOrder
 import com.scalper.bot.trading.DirectStatus
 import com.scalper.bot.trading.EntryStopPolicy
+import com.scalper.bot.trading.ExchangePositions
 import com.scalper.bot.trading.OrderLookup
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -102,6 +103,31 @@ class DirectExchangeTest {
         assertEquals("55", (r as OrderLookup.Found).exchangeOrderId)
         val down = FakeHttp(UnknownHostException("x"))
         assertTrue(DirectExchange(down).lookupOrder("bitget", creds, "BTCUSDT", "test-order-0001") is OrderLookup.Unknown)
+    }
+
+    @Test fun exchangePositionParserUsesExchangeReportedSizeEntryAndProtection() {
+        val body = """{"code":"00000","data":[
+            {"symbol":"BTCUSDT","holdSide":"long","total":"0.012","openPriceAvg":"64000","markPrice":"64100","stopLoss":"63000","takeProfit":"66000","liquidationPrice":"59000"},
+            {"symbol":"ETHUSDT","holdSide":"short","total":"0.5","openPriceAvg":"3200","markPrice":"3190","stopLoss":"","takeProfit":"3000","liquidationPrice":"3800"},
+            {"symbol":"BADUSDT","holdSide":"unknown","total":"1","openPriceAvg":"10"}
+        ]}"""
+        val positions = ExchangePositions.fromBitget(body)!!
+        assertEquals(2, positions.size)
+        val long = positions.first()
+        assertEquals("LONG", long.side)
+        assertEquals(0.012, long.size, 1e-12)
+        assertEquals(64000.0, long.entryPrice, 1e-9)
+        assertEquals(769.2, long.notionalUsd, 1e-9)
+        assertTrue(long.isProtected)
+        val short = positions.last()
+        assertEquals("SHORT", short.side)
+        assertEquals(0.5, short.size, 1e-12)
+        assertFalse(short.isProtected)
+    }
+
+    @Test fun malformedOrUnavailableExchangePositionPayloadIsNotTreatedAsFlat() {
+        assertNull(ExchangePositions.fromBitget("not json"))
+        assertNull(ExchangePositions.fromBitget("""{"code":"40012","data":[]}"""))
     }
 
     @Test fun onlyPreSendFailuresCountAsDefinitelyNotSent() {
