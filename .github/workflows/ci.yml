@@ -6,9 +6,6 @@ on:
     tags:
       - "v*"
   pull_request:
-  # Retry D1 migrations and the production backend deployment shortly after Cloudflare's UTC daily quota reset.
-  schedule:
-    - cron: "5 0 * * *"
   workflow_dispatch:
 
 permissions:
@@ -59,7 +56,6 @@ jobs:
         run: npm test
 
   android:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     permissions:
       contents: write
