@@ -67,6 +67,7 @@ class StrategyValidationTest {
             assertEquals(StrategyEvidenceClass.GENUINE_FAILURE, failed.evidenceClass)
             ValidationRegistry.record(failed)
             assertNotNull(RejectedRegistry.get(RejectedRegistry.pairKey(day, "BTCUSDT")))
+            assertTrue(ValidationRegistry.describe(emptyList(), day, "BTCUSDT").contains("GENUINE FAILURE"))
         } finally {
             ValidationRegistry.clear()
             RejectedRegistry.clear()
