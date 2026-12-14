@@ -356,10 +356,13 @@ export async function onRequestPost({ request, env }) {
     }
     const requestedDirection = String(v.order.side || '').toLowerCase();
     const mtfRetest = x.setupType === 'forex_mtf_break_retest';
+    const counterTrendReversal = x.setupType === 'reversal' && String(x.setupDirection || '').toLowerCase() === requestedDirection &&
+      x.liquiditySweep === true && x.reclaim === true && x.displacement === true && x.fvgConfirmed === true &&
+      x.bosConfirmed === true && x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true;
     const directionFields = mtfRetest ? ['h4Bias','h1Bias','intelligenceDirection'] : ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection'];
     for (const field of directionFields) {
       const observed = String(x[field] || '').toLowerCase();
-      if (['long','short'].includes(observed) && observed !== requestedDirection) {
+      if (['long','short'].includes(observed) && observed !== requestedDirection && !counterTrendReversal) {
         log('order_direction_conflict_rejected', { uid: auth.uid, mode, session, field, requestedDirection, observed });
         return json({ ok:false, mode, error:'timeframe_direction_conflict', field,
           message:'The requested order side conflicts with confirmed directional market evidence.' }, 422, cors);
