@@ -45,10 +45,10 @@ export function validateAutomatedForexOrder(body, currentSession) {
  * Strategy-quality evidence a Forex order reports. Under the open entry policy a missing item is returned as an advisory
  * and does not refuse the order; under strict it refuses. Instrument, side, session, freshness and risk checks always refuse.
  */
-const EVIDENCE_ERRORS = new Set(['h4_bias_mismatch', 'h1_close_breakout_missing', 'm5_retest_missing', 'm5_rejection_missing']);
-function splitEvidence(errors, open) {
-  if (!open) return { errors, advisories: [] };
-  return { errors: errors.filter((e) => !EVIDENCE_ERRORS.has(e)), advisories: errors.filter((e) => EVIDENCE_ERRORS.has(e)) };
+// Direction, closed-candle breakout and retest rejection are entry-integrity requirements in every policy.
+// OPEN relaxes profitability promotion only; it cannot turn missing or opposing evidence into permission to trade.
+function splitEvidence(errors, _open) {
+  return { errors, advisories: [] };
 }
 
 /** Pure server-side validation shared by the FX order endpoint and its tests. */
@@ -63,9 +63,14 @@ export function validateForexSpotIntent(body, now = Date.now(), { open = false }
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
   if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
+  if (e.h1Bias !== side) errors.push('h1_bias_mismatch');
   if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
   if (e.m5Retest !== true) errors.push('m5_retest_missing');
-  if (e.m5Rejection !== true) errors.push('m5_rejection_missing');
+  if (e.m5Rejection !== true || e.m5RejectionDirection !== side) errors.push('m5_rejection_direction_mismatch');
+  if (['LONG','SHORT'].includes(String(e.m5Bias || '').toUpperCase()) &&
+      e.m5Bias !== side && !(e.m5Retest === true && e.m5Rejection === true && e.m5RejectionDirection === side)) {
+    errors.push('m5_pullback_without_matching_rejection');
+  }
   const capital = Number(body?.capitalUsd), leverage = Number(body?.leverage);
   const tp = Number(body?.tpPercent), sl = Number(body?.slPercent);
   if (!(capital > 0 && Number.isFinite(capital))) errors.push('invalid_capital');
@@ -114,9 +119,14 @@ export function validateForexContractSession(body, now = Date.now(), { open = fa
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
   if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
+  if (e.h1Bias !== side) errors.push('h1_bias_mismatch');
   if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
   if (e.m5Retest !== true) errors.push('m5_retest_missing');
-  if (e.m5Rejection !== true) errors.push('m5_rejection_missing');
+  if (e.m5Rejection !== true || e.m5RejectionDirection !== side) errors.push('m5_rejection_direction_mismatch');
+  if (['LONG','SHORT'].includes(String(e.m5Bias || '').toUpperCase()) &&
+      e.m5Bias !== side && !(e.m5Retest === true && e.m5Rejection === true && e.m5RejectionDirection === side)) {
+    errors.push('m5_pullback_without_matching_rejection');
+  }
   const split = splitEvidence(errors, open);
   return { ok: split.errors.length === 0, errors: split.errors, advisories: split.advisories, symbol, side, session };
 }
