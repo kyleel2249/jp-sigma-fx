@@ -114,6 +114,44 @@ export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
   return { ok: true, base: parsed.origin };
 }
 
+/**
+ * Read-only reconciliation for an order POST whose response was lost or ambiguous.
+ * Bitget supports querying order detail by the exact clientOid supplied at submission.
+ * This helper never resubmits or modifies an order.
+ */
+export async function reconcileBitgetOrder({ base, credentials, symbol, clientOid, fetchImpl = fetch }) {
+  if (!base || !credentials?.apiKey || !credentials?.apiSecret || !credentials?.passphrase ||
+      !/^[A-Z0-9]{3,30}$/.test(String(symbol || '')) || !/^[A-Za-z0-9_-]{8,64}$/.test(String(clientOid || ''))) {
+    return { found: false, error: 'reconciliation_input_invalid' };
+  }
+  const query = new URLSearchParams({ symbol, productType: 'USDT-FUTURES', clientOid });
+  const requestPath = '/api/v2/mix/order/detail?' + query.toString();
+  try {
+    const headers = await bitgetHeaders({ ...credentials, method: 'GET', requestPath });
+    const response = await fetchImpl(base + requestPath, { headers });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || payload?.code !== '00000' || !payload?.data?.orderId) {
+      return { found: false, error: 'exchange_order_not_confirmed', exchangeCode: payload?.code || response.status };
+    }
+    const data = payload.data;
+    const state = String(data.state || data.status || '').toLowerCase();
+    const filled = Number(data.baseVolume || 0);
+    const acceptedState = ['live', 'partially_filled', 'filled'].includes(state);
+    const cancelledWithFill = state === 'canceled' && Number.isFinite(filled) && filled > 0;
+    if (!acceptedState && !cancelledWithFill) {
+      return { found: false, error: 'exchange_order_not_active', state };
+    }
+    return {
+      found: true, ok: true, exchangeOrderId: String(data.orderId), clientOrderId: String(data.clientOid || clientOid),
+      exchangeState: state, filledSize: Number.isFinite(filled) ? filled : 0,
+      entryPrice: Number(data.priceAvg || 0) > 0 ? Number(data.priceAvg) : null,
+      reconciled: true,
+    };
+  } catch {
+    return { found: false, error: 'exchange_reconciliation_unavailable' };
+  }
+}
+
 /** Places a Bitget futures market order with exchange-attached structural SL and TP protection. */
 export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
@@ -217,13 +255,22 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   }
   const body = JSON.stringify(entry);
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
-  const response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
-  const data = await response.json().catch(() => null);
+  let response, data;
+  try {
+    response = await fetchImpl(`${endpoint.base}${path}`, { method: 'POST', headers, body });
+    data = await response.json().catch(() => null);
+  } catch {
+    const reconciled = await reconcileBitgetOrder({ base: endpoint.base, credentials, symbol: order.symbol, clientOid: entry.clientOid, fetchImpl });
+    if (reconciled.found) return { ...reconciled, ...protection };
+    return { ok: false, status: 502, error: 'bitget_order_outcome_unknown', reconciliation: reconciled.error, clientOrderId: entry.clientOid };
+  }
   if (isEgressBlock(response.status, data)) return blocked;
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
-    return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}` };
+    const reconciled = await reconcileBitgetOrder({ base: endpoint.base, credentials, symbol: order.symbol, clientOid: entry.clientOid, fetchImpl });
+    if (reconciled.found) return { ...reconciled, ...protection };
+    return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}`, reconciliation: reconciled.error };
   }
-  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || order.clientOrderId, ...protection };
+  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || entry.clientOid, ...protection };
 }
 
 export async function onRequestPost({ request, env }) {
