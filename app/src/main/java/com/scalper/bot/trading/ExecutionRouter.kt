@@ -449,6 +449,7 @@ object ExecutionRouter {
             sessionEvidence.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
             sessionEvidence.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
             sessionEvidence.put("marketDataFresh", x.marketDataFresh).put("observedAtMs", retestApproval?.observedAtMs ?: report?.atMs ?: System.currentTimeMillis())
+            sessionEvidence.put("setupDirection", x.setupDirection ?: JSONObject.NULL)
             sessionEvidence.put("clearMarketFit", x.rangeRegime || x.liquidityRejection)
             sessionEvidence.put("bosConfirmed", x.bosConfirmed).put("vwapPrice", x.vwapPrice ?: JSONObject.NULL)
             sessionEvidence.put("vwapDistancePct", x.vwapDistancePct ?: JSONObject.NULL)
