@@ -115,7 +115,11 @@ async function main() {
     const [m15, h1] = await Promise.all([fetchHistory(symbol, '15m', DAYS, 260), fetchHistory(symbol, '1H', DAYS, 220)]);
     if (m15.length < 3000 || h1.length < 400) {
       dataNotes.push(`${symbol}: insufficient history (${m15.length} x 15m, ${h1.length} x 1H); not ranked`);
-      for (const s of STRATEGIES) runs.push({ strategy: s, symbol, insufficient: true });
+      for (const s of STRATEGIES) runs.push({ strategy: s, symbol, insufficient: true, evidence: {
+        classification: 'insufficient_evidence', eligibleForControlledForwardTest: true, eligibleForLivePromotion: false,
+        explanation: 'Insufficient historical coverage to evaluate this strategy. Repair or extend the data window, then continue controlled Demo forward testing; this is not a strategy failure.',
+        reasons: [{ code: 'insufficient_history', category: 'sample', measured: { m15: m15.length, h1: h1.length }, required: { m15: 3000, h1: 400 } }],
+      } });
       continue;
     }
     const startT = m15[0].t, endT = m15.at(-1).t;
@@ -158,6 +162,7 @@ async function main() {
 
   const summary = (r) => r.insufficient ? { insufficient: true } : {
     trades: r.all.trades, oos: r.oos, oosDoubleCosts: r.oosDoubleCosts, passed: r.passed, reasons: r.reasons,
+    evidence: r.evidence,
     positiveFolds: r.walkForward.positiveFolds, folds: r.walkForward.folds.length, confidence: r.confidence,
     coverage: r.coverage, quality: r.quality, warnings: r.robustness.warnings,
   };
@@ -174,11 +179,27 @@ async function main() {
     `Published contracts: ${RANKABLE_SYMBOLS.join(', ')}. Any other contract only widens the sample.`, '',
     '## Data', ...dataNotes.map((d) => `- ${d}`), '',
     '## Results (R = multiples of the trade risk)', '',
-    '| Symbol | Strategy | Trades | OOS trades | OOS win% | OOS PF | OOS exp R | OOS exp R @2x costs | OOS max DD R | Verdict |',
+    '| Symbol | Strategy | Trades | OOS trades | OOS win% | OOS PF | OOS exp R | OOS exp R @2x costs | OOS max DD R | Evidence classification |',
     '|---|---|---|---|---|---|---|---|---|---|',
     ...runs.map((r) => r.insufficient
-      ? `| ${r.symbol} | ${r.strategy.id} | - | - | - | - | - | - | - | insufficient history |`
-      : `| ${r.symbol} | ${r.strategy.id}${r.strategy.deployable ? '' : ' (research only)'} | ${r.all.trades} | ${r.oos.trades} | ${f(r.oos.winRate * 100, 0)} | ${f(r.oos.profitFactor)} | ${f(r.oos.expectancyR)} | ${f(r.oosDoubleCosts.expectancyR)} | ${f(r.oos.maxDrawdownR)} | ${r.passed ? 'PASS' : r.reasons.join(', ')} |`),
+      ? `| ${r.symbol} | ${r.strategy.id} | - | - | - | - | - | - | - | INSUFFICIENT EVIDENCE |`
+      : `| ${r.symbol} | ${r.strategy.id}${r.strategy.deployable ? '' : ' (research only)'} | ${r.all.trades} | ${r.oos.trades} | ${f(r.oos.winRate * 100, 0)} | ${f(r.oos.profitFactor)} | ${f(r.oos.expectancyR)} | ${f(r.oosDoubleCosts.expectancyR)} | ${f(r.oos.maxDrawdownR)} | ${r.evidence.classification} |`),
+    '',
+    '## Discarded ideas and rejected strategy explanations',
+    '',
+    'A low sample is not a losing strategy. Technical/data defects are not performance failures. The following lines preserve the actual disposition and the measured evidence for every strategy that did not pass:',
+    ...runs.filter((r) => r.insufficient || !r.passed).flatMap((r) => {
+      const e = r.evidence || { classification: 'genuine_failure', explanation: 'Validation failed; inspect reason codes.' };
+      const reasons = r.insufficient ? e.reasons.map((x) => x.code) : r.reasons;
+      return [
+        `### ${r.symbol} — ${r.strategy.id}: ${e.classification}`,
+        e.explanation,
+        ...reasons.map((reason) => `- ${reason}`),
+        `- Observed sample: ${r.insufficient ? `${r.evidence.reasons[0].measured.m15} 15m candles / ${r.evidence.reasons[0].measured.h1} 1h candles` : `${r.all.trades} total trades / ${r.oos.trades} out-of-sample trades`}.`,
+        `- Controlled Demo forward-test eligible: ${e.eligibleForControlledForwardTest ? 'yes' : 'no'}; Live promotion eligible from this report: no.`,
+        '',
+      ];
+    }),
     '', `## Sample coverage and robustness (${FOLDS} walk-forward windows, ${pct(BOOT.confidence)} bootstrap interval)`, '',
     'Always reported. A warning changes a verdict only if its id is in RESEARCH_ENFORCE_CHECKS' + (ENFORCE.length ? ` (now: ${ENFORCE.join(', ')}).` : ' (now: none).'), '',
     '| Symbol | Strategy | Trades / 30d | Positive windows | OOS net exp R (interval) | Weeks with a trade | Top win share | Longs / shorts | Missing bars | Warnings |',
