@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.sqrt
+import kotlin.math.max
 
 /** The three consecutive stretches of history every strategy is judged on, oldest first. */
 enum class Segment(val label: String) { HISTORICAL("Historical"), VALIDATION("Validation"), UNSEEN("Unseen") }
@@ -43,6 +44,20 @@ data class ValidationReport(
         }
         return StrategyEvidenceClass.GENUINE_FAILURE
     }
+}
+
+/** Conventional compounded peak-to-trough drawdown on the out-of-sample trade sequence. */
+internal fun maxDrawdownPct(netPcts: List<Double>): Double? {
+    if (netPcts.isEmpty() || netPcts.any { !it.isFinite() }) return null
+    var equity = 1.0
+    var peak = 1.0
+    var worst = 0.0
+    for (net in netPcts) {
+        equity *= (1.0 + net / 100.0).coerceAtLeast(0.0)
+        peak = max(peak, equity)
+        if (peak > 0.0) worst = max(worst, (peak - equity) / peak * 100.0)
+    }
+    return worst
 }
 
 object StrategyValidation {
@@ -99,11 +114,11 @@ object StrategyValidation {
 
         // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
         CostStress.failure("out-of-sample trades", fitFree)?.let { reasons += it }
-        val oosDrawdown = BacktestEvidence.drawdownRisk(fitFree)?.badDrawdownPct
-        if (oosDrawdown != null && oosDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
-            reasons += "out-of-sample drawdown ${fmt(oosDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%"
+        val oosMaxDrawdown = maxDrawdownPct(fitFree)
+        if (oosMaxDrawdown != null && oosMaxDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
+            reasons += "out-of-sample max drawdown ${fmt(oosMaxDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%"
         }
-        if (oosDrawdown != null) lines += "Out-of-sample 95th-percentile drawdown: ${fmt(oosDrawdown)}%"
+        if (oosMaxDrawdown != null) lines += "Out-of-sample max drawdown: ${fmt(oosMaxDrawdown)}%"
         if (unseen.trades >= MIN_SEGMENT_TRADES) {
             CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })?.let { reasons += it }
         }
