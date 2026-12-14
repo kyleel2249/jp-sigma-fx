@@ -114,6 +114,13 @@ export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
   return { ok: true, base: parsed.origin };
 }
 
+/** Bitget classic futures clientOid is limited to 32 documented characters. App UUIDs are compacted losslessly. */
+export function normalizeBitgetClientOid(value) {
+  const raw = String(value || '').trim();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) return raw.replaceAll('-', '');
+  return /^[A-Za-z0-9_.:/-]{1,32}$/.test(raw) ? raw : null;
+}
+
 /**
  * Read-only reconciliation for an order POST whose response was lost or ambiguous.
  * Bitget supports querying order detail by the exact clientOid supplied at submission.
@@ -121,10 +128,10 @@ export function resolveBitgetBaseUrl(value = 'https://api.bitget.com') {
  */
 export async function reconcileBitgetOrder({ base, credentials, symbol, clientOid, fetchImpl = fetch }) {
   if (!base || !credentials?.apiKey || !credentials?.apiSecret || !credentials?.passphrase ||
-      !/^[A-Z0-9]{3,30}$/.test(String(symbol || '')) || !/^[A-Za-z0-9_-]{8,64}$/.test(String(clientOid || ''))) {
+      !/^[A-Z0-9]{3,30}$/.test(String(symbol || '')) || !normalizeBitgetClientOid(clientOid)) {
     return { found: false, error: 'reconciliation_input_invalid' };
   }
-  const query = new URLSearchParams({ symbol, productType: 'USDT-FUTURES', clientOid });
+  const query = new URLSearchParams({ symbol, productType: 'USDT-FUTURES', clientOid: normalizeBitgetClientOid(clientOid) });
   const requestPath = '/api/v2/mix/order/detail?' + query.toString();
   try {
     const headers = await bitgetHeaders({ ...credentials, method: 'GET', requestPath });
@@ -160,6 +167,8 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
   if (!endpoint.ok) return { ok: false, status: 503, error: endpoint.error };
   if (!(price > 0) || !Number.isFinite(price)) return { ok: false, status: 502, error: 'no_price_for_sizing' };
+  const exchangeClientOid = normalizeBitgetClientOid(order.clientOrderId);
+  if (!exchangeClientOid) return { ok: false, status: 422, error: 'bitget_client_order_id_invalid' };
   fetchImpl = bitgetFetch(env, fetchImpl);
 
   const path = '/api/v2/mix/order/place-order';
@@ -235,7 +244,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     tradeSide: 'open',
     orderType: 'market',
     force: 'GTC',
-    clientOid: order.clientOrderId,
+    clientOid: exchangeClientOid,
     presetStopSurplusPrice: takeProfit,
     ...(slOn ? { presetStopLossPrice: stopLoss } : {}),
   };
@@ -251,7 +260,7 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     }
     // An unknown post-only outcome is never followed by a market order.
     if (maker.outcome === 'unknown') return { ok: false, status: 502, error: 'bitget_maker_outcome_unknown' };
-    if (maker.outcome === 'fallback') entry.clientOid = `${order.clientOrderId}${MARKET_SUFFIX}`;
+    if (maker.outcome === 'fallback') entry.clientOid = `${exchangeClientOid.slice(0, 32 - MARKET_SUFFIX.length)}${MARKET_SUFFIX}`;
   }
   const body = JSON.stringify(entry);
   const headers = await bitgetHeaders({ ...credentials, requestPath: path, body });
