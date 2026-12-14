@@ -252,16 +252,17 @@ object ExecutionRouter {
         // Department orders carry their own signal approval; they are not products of the 15m strategy cycle.
         val deptOrder = DeptApprovals.isDepartmentId(strategyId)
         val deptApproval = if (deptOrder) DeptApprovals.take(intent.symbol) else null
-        // Owner decision: department signal approval is recorded, not enforced.
-        val deptOverride: String? = if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis()) else null
-        if (deptOverride != null) {
-            Audit.note(intent.symbol, "Department approval", AuditOutcome.PASSED, "Overridden for Live: " + deptOverride, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+        val deptRefusal: String? = if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis()) else null
+        if (deptOrder && deptRefusal != null) {
+            Audit.note(intent.symbol, "Department approval", AuditOutcome.REJECTED, deptRefusal, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            return fail("Department signal approval failed: $deptRefusal")
         }
         if (strategyId?.startsWith("FXBR:") == true && !RetestPolicy.LIVE_ORDERS) return fail(RetestPolicy.LIVE_REFUSAL)
         val retestApproval = if (strategyId?.startsWith("FXBR:") == true) RetestSessionApprovals.take(intent.symbol) else null
         if (strategyId?.startsWith("FXBR:") == true && (retestApproval == null || !retestApproval.gate.allowed || retestApproval.session != SessionRuntime.current())) {
-            // Owner decision: Retest session evidence is recorded, not enforced. The London/New York window still applies.
-            Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.PASSED, "Overridden for Live: no fresh session-approved evidence", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            val reason = "Missing, refused or wrong-session retest approval for this exact symbol and side."
+            Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.REJECTED, reason, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            return fail(reason)
         }
         // A caller with its own evidence (the Forex multi-timeframe agent) is not a product of the 15m strategy cycle.
         if (strategyId != null && !deptOrder && !strategyId.startsWith("FXBR:") && callerEvidence == null) {
@@ -274,10 +275,11 @@ object ExecutionRouter {
             if (!alreadyApproved) {
                 report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId, interval = "15m")
             }
-            // Owner decision: the 15m cycle's verdict (decision, side, setup gate, strategy version) is recorded, not enforced.
             if (report == null || report.strategyVersion != strategyId || report.decision != com.scalper.bot.agents.CycleDecision.TRADE || report.intent?.symbol != intent.symbol ||
                 report.side != intent.side || report.sessionGate?.allowed != true || report.session != current) {
-                Audit.note(intent.symbol, "Session strategy cycle", AuditOutcome.PASSED, "Overridden for Live: the cycle did not approve this exact symbol, side and session", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+                val reason = "The strategy cycle did not approve this exact symbol, side, strategy version and session."
+                Audit.note(intent.symbol, "Session strategy cycle", AuditOutcome.REJECTED, reason, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+                return fail(reason)
             }
             if (report != null) {
                 AppGraph.hub.lastReport = report
