@@ -11,7 +11,7 @@ export function scoreValidation(m={}) {
   const parts={
     outOfSampleProfitability: exp>0?25:0,
     profitFactorExpectancy: clamp((pf-1)*10,0,10)+ (exp>0?10:0),
-    drawdownRiskStability: clamp((15-dd)/15,0,1)*15,
+    drawdownRiskStability: clamp((APPROVAL_STANDARD.maxDrawdownPct-dd)/APPROVAL_STANDARD.maxDrawdownPct,0,1)*15,
     doubledCostRobustness: costExp>0?15:0,
     regimeRobustness: regimes.length>=2?profitable*10:0,
     sampleSufficiency: clamp(sample/APPROVAL_STANDARD.minOosTrades,0,1)*10,
@@ -28,7 +28,7 @@ export function scoreValidation(m={}) {
   if(!(dd<=APPROVAL_STANDARD.maxDrawdownPct)) hardFailures.push("drawdown_over_maximum");
   if(regimes.length<2 || regimes.some(v=>v<=0)) hardFailures.push("regime_robustness_failed");
   if(Number(m.executionSuccessRate||0)<APPROVAL_STANDARD.minExecutionSuccess) hardFailures.push("execution_reliability_below_minimum");
-  const decision=hardFailures.length?"quarantine":score>=80?"approve_paper":"reject";
+  const decision=hardFailures.length?"quarantine":score>=APPROVAL_STANDARD.minScore?"approve_paper":"reject";
   return {score,parts,weights:CRITIC_WEIGHTS,decision,hardFailures,eligibleForLive:false,liveApprovalRequiresSeparateGovernance:true};
 }
 /**
