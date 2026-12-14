@@ -4,7 +4,7 @@ import { onRequestGet as health, liveReadiness } from '../functions/api/health.j
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
 import {
   onRequestPost as orders, tradingMode, placeBitgetLiveOrder, resolveBitgetBaseUrl,
-  resolveExecution, liveTradingUids, floorToStep, roundToTick,
+  resolveExecution, liveTradingUids, floorToStep, roundToTick, reconcileBitgetOrder,
 } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 
@@ -174,4 +174,51 @@ test('trailing stop: first stop must lock profit; later stops only tighten; neve
   assert.equal(trailingStopAllowed('SHORT', 98.5, { ...shortOpen, stopLoss: 98 }), false);
   assert.equal(trailingStopAllowed('SHORT', 97.5, { ...shortOpen, stopLoss: 98 }), true);
   assert.equal(trailingStopAllowed('LONG', 101, { markPrice: 103, stopLoss: null }), false, 'unknown entry fails closed');
+});
+
+
+test('ambiguous Bitget market-order POST is reconciled by clientOid without resubmitting', async () => {
+  const order = { clientOrderId: 'abcd1234-efgh-4567-8901-abcdef123456', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const calls = [];
+  const fake = async (url, init = {}) => {
+    calls.push({ url, init });
+    if (url.includes('/market/contracts')) return new Response(JSON.stringify({ code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', minTradeNum: '0.001', maxMarketOrderQty: '100', minTradeUSDT: '5', pricePlace: '1' }] }), { status: 200 });
+    if (url.includes('/set-leverage')) return new Response(JSON.stringify({ code: '00000', data: 'success' }), { status: 200 });
+    if (url.includes('/place-order')) throw new Error('simulated socket timeout after request write');
+    if (url.includes('/order/detail?')) return new Response(JSON.stringify({ code: '00000', data: {
+      orderId: 'bitget-confirmed-1', clientOid: order.clientOrderId, state: 'filled', baseVolume: '0.5', priceAvg: '100.2'
+    } }), { status: 200 });
+    throw new Error('unexpected request');
+  };
+  const result = await placeBitgetLiveOrder(order, {
+    BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', STOP_LOSS_ENABLED: 'false'
+  }, fake, 100);
+  assert.equal(result.ok, true);
+  assert.equal(result.reconciled, true);
+  assert.equal(result.exchangeOrderId, 'bitget-confirmed-1');
+  assert.equal(result.exchangeState, 'filled');
+  assert.equal(result.entryPrice, 100.2);
+  assert.equal(calls.filter((x) => x.url.includes('/place-order')).length, 1, 'POST is never retried');
+  assert.equal(calls.filter((x) => x.url.includes('/order/detail?')).length, 1, 'one read-only reconciliation is performed');
+  assert.ok(calls.at(-1).init.headers['ACCESS-SIGN']);
+});
+
+test('ambiguous Bitget order remains explicitly unknown when exchange detail cannot confirm it', async () => {
+  const order = { clientOrderId: 'abcd1234-efgh-4567-8901-abcdef123456', symbol: 'SOLUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50, tpPercent: 0.4, slPercent: 0.2 };
+  const calls = [];
+  const fake = async (url) => {
+    calls.push(url);
+    if (url.includes('/market/contracts')) return new Response(JSON.stringify({ code: '00000', data: [{ symbol: 'SOLUSDT', symbolStatus: 'normal', maxLever: '125', sizeMultiplier: '0.001', volumePlace: '3', minTradeNum: '0.001', maxMarketOrderQty: '100', minTradeUSDT: '5', pricePlace: '1' }] }), { status: 200 });
+    if (url.includes('/set-leverage')) return new Response(JSON.stringify({ code: '00000', data: 'success' }), { status: 200 });
+    if (url.includes('/place-order')) throw new Error('simulated timeout');
+    if (url.includes('/order/detail?')) return new Response(JSON.stringify({ code: '43001', msg: 'order not found' }), { status: 200 });
+    throw new Error('unexpected request');
+  };
+  const result = await placeBitgetLiveOrder(order, {
+    BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', STOP_LOSS_ENABLED: 'false'
+  }, fake, 100);
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'bitget_order_outcome_unknown');
+  assert.equal(calls.filter((x) => x.includes('/place-order')).length, 1);
+  assert.equal(calls.filter((x) => x.includes('/order/detail?')).length, 1);
 });
