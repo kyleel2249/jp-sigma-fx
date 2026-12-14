@@ -21,12 +21,12 @@ export function limitsFromEnv(env) {
  * Owner-controlled execution policy.
  *  STRATEGY_GOVERNANCE_MODE: enforce (default) | self_approve
  *    self_approve: the Live UID allow-list is the owner's approval, so a strategy order needs no per-strategy D1 validation
- *    or approval row. enforce: Live strategy orders also need a validated experiment (score >= 80), a live approval row and
- *    no permanent rejection. Set it explicitly to bring those strategy gates back. An unknown value means the default.
+ *    or approval row. enforce: Live strategy orders need a validated experiment (score >= 80), a live approval row and
+ *    no permanent rejection. self_approve is an explicit owner override. Unknown values fail closed to enforce.
  *  PORTFOLIO_RISK_MODE:      enforce (default) | advisory      - advisory logs exposure breaches instead of blocking
  *  GOLD_EXECUTION_OWNER:     app (default) | server | both    - which side may place live retest-agent orders (name kept for existing deployments)
- * The Live UID allow-list, per-trade risk sizing, exposure limits, session and market-hours checks and exchange-attached
- * SL/TP are NOT affected by any of these strategy settings.
+ * The Live UID allow-list, per-trade risk sizing, enforced exposure limits, session and market-hours checks, and the
+ * independent take-profit / profit-lock TPSL configuration are not changed by strategy governance.
  */
 export function riskPolicyFromEnv(env = {}) {
   const pick = (value, allowed, fallback) => {
