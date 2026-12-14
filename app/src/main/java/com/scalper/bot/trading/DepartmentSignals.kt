@@ -104,9 +104,11 @@ private fun trendReasons(result: TrendAnalysisResult): List<String> =
 object ScalpingStrategy {
     const val MIN_BARS = 80
     const val MIN_SCORE = 55
+    const val OPEN_MIN_SCORE = 30
     const val RECENT = 3
     const val MIN_SL = 0.20
     const val MAX_SL = 0.80
+    const val MAX_SPREAD_BPS = 12.0
     const val REWARD = 1.8
 
     fun evaluate(
@@ -167,16 +169,18 @@ object ScalpingStrategy {
         if (long.score == short.score) return DeptDecision(null, "no side has an edge (${long.score}/${short.score})")
         val dir = if (long.score > short.score) 1 else -1
         val best = if (dir > 0) long else short
-        if (!best.trigger) return DeptDecision(null, "no sweep or absorption trigger")
-        if (best.score < MIN_SCORE) return DeptDecision(null, "score ${best.score} below $MIN_SCORE")
+        if (!best.trigger && !EntryPolicy.bypass("Scalp trigger")) return DeptDecision(null, "no sweep or absorption trigger")
+        val minScore = if (EntryPolicy.open) OPEN_MIN_SCORE else MIN_SCORE
+        if (best.score < minScore) return DeptDecision(null, "score ${best.score} below $minScore")
         if (tape != null) {
             val against = if (dir > 0) 1.0 - tape.buyShare else tape.buyShare
-            if (against >= 0.65) return DeptDecision(null, "tape aggression opposes the setup (${f(against * 100)}%)")
+            if (against >= 0.65 && !EntryPolicy.bypass("Scalp tape opposition")) return DeptDecision(null, "tape aggression opposes the setup (${f(against * 100)}%)")
         }
-        if (depthFlow != null && depthFlow.ofiNormalized * dir <= -2 * DepthFlowReading.OFI_PRESSURE) {
+        if (depthFlow != null && depthFlow.ofiNormalized * dir <= -2 * DepthFlowReading.OFI_PRESSURE && !EntryPolicy.bypass("Scalp book flow")) {
             return DeptDecision(null, "order-book flow opposes the setup (OFI ${f(depthFlow.ofiNormalized)})")
         }
-        val gate = DepthGate.judge(dir, book, hardGate = true)
+        val gate = DepthGate.judge(dir, book, hardGate = !EntryPolicy.open)
+        if (book.spreadBps > MAX_SPREAD_BPS) return DeptDecision(null, "spread ${f(book.spreadBps)} bps is too wide")
         if (!gate.allowed) return DeptDecision(null, gate.reason)
 
         val price = s.c[last]

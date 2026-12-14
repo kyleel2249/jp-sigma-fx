@@ -85,6 +85,12 @@ The shared strategy library is used by the autonomous scan-to-entry controller a
 
 **Data limitations:** Volume Profile allocates OHLCV candle volume to typical-price bins; it is not exchange trade-print footprint data. ADX, AMD, order-block and Wyckoff components are explicitly identified as proxies where the required underlying tick/order-book data is unavailable. Prior UTC-day levels are used only when at least 90% of expected bars are present; otherwise the engine labels its rolling-level fallback.
 
+## Entry policy
+
+Automated entries use the **Open** policy by default: strategy-quality checks are recorded but do not refuse orders.
+Switch to **Strict** on the Trade screen. Where the sections below describe a strategy check as blocking, that applies in
+Strict. Money and integrity limits apply in both. See [docs/entry-policy.md](docs/entry-policy.md).
+
 ## Live execution and risk controls
 
 If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTION.md).

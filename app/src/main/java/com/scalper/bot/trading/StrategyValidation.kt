@@ -150,7 +150,7 @@ object ValidationRegistry {
 
     @Synchronized fun record(r: ValidationReport) {
         // A pair that fails on real evidence stays rejected for Live even if a later test passes, until the user releases it.
-        if (!r.passed && r.reasons.any { why -> SUBSTANTIVE.any { why.contains(it) } }) {
+        if (!r.passed && !EntryPolicy.open && r.reasons.any { why -> SUBSTANTIVE.any { why.contains(it) } }) {
             RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), r.reasons.first(), "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
         }
         reports = reports + (key(r.dept, r.symbol) to r)
@@ -165,6 +165,7 @@ object ValidationRegistry {
 
     /** Why this pair is not validated for Live, or null when it is. */
     fun refusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, nowMs: Long): String? {
+        if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
         if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
         if (!r.passed) return "validation failed: ${r.reasons.first()}"
@@ -180,6 +181,7 @@ object ValidationRegistry {
 
     /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
     fun regimeRefusal(dept: TradingDept, symbol: String, regime: MarketRegime?): String? {
+        if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return null
         if (!r.passed) return null
         if (regime == null || regime == MarketRegime.UNKNOWN) return "market regime is unavailable; a validated strategy cannot trade without a confirmed allowed regime"
@@ -190,7 +192,8 @@ object ValidationRegistry {
     fun describe(trades: List<DeptTrade>, dept: TradingDept, symbol: String): String {
         val r = get(dept, symbol) ?: return "Validation: not run yet"
         val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
-        val head = if (r.passed) "Validation: PASSED in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}" else "Validation: FAILED (${r.reasons.first()})"
+        val head = if (r.passed) "Validation: PASSED in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}" else if (EntryPolicy.open) "Validation: PROVISIONAL PASS (open entry policy; strict test failed: ${r.reasons.first()})"
+            else "Validation: FAILED (${r.reasons.first()})"
         return "$head • ${fwd.message}"
     }
 

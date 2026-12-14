@@ -20,6 +20,7 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.Sma
 import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.strategy.StrategyValidator
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.ProfitFirstScalpingPolicy
 import com.scalper.bot.trading.StrategyLibraryResult
 import com.scalper.bot.trading.SetupDirection
@@ -127,6 +128,8 @@ object AgentCycle {
     const val MIN_STOP_PCT = 0.32
     /** Candles per cycle: the most the exchange returns in one request, so trade-count gates have enough history. */
     const val HISTORY_BARS = 1000
+    /** OPEN accepts a signal from this many of the latest closed candles; STRICT only from the last one. */
+    const val OPEN_SIGNAL_BARS = 3
 
     // ---- Research -------------------------------------------------------------------------------
     fun research(s: Series): Research? {
@@ -264,6 +267,17 @@ object AgentCycle {
         return passed.sortedByDescending { it.score } to failed
     }
 
+    /** Every tested strategy that traded at least once, best net result after costs first. Used only by the OPEN policy. */
+    fun rankUngated(design: Series, specs: List<StrategySpec>, g: Gates = Gates(), cfg: BacktestConfig = BacktestConfig()): List<Scored> {
+        val split = (design.size * g.inSampleFraction).toInt()
+        return specs.map { spec ->
+            val isR = Backtester.run(design, spec, cfg, 0, split)
+            val oosR = Backtester.run(design, spec, cfg, split, design.size)
+            Scored(spec, isR, oosR, min(isR.profitFactor, oosR.profitFactor))
+        }.filter { it.inSample.trades + it.outOfSample.trades > 0 }
+            .sortedByDescending { it.inSample.netPct + it.outOfSample.netPct }
+    }
+
     /** Sealed share in bars. Always 20-30% of all candles. */
     fun sealedBars(total: Int, g: Gates): Int = (total * g.sealedFraction.coerceIn(0.2, 0.3)).toInt()
 
@@ -300,7 +314,7 @@ object AgentCycle {
             "sage" in lead -> "day_sage"
             else -> null
         }
-        if (namedAgent != null && namedAgent !in assignedAgents) {
+        if (namedAgent != null && namedAgent !in assignedAgents && !EntryPolicy.bypass("Session agent roster")) {
             say(AgentRole.TRADER, "Agent $namedAgent is not assigned to ${c.session}; this bot is not authorised to enter in this session.")
             return empty(CycleDecision.BLOCKED)
         }
@@ -317,16 +331,16 @@ object AgentCycle {
 
         // Code: propose, after checking the ledger and the book so known-bad ideas are not tested twice.
         val sessionPrefix = "${c.session!!.name}:"
-        val generated = generate(res).filter { SessionRuntime.allowedFamily(c.session, it.family) }.map { it.copy(id = sessionPrefix + it.id) }
+        val generated = generate(res).filter { EntryPolicy.open || SessionRuntime.allowedFamily(c.session, it.family) }.map { it.copy(id = sessionPrefix + it.id) }
         val reused = c.book.reusable().map { it.spec }.filter { it.id.startsWith(sessionPrefix) }
         var skipped = 0
         val fresh = (generated + reused).distinctBy { it.id }.filter { sp ->
             val bad = c.book.isDemoted(sp.id) || c.ledger.isKnownBad(sp, c.symbol, regime, c.nowMs, c.session?.name) != null
-            if (bad) {
+            if (bad && !EntryPolicy.open) {
                 skipped++
                 checks += AuditCondition("Ledger/Book ${sp.id}", false, "known-bad or demoted; not re-tested")
             }
-            !bad
+            !bad || EntryPolicy.open
         }
         say(AgentRole.CODER, "Authored ${generated.size} sandboxed strategies, pulled ${reused.size} saved ones for re-testing. Ledger/book blocked $skipped known-bad ideas; testing ${fresh.size}.")
 
@@ -341,6 +355,10 @@ object AgentCycle {
         if (failed0.isNotEmpty()) say(AgentRole.TESTER, "Why they failed: ${failureSummary(failed0.map { it.second })}.")
         if (fresh.isEmpty() && skipped > 0) say(AgentRole.TESTER, "Nothing new to test: every idea was judged recently or rejected. Window verdicts are re-tested after ${HypothesisLedger.RETEST_AFTER_MS / 60_000} minutes.")
 
+        // OPEN: when nothing clears the gates, the best of what was tested goes forward, labelled provisional.
+        val provisional = if (passed0.isEmpty() && EntryPolicy.bypass("Tester gates")) rankUngated(design, fresh, g, c.cfg) else emptyList()
+        if (provisional.isNotEmpty()) say(AgentRole.TESTER, "OPEN entry policy: ${provisional.size} strategies passed provisionally (they did not clear the gates).")
+        val candidates = passed0.ifEmpty { provisional }
         // Independent Critic records competing explanations before any parameter change.
         say(AgentRole.CRITIC, "Competing root-cause hypotheses: " + Critic.competingHypotheses().joinToString(" | ") { "${it.id}: ${it.title}" })
         // Critic: bounded rewrite on design data only; sealed holdout remains untouched.
@@ -364,7 +382,7 @@ object AgentCycle {
         if (changes.isEmpty() && passed0.isNotEmpty()) say(AgentRole.CRITIC, "No single-rule rewrite improved the worst losing trades without hurting profit or drawdown.")
 
         // Breaker: sealed data, 2x costs, worst windows
-        val ranked = (passed0 + variants).sortedByDescending { it.score }.take(5)
+        val ranked = (candidates + variants).sortedByDescending { it.score }.take(5)
         val approved = ArrayList<Pair<Scored, BreakerVerdict>>()
         var lastVerdict: BreakerVerdict? = null
         for (p in ranked) {
@@ -376,14 +394,20 @@ object AgentCycle {
                 c.book.register(p.spec, p.inSample)
                 c.observer?.approved(c.symbol, p.spec, "Survived 2x costs on sealed data.")
             } else {
+                if (EntryPolicy.bypass("Breaker")) {
+                    approved += p to v
+                    c.book.register(p.spec, p.inSample)
+                    c.observer?.approved(c.symbol, p.spec, "Provisional (OPEN entry policy): failed the Breaker: ${v.reasons.joinToString("; ")}")
+                }
                 val why = v.reasons.joinToString("; ")
                 // Too few sealed trades is not a failure: the idea waits for more data instead of being banned.
                 val stage = if (HypothesisLedger.isInconclusive(why)) "INCONCLUSIVE" else "BREAKER"
                 c.ledger.record(p.spec, c.symbol, regime, stage, why, parents[p.spec.id], c.nowMs, c.session?.name)
             }
         }
-        say(AgentRole.BREAKER, "${approved.size}/${ranked.size} survived 2x costs on sealed data and its worst windows" +
-            if (approved.size < ranked.size) "; failures went to the ledger." else ".")
+        val survived = approved.count { it.second.passed }
+        say(AgentRole.BREAKER, "$survived/${ranked.size} survived 2x costs on sealed data and its worst windows" +
+            if (survived < ranked.size) "; failures went to the ledger." + (if (approved.size > survived) " OPEN entry policy passed ${approved.size - survived} provisionally." else "") else ".")
 
         // Review before any decision
         val bookChanges = c.book.review()
@@ -400,13 +424,18 @@ object AgentCycle {
             say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base
         }
-        tradable.forEach { checks += AuditCondition("Entry signal ${it.spec.id}", CompiledStrategy(it.spec, s).signalAt(s.size - 2) != 0, "on the last closed candle") }
-        val live = tradable.firstOrNull { CompiledStrategy(it.spec, s).signalAt(s.size - 2) != 0 }
+        val lookBack = if (EntryPolicy.open) OPEN_SIGNAL_BARS else 1
+        fun signalOf(spec: StrategySpec): Int {
+            val compiled = CompiledStrategy(spec, s)
+            return (0 until lookBack).map { compiled.signalAt(s.size - 2 - it) }.firstOrNull { it != 0 } ?: 0
+        }
+        tradable.forEach { checks += AuditCondition("Entry signal ${it.spec.id}", signalOf(it.spec) != 0, "within the last $lookBack closed candle(s)") }
+        val live = tradable.firstOrNull { signalOf(it.spec) != 0 }
         if (live == null) {
             say(AgentRole.TRADER, "${tradable.size} approved strategies but none has an entry signal now. HOLD.")
             return base.copy(chosen = tradable.first(), decision = CycleDecision.HOLD)
         }
-        val sig = CompiledStrategy(live.spec, s).signalAt(s.size - 2)
+        val sig = signalOf(live.spec)
         val side = if (sig > 0) "LONG" else "SHORT"
         val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked, side)
         if (!sessionGate.allowed) {
@@ -419,8 +448,8 @@ object AgentCycle {
             val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
             val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
             // Risk-on objective: the volatility guard is informational; direction, valid data and the profit-first confidence floor decide.
-            if (!sharedLibrary.indicators.valid || sharedLibrary.direction != expected ||
-                sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE) {
+            if ((!sharedLibrary.indicators.valid || sharedLibrary.direction != expected ||
+                sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE) && !EntryPolicy.bypass("Shared indicator library")) {
                 say(AgentRole.TRADER, "Shared strategy/indicator library disagrees: direction=${sharedLibrary.direction}, " +
                     "confidence=${sharedLibrary.confidence}, valid=${sharedLibrary.indicators.valid}. " +
                     "Agent strategy ${live.spec.id} is not eligible.")
@@ -447,7 +476,8 @@ object AgentCycle {
             say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
         }
         val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
-        if (!panel.approved) {
+        // A high-impact event block stands in both policies.
+        if (!panel.approved && (c.highImpactEventBlocked || c.market.economicEventBlocked || !EntryPolicy.bypass("Analyst panel"))) {
             say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
             return withPanel.copy(decision = CycleDecision.NO_TRADE)
         }

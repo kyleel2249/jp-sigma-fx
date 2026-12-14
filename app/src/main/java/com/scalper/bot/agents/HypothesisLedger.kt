@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.strategy.StrategyCodec
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.RejectedRegistry
 import com.scalper.bot.strategy.StrategySpec
 
@@ -60,7 +61,7 @@ class HypothesisLedger(
         if (previous != null && !overrides && (active(previous, nowMs) || nowMs < previous.atMs)) return
         val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId, session)
         // Failing the Breaker, or being demoted on real results, is final: the idea may not return under another symbol or regime.
-        if (permanentRejections && (stage == "BREAKER" || stage == "DEMOTED")) RejectedRegistry.reject(RejectedRegistry.specKey(fp), "$stage: ${reason.take(200)}", spec.id, liveOnly = false, nowMs = nowMs)
+        if (permanentRejections && !EntryPolicy.open && (stage == "BREAKER" || stage == "DEMOTED")) RejectedRegistry.reject(RejectedRegistry.specKey(fp), "$stage: ${reason.take(200)}", spec.id, liveOnly = false, nowMs = nowMs)
         items.removeAll { same(it) }
         items += entry
         // Re-testing the same idea on newer candles is not a newly discarded idea.

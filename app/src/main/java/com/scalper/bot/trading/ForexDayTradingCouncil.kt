@@ -80,10 +80,10 @@ object ForexDayTradingCouncil {
                 listOf("H1 ATR/price volatility " + volatilityPct + "%", "Volatility regime within configured 0.005%-1.5% band"),
                 "volatility regime is unavailable or outside the configured band")
         )
-        val approved = signal != null && assessments.all { it.status == "QUALIFIED" }
+        val approved = signal != null && (assessments.all { it.status == "QUALIFIED" } || EntryPolicy.bypass("Forex council unanimity"))
         return DeptDecision(
             if (approved) signal else null,
-            if (approved) "Forex council approved " + signal!!.side + ": five independent assessments passed"
+            if (approved) "Forex council approved " + signal!!.side + ": " + assessments.count { it.status == "QUALIFIED" } + "/5 independent assessments passed"
             else "Forex council waiting: " + assessments.filter { it.status != "QUALIFIED" }.joinToString { it.displayName + "=" + it.status } + "; " + decision.note,
             botAssessments = assessments
         )

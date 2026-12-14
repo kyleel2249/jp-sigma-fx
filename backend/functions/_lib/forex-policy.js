@@ -1,4 +1,10 @@
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
+/**
+ * "open" (default): an economic calendar that cannot be read does not stop an automated entry. A high-impact release that
+ * IS known still blocks, as do the instrument, session, quote, spread, exposure and risk checks. ENTRY_POLICY="strict"
+ * blocks on an unreadable calendar. Not set in wrangler.toml because the Workers Free variable limit is already reached.
+ */
+export const entryPolicy = (env = {}) => (String(env.ENTRY_POLICY || '').trim().toLowerCase() === 'strict' ? 'strict' : 'open');
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
 const PAIRS = new Set(FOREX_SPOT_PAIRS);
 

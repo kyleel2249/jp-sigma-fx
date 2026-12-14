@@ -2,7 +2,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
 import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
-import { withRequiredForexCfdPairs } from '../../_lib/forex-policy.js';
+import { withRequiredForexCfdPairs, entryPolicy } from '../../_lib/forex-policy.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
@@ -18,6 +18,11 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now()) {
  if(body?.strategyId===SCALP_STRATEGY)return e.h1Bias===side&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
  return false;
 }
+/**
+ * A small account's risk budget often sizes below the broker's smallest lot, which refused every order. FX_CFD_ALLOW_MIN_LOT:
+ * "demo" (default) rounds Demo orders up to the smallest lot, "all" does so for Live as well, "off" never does.
+ */
+export function minLotAllowed(env,mode){const v=String(env?.FX_CFD_ALLOW_MIN_LOT||'demo').trim().toLowerCase();return v==='all'||(v==='demo'&&mode==='demo');}
 function exposureOf(position,instruments) {
  const i=instruments.get(String(position.symbol||'').toUpperCase()),qty=Number(position.qty),price=Number(position.openPrice);
  if(!i||!(qty>0&&price>0)||!(i.contractSize>0&&i.exchangeRate>0))return null;
@@ -47,7 +52,7 @@ export async function onRequestPost({request,env}) {
  const session=currentTradingSession(new Date());
  if(!validForexCfdSessionEvidence(body,side,session))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
  let intelligence;try{intelligence=await marketIntelligence(env);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}
- if(intelligence.economicEvents?.status!=='ok')return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
+ if(intelligence.economicEvents?.status!=='ok'&&entryPolicy(env)!=='open')return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
  if(intelligence.highImpactEventBlocked)return json({ok:false,mode,error:'forex_high_impact_event_block',events:intelligence.blockingEvents||[]},403,cors);
  const [catalog,tickerResult,accountResult,positionsResult]=await Promise.all([
   bitgetCfdRequest(env,'/api/v3/cfd/account/instruments'),bitgetCfdRequest(env,'/api/v3/cfd/market/tickers'),
@@ -73,7 +78,7 @@ export async function onRequestPost({request,env}) {
  // The planned stop distance (slPercent) only sizes the position against the risk budget; it is not sent to the exchange.
  const tpPercent=Math.max(Number(body.tpPercent),minNetTakeProfitPercent(env));
  const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent,slPercent:body.slPercent,
-  maxRiskPercent:Math.min(configuredRisk,1),maxMarginFraction:.2});
+  maxRiskPercent:Math.min(configuredRisk,1),maxMarginFraction:.2,allowMinLot:minLotAllowed(env,mode)});
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
@@ -90,7 +95,7 @@ export async function onRequestPost({request,env}) {
   stopLossPrice:null,takeProfitPrice:plan.takeProfit,botId:String(body.botId||''),botName:String(body.botName||''),
   agent:String(body.agent||'forex'),strategyId,session,sessionEvidence:body.sessionEvidence,
   contractSize:instrument.contractSize,exchangeRate:instrument.exchangeRate,marginUsdRate:instrument.marginUsdRate,
-  estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd};
+  estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,raisedToMinLot:plan.raisedToMinLot};
  if(mode==='demo') {
   const sim=await executeDemoOrder(env,order,plan.entryPrice,{uid:auth.uid,source:'forex-cfd-agent',agentId:String(body.botId||'day_vector'),
    session,strategyId,strategyApproval:'server_session_approved',strategyValidation:strategyId===SCALP_STRATEGY?'bitget_cfd_h1_m1_ema_momentum':'bitget_cfd_h4_h1_m5_break_retest',

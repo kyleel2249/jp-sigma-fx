@@ -102,6 +102,9 @@ object AutoTradeController {
     private const val MAX_LOG_LINES = 500
     private const val MIN_PART_CAPITAL_USD = 0.05
     private const val PURE_BATCH = 8
+    /** A book this wide is refused in both entry policies. */
+    private const val MAX_OPEN_SPREAD_BPS = 25.0
+    private const val OPEN_RETEST_MAX_DRIFT_ATR = 0.75
 
     /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
@@ -182,6 +185,7 @@ object AutoTradeController {
         appContext = app
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         TradingSettings.init(app)
+        EntryPolicy.attach(prefs?.getString("entry_policy", null)) { prefs?.edit()?.putString("entry_policy", it)?.apply() }
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
         DayStyleStore.init(app)
@@ -200,6 +204,7 @@ object AutoTradeController {
         }
         liveOrderNotice = ""
         log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; automated entries only during London and New York with one-hour pre-session study. Sydney and Asia are observation-only. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
+        log("[ENTRY POLICY] ${EntryPolicy.mode}: " + if (EntryPolicy.open) "strategy verdicts are recorded and do not refuse entries; money protections still apply." else "every strategy check must pass.")
         log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
         if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
@@ -672,7 +677,8 @@ object AutoTradeController {
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ExchangePolicy.allowed(ex) && (ex to candidate.symbol) !in busy &&
-                candidate.spreadScoreOk && candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE
+                candidate.spreadScoreOk && (EntryPolicy.open ||
+                    candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE)
         }.filter { candleRotation.due("$mode:${it.symbol}", System.currentTimeMillis()) }
         val waiting = candleRotation.waiting(mode, System.currentTimeMillis())
         val ranked = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
@@ -782,25 +788,26 @@ object AutoTradeController {
         }
         AgentActivityBus.operation(picked.symbol, "SESSION AMD", "${amd.session} • ${amd.phase} • ${amd.direction} • confidence=${amd.confidence}; ${amd.explanation}")
         AgentActivityBus.operation(picked.symbol, "ORDER FLOW", "imbalance=${String.format(Locale.US, "%+.1f", orderFlow.imbalancePct)}%, spread=${orderFlow.spreadBps?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a"} bps, depth=${String.format(Locale.US, "%.0f", orderFlow.depthUsd)} USDT, quality=${orderFlow.quality}/100.")
-        if (amd.phase == AmdPhase.MANIPULATION) {
+        if (amd.phase == AmdPhase.MANIPULATION && !EntryPolicy.bypass("AMD manipulation wait")) {
             AgentActivityBus.operation(picked.symbol, "AMD WAIT", "Manipulation/opening range detected. Wait for post-sweep displacement before entry.", decision = CycleDecision.BLOCKED)
             log("[AMD WAIT] ${picked.symbol}: ${amd.explanation} No order sent until distribution is confirmed.")
             Audit.refused(picked.symbol, "Session AMD intelligence", "Waiting out manipulation phase: ${amd.explanation}", mode, null)
             return
         }
-        if (amd.direction != SetupDirection.NEUTRAL && amd.phase == AmdPhase.DISTRIBUTION && amd.direction != intelligence5m.direction) {
+        if (amd.direction != SetupDirection.NEUTRAL && amd.phase == AmdPhase.DISTRIBUTION && amd.direction != intelligence5m.direction &&
+            !EntryPolicy.bypass("AMD direction conflict")) {
             AgentActivityBus.operation(picked.symbol, "AMD VETO", "Session distribution direction conflicts with 5m candle intelligence.", decision = CycleDecision.BLOCKED)
             log("[AMD VETO] ${picked.symbol}: session distribution ${amd.direction} conflicts with candle direction ${intelligence5m.direction}.")
             Audit.refused(picked.symbol, "Session AMD intelligence", "Distribution ${amd.direction} conflicts with 5m candle direction ${intelligence5m.direction}", mode, null)
             return
         }
-        if (!orderFlow.executable) {
+        if (!orderFlow.executable && ((orderFlow.spreadBps ?: 0.0) > MAX_OPEN_SPREAD_BPS || !EntryPolicy.bypass("Order-book quality"))) {
             AgentActivityBus.operation(picked.symbol, "ORDER FLOW VETO", orderFlow.warning, decision = CycleDecision.BLOCKED)
             log("[ORDER FLOW BLOCK] ${picked.symbol}: ${orderFlow.warning} No order was sent.")
             Audit.refused(picked.symbol, "Order-flow agent", orderFlow.warning, mode, null)
             return
         }
-        if (OrderBookStrategy.conflicts(orderFlow, intelligence5m.direction)) {
+        if (OrderBookStrategy.conflicts(orderFlow, intelligence5m.direction) && !EntryPolicy.bypass("Order-book imbalance")) {
             AgentActivityBus.operation(picked.symbol, "ORDER FLOW VETO", "Strong order-book imbalance opposes the candle direction.", decision = CycleDecision.BLOCKED)
             log("[ORDER FLOW BLOCK] ${picked.symbol}: strong ${orderFlow.direction} imbalance opposes ${intelligence5m.direction}.")
             Audit.refused(picked.symbol, "Order-flow agent", "Strong ${orderFlow.direction} imbalance opposes ${intelligence5m.direction}", mode, null)
@@ -814,7 +821,8 @@ object AutoTradeController {
         val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel)
         val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
         val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
-        if (!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) {
+        if ((!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) &&
+            !EntryPolicy.bypass("Indicator history")) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Indicator history invalid or insufficient; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
             Audit.broken(picked.symbol, "Strategy library", "Indicator history invalid or insufficient", mode)
@@ -858,7 +866,7 @@ object AutoTradeController {
         ) + strategies5m.eligibleStrategies.map { AuditCondition("5m strategy $it", true) } + strategies5m.rejectedStrategies.map { AuditCondition("5m strategy", false, it) }
         Audit.note(picked.symbol, "Multi-timeframe strategy consensus", if (strategyAligned) AuditOutcome.PASSED else AuditOutcome.REJECTED,
             if (strategyAligned) "5m, 15m and 1h agree ${strategies5m.direction}" else "Multi-timeframe strategy conflict", AuditStage.EVALUATION, mode, strategyChecks)
-        if (!strategyAligned) {
+        if (!strategyAligned && !EntryPolicy.bypass("Multi-timeframe consensus")) {
             AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
             log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
                 "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, 1h strategy=${strategies1h.direction}/${strategies1h.confidence}, SMC=${intelligence5m.direction}. " +
@@ -869,7 +877,7 @@ object AutoTradeController {
         log("[STRATEGY CONSENSUS] ${picked.symbol}: ${strategies5m.eligibleStrategies.joinToString(", ")} " +
             "agree ${strategies5m.direction}; indicators=${strategies5m.indicators.values.size}; " +
             "5m/15m/1h confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
-        if (!intelligenceDecision.allowed) {
+        if (!intelligenceDecision.allowed && !EntryPolicy.bypass("Candle intelligence gate")) {
             Audit.refused(picked.symbol, "Candle intelligence gate", intelligenceDecision.reasons.joinToString("; "), mode, null)
             AgentActivityBus.operation(picked.symbol, "INTELLIGENCE VETO", intelligenceDecision.reasons.joinToString("; "), decision = CycleDecision.BLOCKED)
             log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
@@ -878,7 +886,10 @@ object AutoTradeController {
                 "No order was sent.")
             return
         }
-        val side = if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        // In OPEN the strategy that signalled decides the side; the candle intelligence reading is advisory.
+        val side = (if (EntryPolicy.open) cycle.side?.uppercase(Locale.US) else null)
+            ?: if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
+        val direction = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
         Audit.signal(picked.symbol, "Agent loop (${cfg.bot.botName})", "$side signal agreed by the agent cycle, strategy consensus and candle intelligence", mode, strategyChecks)
         val combinedConfidence = (minOf(strategies5m.confidence, strategies15m.confidence) * 0.8 + orderFlow.quality * 0.2).toInt().coerceIn(0, 100)
         val baseCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, combinedConfidence)
@@ -910,25 +921,27 @@ object AutoTradeController {
         val targetResult = InstitutionalTargetPlanner.plan(
             candles = candles5m,
             auction = auctionSnapshot,
-            direction = intelligenceDecision.direction,
+            direction = direction,
             entryPrice = entryPrice,
             maxStopLossPercent = ProfitFirstScalpingPolicy.MAX_STRUCTURAL_STOP_PERCENT,
             minRewardToRisk = ProfitFirstScalpingPolicy.MIN_REWARD_TO_RISK
         )
         val targetPlan = targetResult.plan
-        if (targetPlan == null) {
+        // OPEN falls back to the signalling strategy's own stop and target when no structural plan exists.
+        val fallback = cycle.intent?.takeIf { targetPlan == null && EntryPolicy.bypass("Structural target planner") }
+        if (targetPlan == null && fallback == null) {
             log("[TARGET PLAN BLOCK] ${picked.symbol}: ${targetResult.reason}. No order was sent.")
             Audit.refused(picked.symbol, "Target planner", targetResult.reason, mode)
             return
         }
-        val tp = targetPlan.tpPercent
-        val sl = targetPlan.slPercent
+        val tp = targetPlan?.tpPercent ?: fallback!!.tpPercent
+        val sl = targetPlan?.slPercent ?: fallback!!.slPercent
         val plannedCandidate = picked.copy(price = entryPrice)
         if (cycle.intent != null && (cycle.intent.tpPercent != tp || cycle.intent.slPercent != sl)) {
             log("[TARGET PLAN] Agent percentage targets were superseded by structural liquidity/auction levels.")
         }
         AgentActivityBus.operation(picked.symbol, "TARGET PLAN", "${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.", side)
-        log("[INSTITUTIONAL TARGET PLAN] ${picked.symbol}: ${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.")
+        log("[TARGET PLAN] ${picked.symbol}: ${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.")
 
         pickedPair = PickedPair(picked.symbol, picked.broker, entryPrice)
 
@@ -1407,13 +1420,14 @@ object AutoTradeController {
         val stop = read.contractClose * (1.0 - dir * signal.slPercent / 100.0)
         val target = read.contractClose * (1.0 + dir * signal.tpPercent / 100.0)
         val atrPct = signal.atr / signal.entry
-        if (abs(price - read.contractClose) / read.contractClose > atrPct * RETEST_MAX_DRIFT_ATR) {
-            return skip("price moved more than $RETEST_MAX_DRIFT_ATR ATR from the confirmation close")
+        val maxDrift = if (EntryPolicy.open) OPEN_RETEST_MAX_DRIFT_ATR else RETEST_MAX_DRIFT_ATR
+        if (abs(price - read.contractClose) / read.contractClose > atrPct * maxDrift) {
+            return skip("price moved more than $maxDrift ATR from the confirmation close")
         }
         val sl = (price - stop) * dir / price * 100.0
         val tp = (target - price) * dir / price * 100.0
         if (!(sl > 0.0) || tp < sl) return skip("remaining reward is smaller than the risk")
-        FundingFilter.refusal(side, ticker.fundingRate)?.let { return block(it) }
+        FundingFilter.refusal(side, ticker.fundingRate)?.let { if (!EntryPolicy.bypass("Funding filter")) return block(it) }
         val busy = if (live) OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
         else openPositions.any { it.position.symbol == symbol }
         // Not marked as used: a later scan of the same candle may find the contract free.
@@ -1549,7 +1563,7 @@ object AutoTradeController {
                 DeptRecords.runBacktests()
             }
             if (targets.isEmpty()) continue
-            val paused = TagScorecard.paused(DeptRecords.trades, dept, now)
+            val paused = if (EntryPolicy.open) emptySet() else TagScorecard.paused(DeptRecords.trades, dept, now)
             val results = coroutineScope { targets.map { async { evaluate(dept, it, paused) } }.awaitAll() }
             results.forEach { auditDepartment(dept, it, mode) }
             // Publish per-bot decisions only when a bot's state changes, keeping the tape complete without duplicate spam.
@@ -1596,7 +1610,7 @@ object AutoTradeController {
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
                 val regimeRefusal = if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime) else null
-                if (regimeRefusal != null) {
+                if (regimeRefusal != null && !EntryPolicy.bypass("Regime gate")) {
                     Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
                     continue
                 }
@@ -1784,7 +1798,7 @@ object AutoTradeController {
         val crowded = FundingFilter.refusal(side, BitgetStream.ticker(symbol, seenAt)?.fundingRate ?: ticker.fundingRate)
             ?: MarketPressure.refusal(side, if (dept == TradingDept.SCALPING) OrderFlowHub.tapeReading(symbol, seenAt) else null,
                 BitgetStream.liquidations.totals(symbol, seenAt), BitgetStream.openInterest.change(symbol, seenAt))
-        if (crowded != null) {
+        if (crowded != null && !EntryPolicy.bypass("Funding and market pressure")) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
             log("[DEPT BLOCK] $symbol ${dept.label}: $crowded.")
             Audit.refused(symbol, "Funding and market-pressure filter", crowded, mode)
