@@ -9,6 +9,7 @@ import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.TrendAnalysisEngine
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.OrderBook
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.AgentVoteGate
@@ -18,6 +19,8 @@ import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexEntryFilters
 import com.scalper.bot.trading.ForexPairStore
 import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.min
 import java.util.UUID
 
 data class ForexCycleReport(
@@ -53,6 +56,50 @@ object ForexAgentCycleRunner {
                 bars[group.last()].c, group.sumOf { bars[it].v }
             )
         }
+    }
+
+    /**
+     * Measures executable spread, size-aware book-walk slippage and quote-weighted imbalance from the live two-sided book.
+     * Missing or insufficient depth stays null; it is never replaced with a candle proxy.
+     */
+    private fun executionEvidence(book: OrderBook?, side: String, notionalUsd: Double): JSONObject {
+        if (book == null) return JSONObject().put("spreadBps", JSONObject.NULL)
+            .put("expectedSlippageBps", JSONObject.NULL).put("orderBookImbalancePct", JSONObject.NULL)
+            .put("marketDataFresh", false)
+        val bids = book.bids.filter { it.price > 0.0 && it.qty > 0.0 }.sortedByDescending { it.price }
+        val asks = book.asks.filter { it.price > 0.0 && it.qty > 0.0 }.sortedBy { it.price }
+        val bid = bids.firstOrNull()?.price
+        val ask = asks.firstOrNull()?.price
+        if (bid == null || ask == null || ask <= bid) return JSONObject().put("spreadBps", JSONObject.NULL)
+            .put("expectedSlippageBps", JSONObject.NULL).put("orderBookImbalancePct", JSONObject.NULL)
+            .put("marketDataFresh", false)
+        val mid = (bid + ask) / 2.0
+        val spreadBps = (ask - bid) / mid * 10_000.0
+        val bidUsd = bids.take(10).sumOf { it.price * it.qty }
+        val askUsd = asks.take(10).sumOf { it.price * it.qty }
+        val totalDepth = bidUsd + askUsd
+        val imbalance = if (totalDepth > 0.0) (bidUsd - askUsd) / totalDepth * 100.0 else Double.NaN
+        val levels = if (side.equals("LONG", true)) asks else bids
+        var remaining = notionalUsd.coerceAtLeast(0.0)
+        var filledQty = 0.0
+        var filledQuote = 0.0
+        for (level in levels) {
+            val usedQuote = min(remaining, level.price * level.qty)
+            val usedQty = usedQuote / level.price
+            filledQuote += usedQuote
+            filledQty += usedQty
+            remaining -= usedQuote
+            if (remaining <= 1e-8) break
+        }
+        val slippageBps = if (remaining <= 1e-8 && filledQty > 0.0) {
+            val vwap = filledQuote / filledQty
+            abs(vwap - mid) / mid * 10_000.0
+        } else Double.NaN
+        return JSONObject()
+            .put("spreadBps", spreadBps)
+            .put("expectedSlippageBps", if (slippageBps.isFinite()) slippageBps else JSONObject.NULL)
+            .put("orderBookImbalancePct", if (imbalance.isFinite()) imbalance else JSONObject.NULL)
+            .put("marketDataFresh", slippageBps.isFinite() && imbalance.isFinite())
     }
 
     private fun trendEvidence(trend: com.scalper.bot.trading.MultiTimeframeTrendResult): JSONObject =
@@ -116,15 +163,20 @@ object ForexAgentCycleRunner {
         if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
             if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
+            val book = MarketRepository.orderBook(pair, "Bitget", 20)
+            val measuredExecution = executionEvidence(book, signal.side, capitalUsd * leverage)
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
+                put("setupType", "forex_mtf_break_retest")
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
+                put("m5RejectionDirection", signal.side)
                 put("trendAnalysis", trendEvidence(trend))
+                measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
             ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
                 "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
@@ -149,15 +201,20 @@ object ForexAgentCycleRunner {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
+            val book = MarketRepository.orderBook(pair, "Bitget", 20)
+            val measuredExecution = executionEvidence(book, signal.side, capitalUsd * leverage)
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
+                put("setupType", "forex_mtf_break_retest")
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
                 put("h1CloseBreakout", true)
                 put("m5Retest", true)
                 put("m5Rejection", true)
+                put("m5RejectionDirection", signal.side)
                 put("trendAnalysis", trendEvidence(trend))
+                measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
             val mode = TradingModeStore.current()
             ForexCfdGovernance.attach(pair, "FOREX:MTF_BREAK_RETEST",
