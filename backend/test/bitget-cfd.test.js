@@ -122,6 +122,8 @@ test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/o
   assert.equal(validForexCfdSessionEvidence(mtf,'LONG','LONDON',now),true);
   const noRejection={...mtf,sessionEvidence:{...mtf.sessionEvidence,m5RejectionDirection:'SHORT'}};
   assert.equal(validForexCfdSessionEvidence(noRejection,'LONG','LONDON',now),false);
+  const intelligenceOpposes={...mtf,sessionEvidence:{...mtf.sessionEvidence,intelligenceDirection:'SHORT',intelligenceScore:65,intelligenceApproved:true}};
+  assert.equal(validForexCfdSessionEvidence(intelligenceOpposes,'LONG','LONDON',now),false);
   assert.equal(validForexCfdSessionEvidence({...weak,session:'ASIA'},'LONG','ASIA',now,true),false);
   assert.equal(validForexCfdSessionEvidence({...weak,strategyId:'OTHER'},'LONG','LONDON',now,true),false);
  }
