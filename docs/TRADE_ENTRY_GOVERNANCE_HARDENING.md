@@ -29,3 +29,15 @@ Keep the configured Twelve Data request ceiling at 8 requests/minute. Improve th
 - reserving quota headroom for order-time validation and reconciliation instead of letting background scans consume every request;
 - recording provider, candle close time, age, fallback source and rejection reason for every candidate.
 If another provider is later configured, use it only after schema, timestamp, spread and candle-integrity validation. A fallback can restore a missing observation; it must not disguise stale prices or claim that daily bars are tick-level CVD/tape data. Never exceed the configured provider quota.
+
+## Production economic-event configuration
+
+The runtime supports separate `EVENT_BLOCK_PRE_MINUTES` and `EVENT_BLOCK_POST_MINUTES` values. The deployment workflow now forwards both repository variables into `wrangler.toml`; when either is unset, it falls back to `EVENT_BLOCK_MINUTES` (30 minutes by default), preserving the current 30/30 behaviour.
+
+Recommended starting profiles for evaluation, not automatic strategy approval:
+- Ordinary high-impact scheduled releases: 20 minutes before / 10 minutes after.
+- CPI, employment/NFP, central-bank rate decisions and press conferences: 30 minutes before / 20 minutes after.
+- Calendar unavailable or stale: mark event risk as unknown, retry/fallback to a second configured calendar, and do not label it as a confirmed event. Keep the existing market-data freshness and execution checks; never infer a clear event window from missing calendar data.
+- Expand the post-release window only when measured spread, volatility or slippage remains abnormal; shorten it only after the feed is fresh and execution conditions have normalised.
+
+The initial deployed default remains 30/30 until explicit repository variables are set. This avoids silently weakening or widening the current event policy.
