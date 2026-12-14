@@ -72,6 +72,20 @@ test("conflicting-direction evidence is not counted",()=>{
  const r=evaluateEvidenceFamilies({market_structure:{confirmed:true,signals:[{name:"bullish structure",correlationGroup:"s",direction:"long"}]}},"short","NEW_YORK");
  assert.equal(r.familyCount,0); assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
 });
+test("higher-timeframe direction conflict blocks an otherwise valid order",()=>{
+ const result=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,direction:"short",bias:"short",h1Bias:"long",
+   structure15m:true,bosConfirmed:true,liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,
+   cvdConfirmed:true,tapeAggressionConfirmed:true});
+ assert.ok(result.reasons.includes("timeframe_direction_conflict:h1Bias"));
+ assert.equal(result.allowed,false);
+});
+test("zero-score or explicitly rejected intelligence cannot approve an order",()=>{
+ const common={...base,evidenceFamilies:families,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
+   liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true};
+ assert.ok(evaluateSessionSetup("NEW_YORK",{...common,intelligenceScore:0}).reasons.includes("intelligence_score_zero"));
+ assert.ok(evaluateSessionSetup("NEW_YORK",{...common,intelligenceApproved:false}).reasons.includes("intelligence_explicitly_not_approved"));
+});
+
 
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
  assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);
