@@ -9,10 +9,10 @@ export function classifyStrategyEvidence({ reasons = [], base = {}, walkForward 
   const codes = [...new Set(reasons.map(String))];
   const qualityBad = quality && (Number(quality.missingShare || 0) > 0.02 || Number(quality.duplicates || 0) > 0);
   const technical = Boolean(qualityBad) || codes.some((r) => /data_quality|invalid_data|missing_market_data|stale_data/.test(r));
-  const sampleOnly = codes.length > 0 && codes.every((r) => SAMPLE_REASON.test(r) || r === "robustness_confidence");
+  const hasSampleDeficit = codes.some((r) => SAMPLE_REASON.test(r) || r === "robustness_confidence");
   let classification;
   if (technical) classification = "technical_inconclusive";
-  else if (sampleOnly) classification = "insufficient_evidence";
+  else if (hasSampleDeficit) classification = "insufficient_evidence";
   else if (codes.length > 0) classification = "genuine_failure";
   else classification = "promising";
   const details = codes.map((code) => {
@@ -22,11 +22,11 @@ export function classifyStrategyEvidence({ reasons = [], base = {}, walkForward 
     if (code.startsWith("only_") && code.includes("_trades_need_")) {
       return { code, category: "sample", measured: base.all?.trades ?? null, required: Number(code.match(/need_(\d+)$/)?.[1] ?? 0), explanation: "The total sample is below the configured minimum; continue controlled forward observation." };
     }
-    if (code.includes("expectancy")) return { code, category: "performance", measured: base.oos?.expectancyR ?? base.all?.expectancyR ?? null, explanation: "Measured expectancy did not meet the configured requirement." };
-    if (code.includes("profit_factor")) return { code, category: "performance", measured: base.oos?.profitFactor ?? base.all?.profitFactor ?? null, explanation: "Measured profit factor did not meet the configured requirement." };
+    if (code.includes("expectancy")) return { code, category: hasSampleDeficit ? "provisional_performance" : "performance", measured: base.oos?.expectancyR ?? base.all?.expectancyR ?? null, explanation: hasSampleDeficit ? "Preliminary expectancy is negative, but the trade sample is too small to establish genuine strategy failure." : "Measured expectancy did not meet the configured requirement." };
+    if (code.includes("profit_factor")) return { code, category: hasSampleDeficit ? "provisional_performance" : "performance", measured: base.oos?.profitFactor ?? base.all?.profitFactor ?? null, explanation: hasSampleDeficit ? "Preliminary profit factor is weak, but the trade sample is too small to establish genuine strategy failure." : "Measured profit factor did not meet the configured requirement." };
     if (code.includes("drawdown")) return { code, category: "risk", measured: base.oos?.maxDrawdownR ?? null, explanation: "Measured drawdown exceeded the configured risk limit." };
     if (code.includes("double_cost")) return { code, category: "cost_robustness", measured: base.oosDoubleCosts?.expectancyR ?? null, explanation: "The result did not remain profitable under doubled transaction costs." };
-    return { code, category: technical ? "technical" : sampleOnly ? "sample" : "validation", explanation: code.replaceAll("_", " ") };
+    return { code, category: technical ? "technical" : hasSampleDeficit ? "sample_or_provisional" : "validation", explanation: code.replaceAll("_", " ") };
   });
   const explanation = {
     insufficient_evidence: "Insufficient observations. Keep the strategy in controlled Demo forward testing; do not permanently reject it or promote it to Live.",
