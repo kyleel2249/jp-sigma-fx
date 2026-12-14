@@ -1,11 +1,11 @@
 # Entry policy: Open and Strict
 
-The entry policy controls whether an unavailable economic calendar may be treated as non-blocking. Strategy promotion, Critic, evidence-family, session, risk and execution requirements are enforced separately for Live orders.
+The entry policy has two related but separate controls: the phone's setup-quality policy and the server's economic-calendar policy.
 
-| Policy | If the economic calendar is unavailable |
-| --- | --- |
-| **Open** (explicit opt-in) | the entry may continue if every other mandatory check passes |
-| **Strict** (default) | the automated entry is refused until event risk can be verified |
+| Surface | Open | Strict |
+| --- | --- | --- |
+| Phone setup-quality checks | Selected non-mandatory quality checks may be advisory and are recorded. Mandatory Live governance still blocks. | Selected quality checks refuse the order. |
+| Server economic calendar | An explicit server-side Open override may proceed when the calendar is unavailable; a known high-impact event still blocks. | Default: refuse automated entries when event risk cannot be verified. |
 
 ## Switching
 
@@ -39,15 +39,15 @@ high-impact release still blocks in either mode.
 - Trading sessions (London and New York), Asia observation only
 - Known high-impact news events
 - Fresh price, spread and slippage limits
-- Stop and target geometry, liquidation distance
+- Entry/target geometry, risk-reference validation and liquidation distance (loss-side stop attachment remains disabled)
 - Position, exposure and currency limits, duplicate orders
 - Agent Off / Demo / Live switches, risk guard, safety gate
 
 ## Before using the explicit Open override with Live
 
-- A strategy that has not passed its tests can place orders with real money.
+- Open may relax selected non-mandatory setup-quality checks; mandatory Live Critic, holdout, promotion, cost-stress and forward-test requirements still block unapproved strategies.
 - **Demo to Live mirroring is on by default.** Turn it off on the Trade screen to keep agent Demo orders in Demo.
-- Forex CFD positions are opened without a stop-loss.
+- Loss-side stop attachment remains disabled; the existing take-profit / profit-lock TPSL configuration is unchanged.
 - When the economic calendar cannot be read, the server does not block Forex entries in Open.
 
 ## Forex CFD minimum lot
