@@ -60,3 +60,9 @@ test('malformed candles and short history fail closed', () => {
   assert.equal(run([{ t: 1, o: 1, h: 0, l: 2, c: 1, v: 0 }], hourly(1)).reason, 'invalid_or_unsorted_candles');
   assert.equal(run(bars(1), hourly(1).slice(0, 30)).reason, 'insufficient_history');
 });
+
+test('continuation defaults still require a close breakout, aligned H1 trend and retest rejection', () => {
+  const result = run(bars(1, breakout, drift, rejection), hourly(1));
+  assert.equal(result.decision, 'BUY');
+  assert.equal(result.reason, 'breakout_retest_rejection_confirmed');
+});
