@@ -56,7 +56,8 @@ test("audit approves only an independently recomputed, cost-stress-proof strateg
 
 test("audit refuses submitted metrics with no trade list", () => {
   const r = auditValidation({ metrics: { ...metrics, outOfSampleTrades: 500, outOfSampleProfitFactor: 3, outOfSampleExpectancyR: 1, expectancyAt2xCostsR: 1, regimeExpectanciesR: { a: 1, b: 1 } } });
-  assert.equal(r.decision, "quarantine");
+  assert.equal(r.decision, "collecting_evidence");
+  assert.equal(r.evidencePending, true);
   assert.ok(r.hardFailures.includes("independent_recompute_missing"));
 });
 

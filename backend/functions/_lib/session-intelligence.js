@@ -70,10 +70,12 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
       if (!signal || signal.confirmed===false) continue;
       const group=String(signal.correlationGroup||"");
       if (!group) { rejected.push({family,signal:signal.name||"unknown",reason:"missing_correlation_group"}); continue; }
-      if (globalGroups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
-      globalGroups.add(group);
+      // Validate direction before reserving the correlation group. A conflicting signal must
+      // not consume the group and suppress a later, correctly aligned signal from that family.
       const signalDirection=String(signal.direction||direction).toLowerCase();
       if (signalDirection!==String(direction).toLowerCase()) { rejected.push({family,signal:signal.name||group,reason:"direction_conflict"}); continue; }
+      if (globalGroups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
+      globalGroups.add(group);
       independent.push({name:String(signal.name||group),correlationGroup:group,direction:signalDirection});
     }
     const ok=entry.confirmed===true && (independent.length>0 || entry.independentEvidence===true);
@@ -181,10 +183,30 @@ export function eventBlockMinutes(env={}) {
   const raw=String(env.EVENT_BLOCK_MINUTES??"").trim(), value=raw===""?30:Number(raw);
   return Number.isFinite(value)&&value>=0?Math.min(value,240):30;
 }
-/** High-impact releases for [currencies] whose window contains [now]. USD data moves every pair, so it always counts. */
-export function blockingEvents(events,now,minutes,currencies=["USD"]) {
-  if(!(minutes>0)) return [];
-  return (events||[]).filter(e=>e.importance>=3&&currencies.includes(e.currency)&&Math.abs(Date.parse(e.time)-now.getTime())<=minutes*60000);
+/**
+ * Configurable asymmetric event window. Legacy EVENT_BLOCK_MINUTES remains the fallback,
+ * so deployments keep their existing behaviour until they opt into pre/post values.
+ */
+export function eventBlockWindows(env={}) {
+  const fallback=eventBlockMinutes(env);
+  const read=(key)=> {
+    const raw=String(env[key]??"").trim();
+    if(raw==="") return fallback;
+    const value=Number(raw);
+    return Number.isFinite(value)&&value>=0?Math.min(value,240):fallback;
+  };
+  return {preMinutes:read("EVENT_BLOCK_PRE_MINUTES"),postMinutes:read("EVENT_BLOCK_POST_MINUTES")};
+}
+/** High-impact releases affecting either traded currency; only the confirmed release window blocks. */
+export function blockingEvents(events,now,minutes,currencies=["USD"],windows={}) {
+  const pre=Number.isFinite(Number(windows.preMinutes))?Math.max(0,Number(windows.preMinutes)):minutes;
+  const post=Number.isFinite(Number(windows.postMinutes))?Math.max(0,Number(windows.postMinutes)):minutes;
+  if(!(pre>0||post>0)) return [];
+  return (events||[]).filter(e=>{
+    if(e.importance<3||!currencies.includes(e.currency)) return false;
+    const delta=Date.parse(e.time)-now.getTime();
+    return Number.isFinite(delta)&&((delta>=0&&delta<=pre*60000)||(delta<0&&-delta<=post*60000));
+  });
 }
 function pearsonCorrelation(xs,ys) {
   if(xs.length!==ys.length||xs.length<8) return null;
@@ -295,13 +317,16 @@ export async function marketIntelligence(env, now=new Date(), requested=[]) {
   const wanted=[...new Set(requested.map(toMarketSymbol).filter(Boolean))].sort();
   const cacheKey=JSON.stringify([env.TWELVE_DATA_API_KEY||"",wanted]);
   const [news,snapshot]=await Promise.all([fetchEventIntelligence(env,now),marketSnapshot(env,now,cacheKey,requested)]);
-  const minutes=eventBlockMinutes(env), blocking=blockingEvents(news.economicEvents.events,now,minutes,
-    [...new Set(["USD",...wanted.flatMap(pair=>pair.split("/"))])]);
+  const minutes=eventBlockMinutes(env), eventWindows=eventBlockWindows(env);
+  const blocking=blockingEvents(news.economicEvents.events,now,minutes,
+    [...new Set(["USD",...wanted.flatMap(pair=>pair.split("/"))])],eventWindows);
   const markets=snapshot.markets;
   return {ok:true,asOf:now.toISOString(),economicEvents:news.economicEvents,cryptoEvents:news.cryptoEvents,
     financialNews:news.financialNews,providerHealth:{...news.providerHealth,twelveData:snapshot.oracle.status},
     correlatedMarkets:markets,oracleMarketContext:snapshot.oracle,
-    highImpactEventBlocked:blocking.length>0,eventBlockMinutes:minutes,blockingEvents:blocking.map(e=>({title:e.title,time:e.time,source:e.source})),
+    highImpactEventBlocked:blocking.length>0,eventBlockMinutes:minutes,eventBlockWindows:eventWindows,
+    eventRiskStatus:news.economicEvents.status==="ok"?"current":"unknown",
+    blockingEvents:blocking.map(e=>({title:e.title,time:e.time,source:e.source,currency:e.currency,importance:e.importance})),
     dataQuality:{events:news.economicEvents.status,oracleMarket:snapshot.oracle.status,
       marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length},
     cached:snapshot.cached};
