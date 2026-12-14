@@ -443,18 +443,35 @@ object AgentCycle {
             return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
         }
         say(AgentRole.TRADER, "Session policy passed: ${sessionGate.agents.joinToString()}")
+        val reversalConfirmed = c.sessionEvidence?.let { e ->
+            e.bias?.equals(side, ignoreCase = true) == false &&
+                e.setupDirection?.equals(side, ignoreCase = true) == true &&
+                e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
+                e.cvdConfirmed && e.tapeAggressionConfirmed
+        } == true
+        // Institutional candle intelligence is a hard directional check, not an OPEN-mode strategy-quality gate.
+        val closedCandles = (0 until (s.size - 1).coerceAtLeast(0)).map { i ->
+            com.scalper.bot.trading.MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i])
+        }
+        val institutional = com.scalper.bot.trading.InstitutionalCandleIntelligence.analyze(closedCandles)
+        val expectedDirection = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
+        val intelligenceMatches = institutional.direction == expectedDirection
+        checks += AuditCondition("Institutional candle intelligence", institutional.score > 0 &&
+            (intelligenceMatches || reversalConfirmed),
+            "direction=${institutional.direction}, score=${institutional.score}, regime=${institutional.regime}; ${institutional.reasons.joinToString("; ")}")
+        if (institutional.score <= 0 || (!intelligenceMatches && !reversalConfirmed)) {
+            val reason = if (institutional.score <= 0) "Intelligence score is zero; no dominant setup is approved."
+                else "Institutional candle direction ${institutional.direction} conflicts with proposed $side and no complete reversal evidence exists."
+            say(AgentRole.TRADER, "$side signal refused: $reason")
+            return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session,
+                sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint, evaluations = checks)
+        }
         val sharedLibrary = c.strategyLibrary
         if (sharedLibrary != null) {
             val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
             val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
             // OPEN relaxes a strategy-confidence threshold only. Invalid indicators or a conflicting shared direction
             // are integrity failures and can never be overridden by the entry policy.
-            val reversalConfirmed = c.sessionEvidence?.let { e ->
-                e.bias?.equals(side, ignoreCase = true) == false &&
-                    e.setupDirection?.equals(side, ignoreCase = true) == true &&
-                    e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
-                    e.cvdConfirmed && e.tapeAggressionConfirmed
-            } == true
             if (!sharedLibrary.indicators.valid || (sharedLibrary.direction != expected && !reversalConfirmed)) {
                 say(AgentRole.TRADER, "Shared directional evidence conflicts with the proposed $side: " +
                     "library direction=${sharedLibrary.direction}, valid=${sharedLibrary.indicators.valid}. " +
@@ -488,12 +505,6 @@ object AgentCycle {
         }
         val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
         // A Price analyst's explicit counter-trend finding is directional evidence, not a discretionary quality vote.
-        val reversalConfirmed = c.sessionEvidence?.let { e ->
-            e.bias?.equals(side, ignoreCase = true) == false &&
-                e.setupDirection?.equals(side, ignoreCase = true) == true &&
-                e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
-                e.cvdConfirmed && e.tapeAggressionConfirmed
-        } == true
         val priceDirectionConflict = panel.notes.any { note ->
             note.agent == "Price" && note.stance == Stance.OPPOSE &&
                 note.reasons.any { it.contains("Trade direction is against the EMA20/50 trend") || it.contains("Fading a ") }
