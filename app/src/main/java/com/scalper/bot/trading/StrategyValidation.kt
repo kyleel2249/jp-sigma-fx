@@ -48,13 +48,16 @@ data class ValidationReport(
 object StrategyValidation {
     const val MIN_TOTAL_TRADES = 15
     const val MIN_SEGMENT_TRADES = 3
-    const val MIN_FIT_FREE_TRADES = 8
-    const val MIN_PROFIT_FACTOR = 1.15
-    const val MIN_UNSEEN_PROFIT_FACTOR = 1.05
+    /** Must match the server Live approval minimum for independent out-of-sample observations. */
+    const val MIN_FIT_FREE_TRADES = 30
+    const val MIN_PROFIT_FACTOR = 1.10
+    const val MIN_UNSEEN_PROFIT_FACTOR = 1.10
     /** Share of the historical average the unseen average must keep, so a result that fades on new data is refused. */
     const val MIN_UNSEEN_KEEP = 0.4
     const val MIN_REGIME_TRADES = 3
+    const val MIN_ALLOWED_REGIMES = 2
     const val REGIME_MIN_PROFIT_FACTOR = 1.1
+    const val MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT = 20.0
     const val SPLIT_FIRST = 0.6
     const val SPLIT_SECOND = 0.8
 
@@ -96,6 +99,11 @@ object StrategyValidation {
 
         // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
         CostStress.failure("out-of-sample trades", fitFree)?.let { reasons += it }
+        val oosDrawdown = BacktestEvidence.drawdownRisk(fitFree)?.badDrawdownPct
+        if (oosDrawdown != null && oosDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
+            reasons += "out-of-sample drawdown ${fmt(oosDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%"
+        }
+        if (oosDrawdown != null) lines += "Out-of-sample 95th-percentile drawdown: ${fmt(oosDrawdown)}%"
         if (unseen.trades >= MIN_SEGMENT_TRADES) {
             CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })?.let { reasons += it }
         }
@@ -110,7 +118,7 @@ object StrategyValidation {
             if (s.trades >= MIN_REGIME_TRADES && s.netPct > 0.0 && (regimePf == null || regimePf >= REGIME_MIN_PROFIT_FACTOR)) allowed += regime
         }
         if (regimes.isEmpty()) reasons += "market regimes could not be classified"
-        else if (allowed.isEmpty()) reasons += "no market regime shows repeatable profit"
+        else if (allowed.size < MIN_ALLOWED_REGIMES) reasons += "only ${allowed.size} profitable market regimes, $MIN_ALLOWED_REGIMES needed"
 
         val expectation = if (fitFree.isEmpty()) null else {
             val mean = fitFreeStats.averagePct
@@ -129,7 +137,7 @@ data class ForwardComparison(val state: ForwardState, val expectedPct: Double?, 
 
 /** Compares what testing promised with what Demo trading on live prices delivered. */
 object ForwardCheck {
-    const val MIN_TRADES = 10
+    const val MIN_TRADES = 20
     /** One-sided 95% limit: actual may sit this many standard errors under the expectation before it counts as a miss. */
     const val Z_LIMIT = 1.64
 
