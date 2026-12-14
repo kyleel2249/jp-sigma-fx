@@ -3,6 +3,9 @@ package com.scalper.bot
 import com.scalper.bot.trading.BackendAttempt
 import com.scalper.bot.trading.ExchangePositions
 import com.scalper.bot.trading.classifyBackendResponse
+import com.scalper.bot.trading.callerEvidenceRefusal
+import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -57,5 +60,24 @@ class ExecutionRouterTest {
         assertEquals(1, list.size)
         assertNull(list[0].stopLoss)
         assertFalse("a position without an exchange stop is unprotected", list[0].isProtected)
+    }
+    @Test fun callerEvidenceRejectsOpposingTimeframesAndStaleEvidence() {
+        val now = 1_000_000L
+        val aligned = JSONObject().put("observedAtMs", now).put("h4Bias", "LONG").put("h1Bias", "LONG")
+            .put("m5Bias", "LONG").put("trendAnalysis", JSONObject().put("direction", "LONG")
+                .put("timeframes", JSONArray().put(JSONObject().put("timeframe", "H4").put("direction", "LONG"))
+                    .put(JSONObject().put("timeframe", "H1").put("direction", "LONG"))))
+        assertNull(callerEvidenceRefusal(aligned, "LONG", now))
+        val opposed = JSONObject(aligned.toString()).put("h1Bias", "SHORT")
+        assertTrue(callerEvidenceRefusal(opposed, "LONG", now)?.contains("h1Bias") == true)
+        val stale = JSONObject(aligned.toString()).put("observedAtMs", now - 60_001L)
+        assertNotNull(callerEvidenceRefusal(stale, "LONG", now))
+    }
+
+    @Test fun callerEvidenceNeverExecutesZeroScoreOrExplicitlyRejectedIntelligence() {
+        val now = 1_000_000L
+        val base = JSONObject().put("observedAtMs", now)
+        assertNotNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceScore", 0), "SHORT", now))
+        assertNotNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceApproved", false), "SHORT", now))
     }
 }
