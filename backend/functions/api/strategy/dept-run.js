@@ -142,13 +142,15 @@ export async function onRequestPost({ request, env }) {
         const candidate = raw && typeof raw === "object" ? raw : {};
         const symbol = String(candidate.symbol || "").slice(0, 32);
         const botId = String(candidate.botId || "unknown").slice(0, 64);
-        const ideaKey = "discard:" + await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ candidate, now: Math.floor(now / 60000) }))).then((b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""));
+        const candidateJson = JSON.stringify(candidate);
+        const payloadJson = candidateJson.length <= 8000 ? candidateJson : JSON.stringify({ truncated: true, preview: candidateJson.slice(0, 7900) });
+        const ideaKey = "discard:" + await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payloadJson + ":" + Math.floor(now / 60000))).then((b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""));
         await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_idea_audit
           (idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json)
           VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'discarded', ?7, ?8, ?9, ?10)`)
           .bind(ideaKey, now, env.TRADING_MODE === "live" ? "live" : "demo", symbol, botId,
             String(candidate.side || "").slice(0, 8), validation.checks.filter((c) => !c.passed).map((c) => c.filter).join(","),
-            validation.reason, JSON.stringify(validation.checks), JSON.stringify(candidate).slice(0, 8000)).run();
+            validation.reason, JSON.stringify(validation.checks), payloadJson).run();
         continue;
       }
       const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
