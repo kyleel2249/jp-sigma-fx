@@ -170,7 +170,7 @@ object ValidationRegistry {
     @Synchronized fun record(r: ValidationReport) {
         // Only a sufficiently evidenced performance failure becomes a sticky rejection.
         // Thin samples and technical/data failures remain eligible for controlled Demo investigation.
-        if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE && !EntryPolicy.open) {
+        if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE) {
             RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), r.reasons.first(), "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
         }
         reports = reports + (key(r.dept, r.symbol) to r)
