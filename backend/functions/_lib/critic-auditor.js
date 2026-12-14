@@ -21,15 +21,19 @@ export function scoreValidation(m={}) {
   const hardFailures=[];
   if(m.holdoutSealed!==true) hardFailures.push("untouched_holdout_not_sealed");
   if(!/^[a-f0-9]{64}$/i.test(String(m.holdoutFingerprint||""))) hardFailures.push("sealed_holdout_fingerprint_missing_or_invalid");
-  if(sample<APPROVAL_STANDARD.minOosTrades) hardFailures.push("insufficient_out_of_sample_trades");
+  const evidencePending=sample<APPROVAL_STANDARD.minOosTrades;
   if(!(exp>0)) hardFailures.push("non_positive_out_of_sample_expectancy");
   if(!(pf>=APPROVAL_STANDARD.minOosProfitFactor)) hardFailures.push("out_of_sample_profit_factor_below_minimum");
   if(!(costExp>0)) hardFailures.push("non_positive_expectancy_at_2x_costs");
   if(!(dd<=APPROVAL_STANDARD.maxDrawdownPct)) hardFailures.push("drawdown_over_maximum");
   if(regimes.length<2 || regimes.some(v=>v<=0)) hardFailures.push("regime_robustness_failed");
   if(Number(m.executionSuccessRate||0)<APPROVAL_STANDARD.minExecutionSuccess) hardFailures.push("execution_reliability_below_minimum");
-  const decision=hardFailures.length?"quarantine":score>=APPROVAL_STANDARD.minScore?"approve_paper":"reject";
-  return {score,parts,weights:CRITIC_WEIGHTS,decision,hardFailures,eligibleForLive:false,liveApprovalRequiresSeparateGovernance:true};
+  // A small sample is not evidence of failure. Keep all measured gate failures visible,
+  // but do not terminally reject/quarantine a candidate until the minimum OOS sample exists.
+  const decision=evidencePending?"collecting_evidence":hardFailures.length?"quarantine":score>=APPROVAL_STANDARD.minScore?"approve_paper":"reject";
+  return {score,parts,weights:CRITIC_WEIGHTS,decision,hardFailures,evidencePending,
+    pendingReasons:evidencePending?["insufficient_out_of_sample_trades"]:[],
+    eligibleForLive:false,liveApprovalRequiresSeparateGovernance:true};
 }
 /**
  * Independent audit: out-of-sample and cost-stress numbers are recomputed from the submitted trade list. Submitted metrics
@@ -40,7 +44,8 @@ export function auditValidation({metrics={},trades}={}) {
   if(!list.length) {
     const r=scoreValidation(metrics);
     const hardFailures=[...r.hardFailures,"independent_recompute_missing"];
-    return {...r,hardFailures,decision:"quarantine",independent:false,recomputed:null};
+    return {...r,hardFailures,decision:"collecting_evidence",evidencePending:true,
+      pendingReasons:[...(r.pendingReasons||[]),"independent_recompute_missing"],independent:false,recomputed:null};
   }
   const rc=recomputeFromTrades(list,APPROVAL_STANDARD.costStress);
   const merged={...metrics,outOfSampleTrades:rc.oosTrades,outOfSampleProfitFactor:rc.oosProfitFactor,outOfSampleExpectancyR:rc.oosExpectancyR,expectancyAt2xCostsR:rc.expectancyAtStressR};
@@ -53,8 +58,12 @@ export function auditValidation({metrics={},trades}={}) {
   if(!agrees(metrics.outOfSampleExpectancyR,rc.oosExpectancyR)||!agrees(metrics.outOfSampleProfitFactor,rc.oosProfitFactor)||!agrees(metrics.expectancyAt2xCostsR,rc.expectancyAtStressR)||(metrics.outOfSampleTrades!==undefined&&Number(metrics.outOfSampleTrades)!==rc.oosTrades))
     extra.push("submitted_metrics_do_not_match_recomputed");
   const hardFailures=[...r.hardFailures,...extra];
-  const decision=hardFailures.length?"quarantine":r.score>=APPROVAL_STANDARD.minScore?"approve_paper":"reject";
-  return {...r,hardFailures,decision,independent:true,recomputed:rc};
+  const integrityFailure=rc.independenceFailures.length>0||extra.includes("submitted_metrics_do_not_match_recomputed");
+  const evidencePending=rc.oosTrades<APPROVAL_STANDARD.minOosTrades;
+  const decision=integrityFailure?"quarantine":evidencePending?"collecting_evidence":hardFailures.length?"quarantine":r.score>=APPROVAL_STANDARD.minScore?"approve_paper":"reject";
+  return {...r,hardFailures,decision,evidencePending,
+    pendingReasons:evidencePending?["insufficient_out_of_sample_trades"]:[],
+    independent:true,recomputed:rc};
 }
 export function diagnoseTrade(t={}) {
   const causes=[];
