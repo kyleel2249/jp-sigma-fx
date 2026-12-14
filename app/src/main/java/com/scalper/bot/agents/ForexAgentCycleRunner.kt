@@ -6,6 +6,8 @@ import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
+import com.scalper.bot.trading.InstitutionalCandleIntelligence
+import com.scalper.bot.trading.MultiTimeframeIntelligenceGate
 import com.scalper.bot.trading.TrendAnalysisEngine
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
@@ -128,17 +130,33 @@ object ForexAgentCycleRunner {
                 session, "WAITING", "Outside configured Forex execution sessions", 0, 0)
         }
         val h1 = MarketRepository.forexKlines(pair, "1h", 420)
+        val m15 = MarketRepository.forexKlines(pair, "15m", 300)
         val m5 = MarketRepository.forexKlines(pair, "5m", 300)
-        if (h1.isEmpty() || m5.isEmpty()) {
+        if (h1.isEmpty() || m15.isEmpty() || m5.isEmpty()) {
             return ForexCycleReport(pair, DeptDecision(null, "FX market data unavailable; no simulated candles are permitted"),
-                session, "DATA_UNAVAILABLE", "Validated FX H1/M5 candles unavailable", h1.size, m5.size)
+                session, "DATA_UNAVAILABLE", "Validated H1/M15/M5 candles unavailable", h1.size, m5.size)
         }
-        if (System.currentTimeMillis() - h1.last().t > 2 * 60 * 60_000L ||
-            System.currentTimeMillis() - m5.last().t > 6 * 60_000L) {
-            return ForexCycleReport(pair, DeptDecision(null, "Bitget CFD H1/M5 candles are stale"),
-                session, "DATA_UNAVAILABLE", "Stale CFD candles; no order was submitted.", h1.size, m5.size)
+        val dataNow = System.currentTimeMillis()
+        if (dataNow - h1.last().t > 2 * 60 * 60_000L ||
+            dataNow - m15.last().t > 16 * 60_000L ||
+            dataNow - m5.last().t > 6 * 60_000L) {
+            return ForexCycleReport(pair, DeptDecision(null, "One or more FX H1/M15/M5 feeds are stale"),
+                session, "DATA_UNAVAILABLE", "Stale multi-timeframe candles; no order was submitted.", h1.size, m5.size)
         }
         var decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
+        val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        // Independent 5m/15m direction must agree; 1h may veto but never invent an entry direction.
+        val intelligence5m = InstitutionalCandleIntelligence.analyze(marketCandles(m5))
+        val intelligence15m = InstitutionalCandleIntelligence.analyze(marketCandles(m15))
+        val intelligence1h = InstitutionalCandleIntelligence.analyze(marketCandles(h1))
+        val mtfIntelligence = MultiTimeframeIntelligenceGate.evaluate(
+            intelligence5m, intelligence15m, intelligence1h, minimumScore = 40
+        )
+        if (!mtfIntelligence.allowed || mtfIntelligence.direction.name != signal.side) {
+            val reason = "Multi-timeframe intelligence refused ${signal.side}: " +
+                (mtfIntelligence.reasons.joinToString("; ").ifBlank { "intelligence direction ${mtfIntelligence.direction} does not match the strategy signal" })
+            return ForexCycleReport(pair, DeptDecision(null, reason), session, "NO_TRADE", reason, h1.size, m5.size)
+        }
         // Attach true H4/H1/M5 closed-candle trend context to the same approval/execution record.
         // It is advisory pending out-of-sample calibration; the existing council and server risk gates remain authoritative.
         val trend = TrendAnalysisEngine.evaluateMultiTimeframe(
@@ -156,7 +174,6 @@ object ForexAgentCycleRunner {
                 assessment.copy(evidence = assessment.evidence + sharedTrendEvidence)
             }
         )
-        val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
         com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return ForexCycleReport(pair, decision, session, "NEWS_BLACKOUT", "Oracle: $it", h1.size, m5.size)
         }
@@ -175,6 +192,9 @@ object ForexAgentCycleRunner {
                 put("m5Retest", true)
                 put("m5Rejection", true)
                 put("m5RejectionDirection", signal.side)
+                put("intelligenceDirection", mtfIntelligence.direction.name)
+                put("intelligenceScore", minOf(intelligence5m.score, intelligence15m.score))
+                put("intelligenceApproved", mtfIntelligence.allowed)
                 put("trendAnalysis", trendEvidence(trend))
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
@@ -213,6 +233,9 @@ object ForexAgentCycleRunner {
                 put("m5Retest", true)
                 put("m5Rejection", true)
                 put("m5RejectionDirection", signal.side)
+                put("intelligenceDirection", mtfIntelligence.direction.name)
+                put("intelligenceScore", minOf(intelligence5m.score, intelligence15m.score))
+                put("intelligenceApproved", mtfIntelligence.allowed)
                 put("trendAnalysis", trendEvidence(trend))
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
