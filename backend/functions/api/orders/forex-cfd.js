@@ -11,18 +11,28 @@ import { currentTradingSession, marketIntelligence, fxEntryClosed } from '../../
 const DAY_STRATEGY='FOREX:MTF_BREAK_RETEST';
 const SCALP_STRATEGY='FOREX:SCALP_EMA_MOMENTUM';
 /**
- * Session and freshness always apply. The strategy's own evidence (H4/H1/M5 break-retest, or H1/M1 EMA momentum) is a quality
- * check: with `open` it is reported by the app but does not refuse the order.
+ * Session, freshness and directional structure are mandatory in Demo and Live. The OPEN research policy may relax
+ * profitability promotion, but it never permits a stale signal, an opposing timeframe, or an incomplete entry trigger.
  */
 export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),open=false) {
  const e=body?.sessionEvidence||{},common=String(body?.session||'').toUpperCase()===session&&
   ['LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(now-Number(e.observedAtMs))<=60000;
- if(!common)return false;
+ if(!common||!['LONG','SHORT'].includes(side))return false;
  if(body?.strategyId!==DAY_STRATEGY&&body?.strategyId!==SCALP_STRATEGY)return false;
- if(open)return true;
- if(e.h1Bias&&e.h1Bias!==side)return false;
- if(body?.strategyId===DAY_STRATEGY)return e.h4Bias===side&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
- return e.h1Bias===side&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
+ const direction=String(side).toUpperCase();
+ if(e.h1Bias&&String(e.h1Bias).toUpperCase()!==direction)return false;
+ if(e.h4Bias&&['LONG','SHORT'].includes(String(e.h4Bias).toUpperCase())&&String(e.h4Bias).toUpperCase()!==direction)return false;
+ if(e.m5Bias&&['LONG','SHORT'].includes(String(e.m5Bias).toUpperCase())&&String(e.m5Bias).toUpperCase()!==direction)return false;
+ const trend=e.trendAnalysis&&typeof e.trendAnalysis==='object'?e.trendAnalysis:{};
+ if(['LONG','SHORT'].includes(String(trend.direction||'').toUpperCase())&&String(trend.direction).toUpperCase()!==direction)return false;
+ for(const frame of Array.isArray(trend.timeframes)?trend.timeframes:[]){
+  const observed=String(frame?.direction||'').toUpperCase();
+  if(['LONG','SHORT'].includes(observed)&&observed!==direction)return false;
+ }
+ if(Number.isFinite(Number(e.intelligenceScore))&&Number(e.intelligenceScore)<=0)return false;
+ if(e.intelligenceApproved===false)return false;
+ if(body?.strategyId===DAY_STRATEGY)return String(e.h4Bias||'').toUpperCase()===direction&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
+ return String(e.h1Bias||'').toUpperCase()===direction&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
 }
 /**
  * A small account's risk budget often sizes below the broker's smallest lot, which refused every order. FX_CFD_ALLOW_MIN_LOT:
