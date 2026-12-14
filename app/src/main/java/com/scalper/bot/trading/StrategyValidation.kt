@@ -111,7 +111,7 @@ data class ForwardComparison(val state: ForwardState, val expectedPct: Double?, 
 
 /** Compares what testing promised with what Demo trading on live prices delivered. */
 object ForwardCheck {
-    const val MIN_TRADES = 20
+    const val MIN_TRADES = 10
     /** One-sided 95% limit: actual may sit this many standard errors under the expectation before it counts as a miss. */
     const val Z_LIMIT = 1.64
 

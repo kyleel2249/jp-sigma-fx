@@ -7,12 +7,9 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /**
- * Best strategies only. The weekend research job ranks the strategies per symbol and the backend publishes the result.
- * Orders sent straight from this phone never reach the server's order route, so the same rule is applied here.
- * Only the FX retest strategy is backtested, so only FX retest orders (strategy id "FXBR:...") are subject to it.
- *
- * No ranking published yet = not blocked (bootstrapping). A ranking that cannot be confirmed, or is older than 14 days,
- * holds FX retest live orders.
+ * Weekend research rankings are advisory only. A ranking may prioritize agents and symbols for scanning, but it must
+ * never suppress a fresh, independently validated entry or hold orders because the scheduler was late/offline.
+ * Execution, session, evidence-family and server-side risk gates remain authoritative.
  */
 object RankingPolicy {
     const val RETEST_STRATEGY = "fx-break-retest"
@@ -28,14 +25,8 @@ object RankingPolicy {
     fun rankedStrategy(strategyId: String?): String? =
         if (strategyId != null && strategyId.startsWith("FXBR:")) RETEST_STRATEGY else null
 
-    /** Why a ranked strategy may not trade [symbol] live, or null when it may. Pure: the caller supplies the time. */
-    fun decide(s: Snapshot?, symbol: String, nowMs: Long): String? = when {
-        s == null -> "The weekend strategy ranking could not be confirmed, so FX retest live orders are held. Go online and try again."
-        s.bootstrapping -> null
-        nowMs - s.generatedAt > MAX_AGE_MS -> "The weekend strategy ranking is older than 14 days, so FX retest live orders are held until a new one is published."
-        s.eligible.contains(symbol.trim().uppercase()) -> null
-        else -> "The FX retest strategy did not rank among the best in the latest weekend research, so it is benched for live trading."
-    }
+    /** Ranking never vetoes an otherwise valid entry; null means continue through normal execution gates. */
+    fun decide(s: Snapshot?, symbol: String, nowMs: Long): String? = null
 
     fun parse(body: String): Snapshot? = try {
         val o = JSONObject(body)
@@ -71,7 +62,7 @@ object RankingPolicy {
         }
     }
 
-    /** Refusal text for a live order, or null when it may go ahead. Refreshes the ranking at most every five minutes. */
+    /** Retains a best-effort refresh for ranking telemetry; never blocks an order. */
     suspend fun liveRefusal(strategyId: String?, symbol: String, nowMs: Long = System.currentTimeMillis()): String? {
         if (rankedStrategy(strategyId) == null) return null
         if (snapshot == null || nowMs - fetchedAt > REFRESH_MS) refresh(nowMs)

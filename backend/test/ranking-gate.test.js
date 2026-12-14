@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
+import { strategyEligibility } from '../functions/_lib/strategy-rankings.js';
 
 const MONDAY = Date.UTC(2026, 11, 7, 10);
 
@@ -36,4 +37,13 @@ test('legacy Gold orders are refused by the Forex-only instrument boundary', asy
   const demo = await run(dbWith(null), { ...goldLive, requestedMode: 'demo' });
   assert.equal(demo.response.status, 422);
   assert.equal(demo.reached, false);
+});
+
+
+test('weekend rankings are advisory: unranked and stale strategies remain eligible for risk/evidence review', () => {
+  const fresh = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'fx-break-retest', symbol: 'EURUSDUSDT', score: 90 }], benched: [] };
+  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility({ ...fresh, generatedAt: MONDAY - 30 * 86_400_000 }, 'fx-break-retest', 'EURUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility(null, 'fx-break-retest', 'EURUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'NOT-A-FOREX', MONDAY).allowed, false);
 });

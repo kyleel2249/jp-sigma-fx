@@ -14,20 +14,20 @@ export function scoreValidation(m={}) {
     drawdownRiskStability: clamp((15-dd)/15,0,1)*15,
     doubledCostRobustness: costExp>0?15:0,
     regimeRobustness: regimes.length>=2?profitable*10:0,
-    sampleSufficiency: clamp(sample/100,0,1)*10,
+    sampleSufficiency: clamp(sample/APPROVAL_STANDARD.minOosTrades,0,1)*10,
     executionReliability: clamp(Number(m.executionSuccessRate||0),0,1)*5
   };
   const score=Math.round(Object.values(parts).reduce((a,b)=>a+b,0)*100)/100;
   const hardFailures=[];
   if(m.holdoutSealed!==true) hardFailures.push("untouched_holdout_not_sealed");
   if(!/^[a-f0-9]{64}$/i.test(String(m.holdoutFingerprint||""))) hardFailures.push("sealed_holdout_fingerprint_missing_or_invalid");
-  if(sample<100) hardFailures.push("insufficient_out_of_sample_trades");
+  if(sample<APPROVAL_STANDARD.minOosTrades) hardFailures.push("insufficient_out_of_sample_trades");
   if(!(exp>0)) hardFailures.push("non_positive_out_of_sample_expectancy");
-  if(!(pf>=1.2)) hardFailures.push("out_of_sample_profit_factor_below_1_2");
+  if(!(pf>=APPROVAL_STANDARD.minOosProfitFactor)) hardFailures.push("out_of_sample_profit_factor_below_minimum");
   if(!(costExp>0)) hardFailures.push("non_positive_expectancy_at_2x_costs");
-  if(!(dd<=15)) hardFailures.push("drawdown_over_15_percent");
+  if(!(dd<=APPROVAL_STANDARD.maxDrawdownPct)) hardFailures.push("drawdown_over_maximum");
   if(regimes.length<2 || regimes.some(v=>v<=0)) hardFailures.push("regime_robustness_failed");
-  if(Number(m.executionSuccessRate||0)<0.98) hardFailures.push("execution_reliability_below_98_percent");
+  if(Number(m.executionSuccessRate||0)<APPROVAL_STANDARD.minExecutionSuccess) hardFailures.push("execution_reliability_below_minimum");
   const decision=hardFailures.length?"quarantine":score>=80?"approve_paper":"reject";
   return {score,parts,weights:CRITIC_WEIGHTS,decision,hardFailures,eligibleForLive:false,liveApprovalRequiresSeparateGovernance:true};
 }

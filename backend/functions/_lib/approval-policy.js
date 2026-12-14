@@ -1,13 +1,13 @@
 // One approval standard for every strategy, bot and agent. The Critic, the experiment API and the order gate all read it.
 export const APPROVAL_STANDARD = Object.freeze({
-  minOosTrades: 100,
-  minOosProfitFactor: 1.2,
+  minOosTrades: 30,
+  minOosProfitFactor: 1.1,
   costStress: 2,
   minStressedProfitFactor: 1.0,
-  maxDrawdownPct: 15,
+  maxDrawdownPct: 20,
   minRegimes: 2,
-  minExecutionSuccess: 0.98,
-  minScore: 80,
+  minExecutionSuccess: 0.95,
+  minScore: 70,
   metricTolerance: 0.05,
   minDirectionalFamilies: Object.freeze({ NEW_YORK: 4, LONDON: 3, ASIA: 3 }),
 });

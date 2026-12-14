@@ -21,14 +21,14 @@ class RankingPolicyTest {
         assertNull(RankingPolicy.decide(Snapshot(true, 0L, emptySet()), "EURUSDUSDT", now))
     }
 
-    @Test fun rankedBestMayTradeAndOthersAreBenched() {
+    @Test fun rankingsAreAdvisoryAndDoNotBenchUnrankedSymbols() {
         val s = Snapshot(false, now - day, setOf("EURUSDUSDT"))
         assertNull(RankingPolicy.decide(s, "eurusdusdt", now))
-        assertNotNull(RankingPolicy.decide(s, "GBPUSDUSDT", now))
+        assertNull(RankingPolicy.decide(s, "GBPUSDUSDT", now))
     }
 
-    @Test fun staleOrUnconfirmedRankingHoldsLiveOrders() {
-        assertNotNull(RankingPolicy.decide(Snapshot(false, now - 15 * day, setOf("EURUSDUSDT")), "EURUSDUSDT", now))
-        assertNotNull(RankingPolicy.decide(null, "EURUSDUSDT", now))
+    @Test fun staleOrUnconfirmedRankingNeverHoldsLiveOrders() {
+        assertNull(RankingPolicy.decide(Snapshot(false, now - 15 * day, setOf("EURUSDUSDT")), "EURUSDUSDT", now))
+        assertNull(RankingPolicy.decide(null, "EURUSDUSDT", now))
     }
 }

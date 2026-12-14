@@ -41,13 +41,13 @@ export function sanitizeRankings(body, now = Date.now()) {
 }
 
 /**
- * Live gate: a strategy may trade a symbol only if the latest weekend ranking lists it among the best.
- * No ranking yet = bootstrapping (allowed, so the first week is not silently blocked). A stale ranking blocks.
+ * Ranking is advisory, never an execution veto. It helps prioritize research but cannot suppress a valid signal
+ * merely because a strategy fell outside a weekly top-N list or the ranking job is stale.
  */
 export function strategyEligibility(rankings, strategyId, symbol, now = Date.now()) {
   if (!isForexPerpetualSymbol(symbol)) return { allowed: false, reason: 'non_forex_instrument' };
   if (!rankings || !rankings.generatedAt) return { allowed: true, reason: 'no_weekend_ranking_yet_bootstrapping' };
-  if (now - Number(rankings.generatedAt) > RANKING_MAX_AGE_MS) return { allowed: false, reason: 'weekend_ranking_stale' };
+  if (now - Number(rankings.generatedAt) > RANKING_MAX_AGE_MS) return { allowed: true, reason: 'stale_ranking_advisory_only' };
   const hit = (rankings.eligible || []).find((e) => e.strategyId === strategyId && e.symbol === symbol);
-  return hit ? { allowed: true, reason: 'ranked_best', score: hit.score } : { allowed: false, reason: 'strategy_not_among_best_ranked' };
+  return hit ? { allowed: true, reason: 'ranked_best', score: hit.score } : { allowed: true, reason: 'ranking_not_a_hard_execution_gate' };
 }
