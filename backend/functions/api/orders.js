@@ -268,7 +268,11 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
     const reconciled = await reconcileBitgetOrder({ base: endpoint.base, credentials, symbol: order.symbol, clientOid: entry.clientOid, fetchImpl });
     if (reconciled.found) return { ...reconciled, ...protection };
-    return { ok: false, status: 502, error: `bitget_order_rejected:${data?.code ?? response.status}`, reconciliation: reconciled.error };
+    // A transport/server failure or a success envelope without an order ID is ambiguous, not a proven rejection.
+    if (!data || response.status >= 500 || data.code === '00000') {
+      return { ok: false, status: 502, error: 'bitget_order_outcome_unknown', reconciliation: reconciled.error, clientOrderId: entry.clientOid };
+    }
+    return { ok: false, status: 502, error: `bitget_order_rejected:${data.code ?? response.status}`, reconciliation: reconciled.error };
   }
   return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || entry.clientOid, ...protection };
 }
