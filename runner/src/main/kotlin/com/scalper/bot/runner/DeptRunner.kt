@@ -5,6 +5,7 @@ import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayCouncilMinutes
 import com.scalper.bot.trading.DayTradingSquad
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.MarketEvidence
 import com.scalper.bot.trading.QuoteEvidence
 import com.scalper.bot.trading.VoteCount
@@ -101,6 +102,9 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
 }
 
 fun main() {
+    // Same entry policy as the app: OPEN unless ENTRY_POLICY=STRICT is set for this run.
+    EntryPolicy.attach(System.getenv("ENTRY_POLICY")?.trim()?.uppercase()) {}
+    println("Entry policy: ${EntryPolicy.mode}")
     val (signals, read) = scan(System.currentTimeMillis())
     println("Scanned $read pair(s); ${signals.length()} signal(s).")
     if (read == 0) exitProcess(1)

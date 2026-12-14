@@ -29,4 +29,5 @@ jobs:
         env:
           BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
           DEPT_RUNNER_TOKEN: ${{ secrets.DEPT_RUNNER_TOKEN }}
+          ENTRY_POLICY: ${{ vars.ENTRY_POLICY }}
         run: ./gradlew --no-daemon -q :runner:run
