@@ -164,7 +164,7 @@ object ForexAgentCycleRunner {
         val h1Trend = trend.timeframes.getOrNull(1)
         val h4h1Aligned = h4?.valid == true && h1Trend?.valid == true &&
             h4.direction.name == signal.side && h1Trend.direction.name == signal.side &&
-            trend.direction.name == signal.side && trend.strength >= 40
+            trend.direction.name == signal.side
         if (!h4h1Aligned) {
             val reason = "H4/H1 directional structure does not authorize ${signal.side}: " +
                 "H4=${h4?.direction ?: "MISSING"}, H1=${h1Trend?.direction ?: "MISSING"}, " +
