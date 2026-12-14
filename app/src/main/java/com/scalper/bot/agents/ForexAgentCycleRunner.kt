@@ -145,6 +145,15 @@ object ForexAgentCycleRunner {
         }
         var decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        // Derive execution evidence from the strategy's actual closed-candle qualification tags.
+        // Never manufacture breakout, retest or rejection evidence merely because a signal object exists.
+        val h1CloseBreakoutConfirmed = "h1_close_breakout" in signal.tags
+        val m5RetestConfirmed = "m5_retest" in signal.tags
+        val m5RejectionConfirmed = "m5_rejection" in signal.tags
+        if (!h1CloseBreakoutConfirmed || !m5RetestConfirmed || !m5RejectionConfirmed) {
+            val reason = "MTF strategy signal is missing one or more closed-candle breakout/retest/rejection confirmations."
+            return ForexCycleReport(pair, DeptDecision(null, reason), session, "NO_TRADE", reason, h1.size, m5.size)
+        }
         // Independent 5m/15m direction must agree; 1h may veto but never invent an entry direction.
         val intelligence5m = InstitutionalCandleIntelligence.analyze(marketCandles(m5))
         val intelligence15m = InstitutionalCandleIntelligence.analyze(marketCandles(m15))
@@ -188,9 +197,9 @@ object ForexAgentCycleRunner {
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
-                put("h1CloseBreakout", true)
-                put("m5Retest", true)
-                put("m5Rejection", true)
+                put("h1CloseBreakout", h1CloseBreakoutConfirmed)
+                put("m5Retest", m5RetestConfirmed)
+                put("m5Rejection", m5RejectionConfirmed)
                 put("m5RejectionDirection", signal.side)
                 put("intelligenceDirection", mtfIntelligence.direction.name)
                 put("intelligenceScore", minOf(intelligence5m.score, intelligence15m.score))
