@@ -17,6 +17,10 @@ const trades = (oosR, costR = 0.1, n = 120) => [
 ];
 const metrics = { holdoutSealed: true, holdoutFingerprint: HASH, maxDrawdownPct: 8, executionSuccessRate: 0.99 };
 
+test("canonical Critic score threshold matches the paper-approval requirement", () => {
+  assert.equal(APPROVAL_STANDARD.minScore, 80);
+});
+
 test("recompute splits train from out-of-sample and re-prices costs at 2x", () => {
   const r = recomputeFromTrades(trades(0.5, 0.1));
   assert.equal(r.oosTrades, 120);
