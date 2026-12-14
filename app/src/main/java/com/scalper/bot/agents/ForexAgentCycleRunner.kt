@@ -42,7 +42,13 @@ data class ForexCycleReport(
  */
 object ForexAgentCycleRunner {
     private const val H1_MS = 60L * 60L * 1000L
+    private const val M15_MS = 15L * 60L * 1000L
+    private const val M5_MS = 5L * 60L * 1000L
     private const val H4_MS = 4L * H1_MS
+
+    /** Provider timestamps are candle-open times. Only candles whose close time has passed may form a signal. */
+    private fun closedKlines(bars: List<com.scalper.bot.data.Kline>, intervalMs: Long, nowMs: Long) =
+        bars.filter { it.t + intervalMs <= nowMs }
 
     private fun marketCandles(bars: List<com.scalper.bot.data.Kline>): List<MarketCandle> =
         bars.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
@@ -128,17 +134,18 @@ object ForexAgentCycleRunner {
             return ForexCycleReport(pair, DeptDecision(null, "Forex execution is outside London/New York sessions"),
                 session, "WAITING", "Outside configured Forex execution sessions", 0, 0)
         }
-        val h1 = MarketRepository.forexKlines(pair, "1h", 420)
-        val m15 = MarketRepository.forexKlines(pair, "15m", 300)
-        val m5 = MarketRepository.forexKlines(pair, "5m", 300)
+        val dataNow = System.currentTimeMillis()
+        // Filter the currently-forming candle from every timeframe before the strategy or council can inspect it.
+        val h1 = closedKlines(MarketRepository.forexKlines(pair, "1h", 420), H1_MS, dataNow)
+        val m15 = closedKlines(MarketRepository.forexKlines(pair, "15m", 300), M15_MS, dataNow)
+        val m5 = closedKlines(MarketRepository.forexKlines(pair, "5m", 300), M5_MS, dataNow)
         if (h1.isEmpty() || m15.isEmpty() || m5.isEmpty()) {
             return ForexCycleReport(pair, DeptDecision(null, "FX market data unavailable; no simulated candles are permitted"),
-                session, "DATA_UNAVAILABLE", "Validated H1/M15/M5 candles unavailable", h1.size, m5.size)
+                session, "DATA_UNAVAILABLE", "Validated closed H1/M15/M5 candles unavailable", h1.size, m5.size)
         }
-        val dataNow = System.currentTimeMillis()
-        if (dataNow - h1.last().t > 2 * 60 * 60_000L ||
-            dataNow - m15.last().t > 16 * 60_000L ||
-            dataNow - m5.last().t > 6 * 60_000L) {
+        if (dataNow - (h1.last().t + H1_MS) > 2 * 60 * 60_000L ||
+            dataNow - (m15.last().t + M15_MS) > 16 * 60_000L ||
+            dataNow - (m5.last().t + M5_MS) > 6 * 60_000L) {
             return ForexCycleReport(pair, DeptDecision(null, "One or more FX H1/M15/M5 feeds are stale"),
                 session, "DATA_UNAVAILABLE", "Stale multi-timeframe candles; no order was submitted.", h1.size, m5.size)
         }
