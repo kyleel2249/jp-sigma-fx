@@ -97,7 +97,9 @@ data class CycleContext(
     val sessionEvidence: SessionEvidence? = null,
     val highImpactEventBlocked: Boolean = false,
     val skillAssignments: Map<String, List<String>> = emptyMap(),
-    val skillDocuments: Map<String, String> = emptyMap()
+    val skillDocuments: Map<String, String> = emptyMap(),
+    /** 5m/15m/1h direction readings. When supplied, every entry is reconciled against them; null skips the check. */
+    val timeframes: TimeframeReadings? = null
 )
 
 data class CycleReport(
@@ -430,105 +432,174 @@ object AgentCycle {
             return (0 until lookBack).map { compiled.signalAt(s.size - 2 - it) }.firstOrNull { it != 0 } ?: 0
         }
         tradable.forEach { checks += AuditCondition("Entry signal ${it.spec.id}", signalOf(it.spec) != 0, "within the last $lookBack closed candle(s)") }
-        val live = tradable.firstOrNull { signalOf(it.spec) != 0 }
-        if (live == null) {
+        val signalled = tradable.map { LiveCandidate(it, signalOf(it.spec)) }.filter { it.signal != 0 }
+        if (signalled.isEmpty()) {
             say(AgentRole.TRADER, "${tradable.size} approved strategies but none has an entry signal now. HOLD.")
             return base.copy(chosen = tradable.first(), decision = CycleDecision.HOLD)
         }
-        val sig = signalOf(live.spec)
-        val side = if (sig > 0) "LONG" else "SHORT"
-        val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked, side)
-        if (!sessionGate.allowed) {
-            say(AgentRole.TRADER, "Session policy blocked $side ${live.spec.id}: ${sessionGate.reasons.joinToString("; ")}")
-            return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+        // Trend-following priority: candidates that continue the prevailing direction are tried before those that fade it,
+        // and a refused candidate no longer hides a valid one on the other side.
+        val consensus = c.strategyLibrary?.takeIf { it.indicators.valid }?.direction
+        val ordered = DirectionalGovernance.rank(signalled, { it.side }, { it.scored.spec.family }, { it.scored.score }, consensus, res.regime)
+        val priorityText = ordered.joinToString("; ") {
+            "${it.scored.spec.id} ${it.side} [${DirectionalGovernance.priority(it.side, it.scored.spec.family, consensus, res.regime)}]"
         }
-        say(AgentRole.TRADER, "Session policy passed: ${sessionGate.agents.joinToString()}")
-        val reversalConfirmed = c.sessionEvidence?.let { e ->
-            e.bias?.equals(side, ignoreCase = true) == false &&
-                e.setupDirection?.equals(side, ignoreCase = true) == true &&
-                e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
-                e.cvdConfirmed && e.tapeAggressionConfirmed
-        } == true
-        // Institutional candle intelligence is a hard directional check, not an OPEN-mode strategy-quality gate.
-        val closedCandles = (0 until (s.size - 1).coerceAtLeast(0)).map { i ->
-            com.scalper.bot.trading.MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i])
-        }
-        val institutional = com.scalper.bot.trading.InstitutionalCandleIntelligence.analyze(closedCandles)
-        val expectedDirection = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
-        val intelligenceMatches = institutional.direction == expectedDirection
-        checks += AuditCondition("Institutional candle intelligence", institutional.score > 0 &&
-            (intelligenceMatches || reversalConfirmed),
-            "direction=${institutional.direction}, score=${institutional.score}, regime=${institutional.regime}; ${institutional.reasons.joinToString("; ")}")
-        if (institutional.score <= 0 || (!intelligenceMatches && !reversalConfirmed)) {
-            val reason = if (institutional.score <= 0) "Intelligence score is zero; no dominant setup is approved."
-                else "Institutional candle direction ${institutional.direction} conflicts with proposed $side and no complete reversal evidence exists."
-            say(AgentRole.TRADER, "$side signal refused: $reason")
-            return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session,
-                sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint, evaluations = checks)
-        }
-        val sharedLibrary = c.strategyLibrary
-        if (sharedLibrary != null) {
-            val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
-            val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
-            // OPEN relaxes a strategy-confidence threshold only. Invalid indicators or a conflicting shared direction
-            // are integrity failures and can never be overridden by the entry policy.
-            if (!sharedLibrary.indicators.valid || (sharedLibrary.direction != expected && !reversalConfirmed)) {
-                say(AgentRole.TRADER, "Shared directional evidence conflicts with the proposed $side: " +
-                    "library direction=${sharedLibrary.direction}, valid=${sharedLibrary.indicators.valid}. " +
-                    if (reversalConfirmed) "A fully confirmed reversal is present." else "No opposite-side order is permitted.")
-                if (!reversalConfirmed || !sharedLibrary.indicators.valid) return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
-            }
-            if (sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
-                !EntryPolicy.bypass("Shared indicator confidence")) {
-                say(AgentRole.TRADER, "Shared strategy confidence ${sharedLibrary.confidence} is below the required floor.")
-                return base.copy(chosen = live, decision = CycleDecision.NO_TRADE)
-            }
-            say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence} " +
-                "(volatility guard ${if (volatilityApproved) "clear" else "flagged, risk accepted"}); " +
-                "eligible strategies: ${sharedLibrary.eligibleStrategies.joinToString(", ")}.")
-        }
-        val verdict = approved.first { it.first.spec.id == live.spec.id }.second
+        checks += AuditCondition("Directional priority", true, "consensus ${consensus ?: "n/a"}, regime ${res.regime}: $priorityText")
+        say(AgentRole.TRADER, "Directional priority (consensus ${consensus ?: "n/a"}, regime ${res.regime}): $priorityText")
 
-        // Independent analyst panel: same raw input to each, no analyst sees another's note.
-        val entry = c.book.get(live.spec.id)
-        val input = AnalystInput(
-            series = s, spec = live.spec, side = sig, regime = res.regime, market = c.market,
-            inSample = live.inSample, outOfSample = live.outOfSample,
-            siblingFailures = c.ledger.siblingFailures(live.spec.family, c.symbol, regime, c.nowMs, c.session?.name),
-            realised = entry?.outcomes?.takeIf { it.size >= 5 }?.let { BacktestResult.of(it) },
-            symbol = c.symbol
-        )
-        val panel = Panel.consult(input)
-        panel.notes.forEach { n ->
-            val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; "Oracle" -> AgentRole.ORACLE; "Meridian" -> AgentRole.MERIDIAN; else -> AgentRole.SKEPTIC }
-            say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
+        /** Runs every remaining stage for one candidate and returns the cycle's verdict for it. */
+        fun attempt(candidate: LiveCandidate): CycleReport {
+            val live = candidate.scored
+            val sig = candidate.signal
+            val side = candidate.side
+            val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked, side)
+            if (!sessionGate.allowed) {
+                say(AgentRole.TRADER, "Session policy blocked $side ${live.spec.id}: ${sessionGate.reasons.joinToString("; ")}")
+                return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+            }
+            say(AgentRole.TRADER, "Session policy passed: ${sessionGate.agents.joinToString()}")
+            val reversalConfirmed = c.sessionEvidence?.let { e ->
+                e.bias?.equals(side, ignoreCase = true) == false &&
+                    e.setupDirection?.equals(side, ignoreCase = true) == true &&
+                    e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
+                    e.cvdConfirmed && e.tapeAggressionConfirmed
+            } == true
+            var reversalNoted = false
+            fun noteReversal(detail: String) {
+                if (reversalNoted) return
+                reversalNoted = true
+                checks += AuditCondition("Countertrend reversal permitted", true, "$side against the prevailing direction: $detail; sweep, reclaim, displacement, FVG, BOS, retest, CVD and tape aggression all confirm $side")
+                say(AgentRole.TRADER, "Opposite-side $side permitted only because a complete reversal is confirmed: $detail")
+            }
+            // Every timeframe must approve the side that is traded. Integrity failures stand in every entry policy;
+            // only score and confidence floors are policy-governed.
+            val timeframes = c.timeframes
+            if (timeframes != null) {
+                val directional = DirectionalGovernance.reconcile(side, timeframes, reversalConfirmed,
+                    ProfitFirstScalpingPolicy.MIN_MTF_SCORE, ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE)
+                checks += AuditCondition("Timeframe reconciliation $side ${live.spec.id}", directional.allowed,
+                    directional.picture + if (directional.blocking.isEmpty()) "" else "; refused: ${directional.blocking.joinToString("; ")}")
+                if (!directional.allowed) {
+                    say(AgentRole.TRADER, "$side signal refused: ${directional.blocking.joinToString("; ")}. [${directional.picture}]")
+                    return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                }
+                if (directional.countertrend.isNotEmpty()) noteReversal(directional.countertrend.joinToString("; "))
+                if (directional.shortfalls.isNotEmpty()) {
+                    if (!EntryPolicy.bypass("Multi-timeframe quality floors")) {
+                        say(AgentRole.TRADER, "$side signal refused: ${directional.shortfalls.joinToString("; ")}.")
+                        return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                    }
+                    say(AgentRole.TRADER, "OPEN entry policy passed provisionally: ${directional.shortfalls.joinToString("; ")}.")
+                }
+            }
+            // Institutional candle intelligence is a hard directional check, not an OPEN-mode strategy-quality gate.
+            val closedCandles = (0 until (s.size - 1).coerceAtLeast(0)).map { i ->
+                com.scalper.bot.trading.MarketCandle(s.t[i], s.o[i], s.h[i], s.l[i], s.c[i], s.v[i])
+            }
+            val institutional = com.scalper.bot.trading.InstitutionalCandleIntelligence.analyze(closedCandles)
+            val expectedDirection = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
+            val intelligenceMatches = institutional.direction == expectedDirection
+            checks += AuditCondition("Institutional candle intelligence", institutional.score > 0 &&
+                (intelligenceMatches || reversalConfirmed),
+                "direction=${institutional.direction}, score=${institutional.score}, regime=${institutional.regime}; ${institutional.reasons.joinToString("; ")}")
+            if (institutional.score <= 0 || (!intelligenceMatches && !reversalConfirmed)) {
+                val reason = if (institutional.score <= 0) "Intelligence score is zero; no dominant setup is approved."
+                    else "Institutional candle direction ${institutional.direction} conflicts with proposed $side and no complete reversal evidence exists."
+                say(AgentRole.TRADER, "$side signal refused: $reason")
+                return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session,
+                    sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint, evaluations = checks)
+            }
+            val sharedLibrary = c.strategyLibrary
+            if (sharedLibrary != null) {
+                val expected = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
+                val volatilityApproved = sharedLibrary.signals.any { it.strategyId == "atr_volatility_guard" && it.score == 100 }
+                // OPEN relaxes a strategy-confidence threshold only. Invalid indicators or a conflicting shared direction
+                // are integrity failures and can never be overridden by the entry policy.
+                if (!sharedLibrary.indicators.valid || (sharedLibrary.direction != expected && !reversalConfirmed)) {
+                    val conflict = "library direction=${sharedLibrary.direction}, valid=${sharedLibrary.indicators.valid}"
+                    say(AgentRole.TRADER, "Shared directional evidence conflicts with the proposed $side: $conflict. " +
+                        if (reversalConfirmed) "A fully confirmed reversal is present." else "No opposite-side order is permitted.")
+                    checks += AuditCondition("Shared strategy consensus $side", false, conflict)
+                    if (!reversalConfirmed || !sharedLibrary.indicators.valid) {
+                        return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                    }
+                }
+                if (sharedLibrary.indicators.valid && sharedLibrary.direction != expected && reversalConfirmed) {
+                    noteReversal("shared consensus is ${sharedLibrary.direction}")
+                }
+                if (sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
+                    !EntryPolicy.bypass("Shared indicator confidence")) {
+                    say(AgentRole.TRADER, "Shared strategy confidence ${sharedLibrary.confidence} is below the required floor.")
+                    return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                }
+                checks += AuditCondition("Shared strategy consensus $side", true, "library direction=${sharedLibrary.direction}, confidence=${sharedLibrary.confidence}")
+                say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence} " +
+                    "(volatility guard ${if (volatilityApproved) "clear" else "flagged, risk accepted"}); " +
+                    "eligible strategies: ${sharedLibrary.eligibleStrategies.joinToString(", ")}.")
+            }
+            val verdict = approved.first { it.first.spec.id == live.spec.id }.second
+
+            // Independent analyst panel: same raw input to each, no analyst sees another's note.
+            val entry = c.book.get(live.spec.id)
+            val input = AnalystInput(
+                series = s, spec = live.spec, side = sig, regime = res.regime, market = c.market,
+                inSample = live.inSample, outOfSample = live.outOfSample,
+                siblingFailures = c.ledger.siblingFailures(live.spec.family, c.symbol, regime, c.nowMs, c.session?.name),
+                realised = entry?.outcomes?.takeIf { it.size >= 5 }?.let { BacktestResult.of(it) },
+                symbol = c.symbol
+            )
+            val panel = Panel.consult(input)
+            panel.notes.forEach { n ->
+                val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; "Oracle" -> AgentRole.ORACLE; "Meridian" -> AgentRole.MERIDIAN; else -> AgentRole.SKEPTIC }
+                say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
+            }
+            val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+            // A Price analyst's explicit counter-trend finding is directional evidence, not a discretionary quality vote.
+            val priceDirectionConflict = panel.notes.any { note ->
+                note.agent == "Price" && note.stance == Stance.OPPOSE &&
+                    note.reasons.any { it.contains("Trade direction is against the EMA20/50 trend") || it.contains("Fading a ") }
+            }
+            if (priceDirectionConflict && !reversalConfirmed) {
+                say(AgentRole.TRADER, "$side signal refused: Price analyst confirmed that the proposed side conflicts with the prevailing trend.")
+                return withPanel.copy(decision = CycleDecision.NO_TRADE)
+            }
+            // A high-impact event block stands in both policies.
+            if (!panel.approved && (c.highImpactEventBlocked || c.market.economicEventBlocked || !EntryPolicy.bypass("Analyst panel"))) {
+                say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
+                return withPanel.copy(decision = CycleDecision.NO_TRADE)
+            }
+            if (!SkillRegistry.canPlaceOrders(c.leadAgent, c.requireProven)) {
+                say(AgentRole.TRADER, "${c.leadAgent} holds no ${if (c.requireProven) "Live" else "Demo"} order skill; $side signal not sent.")
+                return withPanel.copy(decision = CycleDecision.BLOCKED)
+            }
+            val intent = OrderIntent(c.symbol, c.broker, side, c.capitalUsd, c.leverage, live.spec.tpPct, live.spec.slPct)
+            val rv = c.risk.evaluate(intent)
+            if (!rv.allowed) {
+                say(AgentRole.TRADER, "Signal $side from ${live.spec.id} blocked by risk guard: ${rv.reasons.joinToString(" ")}")
+                return withPanel.copy(decision = CycleDecision.BLOCKED, intent = intent)
+            }
+            // Last check before an order exists: the order's side is the approved side and does not oppose the consensus.
+            val consensusNow = c.strategyLibrary?.takeIf { it.indicators.valid }?.direction
+            val inconsistent = DirectionalGovernance.consistencyRefusal(side, intent.side, consensusNow, reversalConfirmed)
+            if (inconsistent != null) {
+                checks += AuditCondition("Final direction consistency", false, inconsistent)
+                say(AgentRole.TRADER, "$side signal refused at the final direction check: $inconsistent.")
+                return withPanel.copy(decision = CycleDecision.NO_TRADE, intent = intent)
+            }
+            checks += AuditCondition("Final direction consistency", true, "order side ${intent.side} matches the approved side; shared consensus ${consensusNow ?: "n/a"}")
+            say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared every stage (design PF ${f2(live.score)}, sealed 2x-cost PF ${f2(verdict.sealed2x.profitFactor)}). ${panel.summary}")
+            return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
         }
-        val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
-        // A Price analyst's explicit counter-trend finding is directional evidence, not a discretionary quality vote.
-        val priceDirectionConflict = panel.notes.any { note ->
-            note.agent == "Price" && note.stance == Stance.OPPOSE &&
-                note.reasons.any { it.contains("Trade direction is against the EMA20/50 trend") || it.contains("Fading a ") }
+
+        var firstRefusal: CycleReport? = null
+        for ((index, candidate) in ordered.withIndex()) {
+            val outcome = attempt(candidate)
+            if (outcome.decision == CycleDecision.TRADE) return outcome
+            if (firstRefusal == null) firstRefusal = outcome
+            val why = log.lastOrNull { it.role == AgentRole.TRADER }?.text ?: "refused"
+            checks += AuditCondition("Candidate ${candidate.scored.spec.id} ${candidate.side}", false, why)
+            if (index < ordered.lastIndex) say(AgentRole.TRADER, "${candidate.side} candidate ${candidate.scored.spec.id} was not taken; evaluating the next-ranked candidate.")
         }
-        if (priceDirectionConflict && !reversalConfirmed) {
-            say(AgentRole.TRADER, "$side signal refused: Price analyst confirmed that the proposed side conflicts with the prevailing trend.")
-            return withPanel.copy(decision = CycleDecision.NO_TRADE)
-        }
-        // A high-impact event block stands in both policies.
-        if (!panel.approved && (c.highImpactEventBlocked || c.market.economicEventBlocked || !EntryPolicy.bypass("Analyst panel"))) {
-            say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
-            return withPanel.copy(decision = CycleDecision.NO_TRADE)
-        }
-        if (!SkillRegistry.canPlaceOrders(c.leadAgent, c.requireProven)) {
-            say(AgentRole.TRADER, "${c.leadAgent} holds no ${if (c.requireProven) "Live" else "Demo"} order skill; $side signal not sent.")
-            return withPanel.copy(decision = CycleDecision.BLOCKED)
-        }
-        val intent = OrderIntent(c.symbol, c.broker, side, c.capitalUsd, c.leverage, live.spec.tpPct, live.spec.slPct)
-        val rv = c.risk.evaluate(intent)
-        if (!rv.allowed) {
-            say(AgentRole.TRADER, "Signal $side from ${live.spec.id} blocked by risk guard: ${rv.reasons.joinToString(" ")}")
-            return withPanel.copy(decision = CycleDecision.BLOCKED, intent = intent)
-        }
-        say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared every stage (design PF ${f2(live.score)}, sealed 2x-cost PF ${f2(verdict.sealed2x.profitFactor)}). ${panel.summary}")
-        return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+        return firstRefusal ?: base.copy(chosen = ordered.first().scored, decision = CycleDecision.NO_TRADE)
     }
 }
