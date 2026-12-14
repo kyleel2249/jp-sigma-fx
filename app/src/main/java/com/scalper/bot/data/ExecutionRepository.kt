@@ -24,6 +24,7 @@ import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.trading.AgentVoteGate
 import com.scalper.bot.trading.EntryPolicy
+import com.scalper.bot.trading.callerEvidenceRefusal
 import com.scalper.bot.trading.DeptApproval
 import com.scalper.bot.trading.DeptApprovals
 import com.scalper.bot.trading.EvidenceBallot
@@ -315,8 +316,18 @@ object ExecutionRepository {
     private suspend fun placeDemo(intent: OrderIntent, clientOrderId: String, botName: String, strategyId: String?,
         session: String?, sessionEvidence: JSONObject?, agent: String?): OrderResult {
         demoRefusal(intent)?.let { return OrderResult(false, "demo", it, null) }
-        if (!BackendConfig.isConfigured) return localDemo(clientOrderId, "the Demo backend is not configured")
-        val token = AuthRepository.idToken() ?: return localDemo(clientOrderId, "not signed in, so the server could not record it")
+        val automated = agent != null || strategyId != null
+        if (automated && sessionEvidence?.optString("setupType") == "forex_mtf_break_retest") {
+            callerEvidenceRefusal(sessionEvidence, intent.side, System.currentTimeMillis())?.let {
+                return OrderResult(false, "demo", it, null)
+            }
+        }
+        if (!BackendConfig.isConfigured) return if (automated)
+            OrderResult(false, "demo", "Automated Demo requires the server market-execution simulator; no local fill was fabricated.", null)
+        else localDemo(clientOrderId, "the Demo backend is not configured")
+        val token = AuthRepository.idToken() ?: return if (automated)
+            OrderResult(false, "demo", "Sign in to the server before automated Demo execution; no local fill was fabricated.", null)
+        else localDemo(clientOrderId, "not signed in, so the server could not record it")
         val payload = JSONObject().apply {
             put("requestedMode", "demo")
             put("clientOrderId", clientOrderId)
@@ -341,7 +352,8 @@ object ExecutionRepository {
             val policyRefusal = response.code == 403 && runCatching { JSONObject(response.body).optString("error") }
                 .getOrDefault("") in BINDING_REFUSALS
             if (!policyRefusal && (response.code >= 500 || response.code in BACKEND_UNAVAILABLE_CODES)) {
-                localDemo(clientOrderId, "the Demo backend answered HTTP ${response.code}")
+                if (automated) OrderResult(false, "demo", "Demo server unavailable (HTTP ${response.code}); no local fill was fabricated.", null)
+                else localDemo(clientOrderId, "the Demo backend answered HTTP ${response.code}")
             } else {
                 val body = JSONObject(response.body)
                 val accepted = response.code in 200..299 && body.optBoolean("ok", false)
@@ -351,7 +363,8 @@ object ExecutionRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            localDemo(clientOrderId, "the Demo backend is unreachable")
+            if (automated) OrderResult(false, "demo", "Demo server unreachable; no local fill was fabricated.", null)
+            else localDemo(clientOrderId, "the Demo backend is unreachable")
         }
     }
 
