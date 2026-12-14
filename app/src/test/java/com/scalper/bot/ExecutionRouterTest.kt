@@ -5,6 +5,7 @@ import com.scalper.bot.trading.ExchangePositions
 import com.scalper.bot.trading.classifyBackendResponse
 import com.scalper.bot.trading.callerEvidenceRefusal
 import com.scalper.bot.trading.shouldReconcileBeforeLiveEntry
+import com.scalper.bot.trading.shouldUseDirectDeviceRoute
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
@@ -21,6 +22,14 @@ class ExecutionRouterTest {
         assertTrue(shouldReconcileBeforeLiveEntry(1, 40_000L, 100_000L))
         assertFalse(shouldReconcileBeforeLiveEntry(1, 60_000L, 100_000L))
         assertTrue(shouldReconcileBeforeLiveEntry(1, 110_000L, 100_000L))
+    }
+
+    @Test fun automatedOrdersRequireServerPreflightBeforeDeviceFallback() {
+        assertFalse(shouldUseDirectDeviceRoute("bot_vega", departmentOrder = false, deviceReady = true))
+        assertTrue(shouldUseDirectDeviceRoute(null, departmentOrder = false, deviceReady = true))
+        assertTrue(shouldUseDirectDeviceRoute("day_atlas", departmentOrder = true, deviceReady = true))
+        assertFalse(shouldUseDirectDeviceRoute("bot_vega", departmentOrder = false, deviceReady = false))
+        assertFalse(shouldUseDirectDeviceRoute("day_atlas", departmentOrder = true, deviceReady = false))
     }
 
     @Test fun acceptedBackendAnswerIsFinal() {
