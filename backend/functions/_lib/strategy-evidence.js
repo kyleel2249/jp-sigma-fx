@@ -3,7 +3,7 @@
  * A thin sample is never described as a losing strategy. Data-quality defects
  * remain technical/inconclusive and must be repaired before performance claims.
  */
-const SAMPLE_REASON = /^(only_\\d+_trades_need_\\d+|only_\\d+_out_of_sample_trades_need_\\d+|robustness_trade_count)$/;
+const SAMPLE_REASON = /^(only_\d+_trades_need_\d+|only_\d+_out_of_sample_trades_need_\d+|robustness_trade_count)$/;
 
 export function classifyStrategyEvidence({ reasons = [], base = {}, walkForward = null, confidence = null, quality = null } = {}) {
   const codes = [...new Set(reasons.map(String))];
@@ -17,10 +17,10 @@ export function classifyStrategyEvidence({ reasons = [], base = {}, walkForward 
   else classification = "promising";
   const details = codes.map((code) => {
     if (code.startsWith("only_") && code.includes("_out_of_sample_")) {
-      return { code, category: "sample", measured: base.oos?.trades ?? null, required: null, explanation: "The out-of-sample trade count is below the configured minimum; this is not evidence of negative expectancy." };
+      return { code, category: "sample", measured: base.oos?.trades ?? null, required: Number(code.match(/need_(\d+)$/)?.[1] ?? 0), explanation: "The out-of-sample trade count is below the configured minimum; this is not evidence of negative expectancy." };
     }
     if (code.startsWith("only_") && code.includes("_trades_need_")) {
-      return { code, category: "sample", measured: base.all?.trades ?? null, required: null, explanation: "The total sample is below the configured minimum; continue controlled forward observation." };
+      return { code, category: "sample", measured: base.all?.trades ?? null, required: Number(code.match(/need_(\d+)$/)?.[1] ?? 0), explanation: "The total sample is below the configured minimum; continue controlled forward observation." };
     }
     if (code.includes("expectancy")) return { code, category: "performance", measured: base.oos?.expectancyR ?? base.all?.expectancyR ?? null, explanation: "Measured expectancy did not meet the configured requirement." };
     if (code.includes("profit_factor")) return { code, category: "performance", measured: base.oos?.profitFactor ?? base.all?.profitFactor ?? null, explanation: "Measured profit factor did not meet the configured requirement." };
