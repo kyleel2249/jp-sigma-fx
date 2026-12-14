@@ -72,8 +72,9 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
       if (!group) { rejected.push({family,signal:signal.name||"unknown",reason:"missing_correlation_group"}); continue; }
       if (globalGroups.has(group)) { rejected.push({family,signal:signal.name||group,reason:"correlated_duplicate"}); continue; }
       globalGroups.add(group);
-      if (signal.direction && signal.direction!==direction) { rejected.push({family,signal:signal.name||group,reason:"direction_conflict"}); continue; }
-      independent.push({name:String(signal.name||group),correlationGroup:group,direction:signal.direction||direction});
+      const signalDirection=String(signal.direction||direction).toLowerCase();
+      if (signalDirection!==String(direction).toLowerCase()) { rejected.push({family,signal:signal.name||group,reason:"direction_conflict"}); continue; }
+      independent.push({name:String(signal.name||group),correlationGroup:group,direction:signalDirection});
     }
     const ok=entry.confirmed===true && (independent.length>0 || entry.independentEvidence===true);
     normalized[family]={confirmed:ok,signals:independent};
@@ -97,9 +98,24 @@ export function evaluateSessionSetup(session, x={}) {
   const reasons = [];
   const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.direction || x.bias || "short", s);
   if (!familyResult.allowed) reasons.push(...familyResult.reasons);
+  const requestedDirection=String(x.direction||"").toLowerCase();
   if (s === "NEW_YORK" || s === "LONDON") {
-    if (x.bias && x.direction && String(x.bias).toLowerCase() !== String(x.direction).toLowerCase()) reasons.push("15m_bias_conflicts_with_entry");
+    if (x.bias && requestedDirection && String(x.bias).toLowerCase() !== requestedDirection) reasons.push("15m_bias_conflicts_with_entry");
   }
+  // A timeframe is a context observation, not an extra vote. But a confirmed opposing directional
+  // timeframe must never be silently relabelled to match the requested order side.
+  for (const field of ["h4Bias","h1Bias","m15Bias","m5Bias"]) {
+    const observed=String(x[field]||"").toLowerCase();
+    if (requestedDirection && ["long","short"].includes(observed) && observed!==requestedDirection) {
+      reasons.push("timeframe_direction_conflict:"+field);
+    }
+  }
+  const intelligenceDirection=String(x.intelligenceDirection||"").toLowerCase();
+  if (requestedDirection && ["long","short"].includes(intelligenceDirection) && intelligenceDirection!==requestedDirection) {
+    reasons.push("intelligence_direction_conflict");
+  }
+  if (finite(x.intelligenceScore) && Number(x.intelligenceScore)<=0) reasons.push("intelligence_score_zero");
+  if (x.intelligenceApproved===false) reasons.push("intelligence_explicitly_not_approved");
   if (s === "NEW_YORK") {
     if (!x.structure15m || !["long","short"].includes(x.bias)) reasons.push("15m_structure_or_bias_missing");
     if (x.bosConfirmed !== true) reasons.push("15m_break_of_structure_missing");
