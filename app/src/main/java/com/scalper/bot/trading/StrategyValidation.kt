@@ -181,7 +181,6 @@ object ValidationRegistry {
 
     /** Why this pair is not validated for Live, or null when it is. */
     fun refusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, nowMs: Long): String? {
-        if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
         if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
         if (!r.passed) return when (r.evidenceClass) {
@@ -201,7 +200,6 @@ object ValidationRegistry {
 
     /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
     fun regimeRefusal(dept: TradingDept, symbol: String, regime: MarketRegime?): String? {
-        if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return null
         if (!r.passed) return null
         if (regime == null || regime == MarketRegime.UNKNOWN) return "market regime is unavailable; a validated strategy cannot trade without a confirmed allowed regime"
