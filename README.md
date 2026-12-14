@@ -248,3 +248,8 @@ by the app while it runs, then held by Bitget. The loss-side stop-loss switch (`
 ### Device execution safety boundary
 
 The Android direct-exchange route is a separate execution path and cannot rely on Pages Functions validation. Before any autonomous Live order is routed to the device, `ForexAutoTradePolicy` independently rejects non-Forex symbols and any session other than the active London or New York session. Manual orders (which have no strategy identifier) are not changed by this automated-entry guard. The production health endpoint reports `automatedInstrumentPolicy=forex_only`, `nonForexAutoEntriesEnabled=false`, and `goldAutoExecute=false`; the deployment workflow requires these values before passing runtime verification.
+
+
+## Strategy evidence and idea audit
+
+Backtest verdicts distinguish insufficient samples, technical/data uncertainty, genuine strategy failure and promising candidates. Thin-sample candidates can enter provisional Demo forward testing but are never Live-approved by that path. The weekend report explains each disposition and the owner-only `GET /api/strategy/ideas` endpoint returns scheduler discards plus Critic strategy rejections. See [strategy evidence and idea audit](docs/STRATEGY_EVIDENCE.md).
