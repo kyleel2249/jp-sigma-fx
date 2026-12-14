@@ -144,7 +144,7 @@ class StrategyValidationTest {
             ValidationRegistry.record(validation)
             val forward = List(30) { i -> DeptTrade(now + i + 1, day, "BTCUSDT", false, 0.5, listOf("bos"), "LONDON") }
             assertNull(ValidationRegistry.refusal(forward, day, "BTCUSDT", now + 100L))
-            assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.RANGING))
+            assertNotNull(ValidationRegistry.regimeRefusal(day, "BTCUSDT", MarketRegime.VOLATILE))
             assertTrue(mustBlockLiveRegime(live = true, openPolicyBypassed = true))
             assertFalse(mustBlockLiveRegime(live = false, openPolicyBypassed = true))
             assertTrue(mustBlockLiveRegime(live = false, openPolicyBypassed = false))
