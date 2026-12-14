@@ -20,9 +20,19 @@ The production deployment uses the strict code default. An explicit Open overrid
 
 ## What Open changes
 
-Open only changes the unavailable-calendar behaviour described above. It does not disable Live strategy promotion,
-Critic review, evidence-family voting, session matching, risk limits, exposure verification, freshness checks or execution
-integrity. Live strategy governance and portfolio enforcement are configured independently and default to `enforce`.
+The phone's Open setting can make selected setup-quality checks advisory (for example, some strategy-quality,
+confirmation, agent-vote and ranking checks). Those pass-throughs are recorded by the app. Strict makes those checks
+blocking.
+
+**Open cannot bypass mandatory Live governance.** For Live orders, the app and server still require the strategy not to
+be rejected, a passing Critic review, the session-specific evidence-family quorum (four directional families in New
+York, three in London), sealed out-of-sample validation, the required cost-stress result, promotion and a passing
+forward test. The server independently applies its Live approval policy. Portfolio exposure, account integrity,
+market-data freshness, session, execution and risk controls remain mandatory in both modes.
+
+The server's separate `ENTRY_POLICY` controls what happens when the economic calendar itself is unavailable. Its code
+default is Strict; an explicit server-side Open override only permits proceeding without a readable calendar. A known
+high-impact release still blocks in either mode.
 
 ## Enforced in both policies
 
