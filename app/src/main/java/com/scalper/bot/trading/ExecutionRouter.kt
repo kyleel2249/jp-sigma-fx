@@ -131,6 +131,23 @@ internal fun callerEvidenceRefusal(evidence: JSONObject?, side: String, nowMs: L
     val m5RejectsSide = evidence.optString("m5RejectionDirection").equals(side, ignoreCase = true) &&
         evidence.optBoolean("m5Retest") && evidence.optBoolean("m5Rejection")
     val m5Bias = evidence.optString("m5Bias").lowercase()
+    if (isMtf) {
+        if (!evidence.optString("h4Bias").equals(side, true) || !evidence.optString("h1Bias").equals(side, true)) {
+            return "The Forex MTF setup requires H4 and H1 to confirm the requested side."
+        }
+        if (!evidence.optBoolean("h1CloseBreakout") || !m5RejectsSide) {
+            return "The H1 close breakout and M5 retest rejection must confirm the requested side."
+        }
+        if (!evidence.optBoolean("marketDataFresh") ||
+            !evidence.optDouble("spreadBps", Double.NaN).isFinite() ||
+            !evidence.optDouble("expectedSlippageBps", Double.NaN).isFinite()) {
+            return "Fresh two-sided order-book data, spread and size-aware slippage are required."
+        }
+        if (evidence.optDouble("spreadBps", Double.POSITIVE_INFINITY) > 12.0 ||
+            evidence.optDouble("expectedSlippageBps", Double.POSITIVE_INFINITY) > 8.0) {
+            return "The measured spread or expected book-walk slippage exceeds the entry limit."
+        }
+    }
     if (isMtf && m5Bias in setOf("long", "short") && m5Bias != requested && !m5RejectsSide) {
         return "The requested $side conflicts with M5 direction and no matching retest rejection is confirmed."
     }
