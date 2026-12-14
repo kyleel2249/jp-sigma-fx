@@ -21,3 +21,15 @@ test('every variable the deploy step writes exists in wrangler.toml', () => {
   const block = read('../../.github/workflows/ci.yml').split('const values = {')[1].split('};')[0];
   for (const [, key] of block.matchAll(/^\s+([A-Z][A-Z0-9_]*):/gm)) assert.match(toml, new RegExp(`^${key}\\s*=`, 'm'), key);
 });
+
+
+test('production config keeps Live enabled, strategy and portfolio gates enforced, and stop-losses disabled', () => {
+  const toml = read('../wrangler.toml');
+  assert.match(toml, /^TRADING_MODE = "live"$/m);
+  assert.match(toml, /^LIVE_TRADING_ENABLED = "true"$/m);
+  assert.match(toml, /^STRATEGY_GOVERNANCE_MODE = "enforce"$/m);
+  assert.match(toml, /^PORTFOLIO_RISK_MODE = "enforce"$/m);
+  assert.match(toml, /^ENTRY_POLICY = "strict"$/m);
+  assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
+  assert.match(toml, /^DEPT_GUARD_ENABLED = "true"$/m);
+});
