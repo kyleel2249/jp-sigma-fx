@@ -113,11 +113,13 @@ object LiveCloseRecorder {
     private val done = HashSet<String>()
     @Volatile private var started = false
     @Volatile private var doneFile: File? = null
+    @Volatile private var appContext: Context? = null
 
     @Synchronized
     fun start(context: Context) {
         if (started) return
         started = true
+        appContext = context.applicationContext
         DeptRecords.init(context)
         DepartmentStore.init(context)
         val f = File(context.applicationContext.filesDir, "history/live_closed_done.txt")
@@ -208,7 +210,7 @@ object LiveCloseRecorder {
         }
         val f = { d: Double, dp: Int -> String.format(Locale.US, "%.${dp}f", d) }
         val summary = "LIVE ${e.side} closed ${e.symbol}: net ${f(net, 4)} USDT (${f(pct, 3)}% price move)"
-        AppGraph.applicationContextOrNull()?.let { TradePositionNotifier.liveClosed(it, e, m, net, pct) }
+        appContext?.let { TradePositionNotifier.liveClosed(it, e, m, net, pct) }
         TradeHistory.record("[LIVE CLOSED] ${e.symbol} ${e.side} net ${f(net, 4)} USDT, entry ${m.openAvg}, exit ${m.closeAvg}", now)
         TradeHistory.event(
             JournalEvent(
