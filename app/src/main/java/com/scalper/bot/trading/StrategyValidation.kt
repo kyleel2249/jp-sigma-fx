@@ -226,7 +226,7 @@ object ValidationRegistry {
             StrategyEvidenceClass.PROMISING -> "Validation: PROMISING in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
             StrategyEvidenceClass.INSUFFICIENT_EVIDENCE -> "Validation: INSUFFICIENT EVIDENCE (not a strategy failure: ${r.reasons.first()})"
             StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE -> "Validation: TECHNICAL / DATA INCONCLUSIVE (${r.reasons.first()})"
-            StrategyEvidenceClass.GENUINE_FAILURE -> if (EntryPolicy.open) "Validation: PROVISIONAL PASS (open entry policy; strict test failed: ${r.reasons.first()})" else "Validation: GENUINE FAILURE (${r.reasons.first()})"
+            StrategyEvidenceClass.GENUINE_FAILURE -> "Validation: GENUINE FAILURE (${r.reasons.first()})"
         }
         return "$head • ${fwd.message}"
     }
