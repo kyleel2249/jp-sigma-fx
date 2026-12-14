@@ -92,6 +92,15 @@ test("countertrend entries require a fully confirmed reversal rather than OPEN-s
  assert.equal(weak.allowed,false);
  assert.ok(weak.reasons.includes("15m_bias_conflicts_with_entry"));
 });
+test("Forex MTF retest can validate an opposing M5 trend only with a matching rejection candle",()=>{
+ const mtfFamilies=Object.fromEntries(Object.entries(families).map(([name,entry])=>[name,{
+  ...entry,signals:entry.signals.map(signal=>({...signal,direction:"long"}))
+ }]));
+ const valid={...base,evidenceFamilies:mtfFamilies,direction:"long",setupType:"forex_mtf_break_retest",
+  h4Bias:"long",h1Bias:"long",m5Bias:"short",h1CloseBreakout:true,m5Retest:true,m5Rejection:true,m5RejectionDirection:"long"};
+ assert.equal(evaluateSessionSetup("LONDON",valid).allowed,true);
+ assert.equal(evaluateSessionSetup("LONDON",{...valid,m5RejectionDirection:"short"}).allowed,false);
+});
 test("zero-score or explicitly rejected intelligence cannot approve an order",()=>{
  const common={...base,evidenceFamilies:families,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
    liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true};
