@@ -24,6 +24,15 @@ Scalping and Day-trading department signals exist only in the app and the server
 execution on, Bitget keys saved and the server reachable with Live switched on, they are sent from the phone, blocked or
 not. Each needs a signal from the last 30 seconds that matches the bot, side and London or New York session.
 
+## Server preflight for automated orders
+
+For non-department automated strategies, the app still sends the order intent to the backend even when health reports
+Bitget egress blocked. The backend checks the Live UID, strategy approval row, sealed holdout, Critic score, rejection
+registry, evidence-family quorum, session policy, event window and portfolio policy before it attempts Bitget. The phone
+may send the order directly only when that approved backend request explicitly returns `bitget_egress_blocked`.
+If the backend itself is offline or the request is refused by governance, the automated order remains blocked.
+Department signals remain app-owned and use the separate local governance path while the backend is reachable and Live.
+
 ## Account check
 Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be
 read, if your open-position, total or per-symbol limits would be exceeded, or if a Gold order's contract already has a
