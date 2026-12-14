@@ -250,4 +250,7 @@ test("insufficient OOS evidence stays in collection instead of becoming a termin
  const empty=auditValidation({metrics:{},trades:[]});
  assert.equal(empty.decision,"collecting_evidence");
  assert.equal(empty.independent,false);
+ const measuredLoss=scoreValidation({outOfSampleTrades:7,outOfSampleProfitFactor:0.7,outOfSampleExpectancyR:-0.1,
+  expectancyAt2xCostsR:-0.2,maxDrawdownPct:4,regimeExpectanciesR:{trend:-0.1},executionSuccessRate:0.99});
+ assert.equal(measuredLoss.decision,"quarantine");
 });
