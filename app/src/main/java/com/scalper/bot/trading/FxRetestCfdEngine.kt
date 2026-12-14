@@ -44,7 +44,10 @@ object FxRetestCfdPlan {
     const val MIN_REWARD_RISK = 1.5
     const val MAX_STOP_PERCENT = 2.0
 
-    /** The five named retest agents; each is guaranteed to be in the Forex Day selection while its agent switch is on. */
+    /**
+     * The five named retest agents. They trade a pair only when the user has selected it for Day trading; nothing adds these
+     * pairs to a selection on the user's behalf.
+     */
     val NAMED_PAIRS: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "EURGBP", "EURJPY")
 
     data class Exits(val slPercent: Double, val tpPercent: Double)
@@ -53,7 +56,7 @@ object FxRetestCfdPlan {
     /** "EURGBP.s" and "EURGBP" both order under the agent id "fx-eurgbp", the id the named agent already uses. */
     fun agentId(symbol: String): String = "fx-" + ForexMarketUniverse.canonicalForexPair(symbol).lowercase(Locale.US)
 
-    /** Named pairs that the selection does not cover yet and whose agent is on. */
+    /** Named pairs that the selection does not cover yet and whose agent is on. Informational; it changes no selection. */
     fun missingNamed(selectedDay: List<String>, wanted: (String) -> Boolean = { true }): List<String> {
         val have = selectedDay.map { ForexMarketUniverse.canonicalForexPair(it) }.toSet()
         return NAMED_PAIRS.filter { it !in have && wanted(it) }
@@ -83,11 +86,13 @@ object FxRetestCfdPlan {
 /**
  * FX break-and-retest agents on Bitget Forex CFDs, Demo and Live.
  *
- * Every pair in the Forex Day selection is read on closed 15m candles with the closed 1h EMA 50/200 trend filter. A confirmed
- * break, retest and rejection is sent through [ExecutionRepository.placeForexCfdOrder], the same server route as the Forex day
- * squad: server pair selection, London/New York session evidence, news calendar, quote age, spread, margin, lot rules, exposure
- * limits, one position per instrument and exchange-attached TP/SL all still apply, and Live still needs the Live enablement flags.
- * Demo uses the server's CFD simulation, so no exchange order is sent there.
+ * Every pair the user selected for Forex Day is read on closed 15m candles with the closed 1h EMA 50/200 trend filter. Only
+ * selected pairs are scanned or ordered: the selection is re-read before each scan and again before each order, so a pair the
+ * user clears is dropped at once. A confirmed break, retest and rejection is sent through
+ * [ExecutionRepository.placeForexCfdOrder], the same server route as the Forex day squad: server pair selection, London/New York
+ * session evidence, news calendar, quote age, spread, margin, lot rules, exposure limits, one position per instrument and
+ * exchange-attached TP/SL all still apply, and Live still needs the Live enablement flags. Demo uses the server's CFD
+ * simulation, so no exchange order is sent there.
  *
  * It runs only while [AutoTradeController] is running (the keep-alive service starts it) and only in the London and New York
  * sessions. A pair already traded by its perpetual retest agent is left to that agent so one setup is never entered twice.
@@ -143,6 +148,9 @@ object FxRetestCfdEngine {
         }
     }
 
+    /** True only while the user still has [symbol] selected for Forex Day. */
+    private fun selectedForDay(symbol: String): Boolean = symbol in ForexPairStore.selection.day
+
     private suspend fun tick() {
         if (!RetestStore.enabled) return
         val now = System.currentTimeMillis()
@@ -154,10 +162,12 @@ object FxRetestCfdEngine {
         val mode = TradingModeStore.current()
 
         refreshCatalog(now)
-        ensureNamedPairs()
+        // Only the pairs the user selected for Day are scanned. No pair is added to the selection from here.
         val pairs = ForexPairStore.selection.day
         for (symbol in FxRetestCfdPlan.pickBatch(pairs, lastScanAt, now, PAIR_GAP_MS, BATCH)) {
             if (!AutoTradeController.isRunning || TradingModeStore.current() != mode) return
+            // The user may have cleared this pair while earlier pairs in the batch were being read.
+            if (!selectedForDay(symbol)) continue
             lastScanAt[symbol] = System.currentTimeMillis()
             scanPair(symbol, mode, session)
         }
@@ -174,20 +184,6 @@ object FxRetestCfdEngine {
         } catch (e: Exception) {
             catalogAt = now - CATALOG_EVERY_MS + CATALOG_RETRY_MS
         }
-    }
-
-    /** Puts the five named pairs into the Forex Day selection (the server only accepts selected pairs) while their agent is on. */
-    private fun ensureNamedPairs() {
-        if (catalog.isEmpty()) return
-        val selection = ForexPairStore.selection
-        val missing = FxRetestCfdPlan.missingNamed(selection.day) { pair ->
-            RetestAgent.values().firstOrNull { it.symbol == pair }?.let { agent -> RetestStore.agentOn(agent) } ?: true
-        }
-        if (missing.isEmpty()) return
-        val add = missing.mapNotNull { pair -> catalog.firstOrNull { it.tradable && it.category == pair }?.symbol }
-        if (add.isEmpty()) return
-        ForexPairStore.update(ForexPairSelection(selection.scalping, (selection.day + add).distinct()))
-        AutoTradeController.log("[RETEST CFD] Added ${add.joinToString(", ")} to the Forex Day selection so the retest agents can trade them in Demo and Live.")
     }
 
     /** Why this pair is not scanned now, or null. */
@@ -295,6 +291,8 @@ object FxRetestCfdEngine {
         val exits = plan.exits ?: return refuse(plan.refusal ?: "no valid exit plan", true)
         // The analysis above made network calls; a stopped bot or a switched account belongs to the next pass, not this order.
         if (!AutoTradeController.isRunning || TradingModeStore.current() != mode || !RetestStore.enabled) return
+        // A pair the user cleared while it was being analysed is never ordered.
+        if (!selectedForDay(symbol)) return refuse("$symbol is no longer selected for Forex Day", false)
 
         val cfg = AutoTradeController.config
         ForexCfdGovernance.attach(symbol, FxRetestCfdPlan.STRATEGY_ID,
