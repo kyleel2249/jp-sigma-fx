@@ -211,3 +211,16 @@ test("a release in either currency of the traded pair blocks entries",()=>{
  assert.equal(blockingEvents(events,now,30).length,0);
  assert.equal(blockingEvents(events,now,30,["USD","GBP"]).length,1);
 });
+
+test("wrong-direction evidence does not reserve a correlation group against a valid signal",()=>{
+ const evidence={market_structure:{confirmed:true,signals:[
+  {name:"stale bullish structure",correlationGroup:"structure-break",direction:"long"},
+  {name:"confirmed bearish structure",correlationGroup:"structure-break",direction:"short"}
+ ]}};
+ const r=evaluateEvidenceFamilies(evidence,"short","NEW_YORK");
+ assert.equal(r.normalized.market_structure.confirmed,true);
+ assert.equal(r.normalized.market_structure.signals.length,1);
+ assert.equal(r.normalized.market_structure.signals[0].name,"confirmed bearish structure");
+ assert.equal(r.rejectedSignals.length,1);
+ assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
+});
