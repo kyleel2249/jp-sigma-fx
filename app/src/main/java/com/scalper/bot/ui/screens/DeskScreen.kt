@@ -155,6 +155,7 @@ fun DeskScreen() {
                 v.quality.forEach { (s, why) -> Text("$s: $why", color = TextSecondary, fontSize = 10.sp) }
             }
         }
+        item { StrategyIdeaAuditCard() }
         item {
             Card {
                 Text("MARKET REGIME OVER TIME (latest on the right)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
