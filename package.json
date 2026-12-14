@@ -6,7 +6,8 @@
   "scripts": {
     "test": "npm --prefix backend test",
     "test:rules": "npm --prefix firebase/rules-test test",
-    "dev:api": "npm --prefix backend run dev"
+    "dev:api": "npm --prefix backend run dev",
+    "build": "npm --prefix backend install --no-audit --no-fund && npm --prefix backend run build"
   },
   "engines": {
     "node": ">=20.18.0",
