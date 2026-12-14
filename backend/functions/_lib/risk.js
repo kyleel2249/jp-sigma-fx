@@ -18,11 +18,15 @@ export function limitsFromEnv(env) {
 }
 
 /**
- * Owner-controlled execution policy. Code defaults preserve the strict behaviour; deployments opt in via env.
- *  STRATEGY_GOVERNANCE_MODE: enforce (default) | self_approve  - self_approve skips the per-strategy D1 validation/approval lookups
+ * Owner-controlled execution policy.
+ *  STRATEGY_GOVERNANCE_MODE: self_approve (default) | enforce
+ *    self_approve: the Live UID allow-list is the owner's approval, so a strategy order needs no per-strategy D1 validation
+ *    or approval row. enforce: Live strategy orders also need a validated experiment (score >= 80), a live approval row and
+ *    no permanent rejection. Set it explicitly to bring those strategy gates back. An unknown value means the default.
  *  PORTFOLIO_RISK_MODE:      enforce (default) | advisory      - advisory logs exposure breaches instead of blocking
  *  GOLD_EXECUTION_OWNER:     app (default) | server | both    - which side may place live retest-agent orders (name kept for existing deployments)
- * Per-trade risk sizing and exchange-attached SL/TP are NOT affected by any of these.
+ * The Live UID allow-list, per-trade risk sizing, exposure limits, session and market-hours checks and exchange-attached
+ * SL/TP are NOT affected by any of these strategy settings.
  */
 export function riskPolicyFromEnv(env = {}) {
   const pick = (value, allowed, fallback) => {
@@ -30,7 +34,7 @@ export function riskPolicyFromEnv(env = {}) {
     return allowed.includes(s) ? s : fallback;
   };
   return {
-    governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'enforce'),
+    governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'self_approve'),
     portfolio: pick(env.PORTFOLIO_RISK_MODE, ['enforce', 'advisory'], 'enforce'),
     goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'app'),
   };
