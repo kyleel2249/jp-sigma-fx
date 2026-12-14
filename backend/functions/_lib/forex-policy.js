@@ -19,7 +19,7 @@ export function isAutomatedOrderIntent(body) {
  * Hard server-side boundary for automated entries routed through the generic Bitget order API.
  * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,
  * which independently validates its instrument catalogue and London/New York session evidence.
- * `anyStrategy` (Live) lets every agent strategy order: the instrument and session limits below still apply.
+ * Every agent strategy may order, Demo and Live alike: only the instrument and session limits below apply.
  */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is
@@ -32,18 +32,27 @@ export function withRequiredForexCfdPairs(list) {
   const base = Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
   return [...new Set([...base, ...REQUIRED_FOREX_CFD_PAIRS])];
 }
-export function validateAutomatedForexOrder(body, currentSession, { anyStrategy = false } = {}) {
+export function validateAutomatedForexOrder(body, currentSession) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
-  if (!anyStrategy && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'automated_forex_only' };
   if (!isForexCurrencyPairContract(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
   if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
   return { ok: true, symbol, session };
 }
 
+/**
+ * Strategy-quality evidence a Forex order reports. Under the open entry policy a missing item is returned as an advisory
+ * and does not refuse the order; under strict it refuses. Instrument, side, session, freshness and risk checks always refuse.
+ */
+const EVIDENCE_ERRORS = new Set(['h4_bias_mismatch', 'h1_close_breakout_missing', 'm5_retest_missing', 'm5_rejection_missing']);
+function splitEvidence(errors, open) {
+  if (!open) return { errors, advisories: [] };
+  return { errors: errors.filter((e) => !EVIDENCE_ERRORS.has(e)), advisories: errors.filter((e) => EVIDENCE_ERRORS.has(e)) };
+}
+
 /** Pure server-side validation shared by the FX order endpoint and its tests. */
-export function validateForexSpotIntent(body, now = Date.now()) {
+export function validateForexSpotIntent(body, now = Date.now(), { open = false } = {}) {
   const errors = [];
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const side = String(body?.side || '').trim().toUpperCase();
@@ -63,7 +72,8 @@ export function validateForexSpotIntent(body, now = Date.now()) {
   if (!Number.isInteger(leverage) || leverage < 1) errors.push('invalid_leverage');
   if (!(sl > 0 && sl <= 2 && Number.isFinite(sl))) errors.push('invalid_structural_stop');
   if (!(tp >= sl * 1.5 && tp <= 10 && Number.isFinite(tp))) errors.push('invalid_target_reward_risk');
-  return { ok: errors.length === 0, errors, symbol, side, capitalUsd: capital, leverage, tpPercent: tp, slPercent: sl };
+  const split = splitEvidence(errors, open);
+  return { ok: split.errors.length === 0, errors: split.errors, advisories: split.advisories, symbol, side, capitalUsd: capital, leverage, tpPercent: tp, slPercent: sl };
 }
 
 
@@ -91,7 +101,7 @@ export function isForexBitgetPerpetual(symbol) {
 /** Legacy export retained for callers that display the original GBPUSDT route. */
 export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDUSDT']);
 
-export function validateForexContractSession(body, now = Date.now()) {
+export function validateForexContractSession(body, now = Date.now(), { open = false } = {}) {
   const errors = [];
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
@@ -107,5 +117,6 @@ export function validateForexContractSession(body, now = Date.now()) {
   if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
   if (e.m5Retest !== true) errors.push('m5_retest_missing');
   if (e.m5Rejection !== true) errors.push('m5_rejection_missing');
-  return { ok: errors.length === 0, errors, symbol, side, session };
+  const split = splitEvidence(errors, open);
+  return { ok: split.errors.length === 0, errors: split.errors, advisories: split.advisories, symbol, side, session };
 }

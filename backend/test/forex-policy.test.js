@@ -51,19 +51,40 @@ test('automated generic order policy allows only FX contracts in the matching Lo
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_only');
+  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
   assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
 });
 
-test('live accepts any agent strategy but keeps the FX instrument and session limits', () => {
-  const live = { anyStrategy: true };
+test('every agent strategy is accepted, Demo and Live alike, but the FX instrument and session limits stay', () => {
   const body = { strategyId: 'DEPT:SCALPING:bot:tag', symbol: 'EURUSDUSDT', session: 'LONDON' };
-  assert.equal(validateAutomatedForexOrder(body, 'LONDON', live).ok, true);
-  assert.equal(validateAutomatedForexOrder(body, 'LONDON').error, 'automated_forex_only');
-  assert.equal(validateAutomatedForexOrder({ ...body, symbol: 'XAUTUSDT' }, 'LONDON', live).error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA', live).error, 'automated_session_not_allowed');
-  assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK', live).error, 'automated_session_mismatch');
+  assert.equal(validateAutomatedForexOrder(body, 'LONDON').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...body, strategyId: undefined, agentId: 'any' }, 'LONDON').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...body, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
+  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK').error, 'automated_session_mismatch');
+});
+
+test('open entry policy turns missing strategy evidence into advisories; strict refuses; protections always refuse', () => {
+  const now = 1_700_000_000_000;
+  const body = {
+    strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
+    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1CloseBreakout: false, m5Retest: false, m5Rejection: false }
+  };
+  assert.equal(validateForexContractSession(body, now).ok, false);
+  const open = validateForexContractSession(body, now, { open: true });
+  assert.equal(open.ok, true);
+  assert.deepEqual(open.advisories.sort(), ['h1_close_breakout_missing', 'h4_bias_mismatch', 'm5_rejection_missing', 'm5_retest_missing']);
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now, { open: true }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now, { open: true }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, observedAtMs: now - 61_000 } }, now, { open: true }).ok, false);
+  const spot = {
+    strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSD', side: 'LONG', capitalUsd: 100, leverage: 2, tpPercent: 0.9, slPercent: 0.3,
+    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: false }
+  };
+  assert.equal(validateForexSpotIntent(spot, now).ok, false);
+  assert.equal(validateForexSpotIntent(spot, now, { open: true }).ok, true);
+  assert.equal(validateForexSpotIntent({ ...spot, tpPercent: 0.3 }, now, { open: true }).ok, false);
 });
 
 test('agent metadata cannot bypass automated-order classification by omitting strategyId', () => {

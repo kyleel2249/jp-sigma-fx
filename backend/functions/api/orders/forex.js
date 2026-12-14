@@ -3,7 +3,7 @@ import { corsHeaders, error, json, rateLimit, clientKey, log } from '../../_lib/
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
 import { getFxCandles, isFreshForExecution, FX_PAIRS } from '../../_lib/fx-feed.js';
 import { currentTradingSession, marketIntelligence } from '../../_lib/session-intelligence.js';
-import { FOREX_STRATEGY_ID, validateForexSpotIntent } from '../../_lib/forex-policy.js';
+import { FOREX_STRATEGY_ID, validateForexSpotIntent, entryPolicy } from '../../_lib/forex-policy.js';
 
 export async function onRequestPost({ request, env }) {
   const cors = corsHeaders(request, env);
@@ -15,7 +15,7 @@ export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return error(400, 'invalid_json'); }
   const symbol = String(body?.symbol || '').trim().toUpperCase();
-  const validated = validateForexSpotIntent(body);
+  const validated = validateForexSpotIntent(body, Date.now(), { open: entryPolicy(env) === 'open' });
   if (!validated.ok || !FX_PAIRS[symbol]) return json({ ok:false, error:validated.errors.join('; ') || 'unsupported_spot_fx_pair' }, 422, cors);
   if (body?.requestedMode === 'live' || env.TRADING_MODE === 'live' && body?.requestedMode !== 'demo') {
     return json({ ok:false, mode:'paper', error:'forex_spot_live_broker_unavailable',
@@ -32,7 +32,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok:false, mode:'demo', error:'forex_market_data_stale_or_unavailable' }, 503, cors);
   }
   const intelligence = await marketIntelligence(env);
-  if (intelligence.economicEvents?.status !== 'ok') {
+  if (intelligence.economicEvents?.status !== 'ok' && entryPolicy(env) !== 'open') {
     return json({ok:false,mode:'demo',error:'forex_economic_calendar_unavailable',
       message:'Forex Demo entry is paused because the server cannot verify the economic calendar.'},503,cors);
   }

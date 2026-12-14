@@ -257,9 +257,8 @@ export async function onRequestPost({ request, env }) {
     if (fxEntryClosed(new Date())) {
       return json({ ok: false, mode, error: 'automated_fx_market_closed', message: 'The FX market is closed or rolling over: automated entries wait.' }, 403, cors);
     }
-    // Owner decision: every agent may trade Live. Demo keeps the single-strategy rule, so the app goes on filling other
-    // agents' Demo orders on the phone as before.
-    const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()), { anyStrategy: mode === 'live' });
+    // Every agent strategy may trade, Demo and Live alike; the instrument and session limits are the only boundary here.
+    const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
     if (!autoPolicy.ok) {
       log('automated_non_forex_or_out_of_session_rejected', {
         uid: auth.uid, mode, symbol: String(body.symbol || '').slice(0, 24),
@@ -270,7 +269,7 @@ export async function onRequestPost({ request, env }) {
     }
   }
   if (body.strategyId === FOREX_STRATEGY_ID) {
-    const forex = validateForexContractSession(body);
+    const forex = validateForexContractSession(body, Date.now(), { open: entryPolicy(env) === 'open' });
     if (!forex.ok) return json({ok:false,mode,error:forex.errors.join('; ')},422,cors);
     if (currentTradingSession(new Date()) !== forex.session) {
       return json({ok:false,mode,error:'forex_server_session_mismatch'},403,cors);
