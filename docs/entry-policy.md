@@ -12,11 +12,11 @@ The entry policy controls whether an unavailable economic calendar may be treate
 | Where | How |
 | --- | --- |
 | Phone | Trade screen, **Entry policy** card. The choice is saved on the phone. |
-| Production server | `ENTRY_POLICY=strict` in `backend/wrangler.toml`; strict is also the code default. |
+| Production server | Strict is the code default; no extra Cloudflare variable is required. |
 | Signal runner (GitHub Actions) | repository variable `ENTRY_POLICY=STRICT` |
 | Server | Worker variable `ENTRY_POLICY=strict` |
 
-The production deployment keeps `ENTRY_POLICY=strict` in `backend/wrangler.toml`; this is also the application default.
+The production deployment uses the strict code default. An explicit Open override requires an owner-controlled Worker variable or phone setting; the production default is not relaxed.
 
 ## What Open changes
 
