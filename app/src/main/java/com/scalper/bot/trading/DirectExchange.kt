@@ -60,7 +60,39 @@ data class ExchangePosition(
     val isProtected: Boolean get() = stopLoss != null
 }
 
-data class FuturesBalance(val equityUsdt: Double, val availableUsdt: Double) {
+sealed interface BalanceRead {
+    data class Ok(val balance: FuturesBalance) : BalanceRead
+    data class Failed(val message: String) : BalanceRead
+}
+
+data class IdleWallet(val name: String, val availableUsdt: Double)
+
+/** Turns a refused Bitget reply into what the person can actually do about it. */
+object BitgetErrors {
+    fun explain(httpCode: Int, body: String): String {
+        val root = try { JSONObject(body) } catch (_: Exception) { null }
+        val code = root?.optString("code").orEmpty()
+        val advice = when (code) {
+            "40006", "40037" -> "Bitget does not recognise this API key. Create a new key and save it again."
+            "40008" -> "The phone clock is out of step with Bitget. Turn on automatic date and time."
+            "40009" -> "The API secret does not match the key. Re-copy the secret."
+            "40012" -> "The API key or passphrase is wrong. The passphrase is the one you typed when creating the key."
+            "40014" -> "The key lacks permission. Enable read and trade for futures (Unified Account: UTA management and UTA trade)."
+            "40018" -> "This phone's IP is not on the key's allowlist. Remove the IP restriction or add this IP."
+            "40099" -> "This is a demo-trading key. Live needs a key from the live account."
+            else -> null
+        }
+        val reason = root?.optString("msg").orEmpty().take(120)
+        return when {
+            advice != null -> "$advice (Bitget $code)"
+            code == "00000" -> "Bitget answered without a USDT account."
+            code.isNotEmpty() -> "Bitget refused: $code $reason".trim()
+            else -> "Bitget answered HTTP $httpCode. It may be blocked in your region or temporarily unavailable."
+        }
+    }
+}
+
+data class FuturesBalance(val equityUsdt: Double, val availableUsdt: Double, val unified: Boolean = false) {
     companion object {
         fun fromBitget(body: String): FuturesBalance? {
             val root = try { JSONObject(body) } catch (_: Exception) { return null }
@@ -69,7 +101,8 @@ data class FuturesBalance(val equityUsdt: Double, val availableUsdt: Double) {
             val row = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
                 .firstOrNull { it.optString("marginCoin").equals("USDT", true) } ?: return null
             fun number(key: String) = row.optString(key).toDoubleOrNull()?.takeIf { it.isFinite() }
-            return FuturesBalance(number("accountEquity") ?: return null, number("available") ?: return null)
+            // A Unified Account also reports the value of everything it holds, which is its total balance.
+            return FuturesBalance(number("totalEquity") ?: number("accountEquity") ?: return null, number("available") ?: return null, row.optBoolean("unified"))
         }
     }
 }
@@ -169,7 +202,7 @@ class DirectExchange(
         val levPath = "/api/v2/mix/account/set-leverage"
         val levBody = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginCoin", "USDT")
             .put("leverage", o.leverage.toString()).toString()
-        when (val lev = call("POST", BITGET + levPath, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", levPath, levBody, clock()), levBody)) {
+        when (val lev = signedPost(c, levPath, levBody)) {
             is Reply.Failed -> return DirectOutcome(DirectStatus.NOT_SENT, null, "Bitget unreachable while setting leverage: ${describe(lev.e)}")
             is Reply.Got -> {
                 val code = json(lev.r.body)?.optString("code").orEmpty()
@@ -191,7 +224,7 @@ class DirectExchange(
         val body = JSONObject().put("productType", "USDT-FUTURES").put("symbol", o.symbol).put("marginMode", "crossed").put("marginCoin", "USDT")
             .put("size", s.qty).put("side", if (long) "buy" else "sell").put("tradeSide", "open").put("orderType", "market").put("force", "GTC")
             .put("clientOid", marketId).put("presetStopSurplusPrice", s.takeProfit).withEntryStop(s).toString()
-        return when (val reply = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
+        return when (val reply = signedPost(c, path, body)) {
             is Reply.Failed ->
                 if (definitelyNotSent(reply.e)) DirectOutcome(DirectStatus.NOT_SENT, null, "Bitget unreachable: ${describe(reply.e)}")
                 else DirectOutcome(DirectStatus.AMBIGUOUS, null, "Bitget order outcome unknown (${describe(reply.e)}); it will be reconciled by client order id.")
@@ -222,11 +255,15 @@ class DirectExchange(
 
     private data class Detail(val state: String, val filled: Double, val orderId: String)
 
-    private suspend fun signedGet(c: VenueCredentials, path: String): Reply =
-        call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
+    /** Every signed call goes through [BitgetGateway], which handles Classic and Unified Trading Account keys. */
+    private suspend fun gateway(method: String, c: VenueCredentials, path: String, body: String): Reply =
+        try { Reply.Got(BitgetGateway(http, c, clock).send(method, path, body)) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Reply.Failed(e) }
 
-    private suspend fun signedPost(c: VenueCredentials, path: String, body: String): Reply =
-        call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)
+    private suspend fun signedGet(c: VenueCredentials, path: String): Reply = gateway("GET", c, path, "")
+
+    private suspend fun signedPost(c: VenueCredentials, path: String, body: String): Reply = gateway("POST", c, path, body)
 
     private suspend fun detail(c: VenueCredentials, symbol: String, clientOid: String): Detail? {
         val reply = signedGet(c, "/api/v2/mix/order/detail?symbol=$symbol&productType=USDT-FUTURES&clientOid=$clientOid") as? Reply.Got ?: return null
@@ -315,7 +352,7 @@ class DirectExchange(
         if (!SYMBOL.matches(symbol) || !CLIENT_ID.matches(clientOrderId)) return OrderLookup.Unknown
         if (!exchange.equals("bitget", true)) return OrderLookup.Unknown
         val path = "/api/v2/mix/order/detail?symbol=$symbol&productType=USDT-FUTURES&clientOid=$clientOrderId"
-        val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
+        val reply = signedGet(c, path)
         if (reply !is Reply.Got) return OrderLookup.Unknown
         val j = json(reply.r.body) ?: return OrderLookup.Unknown
         val d = j.optJSONObject("data")
@@ -327,18 +364,41 @@ class DirectExchange(
         return if (NOT_FOUND.containsMatchIn(j.optString("msg"))) OrderLookup.NotFound else OrderLookup.Unknown
     }
 
-    /** The USDT-futures account as Bitget reports it, or null when it could not be read. Read-only. */
-    suspend fun futuresBalance(c: VenueCredentials): FuturesBalance? {
-        val path = "/api/v2/mix/account/accounts?productType=USDT-FUTURES"
-        val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
-        return if (reply is Reply.Got && reply.r.code == 200) FuturesBalance.fromBitget(reply.r.body) else null
+    /** The USDT account as Bitget reports it, or the exchange's own reason it could not be read. Read-only. */
+    suspend fun readBalance(c: VenueCredentials): BalanceRead {
+        if (c.extra.isBlank()) return BalanceRead.Failed("The Bitget API passphrase is missing. Re-save the key, secret and passphrase in the vault.")
+        return when (val reply = signedGet(c, "/api/v2/mix/account/accounts?productType=USDT-FUTURES")) {
+            is Reply.Failed -> BalanceRead.Failed("Could not reach Bitget: ${describe(reply.e)}")
+            is Reply.Got -> {
+                val balance = if (reply.r.code == 200) FuturesBalance.fromBitget(reply.r.body) else null
+                if (balance != null) BalanceRead.Ok(balance) else BalanceRead.Failed(BitgetErrors.explain(reply.r.code, reply.r.body))
+            }
+        }
+    }
+
+    suspend fun futuresBalance(c: VenueCredentials): FuturesBalance? = (readBalance(c) as? BalanceRead.Ok)?.balance
+
+    /**
+     * USDT held outside the trading account: the Funding wallet (UTA) or Spot wallet (Classic). Money there cannot
+     * margin a futures trade until it is transferred. Null when it could not be read. Call after [readBalance].
+     */
+    suspend fun idleUsdt(c: VenueCredentials): IdleWallet? {
+        val unified = BitgetGateway.isUnified(c.apiKey)
+        val path = if (unified) "/api/v3/account/funding-assets?coin=USDT" else "/api/v2/spot/account/assets?coin=USDT"
+        val reply = signedGet(c, path) as? Reply.Got ?: return null
+        val root = json(reply.r.body)?.takeIf { it.optString("code") == "00000" } ?: return null
+        val rows = root.optJSONArray("data") ?: return null
+        val available = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+            .filter { it.optString("coin").equals("USDT", true) }
+            .sumOf { it.optString("available").toDoubleOrNull() ?: 0.0 }
+        return IdleWallet(if (unified) "Funding" else "Spot", available)
     }
 
     /** The account's open USDT perpetual positions, or null when the exchange could not be read. */
     suspend fun positions(exchange: String, c: VenueCredentials): List<ExchangePosition>? {
         if (!exchange.equals("bitget", true)) return null
         val path = "/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT"
-        val reply = call("GET", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", clock()), null)
+        val reply = signedGet(c, path)
         return if (reply is Reply.Got && reply.r.code == 200) ExchangePositions.fromBitget(reply.r.body) else null
     }
 
@@ -379,7 +439,7 @@ class DirectExchange(
             .put("marginCoin", "USDT").put("planType", "pos_loss").put("holdSide", if (long) "long" else "short")
             .put("triggerPrice", stopPrice.toString()).put("triggerType", "mark_price")
             .put("executePrice", "0").put("clientOid", "trail_" + java.util.UUID.randomUUID().toString().replace("-", "").take(24)).toString()
-        return when (val r = call("POST", BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "POST", path, body, clock()), body)) {
+        return when (val r = signedPost(c, path, body)) {
             is Reply.Got -> json(r.r.body)?.optString("code") == "00000"
             is Reply.Failed -> false
         }

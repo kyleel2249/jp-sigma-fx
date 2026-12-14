@@ -23,10 +23,12 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.AppUpdateManager
+import com.scalper.bot.trading.BalanceRead
 import com.scalper.bot.trading.DirectExchange
 import com.scalper.bot.trading.EntryStopPolicy
 import com.scalper.bot.trading.ExchangePosition
 import com.scalper.bot.trading.FuturesBalance
+import com.scalper.bot.trading.IdleWallet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +57,7 @@ fun AssetsScreen(
     var balance by remember { mutableStateOf<FuturesBalance?>(null) }
     var positions by remember { mutableStateOf<List<ExchangePosition>>(emptyList()) }
     var accountNote by remember { mutableStateOf("Checking the Bitget account…") }
+    var idle by remember { mutableStateOf<IdleWallet?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var activeModalAction by remember { mutableStateOf<String?>(null) }
 
@@ -65,15 +68,22 @@ fun AssetsScreen(
         if (showApiSheet || isDemo) return@LaunchedEffect
         val credentials = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials("Bitget") }
         if (credentials == null) {
-            balance = null; positions = emptyList(); accountNote = "Save your Bitget API key in the vault to see your balance."
+            balance = null; idle = null; positions = emptyList(); accountNote = "Save your Bitget API key in the vault to see your balance."
             return@LaunchedEffect
         }
         accountNote = "Reading Bitget…"
         val exchange = DirectExchange()
-        balance = exchange.futuresBalance(credentials)
-        positions = exchange.positions("bitget", credentials).orEmpty()
-        accountNote = if (balance == null) "Bitget did not return the account. Check the key permissions, IP allowlist and connection."
-            else "Bitget USDT futures, read from this phone."
+        when (val read = exchange.readBalance(credentials)) {
+            is BalanceRead.Failed -> {
+                balance = null; idle = null; positions = emptyList(); accountNote = read.message
+            }
+            is BalanceRead.Ok -> {
+                balance = read.balance
+                accountNote = if (read.balance.unified) "Bitget Unified Trading Account, read from this phone." else "Bitget USDT futures, read from this phone."
+                idle = exchange.idleUsdt(credentials)
+                positions = exchange.positions("bitget", credentials).orEmpty()
+            }
+        }
     }
 
     fun money(value: Double?): String = when {
@@ -226,6 +236,20 @@ fun AssetsScreen(
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
+                    idle?.takeIf { it.availableUsdt > 0.0 }?.let { wallet ->
+                        Text(
+                            text = "${money(wallet.availableUsdt)} USDT is in your ${wallet.name} wallet. Transfer it in Bitget to trade with it.",
+                            color = BullCyan,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        text = "Refresh balance",
+                        color = BullCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { refreshTick++ }.padding(vertical = 4.dp)
+                    )
 
                     Box(
                         modifier = Modifier
@@ -247,6 +271,7 @@ fun AssetsScreen(
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 VenueRow("Equity", "${money(balance?.equityUsdt)} USDT", balance != null)
                                 VenueRow("Available", "${money(balance?.availableUsdt)} USDT", balance != null)
+                                idle?.let { VenueRow("${it.name} wallet", "${money(it.availableUsdt)} USDT", true) }
                             }
                         }
                     }
@@ -353,6 +378,7 @@ fun AssetsScreen(
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             VenueRow("Bitget Futures equity", "${money(balance?.equityUsdt)} USDT", balance != null)
                             VenueRow("Available margin", "${money(balance?.availableUsdt)} USDT", balance != null)
+                            idle?.let { VenueRow("${it.name} wallet", "${money(it.availableUsdt)} USDT", true) }
                         }
                     }
                 }

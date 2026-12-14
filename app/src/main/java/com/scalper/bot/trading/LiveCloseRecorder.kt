@@ -181,7 +181,7 @@ object LiveCloseRecorder {
             val c = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials(ex) } ?: return null
             if (c.extra.isBlank()) return null
             val path = "/api/v2/mix/position/history-position?productType=USDT-FUTURES&symbol=${e.symbol}&startTime=$start&limit=20"
-            val r = ApiClient.send("GET", DirectExchange.BITGET + path, DirectSigner.bitgetHeaders(c.apiKey, c.secret, c.extra, "GET", path, "", System.currentTimeMillis()), null)
+            val r = BitgetGateway(DefaultDirectHttp, c).send("GET", path)
             return if (r.code == 200) ClosedPositions.parseBitget(r.body) else null
         }
         if (!BackendConfig.isConfigured) return null
