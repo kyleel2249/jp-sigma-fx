@@ -334,7 +334,6 @@ export async function onRequestPost({ request, env }) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
-    // self_approve: the owner-controlled allow-list (UID) is the approval; per-strategy D1 rows are not required.
     const selfApprove = policy.governance === 'self_approve';
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
     const metadataComplete = mode === 'demo'
@@ -343,14 +342,31 @@ export async function onRequestPost({ request, env }) {
         ? Boolean(body.strategyId)
         : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
     if (!['NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
-      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require a session, version, sealed holdout fingerprint and mode-appropriate approval label.' }, 403, cors);
+      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require an active session and a strategy identity; Live also requires its configured approval metadata.' }, 403, cors);
     }
-    // Automated orders are accepted only during the London and New York execution windows.
+    // Demo remains a genuine market-execution simulator: it may gather incomplete strategy-quality evidence,
+    // but it must never simulate a stale or directionally contradictory setup.
     const observedAt = Number(x.observedAtMs);
-    if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
+    if (mode === 'live' && (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000)) {
       log('order_session_evidence_stale_rejected', { uid: auth.uid, mode, session });
       return json({ ok:false, mode, error:'session_evidence_stale', message:'The setup evidence is missing or older than 60 seconds; refresh the market scan before entry.' }, 422, cors);
     }
+    if (mode === 'demo' && Number.isFinite(observedAt) && Math.abs(Date.now() - observedAt) > 60_000) {
+      return json({ ok:false, mode, error:'session_evidence_stale', message:'The Demo signal is older than 60 seconds; refresh the market scan.' }, 422, cors);
+    }
+    const requestedDirection = String(v.order.side || '').toLowerCase();
+    for (const field of ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection']) {
+      const observed = String(x[field] || '').toLowerCase();
+      if (['long','short'].includes(observed) && observed !== requestedDirection) {
+        log('order_direction_conflict_rejected', { uid: auth.uid, mode, session, field, requestedDirection, observed });
+        return json({ ok:false, mode, error:'timeframe_direction_conflict', field,
+          message:'The requested order side conflicts with confirmed directional market evidence.' }, 422, cors);
+      }
+    }
+    if ((Number.isFinite(Number(x.intelligenceScore)) && Number(x.intelligenceScore) <= 0) || x.intelligenceApproved === false) {
+      return json({ ok:false, mode, error:'intelligence_not_approved', message:'The intelligence verdict explicitly recommends waiting; no order was sent.' }, 422, cors);
+    }
+    if (x.marketDataFresh === false) return json({ ok:false, mode, error:'market_data_stale', message:'The setup was evaluated with stale market data.' }, 503, cors);
     const intelligence = await marketIntelligence(env);
     if (intelligence.oracleMarketContext?.status !== 'ok') {
       log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
@@ -370,24 +386,23 @@ export async function onRequestPost({ request, env }) {
       if (rejected) return json({ ok:false, mode, error:'strategy_permanently_rejected' }, 403, cors);
       const approval = await env.LEDGER_DB.prepare("SELECT approved FROM live_strategy_approvals WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND approved=1 AND (expires_at IS NULL OR expires_at>?6) LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint,Date.now()).first();
       if (!approval) return json({ ok: false, mode, error: 'live_strategy_governance_approval_missing' }, 403, cors);
+      const gate = evaluateSessionSetup(session, {
+        ...x,
+        setupType: x.setupType || body.setupType,
+        direction: requestedDirection,
+        strategyApproval: body.strategyApproval,
+        evidenceFamilies: body.evidenceFamilies || {},
+        riskApproved: v.ok,
+        marketDataFresh: x.marketDataFresh === true,
+        highImpactEventBlocked: intelligence.highImpactEventBlocked
+      });
+      if (!gate.allowed) {
+        log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
+        return json({ ok:false, mode, error:'session_setup_not_approved', reasons:gate.reasons,
+          message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
+      }
     }
-    const gate = evaluateSessionSetup(session, {
-      ...x,
-      setupType: x.setupType || body.setupType,
-      direction: String(v.order.side || "").toLowerCase(),
-      strategyApproval: selfApprove && mode === 'live' ? 'live_approved' : body.strategyApproval,
-      evidenceFamilies: body.evidenceFamilies || {},
-      riskApproved: v.ok,
-      marketDataFresh: x.marketDataFresh === true,
-      highImpactEventBlocked: intelligence.highImpactEventBlocked
-    });
-    if (!gate.allowed) {
-      log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
-      return json({ ok:false, mode, error:'session_setup_not_approved', reasons:gate.reasons,
-        message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
-    }
-  }
-  if (mode === 'demo') {
+  }  if (mode === 'demo') {
     try {
       const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
       const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
