@@ -2,7 +2,7 @@ name: Redeploy after D1 daily limit reset
 
 # Cloudflare D1 daily read/write quotas reset at 00:00 UTC. In particular, migration 0015_strategy_idea_audit.sql
 # can hit the daily row-write quota (Cloudflare error 7500). Scheduled checks retry the failed main deploy after reset.
-# Retries are scoped to deploy-backend and require a recognized D1 quota error; unrelated failures are never retried.
+# Retries target only deploy-backend and require a recognized D1 quota error; unrelated failures are never retried.
 on:
   schedule:
     - cron: "7 0 * * *"
@@ -44,8 +44,8 @@ jobs:
           # Inspect only the failed deployment job. A 7500 error in tests or another job must not trigger a deployment retry.
           failed_log="$(gh run view "$run_id" --job "$deploy_job_id" --log-failed 2>&1 || true)"
           if grep -Eqi "daily row (read|write) limit|D1.{0,100}(daily|row).{0,60}(read|write).{0,40}(limit|quota)|code: ?7500|error.?7500" <<<"$failed_log"; then
-            echo "Run $run_id deploy-backend hit the D1 daily quota (including migration 0015 row-write exhaustion); retrying only failed jobs."
-            gh run rerun "$run_id" --failed
+            echo "Run $run_id deploy-backend hit the D1 daily quota (including migration 0015 row-write exhaustion); retrying only deploy-backend job $deploy_job_id."
+            gh run rerun "$run_id" --job "$deploy_job_id"
           else
             echo "deploy-backend failed, but its logs do not show a recognized D1 daily quota error; not retrying automatically."
           fi
