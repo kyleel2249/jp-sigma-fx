@@ -118,6 +118,14 @@ internal fun useDepartmentDeviceRoute(enabled: Boolean, exchange: String, hasKey
     enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live"
 
 /**
+ * Non-department automated orders must pass through the backend's D1 approval and Critic checks first.
+ * Device fallback is allowed only after that preflight explicitly reports Bitget egress blocked.
+ * Department signals are app-owned, while manual orders have no strategy approval record to preflight.
+ */
+internal fun shouldUseDirectDeviceRoute(strategyId: String?, departmentOrder: Boolean, deviceReady: Boolean): Boolean =
+    deviceReady && (departmentOrder || strategyId == null)
+
+/**
  * A Forex/MTF caller carries its own directional evidence instead of a 15m agent-cycle report.
  * Validate that evidence at the device boundary too, because Device execution bypasses Pages Functions.
  */
@@ -358,8 +366,11 @@ object ExecutionRouter {
         }
         val health = BackendHealthMonitor.health.value
         val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
-        val device = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode)
+        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode)
             else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked)
+        // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
+        // reach /api/orders so server-side D1 approval, Critic, evidence and session checks run before fallback.
+        val device = shouldUseDirectDeviceRoute(strategyId, deptOrder, deviceReady)
         if (deptOrder && !device) {
             return fail("Department orders are sent from this phone because the server cannot validate department signals. Turn on Device execution, save Bitget keys, and make sure the server is reachable with Live switched on.")
         }
