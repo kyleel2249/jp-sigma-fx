@@ -11,9 +11,9 @@ import com.scalper.bot.data.BackendConfig
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.trading.BitgetGateway
 import com.scalper.bot.trading.ClosedPositions
-import com.scalper.bot.trading.DirectExchange
-import com.scalper.bot.trading.DirectSigner
+import com.scalper.bot.trading.DefaultDirectHttp
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.LiveCloseRecorder
 import kotlinx.coroutines.CancellationException
@@ -131,7 +131,7 @@ object LiveAccounting {
         if (creds != null && creds.extra.isNotBlank()) {
             return HistoryHttp { kind, query ->
                 val path = "${kind.bitgetPath}?$query"
-                val r = ApiClient.send("GET", DirectExchange.BITGET + path, DirectSigner.bitgetHeaders(creds.apiKey, creds.secret, creds.extra, "GET", path, "", System.currentTimeMillis()), null)
+                val r = BitgetGateway(DefaultDirectHttp, creds).send("GET", path)
                 HistoryResponse(r.code, r.body)
             }
         }

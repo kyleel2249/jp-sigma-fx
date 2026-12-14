@@ -119,6 +119,8 @@ These controls reduce execution and risk errors; they do not guarantee profitabl
 
 ## Bitget connectivity
 
+**Classic and Unified Trading Account keys both work from the phone.** Every signed call goes through `BitgetGateway`. When Bitget answers `40085` (a Unified Account key on a Classic endpoint), the call is translated to `/api/v3` and remembered for that key; a wrong phone clock (`40008`) is corrected from Bitget's server time. A Unified Account key needs UTA management and UTA trade permissions (read and write, never withdrawal). The Assets screen shows Bitget's refusal code with what to do about it, and any USDT sitting in the Funding or Spot wallet, which cannot margin futures until transferred.
+
 If `/api/health` reports `bitgetEgressBlocked: true`, Bitget is refusing the Cloudflare backend and backend Live orders are refused. See [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). The former VPS relay was removed.
 
 ## Background trading
