@@ -234,8 +234,10 @@ test("asymmetric economic-event windows apply only to confirmed high-impact even
   {importance:3,currency:"JPY",time:"2026-12-14T12:05:00Z"}
  ];
  const {eventBlockWindows}=await import("../functions/_lib/session-intelligence.js");
- const windows=eventBlockWindows({EVENT_BLOCK_MINUTES:"30",EVENT_BLOCK_PRE_MINUTES:"20",EVENT_BLOCK_POST_MINUTES:"10"});
+ const windows=eventBlockWindows({EVENT_BLOCK_MINUTES:"20/10"});
  assert.deepEqual(windows,{preMinutes:20,postMinutes:10});
+ assert.deepEqual(eventBlockWindows({EVENT_BLOCK_MINUTES:"30"}),{preMinutes:30,postMinutes:30});
+ assert.deepEqual(eventBlockWindows({EVENT_BLOCK_MINUTES:"30",EVENT_BLOCK_PRE_MINUTES:"15"}),{preMinutes:15,postMinutes:30});
  assert.deepEqual(blockingEvents(events,now,30,["USD","GBP"],windows).map(e=>e.currency),["GBP","USD"]);
  assert.equal(blockingEvents(events,new Date("2026-12-14T12:31:00Z"),30,["USD","GBP"],windows).length,0);
 });
