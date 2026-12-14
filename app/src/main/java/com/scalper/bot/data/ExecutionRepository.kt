@@ -317,6 +317,9 @@ object ExecutionRepository {
         session: String?, sessionEvidence: JSONObject?, agent: String?): OrderResult {
         demoRefusal(intent)?.let { return OrderResult(false, "demo", it, null) }
         val automated = agent != null || strategyId != null
+        if (strategyId == "FOREX:MTF_BREAK_RETEST" && sessionEvidence?.optString("setupType") != "forex_mtf_break_retest") {
+            return OrderResult(false, "demo", "Forex MTF Demo orders require explicit H4/H1/M5 breakout-retest evidence.", null)
+        }
         if (automated && sessionEvidence?.optString("setupType") == "forex_mtf_break_retest") {
             callerEvidenceRefusal(sessionEvidence, intent.side, System.currentTimeMillis())?.let {
                 return OrderResult(false, "demo", it, null)
