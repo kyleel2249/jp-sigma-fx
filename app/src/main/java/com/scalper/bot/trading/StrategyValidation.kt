@@ -16,6 +16,10 @@ data class Expectation(val trades: Int, val averagePct: Double, val winRatePct: 
  * Outcome of testing one department pair on history. [allowedRegimes] are the market conditions in which it earned money
  * after costs; Live entries outside them are refused.
  */
+enum class StrategyEvidenceClass {
+    INSUFFICIENT_EVIDENCE, TECHNICAL_INCONCLUSIVE, GENUINE_FAILURE, PROMISING
+}
+
 data class ValidationReport(
     val dept: TradingDept,
     val symbol: String,
@@ -25,7 +29,21 @@ data class ValidationReport(
     val allowedRegimes: Set<MarketRegime>,
     val expectation: Expectation?,
     val lines: List<String>
-)
+) {
+    /** Thin samples and broken measurements are never reported as genuine strategy failures. */
+    val evidenceClass: StrategyEvidenceClass get() {
+        if (reasons.isEmpty()) return StrategyEvidenceClass.PROMISING
+        val thin = reasons.any {
+            it.contains("historical trades,") || it.contains("period has") ||
+                it.contains("trades on data it was not chosen on")
+        }
+        if (thin) return StrategyEvidenceClass.INSUFFICIENT_EVIDENCE
+        if (reasons.any { it.contains("no candle history") || it.contains("regimes could not be classified") }) {
+            return StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE
+        }
+        return StrategyEvidenceClass.GENUINE_FAILURE
+    }
+}
 
 object StrategyValidation {
     const val MIN_TOTAL_TRADES = 15
@@ -145,12 +163,10 @@ object ValidationRegistry {
         reports = saved?.let { decode(it) } ?: emptyMap()
     }
 
-    /** Reasons that mean the evidence is poor, as opposed to too thin to judge yet. */
-    private val SUBSTANTIVE = listOf("not profitable", "lost money", "fades", "fails at", "no market regime")
-
     @Synchronized fun record(r: ValidationReport) {
-        // A pair that fails on real evidence stays rejected for Live even if a later test passes, until the user releases it.
-        if (!r.passed && !EntryPolicy.open && r.reasons.any { why -> SUBSTANTIVE.any { why.contains(it) } }) {
+        // Only a sufficiently evidenced performance failure becomes a sticky rejection.
+        // Thin samples and technical/data failures remain eligible for controlled Demo investigation.
+        if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE && !EntryPolicy.open) {
             RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), r.reasons.first(), "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
         }
         reports = reports + (key(r.dept, r.symbol) to r)
@@ -168,7 +184,11 @@ object ValidationRegistry {
         if (EntryPolicy.open) return null
         val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
         if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
-        if (!r.passed) return "validation failed: ${r.reasons.first()}"
+        if (!r.passed) return when (r.evidenceClass) {
+            StrategyEvidenceClass.INSUFFICIENT_EVIDENCE -> "insufficient evidence: ${r.reasons.first()}; continue controlled Demo forward testing, Live promotion remains unavailable"
+            StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE -> "technical validation incomplete: ${r.reasons.first()}; repair data and rerun before judging strategy performance"
+            else -> "validation failed: ${r.reasons.first()}"
+        }
         // Only post-validation Demo outcomes count; incomplete forward evidence must not pass Live promotion.
         val forward = trades.filter { it.dept == dept && it.symbol == symbol && !it.live && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60)
         val check = ForwardCheck.compare(r.expectation, forward.map { it.netPct })
@@ -192,8 +212,12 @@ object ValidationRegistry {
     fun describe(trades: List<DeptTrade>, dept: TradingDept, symbol: String): String {
         val r = get(dept, symbol) ?: return "Validation: not run yet"
         val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
-        val head = if (r.passed) "Validation: PASSED in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}" else if (EntryPolicy.open) "Validation: PROVISIONAL PASS (open entry policy; strict test failed: ${r.reasons.first()})"
-            else "Validation: FAILED (${r.reasons.first()})"
+        val head = when (r.evidenceClass) {
+            StrategyEvidenceClass.PROMISING -> "Validation: PROMISING in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
+            StrategyEvidenceClass.INSUFFICIENT_EVIDENCE -> "Validation: INSUFFICIENT EVIDENCE (not a strategy failure: ${r.reasons.first()})"
+            StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE -> "Validation: TECHNICAL / DATA INCONCLUSIVE (${r.reasons.first()})"
+            StrategyEvidenceClass.GENUINE_FAILURE -> if (EntryPolicy.open) "Validation: PROVISIONAL PASS (open entry policy; strict test failed: ${r.reasons.first()})" else "Validation: GENUINE FAILURE (${r.reasons.first()})"
+        }
         return "$head • ${fwd.message}"
     }
 
