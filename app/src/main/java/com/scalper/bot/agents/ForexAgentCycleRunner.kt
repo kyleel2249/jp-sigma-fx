@@ -154,23 +154,26 @@ object ForexAgentCycleRunner {
             val reason = "MTF strategy signal is missing one or more closed-candle breakout/retest/rejection confirmations."
             return ForexCycleReport(pair, DeptDecision(null, reason), session, "NO_TRADE", reason, h1.size, m5.size)
         }
-        // Independent 5m/15m direction must agree; 1h may veto but never invent an entry direction.
+        // H4/H1 establish the directional regime. M5 is the entry trigger and may be counter-directional
+        // during a pullback; the actual M5 breakout-retest rejection tag must then confirm the trade side.
         val intelligence5m = InstitutionalCandleIntelligence.analyze(marketCandles(m5))
         val intelligence15m = InstitutionalCandleIntelligence.analyze(marketCandles(m15))
-        val intelligence1h = InstitutionalCandleIntelligence.analyze(marketCandles(h1))
-        val mtfIntelligence = MultiTimeframeIntelligenceGate.evaluate(
-            intelligence5m, intelligence15m, intelligence1h, minimumScore = 40
-        )
-        if (!mtfIntelligence.allowed || mtfIntelligence.direction.name != signal.side) {
-            val reason = "Multi-timeframe intelligence refused ${signal.side}: " +
-                (mtfIntelligence.reasons.joinToString("; ").ifBlank { "intelligence direction ${mtfIntelligence.direction} does not match the strategy signal" })
-            return ForexCycleReport(pair, DeptDecision(null, reason), session, "NO_TRADE", reason, h1.size, m5.size)
-        }
-        // Attach true H4/H1/M5 closed-candle trend context to the same approval/execution record.
-        // It is advisory pending out-of-sample calibration; the existing council and server risk gates remain authoritative.
         val trend = TrendAnalysisEngine.evaluateMultiTimeframe(
             h4CandlesFromH1(h1), marketCandles(h1), marketCandles(m5)
         )
+        val h4 = trend.timeframes.getOrNull(0)
+        val h1Trend = trend.timeframes.getOrNull(1)
+        val h4h1Aligned = h4?.valid == true && h1Trend?.valid == true &&
+            h4.direction.name == signal.side && h1Trend.direction.name == signal.side &&
+            trend.direction.name == signal.side && trend.strength >= 40
+        if (!h4h1Aligned) {
+            val reason = "H4/H1 directional structure does not authorize ${signal.side}: " +
+                "H4=${h4?.direction ?: "MISSING"}, H1=${h1Trend?.direction ?: "MISSING"}, " +
+                "combined=${trend.direction}, strength=${trend.strength}. M5 pullbacks are allowed only after a valid H4/H1 trend."
+            return ForexCycleReport(pair, DeptDecision(null, reason), session, "NO_TRADE", reason, h1.size, m5.size)
+        }
+        val intelligenceDirection = trend.direction.name
+        val intelligenceScore = trend.strength
         val sharedTrendEvidence = trend.timeframes.flatMapIndexed { index, result ->
             listOf("[SHARED TREND CONTEXT] ${listOf("H4", "H1", "M5")[index]}: ${result.direction}/${result.state}, strength ${result.strength}/100")
         } + trend.warnings
@@ -201,9 +204,13 @@ object ForexAgentCycleRunner {
                 put("m5Retest", m5RetestConfirmed)
                 put("m5Rejection", m5RejectionConfirmed)
                 put("m5RejectionDirection", signal.side)
-                put("intelligenceDirection", mtfIntelligence.direction.name)
-                put("intelligenceScore", minOf(intelligence5m.score, intelligence15m.score))
-                put("intelligenceApproved", mtfIntelligence.allowed)
+                put("intelligenceDirection", intelligenceDirection)
+                put("intelligenceScore", intelligenceScore)
+                put("intelligenceApproved", h4h1Aligned)
+                put("m15ContextDirection", intelligence15m.direction.name)
+                put("m15ContextScore", intelligence15m.score)
+                put("m5TriggerContextDirection", intelligence5m.direction.name)
+                put("m5TriggerContextScore", intelligence5m.score)
                 put("trendAnalysis", trendEvidence(trend))
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
