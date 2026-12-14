@@ -102,6 +102,8 @@ class StrategyValidationTest {
         assertEquals(ForwardState.DIVERGING, ForwardCheck.compare(exp, List(20) { 0.05 + (it % 2) * 0.02 }).state)
         assertEquals(ForwardState.DIVERGING, ForwardCheck.compare(exp, List(20) { -0.1 }).state)
         assertEquals(ForwardState.PENDING, ForwardCheck.compare(null, List(30) { 0.3 }).state)
+        val nearFlatExpectation = Expectation(30, 0.4133, 70.0, 0.0)
+        assertEquals(ForwardState.ON_TRACK, ForwardCheck.compare(nearFlatExpectation, List(30) { 0.4 }).state)
     }
 
     @Test fun promotionNeedsFreshPassedValidationAndForwardAgreement() {
