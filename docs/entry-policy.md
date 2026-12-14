@@ -2,10 +2,10 @@
 
 The entry policy controls whether an unavailable economic calendar may be treated as non-blocking. Strategy promotion, Critic, evidence-family, session, risk and execution requirements are enforced separately for Live orders.
 
-| Policy | A failed quality check |
+| Policy | If the economic calendar is unavailable |
 | --- | --- |
-| **Open** (explicit opt-in) | is counted and shown, and the entry continues |
-| **Strict** (default) | refuses the entry |
+| **Open** (explicit opt-in) | the entry may continue if every other mandatory check passes |
+| **Strict** (default) | the automated entry is refused until event risk can be verified |
 
 ## Switching
 
@@ -16,15 +16,13 @@ The entry policy controls whether an unavailable economic calendar may be treate
 | Signal runner (GitHub Actions) | repository variable `ENTRY_POLICY=STRICT` |
 | Server | Worker variable `ENTRY_POLICY=strict` |
 
-The Workers Free plan allows 64 variables and secrets, and the project is at that limit. Adding a server
-variable means removing another one first.
+The production deployment keeps `ENTRY_POLICY=strict` in `backend/wrangler.toml`; this is also the application default.
 
-## Relaxed in Open (explicit owner override)
+## What Open changes
 
-Testing gates and Breaker results (strategies pass as provisional), permanent hypothesis and pair rejections,
-demotion, session confirmations, AMD waits, order-book quality and imbalance, multi-timeframe agreement, candle
-intelligence, regime and funding checks, council thresholds and unanimity, the agent vote, and order governance
-for Demo orders.
+Open only changes the unavailable-calendar behaviour described above. It does not disable Live strategy promotion,
+Critic review, evidence-family voting, session matching, risk limits, exposure verification, freshness checks or execution
+integrity. Live strategy governance and portfolio enforcement are configured independently and default to `enforce`.
 
 ## Enforced in both policies
 
@@ -35,7 +33,7 @@ for Demo orders.
 - Position, exposure and currency limits, duplicate orders
 - Agent Off / Demo / Live switches, risk guard, safety gate
 
-## Before using Open with Live
+## Before using the explicit Open override with Live
 
 - A strategy that has not passed its tests can place orders with real money.
 - **Demo to Live mirroring is on by default.** Turn it off on the Trade screen to keep agent Demo orders in Demo.
