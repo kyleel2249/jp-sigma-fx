@@ -16,7 +16,7 @@ test('Forex order intent requires fresh H4/H1/M5 confirmations and valid risk ge
   const valid = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSD', side: 'LONG',
     capitalUsd: 100, leverage: 2, slPercent: 0.4, tpPercent: 0.8,
-    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: true }
+    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG' }
   };
   assert.equal(validateForexSpotIntent(valid, now).ok, true);
   assert.equal(validateForexSpotIntent({ ...valid, sessionEvidence: { ...valid.sessionEvidence, m5Rejection: false } }, now).ok, false);
@@ -35,7 +35,7 @@ test('GBPUSDT Bitget contract path requires fresh London/New York session eviden
   const now = Date.now();
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
-    sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true }
+    sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'SHORT' }
   };
   assert.equal(validateForexContractSession(body, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, true);
@@ -69,21 +69,24 @@ test('open entry policy turns missing strategy evidence into advisories; strict 
   const now = 1_700_000_000_000;
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
-    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1CloseBreakout: false, m5Retest: false, m5Rejection: false }
+    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: false, m5Retest: false, m5Rejection: false, m5RejectionDirection: 'LONG' }
   };
   assert.equal(validateForexContractSession(body, now).ok, false);
   const open = validateForexContractSession(body, now, { open: true });
-  assert.equal(open.ok, true);
-  assert.deepEqual(open.advisories.sort(), ['h1_close_breakout_missing', 'h4_bias_mismatch', 'm5_rejection_missing', 'm5_retest_missing']);
+  assert.equal(open.ok, false);
+  assert.ok(open.errors.includes('h4_bias_mismatch'));
+  assert.ok(open.errors.includes('h1_bias_mismatch'));
+  assert.ok(open.errors.includes('h1_close_breakout_missing'));
+  assert.ok(open.errors.includes('m5_rejection_direction_mismatch'));
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now, { open: true }).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now, { open: true }).ok, false);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, observedAtMs: now - 61_000 } }, now, { open: true }).ok, false);
   const spot = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSD', side: 'LONG', capitalUsd: 100, leverage: 2, tpPercent: 0.9, slPercent: 0.3,
-    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: false }
+    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: false, m5RejectionDirection: 'LONG' }
   };
   assert.equal(validateForexSpotIntent(spot, now).ok, false);
-  assert.equal(validateForexSpotIntent(spot, now, { open: true }).ok, true);
+  assert.equal(validateForexSpotIntent(spot, now, { open: true }).ok, false);
   assert.equal(validateForexSpotIntent({ ...spot, tpPercent: 0.3 }, now, { open: true }).ok, false);
 });
 
