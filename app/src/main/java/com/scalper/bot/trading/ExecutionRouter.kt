@@ -395,13 +395,33 @@ object ExecutionRouter {
         val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
             JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))
-        val evidenceFamilies = JSONObject()
-            .put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
-            .put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
-            .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
-            .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
-            .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
-            .put("risk_market_regime", family("session risk and regime", retestApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
+        val mtf = callerEvidence?.takeIf { it.optString("setupType") == "forex_mtf_break_retest" }
+        val evidenceFamilies = if (mtf != null) {
+            val h4Aligned = mtf.optString("h4Bias").equals(intent.side, true)
+            val h1Aligned = mtf.optString("h1Bias").equals(intent.side, true)
+            val retestAligned = mtf.optBoolean("m5Retest") && mtf.optBoolean("m5Rejection") &&
+                mtf.optString("m5RejectionDirection").equals(intent.side, true)
+            val breakout = mtf.optBoolean("h1CloseBreakout")
+            val imbalance = mtf.optDouble("orderBookImbalancePct", Double.NaN)
+            val flowAligned = imbalance.isFinite() && if (intent.side.equals("LONG", true)) imbalance >= 5.0 else imbalance <= -5.0
+            val executionMeasured = mtf.optDouble("spreadBps", Double.NaN).isFinite() &&
+                mtf.optDouble("expectedSlippageBps", Double.NaN).isFinite() && mtf.optBoolean("marketDataFresh")
+            JSONObject()
+                .put("market_structure", family("H4/H1 directional structure", h4Aligned && h1Aligned, "mtf_structure"))
+                .put("liquidity_behaviour", family("M5 retest and directional rejection", retestAligned, "mtf_retest"))
+                .put("momentum_volume", family("H1 close-confirmed breakout", breakout, "mtf_breakout"))
+                .put("order_flow", family("quote-weighted order-book imbalance", flowAligned, "mtf_orderbook"))
+                .put("execution_conditions", family("measured spread and size-aware book walk", executionMeasured, "mtf_execution"))
+                .put("risk_market_regime", family("local safety and session gate", SessionRuntime.current() != null, "mtf_risk"))
+        } else {
+            JSONObject()
+                .put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
+                .put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
+                .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
+                .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
+                .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
+                .put("risk_market_regime", family("session risk and regime", retestApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
+        }
         val sessionEvidence = JSONObject()
         if (x != null) {
             sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL).put("direction", intent.side.lowercase())
@@ -429,7 +449,8 @@ object ExecutionRouter {
             .put("holdoutFingerprint", retestApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
             .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA) "paper_approved" else "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
-            .put("setupType", if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
+            .put("setupType", callerEvidence?.optString("setupType")?.takeIf { it.isNotBlank() }
+                ?: if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
             .toString()
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
         return try {
