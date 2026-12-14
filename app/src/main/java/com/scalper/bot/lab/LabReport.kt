@@ -1,5 +1,6 @@
 package com.scalper.bot.lab
 
+import com.scalper.bot.research.MonthlyResearch
 import com.scalper.bot.trading.ForwardCheck
 import com.scalper.bot.trading.ForwardComparison
 import com.scalper.bot.trading.ForwardState
@@ -64,6 +65,9 @@ object LabReport {
     }
 
     fun marketLine(v: MarketView): String =
+        currentMarketLine(v) + (MonthlyResearch.contextLine(v.symbol)?.let { "; $it" } ?: "")
+
+    private fun currentMarketLine(v: MarketView): String =
         "${v.symbol}: market ${v.regime.lowercase(Locale.US).replace('_', ' ')}, volatility (ATR) ${f(v.atrPct)}%, 24h move ${String.format(Locale.US, "%+.2f", v.moveDayPct)}%, " +
             "buy and hold over the tested candles ${String.format(Locale.US, "%+.2f", v.holdPct)}%" +
             if (v.bestNow.isEmpty()) "; no strategy has proven itself in this kind of market yet" else "; earning in this market: ${v.bestNow.joinToString(", ")}"
