@@ -24,7 +24,7 @@ The phone's Open setting can make selected setup-quality checks advisory (for ex
 confirmation, agent-vote and ranking checks). Those pass-throughs are recorded by the app. Strict makes those checks
 blocking.
 
-**Open cannot bypass mandatory Live governance.** For Live orders, the app and server still require the strategy not to
+**Open cannot bypass mandatory Live governance.** Genuine strategy failures remain in the rejection registry until explicitly released. For Live orders, the app and server still require the strategy not to
 be rejected, a passing Critic review, the session-specific evidence-family quorum (four directional families in New
 York, three in London), sealed out-of-sample validation, the required cost-stress result, promotion and a passing
 forward test. The server independently applies its Live approval policy. Portfolio exposure, account integrity,
