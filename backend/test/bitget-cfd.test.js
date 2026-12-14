@@ -101,7 +101,7 @@ test('CFD order write network timeout is ambiguous and sent only once',async()=>
 test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/out-of-session requests',()=>{
  const now=Date.now();
  const day={strategyId:'FOREX:MTF_BREAK_RETEST',symbol:'EURUSD.s',side:'LONG',session:'LONDON',
-  sessionEvidence:{observedAtMs:now,h4Bias:'LONG',h1CloseBreakout:true,m5Retest:true,m5Rejection:true}};
+  sessionEvidence:{observedAtMs:now,h4Bias:'LONG',h1Bias:'LONG',m5Bias:'LONG',h1CloseBreakout:true,m5Retest:true,m5Rejection:true}};
  const scalp={strategyId:'FOREX:SCALP_EMA_MOMENTUM',symbol:'EURUSD.s',side:'SHORT',session:'NEW_YORK',
   sessionEvidence:{observedAtMs:now,h1Bias:'SHORT',m1Pullback:true,m1Momentum:true,rsiConfirmed:true}};
  for(const requestedMode of ['demo','live']){
