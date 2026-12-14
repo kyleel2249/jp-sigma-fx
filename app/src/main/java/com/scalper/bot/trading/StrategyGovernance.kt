@@ -1,7 +1,5 @@
 package com.scalper.bot.trading
 
-import com.scalper.bot.agents.SessionRuntime
-import com.scalper.bot.agents.TradingSession
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -24,9 +22,9 @@ object ApprovalStandard {
     const val BALLOT_TTL_MS = 2 * 60_000L
 
     /** Server-matching directional evidence quorum. Only New York/London are executable sessions. */
-    fun minDirectionalFamilies(session: TradingSession?): Int = when (session) {
-        TradingSession.NEW_YORK -> 4
-        TradingSession.LONDON -> 3
+    fun minDirectionalFamilies(session: String?): Int = when (session?.uppercase(Locale.ROOT)) {
+        "NEW_YORK" -> 4
+        "LONDON" -> 3
         else -> 4
     }
 
@@ -60,7 +58,7 @@ data class FamilyVote(val family: EvidenceFamily, val confirmed: Boolean, val si
 class EvidenceBallot(val source: String, val votes: List<FamilyVote>) {
     private val confirmedDirectional get() = votes.filter { it.family.directional && it.confirmed && it.signals.isNotEmpty() }
 
-    fun check(session: TradingSession? = SessionRuntime.current()): List<GovernanceCheck> {
+    fun check(session: String? = null): List<GovernanceCheck> {
         val count = confirmedDirectional.size
         val required = ApprovalStandard.minDirectionalFamilies(session)
         val out = ArrayList<GovernanceCheck>()
