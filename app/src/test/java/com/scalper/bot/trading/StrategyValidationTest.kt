@@ -57,6 +57,23 @@ class StrategyValidationTest {
         ValidationRegistry.clear()
     }
 
+    @Test fun openPolicyDoesNotSuppressGenuineLiveFailureRejection() {
+        val previous = EntryPolicy.mode
+        EntryPolicy.select(EntryPolicyMode.OPEN)
+        try {
+            RejectedRegistry.attach(null) { }
+            ValidationRegistry.attach(null) { }
+            val failed = StrategyValidation.assess(report(List(30) { -0.2 }, listOf(MarketRegime.TRENDING)), 2L)
+            assertEquals(StrategyEvidenceClass.GENUINE_FAILURE, failed.evidenceClass)
+            ValidationRegistry.record(failed)
+            assertNotNull(RejectedRegistry.get(RejectedRegistry.pairKey(day, "BTCUSDT")))
+        } finally {
+            ValidationRegistry.clear()
+            RejectedRegistry.clear()
+            EntryPolicy.select(previous)
+        }
+    }
+
     @Test fun losingRegimeIsExcluded() {
         val nets = List(30) { if (it % 2 == 0) 0.5 else -0.1 }
         val v = StrategyValidation.assess(report(nets, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
