@@ -355,8 +355,9 @@ export async function onRequestPost({ request, env }) {
       return json({ ok:false, mode, error:'session_evidence_stale', message:'The Demo signal is older than 60 seconds; refresh the market scan.' }, 422, cors);
     }
     const requestedDirection = String(v.order.side || '').toLowerCase();
-    const mtfRetest = x.setupType === 'forex_mtf_break_retest';
-    const counterTrendReversal = x.setupType === 'reversal' && String(x.setupDirection || '').toLowerCase() === requestedDirection &&
+    const effectiveSetupType = String(x.setupType || body.setupType || '');
+    const mtfRetest = effectiveSetupType === 'forex_mtf_break_retest';
+    const counterTrendReversal = effectiveSetupType === 'reversal' && String(x.setupDirection || '').toLowerCase() === requestedDirection &&
       x.liquiditySweep === true && x.reclaim === true && x.displacement === true && x.fvgConfirmed === true &&
       x.bosConfirmed === true && x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true;
     const directionFields = mtfRetest ? ['h4Bias','h1Bias','intelligenceDirection'] : ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection'];
