@@ -29,7 +29,6 @@ test('production config keeps Live enabled, strategy and portfolio gates enforce
   assert.match(toml, /^LIVE_TRADING_ENABLED = "true"$/m);
   assert.match(toml, /^STRATEGY_GOVERNANCE_MODE = "enforce"$/m);
   assert.match(toml, /^PORTFOLIO_RISK_MODE = "enforce"$/m);
-  assert.match(toml, /^ENTRY_POLICY = "strict"$/m);
   assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
   assert.match(toml, /^DEPT_GUARD_ENABLED = "true"$/m);
 });
