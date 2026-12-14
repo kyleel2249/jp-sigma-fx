@@ -38,7 +38,20 @@ export async function onRequestGet({ request, env }) {
       filters: String(r.filter_code || '').split(',').filter(Boolean), reason: r.reason,
       evidence: (() => { try { return JSON.parse(r.evidence_json || '[]'); } catch { return []; } })(),
     }));
-    return json({ ok: true, items, nextBefore: items.length ? items[items.length - 1].at : null });
+    const rejectedRows = await env.LEDGER_DB.prepare(
+      `SELECT strategy_id, strategy_version, session, reason, payload, created_at
+       FROM strategy_rejections WHERE uid = ? AND created_at < ?
+       ORDER BY created_at DESC LIMIT ?`
+    ).bind(auth.uid, before, limit).all();
+    const rejectedStrategies = (rejectedRows?.results || []).map((r) => ({
+      strategyId: r.strategy_id, version: r.strategy_version, session: r.session,
+      at: Number(r.created_at), classification: 'genuine_failure', reason: r.reason,
+      evidence: (() => { try { return JSON.parse(r.payload || '{}'); } catch { return {}; } })(),
+    }));
+    return json({
+      ok: true, items, rejectedStrategies,
+      nextBefore: items.length ? items[items.length - 1].at : null,
+    });
   } catch {
     return json({ ok: false, error: 'idea_audit_unavailable' }, 503);
   }
