@@ -75,6 +75,43 @@ object TradePositionNotifier {
         DeskNotifier.sendCritical(context, id(key, "untracked"), "UNTRACKED LIVE POSITION • ${p.symbol}",
             "Bitget reports an open ${p.side} position that has no matching confirmed JP SIGMA order-ledger entry.\nSize: ${fmt(p.size, 6)} • Entry: ${fmt(p.entryPrice)} • Notional: ${fmt(p.notionalUsd, 2)} USDT\nCheck whether this was opened manually or whether the local order ledger needs reconciliation. No automatic close was sent.")
     }
+
+    /** Compact portfolio digest; throttled independently from individual position updates. */
+    fun demoPortfolioMarked(context: Context, positions: List<ManagedPosition>) {
+        val net = positions.sumOf { it.position.unrealizedPnlUsd }
+        val notional = positions.sumOf { it.notionalUsd }
+        val margin = positions.sumOf { it.position.allocatedCapitalUsd }
+        val key = "demo-portfolio:${positions.size}"
+        if (!shouldDeliverMark(key, net)) return
+        val text = listOf(
+            "Mode: DEMO • paper account only",
+            "Open positions: ${positions.size}",
+            "Allocated margin: ${fmt(margin, 2)} USDT • notional: ${fmt(notional, 2)} USDT",
+            "Aggregate unrealised P/L: ${fmt(net)} USDT",
+            "Positions: ${positions.take(8).joinToString { "${it.position.symbol} ${it.position.side}" }.ifBlank { "none" }}"
+        ).joinToString("\n")
+        DeskNotifier.send(context, id(key, "portfolio"), "DEMO PORTFOLIO UPDATE", text)
+    }
+
+    fun livePortfolioMarked(context: Context, rows: List<Triple<LedgerEntry, ExchangePosition, OpenPnl>>, exchangeOpenCount: Int) {
+        val net = rows.sumOf { it.third.netUsd }
+        val gross = rows.sumOf { it.third.grossUsd }
+        val notional = rows.sumOf { it.second.notionalUsd }
+        val unprotected = rows.count { !it.second.isProtected }
+        val key = "live-portfolio:$exchangeOpenCount"
+        if (!shouldDeliverMark(key, net)) return
+        val text = listOf(
+            "Mode: LIVE • exchange-reconciled positions",
+            "Bitget open positions: $exchangeOpenCount • app-tracked: ${rows.size}",
+            "Tracked notional: ${fmt(notional, 2)} USDT",
+            "Estimated unrealised gross P/L: ${fmt(gross)} USDT",
+            "Estimated unrealised net P/L: ${fmt(net)} USDT",
+            "Positions without exchange-reported stop: $unprotected",
+            "Tracked: ${rows.take(8).joinToString { "${it.first.symbol} ${it.first.side}" }.ifBlank { "none" }}"
+        ).joinToString("\n")
+        DeskNotifier.send(context, id(key, "portfolio"), "LIVE PORTFOLIO UPDATE", text)
+    }
+
     fun liveProgress(context: Context, e: LedgerEntry, stage: String) {
         val text = listOf(
             "Status: $stage",

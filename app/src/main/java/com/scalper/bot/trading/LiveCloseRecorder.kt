@@ -142,6 +142,7 @@ object LiveCloseRecorder {
         // exchange-reported base size, entry price, stop and liquidation price by durable client order id.
         val exchangePositions = ExecutionRouter.livePositions.value
         val ledgerEntries = OrderLedger.openLive().filter { ExchangePolicy.allowed(it.exchange) }
+        val marked = ArrayList<Triple<LedgerEntry, ExchangePosition, OpenPnl>>()
         for (entry in ledgerEntries.take(20)) {
             val actual = exchangePositions[entry.clientOrderId] ?: continue
             val entryPrice = actual.entryPrice.takeIf { it.isFinite() && it > 0.0 } ?: continue
@@ -152,6 +153,7 @@ object LiveCloseRecorder {
             // Use Bitget-reported base size and average entry; do not infer either from intended capital/notional.
             OpenPositionPnl.live(actual.side, actual.size, entryPrice, mark)?.let {
                 TradePositionNotifier.liveMarked(context, entry, it, actual)
+                marked += Triple(entry, actual, it)
             }
             if (EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && !actual.isProtected) {
                 TradePositionNotifier.liveProtectionMissing(context, entry, actual)
@@ -163,6 +165,7 @@ object LiveCloseRecorder {
                 TradePositionNotifier.liveUntrackedPosition(context, actual)
             }
         }
+        TradePositionNotifier.livePortfolioMarked(context, marked, exchangePositions.size)
     }
     private fun isDone(id: String) = synchronized(done) { id in done }
 

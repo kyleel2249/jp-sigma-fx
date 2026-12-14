@@ -2077,6 +2077,7 @@ object AutoTradeController {
             val m = openPositions.firstOrNull { it.position.id == q.id } ?: continue
             managePosition(m, q, cfg, mode)
         }
+        if (mode == TradingModeStore.DEMO) appContext?.let { TradePositionNotifier.demoPortfolioMarked(it, openPositions) }
         persist()
     }
 
