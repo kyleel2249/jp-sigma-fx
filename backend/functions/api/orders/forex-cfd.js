@@ -33,6 +33,8 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
   const observed=String(frame?.direction||'').toUpperCase();
   if(['LONG','SHORT'].includes(observed)&&observed!==direction)return false;
  }
+ const intelligenceDirection=String(e.intelligenceDirection||'').toUpperCase();
+ if(['LONG','SHORT'].includes(intelligenceDirection)&&intelligenceDirection!==direction)return false;
  if(Number.isFinite(Number(e.intelligenceScore))&&Number(e.intelligenceScore)<=0)return false;
  if(e.intelligenceApproved===false)return false;
  if(body?.strategyId===DAY_STRATEGY)return String(e.h4Bias||'').toUpperCase()===direction&&String(e.h1Bias||'').toUpperCase()===direction&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true&&(!isMtf||String(e.m5RejectionDirection||'').toUpperCase()===direction);
