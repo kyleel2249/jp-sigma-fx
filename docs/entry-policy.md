@@ -1,24 +1,25 @@
 # Entry policy: Open and Strict
 
-The entry policy decides what a strategy-quality check does to an automated entry.
+The entry policy controls whether an unavailable economic calendar may be treated as non-blocking. Strategy promotion, Critic, evidence-family, session, risk and execution requirements are enforced separately for Live orders.
 
 | Policy | A failed quality check |
 | --- | --- |
-| **Open** (default) | is counted and shown, and the entry continues |
-| **Strict** | refuses the entry |
+| **Open** (explicit opt-in) | is counted and shown, and the entry continues |
+| **Strict** (default) | refuses the entry |
 
 ## Switching
 
 | Where | How |
 | --- | --- |
 | Phone | Trade screen, **Entry policy** card. The choice is saved on the phone. |
+| Production server | `ENTRY_POLICY=strict` in `backend/wrangler.toml`; strict is also the code default. |
 | Signal runner (GitHub Actions) | repository variable `ENTRY_POLICY=STRICT` |
 | Server | Worker variable `ENTRY_POLICY=strict` |
 
 The Workers Free plan allows 64 variables and secrets, and the project is at that limit. Adding a server
 variable means removing another one first.
 
-## Relaxed in Open
+## Relaxed in Open (explicit owner override)
 
 Testing gates and Breaker results (strategies pass as provisional), permanent hypothesis and pair rejections,
 demotion, session confirmations, AMD waits, order-book quality and imbalance, multi-timeframe agreement, candle
