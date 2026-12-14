@@ -74,6 +74,17 @@ fun StrategyIdeaAuditCard() {
                             filters = (0 until filters.length()).joinToString(", ") { filters.optString(it) }
                         )
                     }
+                    val rejected = root.optJSONArray("rejectedStrategies") ?: JSONArray()
+                    val strategyRows = (0 until rejected.length()).mapNotNull { i ->
+                        val item = rejected.optJSONObject(i) ?: return@mapNotNull null
+                        StrategyIdeaRow(
+                            mode = "strategy rejection", symbol = item.optString("strategyId"),
+                            agent = "v${item.optString("version")}", direction = item.optString("session"),
+                            classification = item.optString("classification"), reason = item.optString("reason"),
+                            filters = "Recorded Critic rejection evidence"
+                        )
+                    }
+                    rows = rows + strategyRows
                     val s = root.optJSONObject("summary") ?: JSONObject()
                     val dominant = s.optJSONArray("dominantFilters") ?: JSONArray()
                     summary = buildString {
