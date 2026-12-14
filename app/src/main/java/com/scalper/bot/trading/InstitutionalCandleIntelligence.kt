@@ -159,6 +159,9 @@ object MultiTimeframeIntelligenceGate {
             fifteenMinute.regime == MarketRegime.INSUFFICIENT_DATA) {
             reasons += "Insufficient 5m or 15m candle history"
         }
+        if (oneHour.regime == MarketRegime.INSUFFICIENT_DATA) {
+            reasons += "Insufficient 1h candle history"
+        }
         if (fiveMinute.direction == SetupDirection.NEUTRAL ||
             fiveMinute.direction != fifteenMinute.direction) {
             reasons += "5m and 15m directional signals do not agree"

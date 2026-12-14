@@ -137,7 +137,14 @@ object SessionRuntime {
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
         if(e?.marketIntelligenceAvailable!=true) reasons+="twelve_data_market_context_unavailable"
-        if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) && direction != null && e?.bias?.let { it != direction.lowercase() } == true) reasons+="15m_bias_conflicts_with_entry"
+        val counterTrendReversalConfirmed = direction != null && e != null &&
+            e.bias?.equals(direction, ignoreCase = true) == false &&
+            e.setupDirection?.equals(direction, ignoreCase = true) == true &&
+            e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
+            e.cvdConfirmed && e.tapeAggressionConfirmed
+        if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) &&
+            direction != null && e?.bias?.let { !it.equals(direction, ignoreCase = true) } == true &&
+            !counterTrendReversalConfirmed) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         if(direction != null && e?.setupDirection?.let { it != direction.lowercase() } == true) reasons+="sweep_setup_points_the_other_way"
         when(session) {
@@ -170,9 +177,12 @@ object SessionRuntime {
 
     /** Reasons that block in both entry policies: the trading window, news events and a measured spread or slippage that is too wide. */
     private fun isProtection(reason: String, session: TradingSession?, e: SessionEvidence?): Boolean = when (reason) {
-        "outside_configured_trading_sessions", "asia_session_observation_only", "asia_paper_only", "high_impact_event_window" -> true
-        "spread_limit_failed" -> e?.spreadBps?.let { it > if (session == TradingSession.ASIA) 10.0 else 12.0 } == true
-        "slippage_limit_failed" -> e?.expectedSlippageBps?.let { it > if (session == TradingSession.ASIA) 6.0 else 8.0 } == true
+        "outside_configured_trading_sessions", "asia_session_observation_only", "asia_paper_only", "high_impact_event_window",
+        "fresh_15m_context_missing", "15m_bias_missing", "15m_bias_conflicts_with_entry",
+        "sweep_setup_points_the_other_way", "spread_slippage_unavailable" -> true
+        // Missing measurements are not a pass. OPEN may relax setup-quality checks, never execution observability.
+        "spread_limit_failed" -> e?.spreadBps?.let { it > if (session == TradingSession.ASIA) 10.0 else 12.0 } != false
+        "slippage_limit_failed" -> e?.expectedSlippageBps?.let { it > if (session == TradingSession.ASIA) 6.0 else 8.0 } != false
         else -> false
     }
 }

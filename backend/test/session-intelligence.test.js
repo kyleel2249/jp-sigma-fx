@@ -72,6 +72,42 @@ test("conflicting-direction evidence is not counted",()=>{
  const r=evaluateEvidenceFamilies({market_structure:{confirmed:true,signals:[{name:"bullish structure",correlationGroup:"s",direction:"long"}]}},"short","NEW_YORK");
  assert.equal(r.familyCount,0); assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
 });
+test("higher-timeframe direction conflict blocks an otherwise valid order",()=>{
+ const result=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,direction:"short",bias:"short",h1Bias:"long",
+   structure15m:true,bosConfirmed:true,liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,
+   cvdConfirmed:true,tapeAggressionConfirmed:true});
+ assert.ok(result.reasons.includes("timeframe_direction_conflict:h1Bias"));
+ assert.equal(result.allowed,false);
+});
+test("countertrend entries require a fully confirmed reversal rather than OPEN-style bias override",()=>{
+ const longFamilies=Object.fromEntries(Object.entries(families).map(([name,entry])=>[name,{
+  ...entry,signals:entry.signals.map(signal=>({...signal,direction:"long"}))
+ }]));
+ const common={...base,evidenceFamilies:longFamilies,direction:"long",bias:"short",setupDirection:"long",
+  liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,bosConfirmed:true,retestConfirmed:true,
+  cvdConfirmed:true,tapeAggressionConfirmed:true,setupType:"reversal"};
+ const approved=evaluateSessionSetup("LONDON",common);
+ assert.equal(approved.allowed,true,approved.reasons.join(";"));
+ const weak=evaluateSessionSetup("LONDON",{...common,setupType:"trend_continuation",retestConfirmed:false});
+ assert.equal(weak.allowed,false);
+ assert.ok(weak.reasons.includes("15m_bias_conflicts_with_entry"));
+});
+test("Forex MTF retest can validate an opposing M5 trend only with a matching rejection candle",()=>{
+ const mtfFamilies=Object.fromEntries(Object.entries(families).map(([name,entry])=>[name,{
+  ...entry,signals:entry.signals.map(signal=>({...signal,direction:"long"}))
+ }]));
+ const valid={...base,evidenceFamilies:mtfFamilies,direction:"long",setupType:"forex_mtf_break_retest",
+  h4Bias:"long",h1Bias:"long",m5Bias:"short",h1CloseBreakout:true,m5Retest:true,m5Rejection:true,m5RejectionDirection:"long"};
+ assert.equal(evaluateSessionSetup("LONDON",valid).allowed,true);
+ assert.equal(evaluateSessionSetup("LONDON",{...valid,m5RejectionDirection:"short"}).allowed,false);
+});
+test("zero-score or explicitly rejected intelligence cannot approve an order",()=>{
+ const common={...base,evidenceFamilies:families,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
+   liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true};
+ assert.ok(evaluateSessionSetup("NEW_YORK",{...common,intelligenceScore:0}).reasons.includes("intelligence_score_zero"));
+ assert.ok(evaluateSessionSetup("NEW_YORK",{...common,intelligenceApproved:false}).reasons.includes("intelligence_explicitly_not_approved"));
+});
+
 
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
  assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);

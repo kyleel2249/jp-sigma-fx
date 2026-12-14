@@ -321,34 +321,98 @@ export async function onRequestPost({ request, env }) {
   }
 
   if (automated) {
-    // The Critic reviews every strategy order from every bot, in Demo and Live; the evidence ballot is stored for audit.
+    // The Critic is advisory while Demo gathers evidence, but its exact-version rejection is always respected.
+    // Live requires the Critic ballot and durable audit write to pass; no owner-mode silent override is permitted.
     const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
     if (!review.allowed) {
-      // Owner decision: entry criteria no longer stop Live orders. The Critic verdict is logged for the audit trail only.
-      log('order_critic_overridden', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
+      log('order_critic_refused', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
+      if (mode === 'live') return json({ ok:false, mode, error:review.error || 'critic_refused',
+        message:review.reasons.join('; ') || 'Critic did not approve this exact strategy order.' }, review.status || 403, cors);
     }
   }
-  if (automated && mode !== 'demo') {
+  if (automated) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
-    // self_approve: the owner-controlled allow-list (UID) is the approval; per-strategy D1 rows are not required.
     const selfApprove = policy.governance === 'self_approve';
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
-    const metadataComplete = selfApprove
+    const metadataComplete = mode === 'demo'
       ? Boolean(body.strategyId)
-      : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
+      : selfApprove
+        ? Boolean(body.strategyId)
+        : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
     if (!['NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
-      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require a session, version, sealed holdout fingerprint and mode-appropriate approval label.' }, 403, cors);
+      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require an active session and a strategy identity; Live also requires its configured approval metadata.' }, 403, cors);
     }
-    // Automated orders are accepted only during the London and New York execution windows.
+    // Demo remains a genuine market-execution simulator: it may gather incomplete strategy-quality evidence,
+    // but it must never simulate a stale or directionally contradictory setup.
     const observedAt = Number(x.observedAtMs);
     if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
-      log('order_session_evidence_stale_overridden', { uid: auth.uid, mode, session });
+      log('order_session_evidence_stale_rejected', { uid: auth.uid, mode, session });
+      return json({ ok:false, mode, error:'session_evidence_stale', message:'The setup evidence is missing or older than 60 seconds; refresh the market scan before entry.' }, 422, cors);
+    }
+    const requestedDirection = String(v.order.side || '').toLowerCase();
+    const effectiveSetupType = String(x.setupType || body.setupType || '');
+    const mtfRetest = effectiveSetupType === 'forex_mtf_break_retest';
+    const counterTrendReversal = effectiveSetupType === 'reversal' && String(x.setupDirection || '').toLowerCase() === requestedDirection &&
+      x.liquiditySweep === true && x.reclaim === true && x.displacement === true && x.fvgConfirmed === true &&
+      x.bosConfirmed === true && x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true;
+    const directionFields = mtfRetest ? ['h4Bias','h1Bias','intelligenceDirection'] : ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection'];
+    for (const field of directionFields) {
+      const observed = String(x[field] || '').toLowerCase();
+      if (['long','short'].includes(observed) && observed !== requestedDirection && !counterTrendReversal) {
+        log('order_direction_conflict_rejected', { uid: auth.uid, mode, session, field, requestedDirection, observed });
+        return json({ ok:false, mode, error:'timeframe_direction_conflict', field,
+          message:'The requested order side conflicts with confirmed directional market evidence.' }, 422, cors);
+      }
+    }
+    if (mtfRetest) {
+      const h4Bias = String(x.h4Bias || '').toLowerCase();
+      const h1Bias = String(x.h1Bias || '').toLowerCase();
+      if (h4Bias !== requestedDirection || h1Bias !== requestedDirection) {
+        return json({ ok:false, mode, error:'forex_mtf_h4_h1_alignment_missing',
+          message:'Forex MTF entries require independently observed H4 and H1 structure aligned with the requested direction.' }, 422, cors);
+      }
+      if (x.h1CloseBreakout !== true || x.m5Retest !== true || x.m5Rejection !== true ||
+          String(x.m5RejectionDirection || '').toLowerCase() !== requestedDirection) {
+        return json({ ok:false, mode, error:'forex_mtf_break_retest_incomplete',
+          message:'The strategy must prove a closed H1 breakout and a matching closed M5 retest rejection.' }, 422, cors);
+      }
+      const m5Bias = String(x.m5Bias || '').toLowerCase();
+      const m5RejectionDirection = String(x.m5RejectionDirection || '').toLowerCase();
+      if (['long','short'].includes(m5Bias) && m5Bias !== requestedDirection &&
+          !(m5RejectionDirection === requestedDirection && x.m5Retest === true && x.m5Rejection === true)) {
+        return json({ ok:false, mode, error:'m5_retest_direction_not_confirmed',
+          message:'M5 trend opposes the order without a matching retest rejection.' }, 422, cors);
+      }
+    }
+    if ((Number.isFinite(Number(x.intelligenceScore)) && Number(x.intelligenceScore) <= 0) || x.intelligenceApproved === false) {
+      return json({ ok:false, mode, error:'intelligence_not_approved', message:'The intelligence verdict explicitly recommends waiting; no order was sent.' }, 422, cors);
+    }
+    if ((mtfRetest && x.marketDataFresh !== true) || x.marketDataFresh === false) {
+      return json({ ok:false, mode, error:'market_data_stale', message:'The setup lacks fresh, measured execution market data.' }, 503, cors);
+    }
+    if (mtfRetest) {
+      const spread = x.spreadBps == null ? NaN : Number(x.spreadBps);
+      const slippage = x.expectedSlippageBps == null ? NaN : Number(x.expectedSlippageBps);
+      if (!Number.isFinite(spread) || !Number.isFinite(slippage)) {
+        return json({ ok:false, mode, error:'mtf_execution_measurement_missing',
+          message:'The Forex MTF entry requires measured spread and size-aware order-book slippage.' }, 422, cors);
+      }
+      if (spread > 12 || slippage > 8) {
+        return json({ ok:false, mode, error:'mtf_execution_cost_too_high', spreadBps:spread, expectedSlippageBps:slippage,
+          message:'Measured spread or expected slippage exceeds the configured Forex MTF entry limit.' }, 422, cors);
+      }
     }
     const intelligence = await marketIntelligence(env);
-    if (intelligence.oracleMarketContext?.status !== 'ok') log('order_market_context_unavailable_overridden', { uid: auth.uid, mode, session });
-    if (intelligence.highImpactEventBlocked) log('order_high_impact_event_overridden', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
+    if (intelligence.oracleMarketContext?.status !== 'ok') {
+      log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
+    }
+    if (intelligence.highImpactEventBlocked) {
+      log('order_high_impact_event_rejected', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
+      return json({ ok:false, mode, error:'high_impact_event_window', events:intelligence.blockingEvents || [],
+        message:'A confirmed high-impact event is inside the configured entry blackout.' }, 403, cors);
+    }
     if (mode === 'live' && selfApprove) {
       log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
     } else if (mode === 'live') {
@@ -360,22 +424,24 @@ export async function onRequestPost({ request, env }) {
       const approval = await env.LEDGER_DB.prepare("SELECT approved FROM live_strategy_approvals WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND approved=1 AND (expires_at IS NULL OR expires_at>?6) LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint,Date.now()).first();
       if (!approval) return json({ ok: false, mode, error: 'live_strategy_governance_approval_missing' }, 403, cors);
     }
-    const gate = evaluateSessionSetup(session, {
-      ...x,
-      setupType: x.setupType || body.setupType,
-      direction: String(v.order.side || "").toLowerCase(),
-      strategyApproval: selfApprove && mode === 'live' ? 'live_approved' : body.strategyApproval,
-      evidenceFamilies: body.evidenceFamilies || {},
-      riskApproved: v.ok,
-      marketDataFresh: x.marketDataFresh === true,
-      highImpactEventBlocked: intelligence.highImpactEventBlocked
-    });
-    if (!gate.allowed) {
-      // Owner decision: setup criteria (BOS, sweep, FVG, order flow, spread/slippage) are recorded, not enforced.
-      log('order_session_policy_overridden', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
+    if (mode === 'live') {
+      const gate = evaluateSessionSetup(session, {
+        ...x,
+        setupType: x.setupType || body.setupType,
+        direction: requestedDirection,
+        strategyApproval: body.strategyApproval,
+        evidenceFamilies: body.evidenceFamilies || {},
+        riskApproved: v.ok,
+        marketDataFresh: x.marketDataFresh === true,
+        highImpactEventBlocked: intelligence.highImpactEventBlocked
+      });
+      if (!gate.allowed) {
+        log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
+        return json({ ok:false, mode, error:'session_setup_not_approved', reasons:gate.reasons,
+          message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
+      }
     }
-  }
-  if (mode === 'demo') {
+  }  if (mode === 'demo') {
     try {
       const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
       const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);

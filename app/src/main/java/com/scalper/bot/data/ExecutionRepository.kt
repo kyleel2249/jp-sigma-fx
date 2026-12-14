@@ -24,6 +24,7 @@ import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.trading.AgentVoteGate
 import com.scalper.bot.trading.EntryPolicy
+import com.scalper.bot.trading.callerEvidenceRefusal
 import com.scalper.bot.trading.DeptApproval
 import com.scalper.bot.trading.DeptApprovals
 import com.scalper.bot.trading.EvidenceBallot
@@ -286,7 +287,12 @@ object ExecutionRepository {
             if (!mirrored) accountMismatch(requestedMode, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
-        if (requestedMode == TradingModeStore.DEMO) return placeDemo(intent, clientOrderId, botName, strategyId, session, sessionEvidence, agent)
+        if (requestedMode == TradingModeStore.DEMO) {
+            // Agent Demo orders carry an explicit identity and server-resolved session just like their Live counterpart.
+            val demoStrategy = strategyId ?: agent?.let { LiveMirrorPolicy.strategyId(null, it) }
+            val demoSession = session ?: if (agent != null || strategyId != null) SessionRuntime.current()?.name else null
+            return placeDemo(intent, clientOrderId, botName, demoStrategy, demoSession, sessionEvidence, agent)
+        }
         if (requestedMode != TradingModeStore.LIVE) return OrderResult(false, "none", "Unknown execution mode.", null)
         // Owner decision: the weekend ranking no longer restricts Live orders.
         // A manual order never gets a strategy id (it would be judged as a bot order); an agent order always has one.
@@ -310,8 +316,21 @@ object ExecutionRepository {
     private suspend fun placeDemo(intent: OrderIntent, clientOrderId: String, botName: String, strategyId: String?,
         session: String?, sessionEvidence: JSONObject?, agent: String?): OrderResult {
         demoRefusal(intent)?.let { return OrderResult(false, "demo", it, null) }
-        if (!BackendConfig.isConfigured) return localDemo(clientOrderId, "the Demo backend is not configured")
-        val token = AuthRepository.idToken() ?: return localDemo(clientOrderId, "not signed in, so the server could not record it")
+        val automated = agent != null || strategyId != null
+        if (strategyId == "FOREX:MTF_BREAK_RETEST" && sessionEvidence?.optString("setupType") != "forex_mtf_break_retest") {
+            return OrderResult(false, "demo", "Forex MTF Demo orders require explicit H4/H1/M5 breakout-retest evidence.", null)
+        }
+        if (automated && sessionEvidence?.optString("setupType") == "forex_mtf_break_retest") {
+            callerEvidenceRefusal(sessionEvidence, intent.side, System.currentTimeMillis())?.let {
+                return OrderResult(false, "demo", it, null)
+            }
+        }
+        if (!BackendConfig.isConfigured) return if (automated)
+            OrderResult(false, "demo", "Automated Demo requires the server market-execution simulator; no local fill was fabricated.", null)
+        else localDemo(clientOrderId, "the Demo backend is not configured")
+        val token = AuthRepository.idToken() ?: return if (automated)
+            OrderResult(false, "demo", "Sign in to the server before automated Demo execution; no local fill was fabricated.", null)
+        else localDemo(clientOrderId, "not signed in, so the server could not record it")
         val payload = JSONObject().apply {
             put("requestedMode", "demo")
             put("clientOrderId", clientOrderId)
@@ -336,7 +355,8 @@ object ExecutionRepository {
             val policyRefusal = response.code == 403 && runCatching { JSONObject(response.body).optString("error") }
                 .getOrDefault("") in BINDING_REFUSALS
             if (!policyRefusal && (response.code >= 500 || response.code in BACKEND_UNAVAILABLE_CODES)) {
-                localDemo(clientOrderId, "the Demo backend answered HTTP ${response.code}")
+                if (automated) OrderResult(false, "demo", "Demo server unavailable (HTTP ${response.code}); no local fill was fabricated.", null)
+                else localDemo(clientOrderId, "the Demo backend answered HTTP ${response.code}")
             } else {
                 val body = JSONObject(response.body)
                 val accepted = response.code in 200..299 && body.optBoolean("ok", false)
@@ -346,7 +366,8 @@ object ExecutionRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            localDemo(clientOrderId, "the Demo backend is unreachable")
+            if (automated) OrderResult(false, "demo", "Demo server unreachable; no local fill was fabricated.", null)
+            else localDemo(clientOrderId, "the Demo backend is unreachable")
         }
     }
 

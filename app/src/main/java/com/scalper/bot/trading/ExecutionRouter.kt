@@ -113,6 +113,61 @@ internal fun useDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean
 internal fun useDepartmentDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean, backendMode: String?): Boolean =
     enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live"
 
+/**
+ * A Forex/MTF caller carries its own directional evidence instead of a 15m agent-cycle report.
+ * Validate that evidence at the device boundary too, because Device execution bypasses Pages Functions.
+ */
+internal fun callerEvidenceRefusal(evidence: JSONObject?, side: String, nowMs: Long): String? {
+    if (evidence == null) return null
+    val requested = side.lowercase()
+    val isMtf = evidence.optString("setupType") == "forex_mtf_break_retest"
+    val observedAt = evidence.optLong("observedAtMs", 0L)
+    if (observedAt <= 0L || nowMs - observedAt !in 0L..60_000L) return "The caller's market evidence is missing or older than 60 seconds."
+    val fields = if (isMtf) listOf("h4Bias", "h1Bias", "intelligenceDirection") else listOf("bias", "h4Bias", "h1Bias", "m15Bias", "m5Bias", "intelligenceDirection")
+    for (field in fields) {
+        val direction = evidence.optString(field).lowercase()
+        if (direction in setOf("long", "short") && direction != requested) return "The requested $side conflicts with $field=$direction."
+    }
+    val m5RejectsSide = evidence.optString("m5RejectionDirection").equals(side, ignoreCase = true) &&
+        evidence.optBoolean("m5Retest") && evidence.optBoolean("m5Rejection")
+    val m5Bias = evidence.optString("m5Bias").lowercase()
+    if (isMtf) {
+        if (!evidence.optString("h4Bias").equals(side, true) || !evidence.optString("h1Bias").equals(side, true)) {
+            return "The Forex MTF setup requires H4 and H1 to confirm the requested side."
+        }
+        if (!evidence.optBoolean("h1CloseBreakout") || !m5RejectsSide) {
+            return "The H1 close breakout and M5 retest rejection must confirm the requested side."
+        }
+        if (!evidence.optBoolean("marketDataFresh") ||
+            !evidence.optDouble("spreadBps", Double.NaN).isFinite() ||
+            !evidence.optDouble("expectedSlippageBps", Double.NaN).isFinite()) {
+            return "Fresh two-sided order-book data, spread and size-aware slippage are required."
+        }
+        if (evidence.optDouble("spreadBps", Double.POSITIVE_INFINITY) > 12.0 ||
+            evidence.optDouble("expectedSlippageBps", Double.POSITIVE_INFINITY) > 8.0) {
+            return "The measured spread or expected book-walk slippage exceeds the entry limit."
+        }
+    }
+    if (isMtf && m5Bias in setOf("long", "short") && m5Bias != requested && !m5RejectsSide) {
+        return "The requested $side conflicts with M5 direction and no matching retest rejection is confirmed."
+    }
+    val trend = evidence.optJSONObject("trendAnalysis")
+    if (trend != null) {
+        val overall = trend.optString("direction").lowercase()
+        if (!isMtf && overall in setOf("long", "short") && overall != requested) return "The requested $side conflicts with the multi-timeframe trend ($overall)."
+        val frames = trend.optJSONArray("timeframes")
+        if (frames != null) for (i in 0 until frames.length()) {
+            val frame = frames.optJSONObject(i) ?: continue
+            if (isMtf && frame.optString("timeframe").equals("M5", true) && m5RejectsSide) continue
+            val direction = frame.optString("direction").lowercase()
+            if (direction in setOf("long", "short") && direction != requested) return "The requested $side conflicts with ${frame.optString("timeframe", "a timeframe")}=$direction."
+        }
+    }
+    if (evidence.has("intelligenceScore") && evidence.optDouble("intelligenceScore", 0.0) <= 0.0) return "Intelligence scored this setup zero; wait for a valid directional setup."
+    if (evidence.has("intelligenceApproved") && !evidence.optBoolean("intelligenceApproved", false)) return "Intelligence explicitly did not approve this setup."
+    return null
+}
+
 data class RouteStatus(
     val lastRoute: String = "none",
     val lastDetail: String = "No live orders yet",
@@ -248,20 +303,28 @@ object ExecutionRouter {
             return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")
         }
         val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
+        if (strategyId == "FOREX:MTF_BREAK_RETEST" && callerEvidence?.optString("setupType") != "forex_mtf_break_retest") {
+            return fail("Forex MTF Live orders require explicit H4/H1/M5 breakout-retest evidence.")
+        }
+        callerEvidenceRefusal(callerEvidence, intent.side, System.currentTimeMillis())?.let {
+            Audit.note(intent.symbol, "Caller directional evidence", AuditOutcome.REJECTED, it, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            return fail(it)
+        }
         var approvedReport: CycleReport? = null
         // Department orders carry their own signal approval; they are not products of the 15m strategy cycle.
         val deptOrder = DeptApprovals.isDepartmentId(strategyId)
         val deptApproval = if (deptOrder) DeptApprovals.take(intent.symbol) else null
-        // Owner decision: department signal approval is recorded, not enforced.
-        val deptOverride: String? = if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis()) else null
-        if (deptOverride != null) {
-            Audit.note(intent.symbol, "Department approval", AuditOutcome.PASSED, "Overridden for Live: " + deptOverride, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+        val deptRefusal: String? = if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis()) else null
+        if (deptOrder && deptRefusal != null) {
+            Audit.note(intent.symbol, "Department approval", AuditOutcome.REJECTED, deptRefusal, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            return fail("Department signal approval failed: $deptRefusal")
         }
         if (strategyId?.startsWith("FXBR:") == true && !RetestPolicy.LIVE_ORDERS) return fail(RetestPolicy.LIVE_REFUSAL)
         val retestApproval = if (strategyId?.startsWith("FXBR:") == true) RetestSessionApprovals.take(intent.symbol) else null
         if (strategyId?.startsWith("FXBR:") == true && (retestApproval == null || !retestApproval.gate.allowed || retestApproval.session != SessionRuntime.current())) {
-            // Owner decision: Retest session evidence is recorded, not enforced. The London/New York window still applies.
-            Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.PASSED, "Overridden for Live: no fresh session-approved evidence", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            val reason = "Missing, refused or wrong-session retest approval for this exact symbol and side."
+            Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.REJECTED, reason, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+            return fail(reason)
         }
         // A caller with its own evidence (the Forex multi-timeframe agent) is not a product of the 15m strategy cycle.
         if (strategyId != null && !deptOrder && !strategyId.startsWith("FXBR:") && callerEvidence == null) {
@@ -274,10 +337,11 @@ object ExecutionRouter {
             if (!alreadyApproved) {
                 report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId, interval = "15m")
             }
-            // Owner decision: the 15m cycle's verdict (decision, side, setup gate, strategy version) is recorded, not enforced.
             if (report == null || report.strategyVersion != strategyId || report.decision != com.scalper.bot.agents.CycleDecision.TRADE || report.intent?.symbol != intent.symbol ||
                 report.side != intent.side || report.sessionGate?.allowed != true || report.session != current) {
-                Audit.note(intent.symbol, "Session strategy cycle", AuditOutcome.PASSED, "Overridden for Live: the cycle did not approve this exact symbol, side and session", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+                val reason = "The strategy cycle did not approve this exact symbol, side, strategy version and session."
+                Audit.note(intent.symbol, "Session strategy cycle", AuditOutcome.REJECTED, reason, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
+                return fail(reason)
             }
             if (report != null) {
                 AppGraph.hub.lastReport = report
@@ -351,13 +415,33 @@ object ExecutionRouter {
         val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
             JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))
-        val evidenceFamilies = JSONObject()
-            .put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
-            .put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
-            .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
-            .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
-            .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
-            .put("risk_market_regime", family("session risk and regime", retestApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
+        val mtf = callerEvidence?.takeIf { it.optString("setupType") == "forex_mtf_break_retest" }
+        val evidenceFamilies = if (mtf != null) {
+            val h4Aligned = mtf.optString("h4Bias").equals(intent.side, true)
+            val h1Aligned = mtf.optString("h1Bias").equals(intent.side, true)
+            val retestAligned = mtf.optBoolean("m5Retest") && mtf.optBoolean("m5Rejection") &&
+                mtf.optString("m5RejectionDirection").equals(intent.side, true)
+            val breakout = mtf.optBoolean("h1CloseBreakout")
+            val imbalance = mtf.optDouble("orderBookImbalancePct", Double.NaN)
+            val flowAligned = imbalance.isFinite() && if (intent.side.equals("LONG", true)) imbalance >= 5.0 else imbalance <= -5.0
+            val executionMeasured = mtf.optDouble("spreadBps", Double.NaN).isFinite() &&
+                mtf.optDouble("expectedSlippageBps", Double.NaN).isFinite() && mtf.optBoolean("marketDataFresh")
+            JSONObject()
+                .put("market_structure", family("H4/H1 directional structure", h4Aligned && h1Aligned, "mtf_structure"))
+                .put("liquidity_behaviour", family("M5 retest and directional rejection", retestAligned, "mtf_retest"))
+                .put("momentum_volume", family("H1 close-confirmed breakout", breakout, "mtf_breakout"))
+                .put("order_flow", family("quote-weighted order-book imbalance", flowAligned, "mtf_orderbook"))
+                .put("execution_conditions", family("measured spread and size-aware book walk", executionMeasured, "mtf_execution"))
+                .put("risk_market_regime", family("local safety and session gate", SessionRuntime.current() != null, "mtf_risk"))
+        } else {
+            JSONObject()
+                .put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
+                .put("liquidity_behaviour", family("liquidity sweep and reclaim", x?.sweep == true && x.reclaim, "liquidity"))
+                .put("momentum_volume", family("displacement and FVG", x?.displacement == true && x.fvg, "momentum"))
+                .put("order_flow", family("CVD and tape aggression", x?.cvdConfirmed == true && x.tapeAggressionConfirmed, "orderflow"))
+                .put("execution_conditions", family("spread and slippage", x?.spreadBps != null && x.expectedSlippageBps != null, "execution"))
+                .put("risk_market_regime", family("session risk and regime", retestApproval?.gate?.allowed == true || report?.sessionGate?.allowed == true, "risk"))
+        }
         val sessionEvidence = JSONObject()
         if (x != null) {
             sessionEvidence.put("structure15m", x.bias != null).put("bias", x.bias ?: JSONObject.NULL).put("direction", intent.side.lowercase())
@@ -368,6 +452,7 @@ object ExecutionRouter {
             sessionEvidence.put("tapeAggressionConfirmed", x.tapeAggressionConfirmed)
             sessionEvidence.put("spreadBps", x.spreadBps ?: JSONObject.NULL).put("expectedSlippageBps", x.expectedSlippageBps ?: JSONObject.NULL)
             sessionEvidence.put("marketDataFresh", x.marketDataFresh).put("observedAtMs", retestApproval?.observedAtMs ?: report?.atMs ?: System.currentTimeMillis())
+            sessionEvidence.put("setupDirection", x.setupDirection ?: JSONObject.NULL)
             sessionEvidence.put("clearMarketFit", x.rangeRegime || x.liquidityRejection)
             sessionEvidence.put("bosConfirmed", x.bosConfirmed).put("vwapPrice", x.vwapPrice ?: JSONObject.NULL)
             sessionEvidence.put("vwapDistancePct", x.vwapDistancePct ?: JSONObject.NULL)
@@ -385,7 +470,8 @@ object ExecutionRouter {
             .put("holdoutFingerprint", retestApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
             .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA) "paper_approved" else "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
-            .put("setupType", if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
+            .put("setupType", callerEvidence?.optString("setupType")?.takeIf { it.isNotBlank() }
+                ?: if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")
             .toString()
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
         return try {

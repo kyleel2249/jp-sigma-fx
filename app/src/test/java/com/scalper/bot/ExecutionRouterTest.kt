@@ -3,6 +3,9 @@ package com.scalper.bot
 import com.scalper.bot.trading.BackendAttempt
 import com.scalper.bot.trading.ExchangePositions
 import com.scalper.bot.trading.classifyBackendResponse
+import com.scalper.bot.trading.callerEvidenceRefusal
+import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -57,5 +60,44 @@ class ExecutionRouterTest {
         assertEquals(1, list.size)
         assertNull(list[0].stopLoss)
         assertFalse("a position without an exchange stop is unprotected", list[0].isProtected)
+    }
+    @Test fun callerEvidenceRejectsOpposingTimeframesAndStaleEvidence() {
+        val now = 1_000_000L
+        val aligned = JSONObject().put("observedAtMs", now).put("h4Bias", "LONG").put("h1Bias", "LONG")
+            .put("m5Bias", "LONG").put("trendAnalysis", JSONObject().put("direction", "LONG")
+                .put("timeframes", JSONArray().put(JSONObject().put("timeframe", "H4").put("direction", "LONG"))
+                    .put(JSONObject().put("timeframe", "H1").put("direction", "LONG"))))
+        assertNull(callerEvidenceRefusal(aligned, "LONG", now))
+        val opposed = JSONObject(aligned.toString()).put("h1Bias", "SHORT")
+        assertTrue(callerEvidenceRefusal(opposed, "LONG", now)?.contains("h1Bias") == true)
+        val stale = JSONObject(aligned.toString()).put("observedAtMs", now - 60_001L)
+        assertNotNull(callerEvidenceRefusal(stale, "LONG", now))
+    }
+
+    @Test fun forexMtfAllowsCountertrendM5PullbackOnlyWithMatchingRetestAndMeasuredBook() {
+        val now = 1_000_000L
+        val valid = JSONObject().put("setupType", "forex_mtf_break_retest").put("observedAtMs", now)
+            .put("h4Bias", "SHORT").put("h1Bias", "SHORT").put("m5Bias", "LONG")
+            .put("h1CloseBreakout", true).put("m5Retest", true).put("m5Rejection", true)
+            .put("m5RejectionDirection", "SHORT").put("marketDataFresh", true)
+            .put("spreadBps", 3.0).put("expectedSlippageBps", 2.0)
+            .put("intelligenceDirection", "SHORT").put("intelligenceScore", 65)
+            .put("intelligenceApproved", true)
+            .put("trendAnalysis", JSONObject().put("direction", "SHORT")
+                .put("timeframes", JSONArray().put(JSONObject().put("timeframe", "H4").put("direction", "SHORT"))
+                    .put(JSONObject().put("timeframe", "H1").put("direction", "SHORT"))
+                    .put(JSONObject().put("timeframe", "M5").put("direction", "LONG"))))
+        assertNull(callerEvidenceRefusal(valid, "SHORT", now))
+        assertNotNull(callerEvidenceRefusal(JSONObject(valid.toString()).put("m5RejectionDirection", "LONG"), "SHORT", now))
+        assertNotNull(callerEvidenceRefusal(JSONObject(valid.toString()).put("h1Bias", "LONG"), "SHORT", now))
+        assertNotNull(callerEvidenceRefusal(JSONObject(valid.toString()).put("marketDataFresh", false), "SHORT", now))
+        assertNotNull(callerEvidenceRefusal(JSONObject(valid.toString()).put("expectedSlippageBps", 9.0), "SHORT", now))
+    }
+
+    @Test fun callerEvidenceNeverExecutesZeroScoreOrExplicitlyRejectedIntelligence() {
+        val now = 1_000_000L
+        val base = JSONObject().put("observedAtMs", now)
+        assertNotNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceScore", 0), "SHORT", now))
+        assertNotNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceApproved", false), "SHORT", now))
     }
 }
