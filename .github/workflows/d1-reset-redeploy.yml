@@ -1,8 +1,8 @@
 name: Redeploy after D1 daily limit reset
 
-# Cloudflare D1's free tier stops at a daily row-read limit and resets at 00:00 UTC. When the newest CI run on main
-# failed its backend deploy for exactly that reason, this workflow re-runs the failed deploy job a few minutes after
-# the reset. It does nothing in any other case, so an unrelated deploy failure is never retried blindly.
+# Cloudflare D1 daily read/write quotas reset at 00:00 UTC. In particular, migration 0015_strategy_idea_audit.sql
+# can hit the daily row-write quota (Cloudflare error 7500). Scheduled checks retry the failed main deploy after reset.
+# Retries are scoped to deploy-backend and require a recognized D1 quota error; unrelated failures are never retried.
 on:
   schedule:
     - cron: "7 0 * * *"
@@ -23,7 +23,7 @@ jobs:
   redeploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Re-run the backend deploy if the D1 daily limit stopped it
+      - name: Re-run the backend deploy if D1 quota blocked migration 0015
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -34,11 +34,18 @@ jobs:
           if [ -z "$run_id" ]; then echo "No CI run on main found; nothing to do."; exit 0; fi
           status="$(gh run view "$run_id" --json status --jq .status)"
           if [ "$status" != "completed" ]; then echo "CI run $run_id is $status; nothing to do."; exit 0; fi
-          deploy="$(gh run view "$run_id" --json jobs --jq '[.jobs[] | select(.name=="deploy-backend")][0].conclusion // empty')"
-          if [ "$deploy" != "failure" ]; then echo "deploy-backend on run $run_id: ${deploy:-not run}; nothing to do."; exit 0; fi
-          if gh run view "$run_id" --log-failed 2>&1 | grep -Eqi "daily row read limit|code: 7500"; then
-            echo "Run $run_id failed on the D1 daily row-read limit; re-running the failed jobs."
+          deploy_job="$(gh run view "$run_id" --json jobs --jq '[.jobs[] | select(.name=="deploy-backend")][0]')"
+          deploy="$(jq -r '.conclusion // empty' <<<"$deploy_job")"
+          deploy_job_id="$(jq -r '.databaseId // .id // empty' <<<"$deploy_job")"
+          if [ "$deploy" != "failure" ] || [ -z "$deploy_job_id" ]; then
+            echo "deploy-backend on run $run_id: ${deploy:-not run}; nothing to do."
+            exit 0
+          fi
+          # Inspect only the failed deployment job. A 7500 error in tests or another job must not trigger a deployment retry.
+          failed_log="$(gh run view "$run_id" --job "$deploy_job_id" --log-failed 2>&1 || true)"
+          if grep -Eqi "daily row (read|write) limit|D1.{0,100}(daily|row).{0,60}(read|write).{0,40}(limit|quota)|code: ?7500|error.?7500" <<<"$failed_log"; then
+            echo "Run $run_id deploy-backend hit the D1 daily quota (including migration 0015 row-write exhaustion); retrying only failed jobs."
             gh run rerun "$run_id" --failed
           else
-            echo "deploy-backend failed for another reason; not retrying automatically."
+            echo "deploy-backend failed, but its logs do not show a recognized D1 daily quota error; not retrying automatically."
           fi
