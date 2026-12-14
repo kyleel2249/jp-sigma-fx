@@ -31,7 +31,7 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
  }
  if(Number.isFinite(Number(e.intelligenceScore))&&Number(e.intelligenceScore)<=0)return false;
  if(e.intelligenceApproved===false)return false;
- if(body?.strategyId===DAY_STRATEGY)return String(e.h4Bias||'').toUpperCase()===direction&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
+ if(body?.strategyId===DAY_STRATEGY)return String(e.h4Bias||'').toUpperCase()===direction&&String(e.h1Bias||'').toUpperCase()===direction&&String(e.m5Bias||'').toUpperCase()===direction&&e.h1CloseBreakout===true&&e.m5Retest===true&&e.m5Rejection===true;
  return String(e.h1Bias||'').toUpperCase()===direction&&e.m1Pullback===true&&e.m1Momentum===true&&e.rsiConfirmed===true;
 }
 /**
