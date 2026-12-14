@@ -383,7 +383,8 @@ export async function onRequestPost({ request, env }) {
     }
     if (x.marketDataFresh === false) return json({ ok:false, mode, error:'market_data_stale', message:'The setup was evaluated with stale market data.' }, 503, cors);
     if (mtfRetest) {
-      const spread = Number(x.spreadBps), slippage = Number(x.expectedSlippageBps);
+      const spread = x.spreadBps == null ? NaN : Number(x.spreadBps);
+      const slippage = x.expectedSlippageBps == null ? NaN : Number(x.expectedSlippageBps);
       if (!Number.isFinite(spread) || !Number.isFinite(slippage)) {
         return json({ ok:false, mode, error:'mtf_execution_measurement_missing',
           message:'The Forex MTF entry requires measured spread and size-aware order-book slippage.' }, 422, cors);
