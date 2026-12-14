@@ -18,26 +18,41 @@ function safeEqual(a, b) {
   return diff === 0;
 }
 
-export function validateSignal(s, now = Date.now(), allowed = undefined) {
-  if (!s || !/^[A-Z0-9]{3,20}$/.test(String(s.symbol || '')) || !['LONG', 'SHORT'].includes(s.side)) return null;
-  if (!/^[a-z_]{3,30}$/.test(String(s.botId || ''))) return null;
-  // Bots and agents trade forex pairs only, whatever a selection or caller says.
-  if (!isListedForexPerpetual(s.symbol)) return null;
-  // Every bot and agent is limited to the owner's selected pairs.
-  if (!isTradableSymbol(s.symbol, allowed)) return null;
-  const barT = Number(s.barT); const score = Number(s.score);
-  const tpPercent = Number(s.tpPercent); const slPercent = Number(s.slPercent);
-  if (!(barT > 0) || barT > now || now - barT > 40 * 60_000) return null;
-  if (!(score >= 0 && score <= 100) || !(tpPercent > 0 && tpPercent < 50) || !(slPercent > 0 && slPercent < 25)) return null;
+/**
+ * Returns every evaluated signal gate, not just a null result. This lets the scheduler
+ * persist why an idea was discarded without weakening any existing validation.
+ */
+export function explainSignalValidation(s, now = Date.now(), allowed = undefined) {
+  const symbol = String(s?.symbol || "");
+  const side = String(s?.side || "");
+  const botId = String(s?.botId || "");
+  const barT = Number(s?.barT);
+  const score = Number(s?.score);
+  const tpPercent = Number(s?.tpPercent);
+  const slPercent = Number(s?.slPercent);
+  const checks = [
+    { filter: "signal_shape", passed: Boolean(s && /^[A-Z0-9]{3,20}$/.test(symbol) && ["LONG", "SHORT"].includes(side) && /^[a-z_]{3,30}$/.test(botId)), observed: { symbol, side, botId }, requirement: "valid symbol, LONG/SHORT direction and bot id" },
+    { filter: "instrument_universe", passed: isListedForexPerpetual(symbol), observed: symbol, requirement: "listed Forex perpetual instrument" },
+    { filter: "user_pair_selection", passed: isTradableSymbol(symbol, allowed), observed: symbol, requirement: "instrument enabled in owner's selected pair list" },
+    { filter: "signal_freshness", passed: Number.isFinite(barT) && barT > 0 && barT <= now && now - barT <= 40 * 60_000, observed: { barT: Number.isFinite(barT) ? barT : null, ageMs: Number.isFinite(barT) ? now - barT : null }, requirement: "closed signal bar no older than 40 minutes and not in the future" },
+    { filter: "signal_score", passed: Number.isFinite(score) && score >= 0 && score <= 100, observed: Number.isFinite(score) ? score : null, requirement: "score between 0 and 100" },
+    { filter: "take_profit_geometry", passed: Number.isFinite(tpPercent) && tpPercent > 0 && tpPercent < 50, observed: Number.isFinite(tpPercent) ? tpPercent : null, requirement: "TP percentage greater than 0 and below 50" },
+    { filter: "existing_stop_geometry_input", passed: Number.isFinite(slPercent) && slPercent > 0 && slPercent < 25, observed: Number.isFinite(slPercent) ? slPercent : null, requirement: "existing strategy stop-distance input greater than 0 and below 25; this is not an instruction to enable SL" },
+  ];
+  const failed = checks.filter((c) => !c.passed);
+  if (failed.length) return { signal: null, classification: "discarded", reason: failed.map((c) => c.filter).join(", "), checks };
   const tags = Array.isArray(s.tags) ? s.tags.map(String).filter((t) => /^[a-z0-9_]{1,40}$/.test(t)).slice(0, 20) : [];
-  const out = { symbol: s.symbol, side: s.side, botId: s.botId, barT, score, tpPercent, slPercent, tags };
-  // Optional Day council summary: the weighted decision behind the signal. Names are bot ids' display names only.
+  const out = { symbol, side, botId, barT, score, tpPercent, slPercent, tags };
   const consensus = Number(s.consensus);
   if (s.consensus !== undefined && consensus >= 0 && consensus <= 100) out.consensus = Math.round(consensus);
-  for (const key of ['supporters', 'dissenters']) {
+  for (const key of ["supporters", "dissenters"]) {
     if (Array.isArray(s[key])) out[key] = s[key].map(String).filter((n) => /^[A-Za-z]{2,20}$/.test(n)).slice(0, 5);
   }
-  return out;
+  return { signal: out, classification: "accepted", reason: "all signal validation filters passed", checks };
+}
+
+export function validateSignal(s, now = Date.now(), allowed = undefined) {
+  return explainSignalValidation(s, now, allowed).signal;
 }
 
 export async function notifyTelegram(env, text, fetchImpl = fetch) {
@@ -121,8 +136,21 @@ export async function onRequestPost({ request, env }) {
     let recorded = 0;
     const allowed = await allowedSymbolsForSignals(env);
     for (const raw of body.signals) {
-      const s = validateSignal(raw, now, allowed);
-      if (!s) continue;
+      const validation = explainSignalValidation(raw, now, allowed);
+      const s = validation.signal;
+      if (!s) {
+        const candidate = raw && typeof raw === "object" ? raw : {};
+        const symbol = String(candidate.symbol || "").slice(0, 32);
+        const botId = String(candidate.botId || "unknown").slice(0, 64);
+        const ideaKey = "discard:" + await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ candidate, now: Math.floor(now / 60000) }))).then((b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""));
+        await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_idea_audit
+          (idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'discarded', ?7, ?8, ?9, ?10)`)
+          .bind(ideaKey, now, env.TRADING_MODE === "live" ? "live" : "demo", symbol, botId,
+            String(candidate.side || "").slice(0, 8), validation.checks.filter((c) => !c.passed).map((c) => c.filter).join(","),
+            validation.reason, JSON.stringify(validation.checks), JSON.stringify(candidate).slice(0, 8000)).run();
+        continue;
+      }
       const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
         (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'signal_only')`)
