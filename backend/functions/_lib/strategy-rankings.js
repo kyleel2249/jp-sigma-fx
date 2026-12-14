@@ -1,4 +1,4 @@
-// Weekend research publishes a ranking of strategies per symbol. Live execution uses only the best ones.
+// Weekend research publishes advisory rankings of strategies per symbol; order eligibility is decided by live evidence and risk gates.
 // The ranking lives in the existing D1 strategy_state table (no migration, no new Cloudflare variable).
 import { TRADING_SYMBOLS, isForexPerpetualSymbol } from './trading-universe.js';
 import { FX_RETEST_AGENTS } from './fx-break-retest.js';
