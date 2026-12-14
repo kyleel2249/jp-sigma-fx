@@ -43,6 +43,14 @@ class MultiTimeframeIntelligenceGateTest {
         assertEquals(SetupDirection.NEUTRAL, decision.direction)
     }
 
+    @Test fun insufficientHigherTimeframeDataFailsClosed() {
+        val decision = MultiTimeframeIntelligenceGate.evaluate(
+            result(SetupDirection.SHORT, 75), result(SetupDirection.SHORT, 70),
+            result(SetupDirection.NEUTRAL, 0, MarketRegime.INSUFFICIENT_DATA), 40
+        )
+        assertFalse(decision.allowed)
+    }
+
     @Test fun higherTimeframeConflictBlocksEntry() {
         val decision = MultiTimeframeIntelligenceGate.evaluate(
             result(SetupDirection.LONG), result(SetupDirection.LONG),
