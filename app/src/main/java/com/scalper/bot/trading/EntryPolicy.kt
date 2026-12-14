@@ -3,8 +3,9 @@ package com.scalper.bot.trading
 /**
  * How strategy-quality checks are applied to automated entries. Pure Kotlin.
  *
- * OPEN: a check that judges the quality of a setup (testing gates, Breaker, confirmations, agent votes, ranking,
- * promotion) is counted and shown but does not stop the order. STRICT: the same check refuses the order.
+ * OPEN: selected setup-quality checks are counted and may be advisory. STRICT: those checks refuse the order.
+ * Neither setting can bypass mandatory Live governance: rejection registry, Critic, session evidence quorum, sealed
+ * out-of-sample validation, promotion, cost stress and forward-test approval remain blocking for Live orders.
  *
  * Money and integrity protections never go through this object: session hours, news blackout, fresh price, stop and
  * target geometry, liquidation distance, position and exposure limits, duplicate orders, agent Off/Demo/Live switches,
