@@ -91,7 +91,7 @@ fun StrategyLabCard() {
                 if (StrategyLab.running) Button(onClick = { StrategyLab.cancel() }) { Text("Cancel backtest") }
                 else Button(onClick = { StrategyLab.runBacktest() }) { Text("Run backtest") }
                 OutlinedButton(onClick = { StrategyLab.startForward(false) }, enabled = results.isNotEmpty()) { Text("Forward-test winners", fontSize = 11.sp) }
-                OutlinedButton(onClick = { StrategyLab.startForward(true) }, enabled = results.isNotEmpty()) { Text("+ promising", fontSize = 11.sp) }
+                OutlinedButton(onClick = { StrategyLab.startForward(true) }, enabled = results.isNotEmpty()) { Text("+ promising & insufficient", fontSize = 11.sp) }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = StrategyLab.autoBacktest, onCheckedChange = { StrategyLab.enableAutoBacktest(it) })
