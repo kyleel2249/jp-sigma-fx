@@ -170,9 +170,12 @@ object SessionRuntime {
 
     /** Reasons that block in both entry policies: the trading window, news events and a measured spread or slippage that is too wide. */
     private fun isProtection(reason: String, session: TradingSession?, e: SessionEvidence?): Boolean = when (reason) {
-        "outside_configured_trading_sessions", "asia_session_observation_only", "asia_paper_only", "high_impact_event_window" -> true
-        "spread_limit_failed" -> e?.spreadBps?.let { it > if (session == TradingSession.ASIA) 10.0 else 12.0 } == true
-        "slippage_limit_failed" -> e?.expectedSlippageBps?.let { it > if (session == TradingSession.ASIA) 6.0 else 8.0 } == true
+        "outside_configured_trading_sessions", "asia_session_observation_only", "asia_paper_only", "high_impact_event_window",
+        "fresh_15m_context_missing", "15m_bias_missing", "15m_bias_conflicts_with_entry",
+        "sweep_setup_points_the_other_way", "spread_slippage_unavailable" -> true
+        // Missing measurements are not a pass. OPEN may relax setup-quality checks, never execution observability.
+        "spread_limit_failed" -> e?.spreadBps?.let { it > if (session == TradingSession.ASIA) 10.0 else 12.0 } != false
+        "slippage_limit_failed" -> e?.expectedSlippageBps?.let { it > if (session == TradingSession.ASIA) 6.0 else 8.0 } != false
         else -> false
     }
 }
