@@ -74,12 +74,24 @@ class EntryPolicyTest {
     }
 
     @Test
-    fun openNeverReversesAConfirmedDirectionalBias() {
+    fun openNeverReversesAConfirmedDirectionalBiasWithoutReversalEvidence() {
         EntryPolicy.attach(null) {}
         val bearish = unconfirmed.copy(bias = "short", setupDirection = "short", marketIntelligenceAvailable = true)
         val result = SessionRuntime.evaluate(TradingSession.LONDON, bearish, "trend", false, false, "LONG")
         assertFalse(result.allowed)
         assertTrue(result.reasons.contains("15m_bias_conflicts_with_entry"))
         assertTrue(result.reasons.contains("sweep_setup_points_the_other_way"))
+    }
+
+    @Test
+    fun openAllowsCountertrendOnlyWithCompleteReversalEvidence() {
+        EntryPolicy.attach(null) {}
+        val reversal = unconfirmed.copy(
+            bias = "short", setupDirection = "long", sweep = true, reclaim = true, displacement = true,
+            fvg = true, bosConfirmed = true, retest = true, cvdConfirmed = true, tapeAggressionConfirmed = true,
+            marketIntelligenceAvailable = true
+        )
+        val result = SessionRuntime.evaluate(TradingSession.LONDON, reversal, "trend", false, false, "LONG")
+        assertTrue(result.reasons.toString(), result.allowed)
     }
 }
