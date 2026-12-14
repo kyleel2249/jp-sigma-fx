@@ -48,3 +48,18 @@ test('a negative preliminary result with too few trades remains insufficient evi
   assert.equal(result.classification, 'insufficient_evidence');
   assert.equal(result.reasons.find((r) => r.code === 'not_profitable_after_costs').category, 'provisional_performance');
 });
+
+import { summarizeIdeaAudit } from '../functions/api/strategy/ideas.js';
+
+test('audit summary groups blockers and flags only repeated co-failures for human review', () => {
+  const items = Array.from({ length: 6 }, (_, i) => ({
+    classification: 'discarded', mode: i % 2 ? 'live' : 'demo',
+    filters: ['signal_freshness', 'signal_score'],
+  }));
+  const summary = summarizeIdeaAudit(items);
+  assert.equal(summary.sampleSize, 6);
+  assert.equal(summary.classifications.discarded, 6);
+  assert.ok(summary.evidenceFamilies.some((x) => x.family === 'market_data_and_universe'));
+  assert.equal(summary.redundancyReviewCandidates.length, 1);
+  assert.match(summary.policy, /no filter is auto-relaxed/);
+});
