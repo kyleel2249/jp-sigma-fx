@@ -90,6 +90,8 @@ class StrategyValidationTest {
         assertEquals(1.10, StrategyValidation.MIN_UNSEEN_PROFIT_FACTOR, 1e-9)
         assertEquals(2, StrategyValidation.MIN_ALLOWED_REGIMES)
         assertEquals(20.0, StrategyValidation.MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT, 1e-9)
+        assertEquals(20.0, maxDrawdownPct(listOf(10.0, -20.0))!!, 1e-6)
+        assertNull(maxDrawdownPct(emptyList()))
         assertEquals(20, ForwardCheck.MIN_TRADES)
     }
 
