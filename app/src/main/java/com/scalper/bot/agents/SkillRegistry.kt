@@ -8,7 +8,7 @@ import org.json.JSONObject
  * orders through the central order pipeline; they never replace its session, strategy, risk or server checks.
  */
 object SkillRegistry {
-    const val VERSION = "1.1.0"
+    const val VERSION = "1.2.0"
     private const val DEMO_ORDERS = "demo-trading"
     private const val LIVE_ORDERS = "live-trading"
     /** Independent reviewers judge trades, so they never hold order permission. */
@@ -38,20 +38,20 @@ object SkillRegistry {
         "market-regime-detection", "session-management", "risk-management", "audit-trail"
     )
     private val assignments: Map<String, List<String>> = mapOf(
-        "day_atlas" to listOf("market-structure", "multi-timeframe-analysis", "ict-concepts", "liquidity-analysis", "predictive-market-analysis"),
+        "day_atlas" to listOf("market-structure", "multi-timeframe-analysis", "ict-concepts", "ict-fibonacci-confluence", "liquidity-analysis", "predictive-market-analysis"),
         "day_vega" to listOf("liquidity-sweeps", "order-flow-analysis", "cvd-analysis", "volume-profile-analysis", "volatility-forecasting", "spread-and-slippage-analysis"),
-        "day_vector" to listOf("breakout-and-retest", "multi-timeframe-analysis", "market-structure", "fair-value-gaps", "price-direction-prediction", "strategy-backtesting"),
+        "day_vector" to listOf("breakout-and-retest", "multi-timeframe-analysis", "market-structure", "fair-value-gaps", "ict-fibonacci-confluence", "price-direction-prediction", "strategy-backtesting"),
         "day_lyra" to listOf("killzones-and-sessions", "session-management", "market-regime-detection", "pattern-recognition", "session-performance"),
         "day_sage" to listOf("regime-prediction", "macroeconomic-analysis", "economic-calendar-analysis", "predictive-model-validation", "strategy-qualification"),
-        "bot_atlas" to listOf("market-structure", "ict-concepts", "liquidity-analysis", "multi-timeframe-analysis"),
+        "bot_atlas" to listOf("market-structure", "ict-concepts", "ict-fibonacci-confluence", "liquidity-analysis", "multi-timeframe-analysis"),
         "bot_vega" to listOf("momentum-trading", "order-flow-analysis", "cvd-analysis", "tape-reading"),
-        "bot_vector" to listOf("breakout-and-retest", "trend-following", "multi-timeframe-analysis"),
+        "bot_vector" to listOf("breakout-and-retest", "trend-following", "ict-fibonacci-confluence", "multi-timeframe-analysis"),
         "bot_lyra" to listOf("session-management", "pattern-recognition", "range-trading"),
         "bot_sage" to listOf("market-regime-detection", "mean-reversion", "strategy-qualification"),
         "bot_cipher" to listOf("order-flow-analysis", "cvd-analysis", "tape-reading", "anomaly-detection"),
-        "bot_nyx" to listOf("liquidity-sweeps", "market-structure", "smart-money-concepts"),
-        "bot_pulse" to listOf("momentum-trading", "volatility-forecasting", "order-flow-analysis"),
-        "bot_wraith" to listOf("liquidity-analysis", "liquidity-intelligence", "range-trading"),
+        "bot_nyx" to listOf("liquidity-sweeps", "market-structure", "ict-fibonacci-confluence", "smart-money-concepts"),
+        "bot_pulse" to listOf("momentum-trading", "volatility-forecasting", "ict-fibonacci-confluence", "order-flow-analysis"),
+        "bot_wraith" to listOf("liquidity-analysis", "liquidity-intelligence", "ict-fibonacci-confluence", "range-trading"),
         "bot_shade" to listOf("mean-reversion", "range-trading", "market-regime-detection"),
         "bot_morpheus" to listOf("pattern-recognition", "predictive-market-analysis", "anomaly-detection"),
         "bot_razor" to listOf("execution-quality", "spread-and-slippage-analysis", "execution-risk"),
