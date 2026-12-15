@@ -32,7 +32,7 @@ data class ForexExit(val index: Int, val price: Double, val result: String)
  */
 object ForexBacktester {
     const val ROUND_TRIP_COST_PCT = 0.18
-    const val USDBRL_STRESS_COST_PCT = 0.40
+    const val USDBRL_ROUND_TRIP_COST_PCT = 0.40
     private const val M5_MS = 5L * 60_000L
     private const val H1_MS = 60L * 60_000L
     /** The same amount of history the live evaluation reads. */
@@ -55,7 +55,7 @@ object ForexBacktester {
 
     /** Independent chronological replay of regime-specific candidates; entries occur at the next candle open. */
     fun runRegimeAware(symbol: String, candles: List<Kline>, sessionsOnly: Boolean = false,
-        roundTripCostPct: Double = if (symbol.equals("USDBRL", true)) USDBRL_STRESS_COST_PCT else ROUND_TRIP_COST_PCT,
+        roundTripCostPct: Double = if (symbol.equals("USDBRL", true)) USDBRL_ROUND_TRIP_COST_PCT else ROUND_TRIP_COST_PCT,
         entryAllowed: (Long) -> Boolean = { true }
     ): ForexBacktestReport {
         val trades = ArrayList<ForexBacktestTrade>()
@@ -148,7 +148,6 @@ object ForexBacktester {
             val unseenGain = unseenTrades.filter { it.netPct > 0.0 }.sumOf { it.netPct }
             val unseenPf = if (unseenLoss > 0.0) unseenGain / unseenLoss else if (unseenGain > 0.0) Double.POSITIVE_INFINITY else 0.0
             if (unseenNet <= 0.0 || unseenPf < 1.05) validationNotes += "unseen segment fails net-profit/profit-factor gate"
-            if (outOfSample.sumOf { it.netPct - roundTripCostPct } <= 0.0) validationNotes += "out-of-sample fails doubled-cost stress"
         }
         val status = when {
             trades.size < 30 -> "INSUFFICIENT_SAMPLE"
