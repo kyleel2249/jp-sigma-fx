@@ -787,6 +787,12 @@
       "path": "skills/engineering/production-incident-resolution.SKILL.md",
       "category": "engineering",
       "version": "1.0.0"
+    },
+    {
+      "id": "ict-fibonacci-confluence",
+      "path": "skills/institutional/ict-fibonacci-confluence.SKILL.md",
+      "category": "institutional",
+      "version": "1.0.0"
     }
   ],
   "assignments": {
