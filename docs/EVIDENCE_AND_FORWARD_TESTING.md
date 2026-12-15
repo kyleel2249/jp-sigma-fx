@@ -10,7 +10,7 @@ what it means and what happens next. `FilterDiagnostics` reports, per filter, bl
 Nothing is loosened automatically.
 
 Forward testing (manual only; automatic refresh and automatic winner enrollment are disabled): an under-sampled strategy with positive results and nothing measured against it
-enters `PROBATION`: Demo only, 25% size, at most 12 at once, never Live. Passing the gates and the Breaker ends probation.
+enters `PROBATION`: Demo only, 25% size, at most 12 at once, never Live. Passing ordinary-cost in-sample/out-of-sample gates ends probation.
 The Strategy Lab also follows under-sampled, not-losing ideas in no-order forward tests.
 
 Technical: order flow is read for the side being traded; no London/New York session at weekends; stale 15m candles are not fresh;
