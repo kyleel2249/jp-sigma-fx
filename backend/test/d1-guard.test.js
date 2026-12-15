@@ -181,6 +181,18 @@ test('usage is flushed to d1_usage_daily, summed across isolates and read back a
   assert.ok(history[0].calls >= 7);
 });
 
+test('daily aggregate is initialized from legacy per-table usage before the first flush', async () => {
+  resetD1Guard();
+  const db = meteredD1();
+  const env = envWith(db);
+  db._raw.prepare('INSERT INTO d1_usage_daily (day, table_name, rows_read, rows_written, calls, shed, updated_at) VALUES (?, ?, 321, 0, 3, 0, 1)').run(dayOf(NOON), 'order_ledger');
+  await env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all();
+  await syncD1Usage(env, NOON);
+  const aggregate = db._raw.prepare('SELECT rows_read FROM d1_usage_totals WHERE day = ?').get(dayOf(NOON));
+  assert.equal(aggregate.rows_read, 331, 'the old 321 reads plus this isolate\'s 10 reads are preserved');
+  assert.equal(estimatedReadsToday(NOON), 331);
+});
+
 test('a missing usage table never breaks queries and syncing backs off', async () => {
   resetD1Guard();
   const db = meteredD1(); db._raw.exec('DROP TABLE d1_usage_daily');
