@@ -398,7 +398,6 @@ object ExecutionRouter {
             TradingModeStore.LIVE, botName, strategyId,
             entrySession = approvedReport?.session?.name ?: retestApproval?.session?.name ?: deptApproval?.session?.name ?: SessionRuntime.current()?.name,
             strategyVersion = approvedReport?.strategyVersion ?: retestApproval?.strategyVersion ?: strategyId,
-            holdoutFingerprint = approvedReport?.holdoutFingerprint ?: retestApproval?.holdoutFingerprint
         )) {
             is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) { it.copy(invalidationPrice = intent.invalidationPrice) } ?: begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
@@ -505,7 +504,6 @@ object ExecutionRouter {
             .put("botId", strategyId ?: JSONObject.NULL)
             .put("session", retestApproval?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
             .put("strategyVersion", retestApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
-            .put("holdoutFingerprint", retestApproval?.holdoutFingerprint ?: report?.holdoutFingerprint ?: JSONObject.NULL)
             .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA) "paper_approved" else "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
             .put("setupType", callerEvidence?.optString("setupType")?.takeIf { it.isNotBlank() }
@@ -608,7 +606,6 @@ object ExecutionRouter {
             .put("exitTime", if (closed) java.time.Instant.now().toString() else JSONObject.NULL)
             .put("strategyId", entry.strategyId)
             .put("strategyVersion", entry.strategyVersion ?: entry.strategyId)
-            .put("holdoutFingerprint", entry.holdoutFingerprint ?: JSONObject.NULL)
             .put("context", JSONObject().put("symbol", entry.symbol).put("exchange", entry.exchange)
                 .put("side", entry.side).put("capitalUsd", entry.capitalUsd).put("leverage", entry.leverage)
                 .put("entryPrice", entry.entryPrice ?: JSONObject.NULL).put("exchangeOrderId", entry.exchangeOrderId ?: JSONObject.NULL)
