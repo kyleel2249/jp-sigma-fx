@@ -48,6 +48,8 @@ test('production deploy applies and verifies D1 audit migrations in its existing
   assert.ok(!ci.slice(0, ci.indexOf('  deploy-backend:')).includes('Apply and verify D1 migrations'));
   const retry = read('../../.github/workflows/d1-reset-redeploy.yml');
   assert.match(retry, /gh run rerun "\$run_id" --job "\$deploy_job_id"/);
+  assert.match(retry, /daily row \(read\|write\) limit/);
+  assert.ok(ci.indexOf('Capture current production D1 health and usage') < ci.indexOf('Apply and verify D1 migrations'));
   assert.doesNotMatch(retry, /gh run rerun "\$run_id" --failed/);
 });
 

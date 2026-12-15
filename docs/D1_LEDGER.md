@@ -11,7 +11,7 @@ An audit trail of every order request made through `POST /api/orders`. Ledger wr
 | Usage aggregate | `backend/migrations/0018_d1_usage_totals.sql` (`d1_usage_totals`) |
 | Writer | `backend/functions/api/_middleware.js` (intent before processing, outcome after) |
 | Reader | `GET /api/ledger?limit=50&before=<id>`: the signed-in user's own orders, newest first |
-| Health | `GET /api/health` -> `ledger`: `ready`, `not_bound`, `migration_missing` or `unreachable` |
+| Health | `GET /api/health` -> `ledger`: `ready`, `not_bound`, `migration_missing`, `quota_exhausted` or `unreachable` |
 
 Status values: `pending` (intent stored), `simulated` (demo/paper), `accepted` (exchange accepted a live order), `rejected` (4xx), `failed` (5xx). Retrying the same `clientOrderId` increments `attempts` on the existing row; another user can never overwrite or read it.
 
