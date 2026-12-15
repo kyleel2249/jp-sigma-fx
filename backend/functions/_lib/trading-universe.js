@@ -34,7 +34,7 @@ const FORMAT = /^[A-Z0-9]{2,16}USDT$/;
 
 /** Twelve Data pair for a USDT perpetual ("GBPUSDUSDT" is "GBP/USD"); null when the text is not a contract. */
 export function toMarketSymbol(contract) {
-  const text = String(contract ?? '').trim().toUpperCase();
+  const text = canonicalSymbol(contract);
   if (!FORMAT.test(text) || !isForexPerpetualSymbol(text)) return null;
   const base = text.slice(0, -4);
   return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
