@@ -6,6 +6,8 @@ import com.scalper.bot.trading.classifyBackendResponse
 import com.scalper.bot.trading.callerEvidenceRefusal
 import com.scalper.bot.trading.shouldReconcileBeforeLiveEntry
 import com.scalper.bot.trading.shouldUseDirectDeviceRoute
+import com.scalper.bot.trading.useDeviceRoute
+import com.scalper.bot.trading.useDepartmentDeviceRoute
 import org.json.JSONObject
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
@@ -30,6 +32,15 @@ class ExecutionRouterTest {
         assertTrue(shouldUseDirectDeviceRoute("day_atlas", departmentOrder = true, deviceReady = true))
         assertFalse(shouldUseDirectDeviceRoute("bot_vega", departmentOrder = false, deviceReady = false))
         assertFalse(shouldUseDirectDeviceRoute("day_atlas", departmentOrder = true, deviceReady = false))
+    }
+
+    @Test fun directDeviceExecutionRequiresTheSameExplicitUidAuthorizationAsServerLive() {
+        assertFalse(useDeviceRoute(true, "bitget", true, true, false))
+        assertTrue(useDeviceRoute(true, "bitget", true, true, true))
+        assertFalse(useDeviceRoute(true, "bitget", true, false, true))
+        assertFalse(useDepartmentDeviceRoute(true, "bitget", true, true, "live", false))
+        assertTrue(useDepartmentDeviceRoute(true, "bitget", true, true, "live", true))
+        assertFalse(useDepartmentDeviceRoute(true, "bitget", true, false, "live", true))
     }
 
     @Test fun acceptedBackendAnswerIsFinal() {

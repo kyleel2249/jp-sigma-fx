@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { listOrders, ledgerStatus, outcomeFromResponse, recordIntent, recordIntentOnce, recordOutcome } from '../functions/_lib/ledger.js';
+import { listOrders, ledgerStatus, ledgerHealthStatus, outcomeFromResponse, recordIntent, recordIntentOnce, recordOutcome } from '../functions/_lib/ledger.js';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
 import { onRequestGet as health } from '../functions/api/health.js';
 
@@ -167,4 +167,16 @@ test('CFD lot sizing and protective prices survive in the order journal', async 
   assert.equal(details.strategyId,'FOREX:MTF_BREAK_RETEST');
   assert.equal(result.exchangeRequestId,'request-123');
   assert.equal(result.filledQty,'0.04');
+});
+
+test('ledger health diagnostics distinguish missing binding, migration, quota and generic outage', async () => {
+  assert.deepEqual(await ledgerHealthStatus({}), { status: 'not_bound', reason: 'd1_binding_missing', errorCode: null });
+  const missing = await ledgerHealthStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error('no such table: order_ledger'); } }) } });
+  assert.equal(missing.status, 'migration_missing');
+  assert.equal(missing.reason, 'schema_table_missing');
+  const quota = await ledgerHealthStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error("D1 daily row read limit exceeded (7500)"); } }) } });
+  assert.equal(quota.status, 'quota_exhausted');
+  const down = await ledgerHealthStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error('network unavailable'); } }) } });
+  assert.equal(down.status, 'unreachable');
+  assert.equal(down.reason, 'd1_query_failed');
 });

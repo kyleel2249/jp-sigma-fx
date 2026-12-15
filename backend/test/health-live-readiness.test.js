@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { liveReadiness } from '../functions/api/health.js';
+import { liveReadiness, forexStrategyStateStatus, isLiveUidAuthorized } from '../functions/api/health.js';
 
 const validEnv = {
   TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'authorised-account',
@@ -36,14 +36,50 @@ test('live readiness fails closed when Bitget UTA authentication or endpoint is 
   assert.equal(wrongEndpoint.liveExecutionReady, false);
 });
 
-test('live readiness needs a non-empty allowlist (UID or *) and the live flags', async () => {
+test('live readiness requires explicit Firebase UIDs and the live flags', async () => {
   const noAllowlist = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: '' }, utaFetch());
   assert.equal(noAllowlist.liveExecutionReady, false);
   const wildcard = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: '*' }, utaFetch());
-  assert.equal(wildcard.liveExecutionReady, true);
-  assert.equal(wildcard.allowlistConfigured, true);
+  assert.equal(wildcard.liveExecutionReady, false);
+  assert.equal(wildcard.allowlistConfigured, false);
+  assert.equal(wildcard.wildcardAllowlist, true);
+  assert.equal(wildcard.allowlistPolicy, 'wildcard_rejected');
   const paper = await liveReadiness({ ...validEnv, TRADING_MODE: 'paper' }, async () => {
     throw new Error('paper mode must not make exchange calls');
   });
   assert.equal(paper.liveExecutionReady, false);
+});
+
+test('live readiness accepts explicit UID lists but rejects wildcard mixed with UIDs', async () => {
+  const explicit = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: 'uid-one, uid-two' }, utaFetch());
+  assert.equal(explicit.liveExecutionReady, true);
+  assert.equal(explicit.allowlistPolicy, 'explicit_uids');
+  const mixed = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: 'uid-one,*' }, utaFetch());
+  assert.equal(mixed.liveExecutionReady, false);
+  assert.equal(mixed.allowlistConfigured, false);
+});
+
+test('Forex strategy readiness verifies migrated state and signal journal schema', async () => {
+  const statements = [];
+  const db = { prepare(sql) {
+    statements.push(sql);
+    return { first: async () => null };
+  } };
+  assert.deepEqual(await forexStrategyStateStatus({ LEDGER_DB: db }), { status: 'ready', reason: null });
+  assert.match(statements[0], /strategy_state/);
+  assert.match(statements[1], /execution_status/);
+  const missingColumn = await forexStrategyStateStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error('no such column: execution_status'); } }) } });
+  assert.deepEqual(missingColumn, { status: 'migration_missing', reason: 'schema_column_missing' });
+  const quota = await forexStrategyStateStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error('D1 daily row read limit exceeded 7500'); } }) } });
+  assert.deepEqual(quota, { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted' });
+  assert.deepEqual(await forexStrategyStateStatus({}), { status: 'not_bound', reason: 'd1_binding_missing' });
+});
+
+test('device Live authorization uses only an exact explicit Firebase UID', () => {
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,uid-two' }, 'uid-one'), true);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,uid-two' }, 'uid-three'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '*' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,*' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one' }, null), false);
 });

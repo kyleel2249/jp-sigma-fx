@@ -1,7 +1,8 @@
 import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { autoEntryWindow } from '../_lib/session-intelligence.js';
 import { clientKey, json, rateLimit } from '../_lib/http.js';
-import { ledgerStatus } from '../_lib/ledger.js';
+import { ledgerHealthStatus } from '../_lib/ledger.js';
+import { requireUser } from '../_lib/auth.js';
 import { probeBitget } from '../_lib/bitget-net.js';
 import { bitgetFetch } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
@@ -9,21 +10,29 @@ import { ACCOUNT_COUNTRY, egressLocation } from '../_lib/regions.js';
 import { d1UsageSnapshot } from '../_lib/d1-guard.js';
 import { TRADING_SYMBOLS } from '../_lib/trading-universe.js';
 
-async function goldStateStatus(env) {
-  if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return 'not_bound';
+export async function forexStrategyStateStatus(env) {
+  if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return { status: 'not_bound', reason: 'd1_binding_missing' };
   try {
-    await env.LEDGER_DB.prepare('SELECT 1 FROM strategy_state LIMIT 1').first();
-    await env.LEDGER_DB.prepare('SELECT execution_status FROM strategy_signals LIMIT 1').first();
-    return 'ready';
+    // execution_status is added to strategy_signals by migration 0003.
+    await env.LEDGER_DB.prepare('SELECT agent_id, state_json FROM strategy_state LIMIT 1').first();
+    await env.LEDGER_DB.prepare('SELECT decision, execution_status FROM strategy_signals LIMIT 1').first();
+    return { status: 'ready', reason: null };
   } catch (error) {
-    return /no such table/i.test(String(error?.message || error)) ? 'migration_missing' : 'unreachable';
+    const message = String(error?.message || error || '').toLowerCase();
+    if (/no such table|no such column|has no column/.test(message)) {
+      return { status: 'migration_missing', reason: /column/.test(message) ? 'schema_column_missing' : 'schema_table_missing' };
+    }
+    if (/exceeded d1|daily row.*limit|7500/.test(message)) return { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted' };
+    return { status: 'unreachable', reason: 'd1_query_failed' };
   }
 }
 
 export async function liveReadiness(env, fetchImpl = fetch) {
   const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
   const allowlist = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
-  const allowlistConfigured = allowlist.length > 0; // an explicit '*' (open to every signed-in account) counts as configured
+  const wildcardAllowlist = allowlist.includes('*');
+  // Live server execution requires explicit Firebase UIDs. A wildcard is deliberately fail-closed.
+  const allowlistConfigured = allowlist.length > 0 && !wildcardAllowlist;
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
   const configuredBitgetBase = env.BITGET_BASE_URL || 'https://api.bitget.com';
   const bitgetProductionEndpoint = ['https://api.bitget.com', 'https://capi.bitget.com'].includes(configuredBitgetBase);
@@ -51,7 +60,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   }
   const blockers = [];
   if (!liveMode) blockers.push('Server live mode is off (TRADING_MODE=live and LIVE_TRADING_ENABLED=true).');
-  if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS is empty (set a Firebase UID or * to authorize Live trading).');
+  if (!allowlistConfigured) blockers.push(wildcardAllowlist ? 'LIVE_TRADING_UIDS contains *; configure explicit Firebase UIDs to authorize server Live trading.' : 'LIVE_TRADING_UIDS is empty; configure explicit Firebase UIDs to authorize server Live trading.');
   if (!bitgetCredentialsConfigured) blockers.push('Bitget API key, secret or passphrase is missing.');
   if (!bitgetProductionEndpoint) blockers.push('BITGET_BASE_URL is not a Bitget production endpoint.');
   if (bitgetEgressBlocked) blockers.push('Bitget is refusing requests from Cloudflare; turn on Device execution in the app; the Worker region is set in wrangler.toml (see docs/BITGET_CONNECTIVITY.md).');
@@ -66,6 +75,8 @@ export async function liveReadiness(env, fetchImpl = fetch) {
     liveMode,
     liveExchange: 'bitget',
     allowlistConfigured,
+    wildcardAllowlist,
+    allowlistPolicy: allowlistConfigured ? 'explicit_uids' : (wildcardAllowlist ? 'wildcard_rejected' : 'missing'),
     bitgetCredentialsConfigured,
     bitgetProductionEndpoint,
     bitgetApiAuthenticated,
@@ -77,22 +88,40 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   };
 }
 
+export function isLiveUidAuthorized(env, uid) {
+  if (!uid) return false;
+  const allowed = String(env?.LIVE_TRADING_UIDS || '').split(',').map((value) => value.trim()).filter(Boolean);
+  return allowed.length > 0 && !allowed.includes('*') && allowed.includes(uid);
+}
+
 export async function onRequestGet({ env, request }) {
   // Public endpoint that can trigger a signed Bitget request: throttle it so it cannot be used to exhaust the exchange's rate limit.
   if (request && !rateLimit(`health:${clientKey(request)}`, 30, 60_000)) {
     return json({ ok: false, error: 'rate_limited' }, 429);
   }
   const readiness = await liveReadiness(env);
+  let liveUserAuthorized = false;
+  if (request?.headers.get('authorization')?.startsWith('Bearer ')) {
+    const caller = await requireUser(request, env);
+    liveUserAuthorized = isLiveUidAuthorized(env, caller?.uid);
+  }
+  const [ledgerHealth, forexStrategyHealth] = await Promise.all([ledgerHealthStatus(env), forexStrategyStateStatus(env)]);
   const body = {
     ok: true,
     service: 'jp-sigma-fx-api',
     tradingMode: readiness.liveMode ? 'live' : 'paper',
     ...readiness,
+    // Never return the allowlist itself; this boolean is specific to the authenticated caller.
+    liveUserAuthorized,
     authConfigured: Boolean(env.FIREBASE_PROJECT_ID),
-    ledger: await ledgerStatus(env),
+    ledger: ledgerHealth.status,
+    ledgerDiagnostic: ledgerHealth,
     tradedSymbols: TRADING_SYMBOLS,
     accountCountry: ACCOUNT_COUNTRY,
-    goldStrategyState: await goldStateStatus(env),
+    forexStrategyState: forexStrategyHealth.status,
+    forexStrategyDiagnostic: forexStrategyHealth,
+    // Legacy alias retained for older clients.
+    goldStrategyState: forexStrategyHealth.status,
     // From the guard's in-memory counts: reading it costs no D1 rows. Full detail: GET /api/d1-usage (signed in).
     d1: (({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }) => ({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }))(d1UsageSnapshot(env)),
     // The scheduler no longer uses a token, so it is always ready from the server's side. The field name is kept for clients that read it.

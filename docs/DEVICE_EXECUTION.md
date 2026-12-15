@@ -34,15 +34,13 @@ If the backend itself is offline or the request is refused by governance, the au
 Department signals remain app-owned and use the separate local governance path while the backend is reachable and Live.
 
 ## Account check
-Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be
-read, if your open-position, total or per-symbol limits would be exceeded, or if a Gold order's contract already has a
-position.
+Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be read, if your open-position, total or per-symbol limits would be exceeded, or if the Forex pair already has a position.
 
 ## What still applies, and what does not
 Applies: the XAUT/SOL/SOPH universe, session and strategy or department-signal approval, safety gate, risk guard, account
 exposure check, order ledger, exchange-attached
 stop-loss and take-profit, reconciliation, and per-trade sizing (1% of capital at the stop, as on the server).
-Does not: server-side validation or the backend's Live UID allowlist. Direct-device execution remains a fallback with weaker server authority; it relies on the signed-in app, local strategy/rejection state and exchange-account checks. The server-side scheduler does not submit the direct-device order.
+Does not: the backend's order endpoint, D1 approval journal or server-side Critic checks for app-owned department signals. Direct-device execution remains a separate fallback with a narrower set of server-side checks, but it does not bypass Live UID authorization. Department orders and health-detected egress fallback require `liveUserAuthorized=true` from the Firebase-authenticated `/api/health` probe. If an order response itself reports `bitget_egress_blocked`, the backend has already passed that request's UID authorization before returning the refusal, so that same order may use the direct fallback. Keep the Bitget API key trade-only (withdrawals off). The server-side scheduler does not submit the direct-device order.
 
 Because size is limited by risk, small capital can fall below Bitget's minimum order and be rejected.
 

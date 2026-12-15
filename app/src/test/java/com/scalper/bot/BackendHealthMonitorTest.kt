@@ -26,6 +26,15 @@ class BackendHealthMonitorTest {
         assertEquals("paper", o.mode)
     }
 
+    @Test fun authenticatedHealthProbeCarriesCallerSpecificLiveAuthorization() {
+        val allowed = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true}""")
+        assertTrue(allowed.ok)
+        assertTrue(allowed.liveUserAuthorized)
+        val denied = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""")
+        assertFalse(denied.liveUserAuthorized)
+        assertTrue(denied.liveBlocker?.contains("not on the explicit Live UID allowlist") == true)
+    }
+
     @Test fun htmlWith200IsNotHealthy() {
         val o = classifyProbe(200, "<html><body>Sign in to Wi-Fi</body></html>")
         assertFalse(o.ok)
@@ -73,6 +82,18 @@ class BackendHealthMonitorTest {
     @Test fun coldStartIsUnknownButUsable() {
         assertEquals(BackendState.UNKNOWN, state.state)
         assertTrue(state.usable)
+    }
+
+    @Test fun backendFailureClearsStaleEgressAndCallerAuthorization() {
+        BackendHealthMonitor.applySuccess(100, "live", "Bitget blocked", egressBlocked = true, liveUserAuthorized = true, authorizedUid = "uid-one")
+        assertTrue(state.egressBlocked)
+        assertTrue(state.liveUserAuthorized)
+        assertEquals("uid-one", state.liveAuthorizedUid)
+        BackendHealthMonitor.applyFailure("health timeout")
+        assertFalse(state.egressBlocked)
+        assertFalse(state.liveUserAuthorized)
+        assertNull(state.liveAuthorizedUid)
+        assertTrue(state.liveBlocker?.contains("authorization is verified") == true)
     }
 
     @Test fun oneFailureDegradesTwoTakeItOffline() {

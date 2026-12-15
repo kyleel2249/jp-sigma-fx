@@ -107,15 +107,26 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
  * The device route replaces the backend only when the user opted in and the backend itself says Bitget is refusing it.
  * A backend that is merely unreachable from this phone does not qualify: it could still be trading.
  */
-internal fun useDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, egressBlocked: Boolean): Boolean =
-    enabled && exchange == "bitget" && hasKeys && egressBlocked
+internal fun useDeviceRoute(
+    enabled: Boolean, exchange: String, hasKeys: Boolean, egressBlocked: Boolean,
+    liveUserAuthorized: Boolean = false
+): Boolean = enabled && exchange == "bitget" && hasKeys && egressBlocked && liveUserAuthorized
 
 /**
  * Department signals exist only in the app, so their orders use the device route whether or not the server is blocked.
  * The server must still be reachable and report Live, which keeps its Live switch able to stop them.
  */
-internal fun useDepartmentDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean, backendMode: String?): Boolean =
-    enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live"
+internal fun useDepartmentDeviceRoute(
+    enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean,
+    backendMode: String?, liveUserAuthorized: Boolean = false
+): Boolean = enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live" && liveUserAuthorized
+
+/** Device execution only trusts a recent authorization probe for the same Firebase account. */
+internal fun isCallerAuthorizationCurrent(
+    authorized: Boolean, authorizedUid: String?, currentUid: String?, lastCheckAt: Long?,
+    nowMs: Long, maxAgeMs: Long = 30_000L
+): Boolean = authorized && authorizedUid != null && authorizedUid == currentUid &&
+    lastCheckAt != null && nowMs >= lastCheckAt && nowMs - lastCheckAt <= maxAgeMs
 
 /**
  * Non-department automated orders must pass through the backend's D1 approval and Critic checks first.
@@ -366,8 +377,12 @@ object ExecutionRouter {
         }
         val health = BackendHealthMonitor.health.value
         val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
-        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode)
-            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked)
+        val callerAuthorized = isCallerAuthorizationCurrent(
+            health.liveUserAuthorized, health.liveAuthorizedUid, AuthRepository.currentUserId,
+            health.lastCheckAt, System.currentTimeMillis()
+        )
+        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode, callerAuthorized)
+            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked, callerAuthorized)
         // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
         // reach /api/orders so server-side D1 approval, Critic, evidence and session checks run before fallback.
         val device = shouldUseDirectDeviceRoute(strategyId, deptOrder, deviceReady)
@@ -393,10 +408,14 @@ object ExecutionRouter {
         if (device) {
             backendNote = if (deptOrder) "Department order: device execution is on." else "Bitget is refusing the server; device execution is on."
         } else if (backendUsable) {
+            val requestUid = AuthRepository.currentUserId
             when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval, callerEvidence)) {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
-                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true)) {
+                    // The authenticated order endpoint only emits this refusal after its own UID authorization passed.
+                    // Re-check the signed-in UID so an account switch during the request cannot reuse that authorization.
+                    if (attempt.egressBlocked && requestUid != null && requestUid == AuthRepository.currentUserId &&
+                        useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, liveUserAuthorized = true)) {
                         BackendHealthMonitor.kick()
                         return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
                     }

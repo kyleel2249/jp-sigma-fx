@@ -37,15 +37,14 @@ export function tradingMode(env, requestedMode) {
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
 
-/** Optional Firebase UID restriction for Live orders (comma-separated LIVE_TRADING_UIDS). */
+/** Explicit Firebase UID allowlist for Live orders (comma-separated LIVE_TRADING_UIDS); wildcard access is rejected. */
 export function liveTradingUids(env) {
   return String(env.LIVE_TRADING_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 /**
  * Decides how an order is executed. Live is never inferred: it must be requested explicitly and both server
- * flags must be set. Live access requires an explicit Firebase UID allowlist; '*' is an explicit
- * opt-in to all authenticated users and an empty list authorizes nobody.
+ * flags must be set. Live access requires explicit Firebase UIDs; wildcard and empty lists authorize nobody.
  */
 export function resolveExecution(env, requestedMode, uid) {
   if (requestedMode === 'demo') return { mode: 'demo' };
@@ -54,8 +53,7 @@ export function resolveExecution(env, requestedMode, uid) {
     return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server. Demo remains available.' };
   }
   const allowed = liveTradingUids(env);
-  const open = allowed.includes('*');
-  if (!open && !allowed.includes(uid)) {
+  if (allowed.includes('*') || !uid || !allowed.includes(uid)) {
     return { mode: 'live', denied: 'live_not_authorized_for_user', status: 403, message: 'This account is not authorized for Live trading.' };
   }
   return { mode: 'live' };

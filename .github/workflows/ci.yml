@@ -350,7 +350,7 @@ jobs:
             FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'com-scalper-bot',
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
-            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '*',
+            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
             ALPHAVANTAGE_FX_INTRADAY_PREMIUM: process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM || 'false',
             BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
@@ -372,6 +372,18 @@ jobs:
             config = config.replace(line, key + ' = ' + JSON.stringify(value));
           }
           fs.writeFileSync(file, config);
+          NODE
+      - name: Validate explicit Live trading UID allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
+          if (!uids.length || uids.some(uid => uid === '*' || uid.length > 128)) {
+            console.log("::warning::LIVE_TRADING_UIDS is missing or unsafe. Deployment may continue in fail-closed mode, but server Live orders will remain disabled until explicit Firebase UIDs are configured.");
+          } else {
+            console.log("Explicit Firebase UID allowlist configured; values are not printed.");
+          }
           NODE
       - name: Check Cloudflare Pages project access
         id: cloudflare-pages-access
@@ -472,12 +484,21 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
-          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='strategy_idea_audit';")"
+          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','strategy_idea_audit') ORDER BY name;")"
           printf '%s\n' "$verification"
-          grep -q 'strategy_idea_audit' <<<"$verification" || {
-            echo "::error::D1 migration verification failed: strategy_idea_audit table is missing."
-            exit 1
-          }
+          for table in order_ledger strategy_state strategy_signals d1_usage_daily strategy_idea_audit; do
+            grep -q "$table" <<<"$verification" || {
+              echo "::error::D1 migration verification failed: required table $table is missing."
+              exit 1
+            }
+          done
+          # Verify every column used by health, order-ledger writes/reads, strategy state, audit and usage metering.
+          # LIMIT 0 validates schema without scanning production rows.
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, mode, status, http_status, exchange_order_id, error, attempts, created_at, updated_at, details_json, result_json FROM order_ledger LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT agent_id, symbol, state_json, last_scan_at, last_candle_at, updated_at FROM strategy_state LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status, execution_error, exchange_order_id, client_order_id FROM strategy_signals LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read, rows_written, calls, shed, updated_at FROM d1_usage_daily LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json FROM strategy_idea_audit LIMIT 0;"
 
       - name: Verify Bitget read-only authentication from GitHub runner egress
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
@@ -629,18 +650,23 @@ jobs:
                     const j=JSON.parse(s);
                     // An exchange-side network block cannot be fixed by redeploying: live orders then go from the app (docs/DEVICE_EXECUTION.md).
                     const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===1 &&
-                      j.allowlistConfigured===true && j.exchangeCredentialsConfigured===true;
-                    const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly) &&
-                      j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
+                      j.allowlistConfigured===true && j.wildcardAllowlist!==true && j.exchangeCredentialsConfigured===true;
+                    const allowlistBlocked=j.allowlistConfigured===false && j.liveExecutionReady===false &&
+                      ["missing","wildcard_rejected"].includes(j.allowlistPolicy) &&
+                      j.exchangeCredentialsConfigured===true &&
+                      (j.bitgetApiAuthenticated===true || j.bitgetEgressBlocked===true);
+                    const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly || allowlistBlocked) &&
+                      j.authConfigured===true && j.ledger==="ready" && j.forexStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
                       j.automatedInstrumentPolicy==="forex_only" &&
                       j.nonForexAutoEntriesEnabled===false && j.goldAutoExecute===false &&
-                      j.stopLossEnabled===false && j.trailingProtection==="take_profit_only" && j.tpslGuardianEnabled===false;
+                      j.stopLossEnabled===false && j.trailingProtection==="take_profit_only" && j.tpslGuardianEnabled===false && j.tpslArmPct===0.4 && j.tpslTrailPct===0.25;
                     if(!valid) process.exit(1);
                     if(deviceOnly) console.log("::warning::Server live route is blocked by Bitget. The deployment is healthy, but the server cannot trade; use Device execution in the app.");
+                    if(allowlistBlocked) console.log("::warning::Server Live orders are disabled until LIVE_TRADING_UIDS contains explicit Firebase UIDs; wildcard access is rejected.");
                     console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
-                      " liveExecutionReady="+j.liveExecutionReady+" exchangeCredentialsConfigured="+
+                      " liveExecutionReady="+j.liveExecutionReady+" allowlistPolicy="+j.allowlistPolicy+" exchangeCredentialsConfigured="+
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+
                       " sessions="+j.automatedSessions.join(",")+" protection="+j.trailingProtection+
             " stopLoss="+j.stopLossEnabled+" guardian="+j.tpslGuardianEnabled+
@@ -657,7 +683,7 @@ jobs:
             done
             echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and take-profit-only protection."
             if [ -n "$body" ]; then
-              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,egress:j.egress,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,egress:j.egress,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,ledgerDiagnostic:j.ledgerDiagnostic,forexStrategyState:j.forexStrategyState,forexStrategyDiagnostic:j.forexStrategyDiagnostic,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
             fi
             return 1
           }
