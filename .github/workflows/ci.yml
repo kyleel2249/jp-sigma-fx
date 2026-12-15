@@ -378,8 +378,9 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
-          if (!uids.length || uids.includes('*') || uids.some(uid => uid.length > 128 || /\s/.test(uid))) {
+          const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim());
+          if (!uids.length || uids.some(uid => !uid || uid === '*' || uid.length > 128 || /\s/.test(uid)) ||
+              new Set(uids).size !== uids.length) {
             console.error("::error::LIVE_TRADING_UIDS must contain explicit Firebase UIDs (comma-separated), no wildcard, empty entries or whitespace inside a UID.");
             process.exit(1);
           }
