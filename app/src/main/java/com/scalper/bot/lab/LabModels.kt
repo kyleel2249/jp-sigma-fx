@@ -37,8 +37,6 @@ data class LabResult(
     val outOfSample: LabMetrics,
     val folds: List<LabFold>,
     val monteCarlo: MonteCarlo?,
-    val stress15Net: Double,
-    val stress2Net: Double,
     val byRegime: Map<String, LabMetrics>,
     val bySession: Map<String, LabMetrics>,
     val assessment: LabAssessment,
