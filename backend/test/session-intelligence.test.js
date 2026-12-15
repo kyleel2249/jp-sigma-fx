@@ -64,9 +64,17 @@ test("correlated indicators cannot inflate independent family votes",()=>{
  assert.equal(r.rejectedSignals.length,4);
  assert.ok(r.reasons.includes("insufficient_independent_directional_families"));
 });
-test("six-family confirmation counts four directional families and two hard gates",()=>{
+test("six-family confirmation counts independent directional families and two hard gates",()=>{
  const r=evaluateEvidenceFamilies(families,"short","NEW_YORK");
  assert.equal(r.allowed,true); assert.equal(r.familyCount,4); assert.equal(r.hardGates.length,2);
+});
+test("New York does not double-count mandatory setup confirmations as a fourth evidence-family gate",()=>{
+ const reduced={...families}; delete reduced.order_flow;
+ const r=evaluateEvidenceFamilies(reduced,"short","NEW_YORK");
+ assert.equal(r.allowed,true); assert.equal(r.familyCount,3);
+ const setup=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:reduced,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
+  liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true});
+ assert.equal(setup.allowed,true,setup.reasons.join(";"));
 });
 test("conflicting-direction evidence is not counted",()=>{
  const r=evaluateEvidenceFamilies({market_structure:{confirmed:true,signals:[{name:"bullish structure",correlationGroup:"s",direction:"long"}]}},"short","NEW_YORK");
