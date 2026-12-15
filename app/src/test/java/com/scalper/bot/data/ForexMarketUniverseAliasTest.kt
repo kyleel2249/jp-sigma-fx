@@ -18,5 +18,11 @@ class ForexMarketUniverseAliasTest {
         assertEquals("USD" to "BRL", ForexMarketUniverse.legs("BRLUSDT"))
         assertEquals("USD/BRL", ForexMarketUniverse.displayPair("BRLUSDT"))
         assertTrue(ForexMarketUniverse.isForexCurrencyPair("BRLUSDT"))
+        assertTrue(ForexMarketUniverse.isBitgetForexPerpetual("GBPUSDT"))
+        assertTrue(ForexMarketUniverse.isBitgetForexPerpetual("EURUSDT"))
+        assertTrue(ForexMarketUniverse.isBitgetForexPerpetual("BRLUSDT"))
+        assertEquals("GBPUSDUSDT", com.scalper.bot.trading.TradingUniverse.canonical("GBPUSDT"))
+        assertEquals("EURUSDUSDT", com.scalper.bot.trading.TradingUniverse.canonical("EURUSDT"))
+        assertEquals("USDBRLUSDT", com.scalper.bot.trading.TradingUniverse.canonical("BRLUSDT"))
     }
 }
