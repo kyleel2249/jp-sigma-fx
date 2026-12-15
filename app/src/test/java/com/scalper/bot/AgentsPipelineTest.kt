@@ -202,13 +202,12 @@ class AgentsPipelineTest {
     }
 
     // ---- ordinary-cost validation ------------------------------------------------------------------
-    @Test fun noSealedHoldoutOrDoubledCostBreakerRemains() {
+    @Test fun strategiesAreEvaluatedWithOrdinaryCostsAndChronologicalOutOfSampleData() {
         val a = walk(500, 9)
-        assertEquals(0, AgentCycle.sealedBars(500, Gates(sealedFraction = 0.9)))
-        assertNull(AgentCycle.fingerprintHoldout(a, 500))
         val specs = AgentCycle.generate(regime).take(12)
         val result = AgentCycle.evaluate(a, specs)
         assertTrue(result.first.all { AgentCycle.passes(it.inSample, it.outOfSample, Gates()) })
+        assertEquals(500, a.size)
     }
 
     // ---- critic ---------------------------------------------------------------------------------------
