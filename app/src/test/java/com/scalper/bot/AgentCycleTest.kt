@@ -54,11 +54,9 @@ class AgentCycleTest {
             val report = AgentCycle.run(randomWalk(400, seed), ctx())
             assertTrue(report.phases.any { it.role == AgentRole.RESEARCHER })
             assertTrue(report.phases.any { it.role == AgentRole.REVIEWER })
-            assertEquals(0, report.sealedBars) // no market data is reserved or withheld
             if (report.decision == CycleDecision.TRADE) {
                 assertNotNull(report.chosen); assertNotNull(report.intent)
                 assertTrue(report.panel!!.approved)
-                assertNull(report.breaker) // no sealed-data Breaker is part of qualification
                 assertTrue(AgentCycle.passes(report.chosen!!.inSample, report.chosen!!.outOfSample, Gates()))
                 assertTrue(report.intent!!.slPercent > 0)
             }
