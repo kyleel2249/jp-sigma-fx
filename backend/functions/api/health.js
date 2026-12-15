@@ -88,6 +88,12 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   };
 }
 
+export function isLiveUidAuthorized(env, uid) {
+  if (!uid) return false;
+  const allowed = String(env?.LIVE_TRADING_UIDS || '').split(',').map((value) => value.trim()).filter(Boolean);
+  return allowed.length > 0 && !allowed.includes('*') && allowed.includes(uid);
+}
+
 export async function onRequestGet({ env, request }) {
   // Public endpoint that can trigger a signed Bitget request: throttle it so it cannot be used to exhaust the exchange's rate limit.
   if (request && !rateLimit(`health:${clientKey(request)}`, 30, 60_000)) {
@@ -97,10 +103,7 @@ export async function onRequestGet({ env, request }) {
   let liveUserAuthorized = false;
   if (request?.headers.get('authorization')?.startsWith('Bearer ')) {
     const caller = await requireUser(request, env);
-    if (caller?.uid && readiness.allowlistConfigured) {
-      const authorizedUids = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
-      liveUserAuthorized = authorizedUids.includes(caller.uid);
-    }
+    liveUserAuthorized = isLiveUidAuthorized(env, caller?.uid);
   }
   const [ledgerHealth, forexStrategyHealth] = await Promise.all([ledgerHealthStatus(env), forexStrategyStateStatus(env)]);
   const body = {

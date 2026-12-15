@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { liveReadiness, forexStrategyStateStatus } from '../functions/api/health.js';
+import { liveReadiness, forexStrategyStateStatus, isLiveUidAuthorized } from '../functions/api/health.js';
 
 const validEnv = {
   TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'authorised-account',
@@ -73,4 +73,13 @@ test('Forex strategy readiness verifies migrated state and signal journal schema
   const quota = await forexStrategyStateStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error('D1 daily row read limit exceeded 7500'); } }) } });
   assert.deepEqual(quota, { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted' });
   assert.deepEqual(await forexStrategyStateStatus({}), { status: 'not_bound', reason: 'd1_binding_missing' });
+});
+
+test('device Live authorization uses only an exact explicit Firebase UID', () => {
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,uid-two' }, 'uid-one'), true);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,uid-two' }, 'uid-three'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '*' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,*' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one' }, null), false);
 });
