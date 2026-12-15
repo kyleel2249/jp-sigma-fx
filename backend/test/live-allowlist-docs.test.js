@@ -15,7 +15,7 @@ test('env example never advertises wildcard Live access and the server refuses i
 });
 
 test('retest docs do not claim named pairs are auto-added to the Day selection', () => {
-  for (const file of ['../../docs/FX_BREAK_RETEST.md']) {
+  for (const file of ['../../README.md', '../../docs/FX_BREAK_RETEST.md']) {
     assert.doesNotMatch(read(file), /added to the Day selection automatically|adds the five named pairs/i, file);
   }
 });

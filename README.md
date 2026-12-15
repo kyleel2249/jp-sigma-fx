@@ -57,7 +57,7 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 The retest agents trade in **both Demo and Live**, on Forex futures and Forex CFDs:
 
 - **EUR/USD, GBP/USD and USD/JPY** order their Bitget FX perpetual contract when it is ticked in Pairs to trade; otherwise they order the same pair's Forex CFD.
-- **EUR/GBP, EUR/JPY and every other pair in the Forex Day selection** order that pair's Bitget Forex CFD through the retest CFD engine (`FxRetestCfdEngine`). Tick **All Day** to cover every listed CFD. The five named pairs are added to the Day selection automatically while their agent is on.
+- **EUR/GBP, EUR/JPY and every other pair in the Forex Day selection** order that pair's Bitget Forex CFD through the retest CFD engine (`FxRetestCfdEngine`). Tick **All Day** to cover every listed CFD. The engine trades only pairs you have selected: it never adds a named pair to the Day selection (`FxRetestCfdPlan.missingNamed` is informational), so tick a pair in Day for its agent to trade it.
 - Each agent has its own Off / Demo / Live switch under Agent permissions. Every Forex CFD server gate still applies (pair selection, session, news, spread, margin, exposure, exchange-attached TP/SL, Live enablement flags).
 - The server scan (`/api/strategy/fx-scan`) only journals signals and never places an order.
 
