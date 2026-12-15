@@ -151,7 +151,7 @@ object StrategyValidation {
         }
 
         // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
-        CostStress.failure("out-of-sample trades", fitFree)?.let { bad("cost stress", null, null, fitFree.size, it, fitFreeJudged) }
+        CostStress.failure("out-of-sample trades", fitFree)?.let { bad("cost stress", null, null, fitFree.size, it) }
         val oosMaxDrawdown = maxDrawdownPct(fitFree)
         if (oosMaxDrawdown != null && oosMaxDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
             bad("out-of-sample max drawdown", oosMaxDrawdown, MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT, fitFree.size,
