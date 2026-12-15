@@ -26,6 +26,14 @@ class BackendHealthMonitorTest {
         assertEquals("paper", o.mode)
     }
 
+    @Test fun authenticatedHealthProbeCarriesCallerSpecificLiveAuthorization() {
+        val allowed = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true}""")
+        assertTrue(allowed.ok)
+        assertTrue(allowed.liveUserAuthorized)
+        val denied = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""")
+        assertFalse(denied.liveUserAuthorized)
+    }
+
     @Test fun htmlWith200IsNotHealthy() {
         val o = classifyProbe(200, "<html><body>Sign in to Wi-Fi</body></html>")
         assertFalse(o.ok)

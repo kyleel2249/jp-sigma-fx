@@ -107,15 +107,19 @@ internal fun classifyBackendResponse(code: Int, body: String): BackendAttempt {
  * The device route replaces the backend only when the user opted in and the backend itself says Bitget is refusing it.
  * A backend that is merely unreachable from this phone does not qualify: it could still be trading.
  */
-internal fun useDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, egressBlocked: Boolean): Boolean =
-    enabled && exchange == "bitget" && hasKeys && egressBlocked
+internal fun useDeviceRoute(
+    enabled: Boolean, exchange: String, hasKeys: Boolean, egressBlocked: Boolean,
+    liveUserAuthorized: Boolean = false
+): Boolean = enabled && exchange == "bitget" && hasKeys && egressBlocked && liveUserAuthorized
 
 /**
  * Department signals exist only in the app, so their orders use the device route whether or not the server is blocked.
  * The server must still be reachable and report Live, which keeps its Live switch able to stop them.
  */
-internal fun useDepartmentDeviceRoute(enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean, backendMode: String?): Boolean =
-    enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live"
+internal fun useDepartmentDeviceRoute(
+    enabled: Boolean, exchange: String, hasKeys: Boolean, backendUsable: Boolean,
+    backendMode: String?, liveUserAuthorized: Boolean = false
+): Boolean = enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live" && liveUserAuthorized
 
 /**
  * Non-department automated orders must pass through the backend's D1 approval and Critic checks first.
@@ -366,8 +370,8 @@ object ExecutionRouter {
         }
         val health = BackendHealthMonitor.health.value
         val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
-        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode)
-            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked)
+        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode, health.liveUserAuthorized)
+            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked, health.liveUserAuthorized)
         // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
         // reach /api/orders so server-side D1 approval, Critic, evidence and session checks run before fallback.
         val device = shouldUseDirectDeviceRoute(strategyId, deptOrder, deviceReady)
@@ -396,7 +400,7 @@ object ExecutionRouter {
             when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval, callerEvidence)) {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
-                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true)) {
+                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, BackendHealthMonitor.health.value.liveUserAuthorized)) {
                         BackendHealthMonitor.kick()
                         return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
                     }

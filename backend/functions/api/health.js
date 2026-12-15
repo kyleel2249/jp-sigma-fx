@@ -2,6 +2,7 @@ import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { autoEntryWindow } from '../_lib/session-intelligence.js';
 import { clientKey, json, rateLimit } from '../_lib/http.js';
 import { ledgerHealthStatus } from '../_lib/ledger.js';
+import { requireUser } from '../_lib/auth.js';
 import { probeBitget } from '../_lib/bitget-net.js';
 import { bitgetFetch } from '../_lib/bitget.js';
 import { riskPolicyFromEnv } from '../_lib/risk.js';
@@ -93,12 +94,22 @@ export async function onRequestGet({ env, request }) {
     return json({ ok: false, error: 'rate_limited' }, 429);
   }
   const readiness = await liveReadiness(env);
+  let liveUserAuthorized = false;
+  if (request?.headers.get('authorization')?.startsWith('Bearer ')) {
+    const caller = await requireUser(request, env);
+    if (caller?.uid && readiness.allowlistConfigured) {
+      const authorizedUids = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
+      liveUserAuthorized = authorizedUids.includes(caller.uid);
+    }
+  }
   const [ledgerHealth, forexStrategyHealth] = await Promise.all([ledgerHealthStatus(env), forexStrategyStateStatus(env)]);
   const body = {
     ok: true,
     service: 'jp-sigma-fx-api',
     tradingMode: readiness.liveMode ? 'live' : 'paper',
     ...readiness,
+    // Never return the allowlist itself; this boolean is specific to the authenticated caller.
+    liveUserAuthorized,
     authConfigured: Boolean(env.FIREBASE_PROJECT_ID),
     ledger: ledgerHealth.status,
     ledgerDiagnostic: ledgerHealth,
