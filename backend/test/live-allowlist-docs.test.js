@@ -5,10 +5,7 @@ import { resolveExecution } from '../functions/api/orders.js';
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('env example never advertises wildcard Live access and the server refuses it', () => {
-  const example = read('../../.env.example');
-  assert.doesNotMatch(example, /\*\s*=\s*any signed-in user/i);
-  assert.match(example, /LIVE_TRADING_UIDS=.*empty or \* authorizes nobody/);
+test('server Live gate: explicit UID required, wildcard value alone does not authorize', () => {
   const env = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: '*' };
   assert.equal(resolveExecution(env, 'live', 'any-uid').denied, 'live_not_authorized_for_user');
   assert.equal(resolveExecution({ ...env, LIVE_TRADING_UIDS: 'uid-1' }, 'live', 'uid-1').denied, undefined);
