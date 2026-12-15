@@ -20,6 +20,9 @@ class LiveRouteReadinessTest {
     @Test fun readyAndPaperBackendsHaveNoBlocker() {
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true,"blockers":[]}""").liveBlocker)
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"paper","liveExecutionReady":false}""").liveBlocker)
+        assertEquals("This signed-in Firebase account is not on the explicit Live UID allowlist.",
+            classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""").liveBlocker)
+        assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true,"liveExecutionReady":true}""").liveBlocker)
     }
 
     @Test fun egressBlockIsARefusalThatIsNeitherAmbiguousNorRetriedDirect() {
