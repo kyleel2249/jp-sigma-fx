@@ -93,14 +93,7 @@ fun StrategyLabCard() {
                 OutlinedButton(onClick = { StrategyLab.startForward(false) }, enabled = results.isNotEmpty()) { Text("Forward-test winners", fontSize = 11.sp) }
                 OutlinedButton(onClick = { StrategyLab.startForward(true) }, enabled = results.isNotEmpty()) { Text("+ promising & insufficient", fontSize = 11.sp) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(checked = StrategyLab.autoBacktest, onCheckedChange = { StrategyLab.enableAutoBacktest(it) })
-                Text("Test automatically (strategies every 6 hours, Forex daily, forward check hourly)", color = TextSecondary, fontSize = 10.sp)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(checked = StrategyLab.autoForwardWinners, onCheckedChange = { StrategyLab.enableAutoForwardWinners(it) })
-                Text("Forward-test every new winner automatically", color = TextSecondary, fontSize = 10.sp)
-            }
+            Text("Automatic backtesting and forward testing are disabled. Use the manual actions above when you explicitly want to run research.", color = TextSecondary, fontSize = 10.sp)
             if (StrategyLab.running) LinearProgressIndicator(progress = { StrategyLab.progress }, modifier = Modifier.fillMaxWidth())
             Text(StrategyLab.status, color = TextSecondary, fontSize = 10.sp)
 
@@ -141,9 +134,8 @@ fun StrategyLabCard() {
             Text("Forward tests (${StrategyLab.forward.size}, ${StrategyLab.forward.count { it.established }} established)", color = TextPrimary, fontSize = 12.sp)
             if (StrategyLab.forwardStatus.isNotEmpty()) Text(StrategyLab.forwardStatus, color = TextSecondary, fontSize = 10.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Switch(checked = StrategyLab.forwardAuto, onCheckedChange = { StrategyLab.setForwardAuto(it) })
-                Text("Refresh every 10 minutes", color = TextSecondary, fontSize = 10.sp)
-                TextButton(onClick = { StrategyLab.refreshForward() }) { Text("Refresh now", fontSize = 10.sp) }
+                Text("Automatic forward refresh is disabled.", color = TextSecondary, fontSize = 10.sp)
+                TextButton(onClick = { StrategyLab.refreshForward() }) { Text("Refresh manually", fontSize = 10.sp) }
             }
             StrategyLab.forward.forEach { v ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
