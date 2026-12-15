@@ -69,11 +69,6 @@ import java.io.File
  */
 object StrategyLab {
     private const val FORWARD_CAP = 500
-    private const val AUTO_MS = 10L * 60_000L
-    private const val SCHEDULER_TICK_MS = 60_000L
-    private const val FOREX_BACKTEST_EVERY_MS = 24L * 3_600_000L
-    private const val FOREX_FORWARD_EVERY_MS = 3_600_000L
-    private const val KEY_FOREX_BACKTEST_AT = "forex_backtest_at"
     private const val MAX_PROBLEMS_SHOWN = 3
     private const val PREFS = "jp_sigma_lab"
     private const val KEY_FORWARD = "forward_v1"
@@ -90,8 +85,6 @@ object StrategyLab {
     private var prefs: SharedPreferences? = null
     private var resultsFile: File? = null
     private var runJob: Job? = null
-    private var autoJob: Job? = null
-    private var schedulerJob: Job? = null
     private val forwardEntries = LinkedHashMap<String, ForwardEntry>()
 
     var status by mutableStateOf("Ready. Run a backtest to test every strategy on the latest forex market data.")
@@ -110,12 +103,11 @@ object StrategyLab {
         private set
     var forwardStatus by mutableStateOf("")
         private set
+    /** Automatic backtesting and forward-test refresh are intentionally disabled. */
     var forwardAuto by mutableStateOf(false)
         private set
-    /** Backtest again every six hours while the app is running. */
     var autoBacktest by mutableStateOf(false)
         private set
-    /** Start forward tests for every PROFITABLE strategy right after each backtest. */
     var autoForwardWinners by mutableStateOf(false)
         private set
     /** Which selected forex pairs the last backtest covered. */
@@ -138,11 +130,16 @@ object StrategyLab {
         stored.filter { forexOnly(it.target.symbol) }.forEach { forwardEntries[it.target.key] = it }
         if (stored.size != forwardEntries.size) save() // forward tests on non-forex symbols from older versions are dropped
         publishForward()
-        // The refresh loop is on unless the person has switched it off themselves. Without it, forward tests never gain trades.
-        forwardAuto = if (p.getBoolean(KEY_AUTO_SET, false)) p.getBoolean(KEY_AUTO, true) else true
-        autoBacktest = p.getBoolean(KEY_AUTO_BACKTEST, true)
-        autoForwardWinners = p.getBoolean(KEY_AUTO_WINNERS, true)
-        if (forwardAuto) startAutoLoop()
+        // Force legacy persisted automation preferences off so older installs cannot restart test jobs.
+        forwardAuto = false
+        autoBacktest = false
+        autoForwardWinners = false
+        p.edit()
+            .putBoolean(KEY_AUTO, false)
+            .putBoolean(KEY_AUTO_SET, true)
+            .putBoolean(KEY_AUTO_BACKTEST, false)
+            .putBoolean(KEY_AUTO_WINNERS, false)
+            .apply()
         // Bring back the last backtest without blocking start-up.
         scope.launch {
             val saved = withContext(Dispatchers.Default) {
@@ -154,8 +151,6 @@ object StrategyLab {
                 lastRunMs = saved.atMs
                 status = "Showing the saved backtest from ${LabReport.time(saved.atMs)}. Run a new one to refresh it."
             }
-            // Started only now, so a restart does not repeat a backtest that is still recent.
-            startScheduler()
         }
     }
 
@@ -182,41 +177,16 @@ object StrategyLab {
 
     fun cancel() { runJob?.cancel() }
 
-    /** Backtest automatically every six hours, and the Forex multi-timeframe tests (when the app is running and no backtest is already going). */
+    /** Retained for compatibility with older UI callers; automatic test scheduling is disabled. */
     fun enableAutoBacktest(on: Boolean) {
-        autoBacktest = on
-        prefs?.edit()?.putBoolean(KEY_AUTO_BACKTEST, on)?.apply()
+        autoBacktest = false
+        prefs?.edit()?.putBoolean(KEY_AUTO_BACKTEST, false)?.apply()
     }
 
-    /** After each backtest, forward-test every PROFITABLE strategy that is not already being forward-tested. */
+    /** Retained for compatibility with older UI callers; automatic winner enrollment is disabled. */
     fun enableAutoForwardWinners(on: Boolean) {
-        autoForwardWinners = on
-        prefs?.edit()?.putBoolean(KEY_AUTO_WINNERS, on)?.apply()
-    }
-
-    private fun startScheduler() {
-        schedulerJob?.cancel()
-        schedulerJob = scope.launch {
-            var lastAttemptMs = 0L
-            var forexForwardAtMs = 0L
-            while (isActive) {
-                delay(SCHEDULER_TICK_MS) // the first tick also lets app start-up finish
-                if (!autoBacktest) continue
-                val now = System.currentTimeMillis()
-                if (!running && LabSchedule.backtestDue(now, lastRunMs, lastAttemptMs)) {
-                    lastAttemptMs = now
-                    runBacktest()
-                }
-                if (now - (prefs?.getLong(KEY_FOREX_BACKTEST_AT, 0L) ?: 0L) >= FOREX_BACKTEST_EVERY_MS) {
-                    prefs?.edit()?.putLong(KEY_FOREX_BACKTEST_AT, now)?.apply()
-                    DeptRecords.runForexBacktests()
-                }
-                if (now - forexForwardAtMs >= FOREX_FORWARD_EVERY_MS) {
-                    forexForwardAtMs = now
-                    DeptRecords.runForexForwardTest()
-                }
-            }
-        }
+        autoForwardWinners = false
+        prefs?.edit()?.putBoolean(KEY_AUTO_WINNERS, false)?.apply()
     }
 
     /** Every selected forex pair: USDT forex perpetuals first, then the selected Bitget forex CFD pairs. */
@@ -368,7 +338,6 @@ object StrategyLab {
         status = "Done: ${sorted.size} strategy tests ($counts). ${silent.size} produced no trades on this data (not enough evidence, not failures). Costs, slippage and spread included. ${cover.summary()}"
         saveResults(sorted, withBest, lastRunMs)
         recordDiscarded(sorted, silent)
-        if (autoForwardWinners) startForward(false)
     }
 
     /** A permanent record of what this run set aside and why, kept in the trade journal. */
@@ -441,8 +410,6 @@ object StrategyLab {
         }
         save()
         publishForward()
-        // Trades only appear when the newest candles are checked again, so the refresh loop has to be running.
-        if (forwardEntries.isNotEmpty() && !forwardAuto) setForwardAuto(true)
         forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; $provisional use provisional baselines and are Demo-only, ${forwardEntries.size} in total. " +
             "Only candles that arrive after this moment count, and a trade is counted once it has closed. Provisional tests can never establish Live approval."
         refreshForward()
@@ -473,30 +440,11 @@ object StrategyLab {
         forwardStatus = "All forward tests stopped."
     }
 
-    /** While on, forward tests refresh every ten minutes for as long as the app process is alive. */
+    /** Automatic forward-test refresh is disabled; this setter cannot enable background work. */
     @JvmName("applyForwardAuto")
     fun setForwardAuto(on: Boolean) {
-        forwardAuto = on
-        prefs?.edit()?.putBoolean(KEY_AUTO, on)?.putBoolean(KEY_AUTO_SET, true)?.apply()
-        if (on) startAutoLoop() else autoJob?.cancel()
-    }
-
-    private fun startAutoLoop() {
-        autoJob?.cancel()
-        autoJob = scope.launch {
-            while (isActive) {
-                if (forwardEntries.isNotEmpty()) {
-                    try {
-                        forwardMutex.withLock { refreshForwardNow() }
-                    } catch (c: CancellationException) {
-                        throw c
-                    } catch (e: Exception) {
-                        forwardStatus = "Forward update failed: ${e.message ?: e.javaClass.simpleName}"
-                    }
-                }
-                delay(AUTO_MS)
-            }
-        }
+        forwardAuto = false
+        prefs?.edit()?.putBoolean(KEY_AUTO, false)?.putBoolean(KEY_AUTO_SET, true)?.apply()
     }
 
     private suspend fun refreshForwardNow() {
