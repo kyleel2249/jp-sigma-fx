@@ -5,7 +5,7 @@ import { mergeForwardTrades, carryForward, validateState, makeSnapshot } from '.
 
 test('every pair a retest agent can order can be published and pass the live gate', () => {
   const ranking = sanitizeRankings({ eligible: RANKABLE_SYMBOLS.map((symbol) => ({ strategyId: 'fx-break-retest', symbol, score: 1 })) });
-  assert.deepEqual(RANKABLE_SYMBOLS, ['GBPUSDUSDT', 'EURUSDUSDT', 'USDJPYUSDT']);
+  assert.deepEqual(RANKABLE_SYMBOLS, ['GBPUSDUSDT', 'EURUSDUSDT', 'USDJPYUSDT', 'USDBRLUSDT']);
   for (const symbol of RANKABLE_SYMBOLS) assert.equal(strategyEligibility(ranking, 'fx-break-retest', symbol).allowed, true, symbol);
 });
 
