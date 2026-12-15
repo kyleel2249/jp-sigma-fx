@@ -112,6 +112,19 @@ test('research reads are shed once the budget share is spent, essential ones nev
   assert.ok(d1UsageSnapshot(env, NOON).thisIsolate.shed >= 1);
 });
 
+test('internal D1 budget exhaustion sheds research reads but keeps essential reads available', async () => {
+  resetD1Guard();
+  const env = envWith(meteredD1(1_000), { D1_DAILY_READ_BUDGET: '2000', D1_SHED_START_PCT: '100' });
+  guardDatabase(env, { now: () => NOON });
+  const essential = () => env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs LIMIT 5').all();
+  await essential();
+  await essential();
+  assert.equal(guardLevel(env, NOON), 'shedding');
+  await assert.rejects(env.LEDGER_DB.prepare('SELECT pair FROM fx_candle_observations LIMIT 5').all(),
+    (e) => e instanceof D1BudgetError && e.reason === 'shedding');
+  await essential();
+});
+
 test('budget 0 disables shedding', async () => {
   resetD1Guard();
   const env = envWith(meteredD1(1_000_000), { D1_DAILY_READ_BUDGET: '0' });
