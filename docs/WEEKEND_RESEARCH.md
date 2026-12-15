@@ -18,7 +18,7 @@ testing. Live trading runs Monday 00:00 to Friday 23:59 UTC with only the best-r
 ## Best strategies only
 `backend/scripts/weekend-research.mjs` replays the strategy on FX contracts (90 days of Bitget history by default), with fees and
 slippage, splits in-sample/out-of-sample, and keeps a strategy only if the out-of-sample result passes every gate
-(trade counts, profit factor 1.3, expectancy 0.1R, profitable at double costs, drawdown). Only the best deployable strategy per
+(trade counts, profit factor 1.3, expectancy 0.1R, drawdown). Only the best deployable strategy per
 symbol is published to `POST /api/strategy/rankings`; the live scheduler benches the rest. Before the first ranking exists the
 scheduler is not blocked. A ranking older than 14 days blocks live trading until a new one is published.
 
