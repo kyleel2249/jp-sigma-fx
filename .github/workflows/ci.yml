@@ -267,12 +267,14 @@ jobs:
     needs: [backend, firestore-rules]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       TRADING_MODE: ${{ vars.TRADING_MODE || 'live' }}
       LIVE_TRADING_ENABLED: ${{ vars.LIVE_TRADING_ENABLED || 'true' }}
-      LIVE_TRADING_UIDS: ${{ vars.LIVE_TRADING_UIDS }}
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
       MAX_CAPITAL_USD: ${{ vars.MAX_CAPITAL_USD }}
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
@@ -330,6 +332,24 @@ jobs:
       - name: Take the Firebase project from app/google-services.json
         shell: bash
         run: node -p '"FIREBASE_PROJECT_ID=" + require("./app/google-services.json").project_info.project_id' >> "$GITHUB_ENV"
+      - name: Read, mask and normalize explicit Live UIDs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          raw="$(gh api "repos/$GITHUB_REPOSITORY/actions/variables/LIVE_TRADING_UIDS" --jq '.value' 2>/dev/null || true)"
+          if [[ -n "$raw" ]]; then printf '::add-mask::%s\n' "$raw"; fi
+          normalized="$(node backend/scripts/normalize-live-uid-allowlist.mjs "$raw")"
+          if [[ -n "$normalized" ]]; then printf '::add-mask::%s\n' "$normalized"; fi
+          printf 'LIVE_TRADING_UIDS=%s\n' "$normalized" >> "$GITHUB_ENV"
+          if [[ -z "$normalized" ]]; then
+            echo "::warning::No valid explicit Firebase Live UID was configured; Live execution remains disabled."
+          elif [[ "$normalized" != "$raw" ]]; then
+            echo "::warning::Wildcard, duplicate, or malformed Live UID entries were discarded; only explicit UIDs remain."
+          else
+            echo "Explicit Live UID allowlist loaded and masked; values are not printed."
+          fi
       - name: Validate Cloudflare deployment credentials
         shell: bash
         run: |
@@ -477,6 +497,35 @@ jobs:
               fi
             fi
           done
+      - name: Capture current production D1 health and usage
+        if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$(curl --silent --show-error --fail --max-time 15 "$BACKEND_BASE_URL/api/health" || true)"
+          if [[ -z "$body" ]]; then
+            echo "::warning::Existing production health endpoint was unavailable before D1 migration."
+            exit 0
+          fi
+          printf '%s' "$body" | node --input-type=module -e '
+            let input = "";
+            for await (const chunk of process.stdin) input += chunk;
+            try {
+              const j = JSON.parse(input);
+              const d = j.d1 || {};
+              console.log(JSON.stringify({
+                ledger: j.ledger,
+                ledgerDiagnostic: j.ledgerDiagnostic,
+                forexStrategyState: j.forexStrategyState,
+                forexStrategyDiagnostic: j.forexStrategyDiagnostic,
+                d1: {
+                  level: d.level, estimatedReadsToday: d.estimatedReadsToday,
+                  dailyBudget: d.dailyBudget, budgetUsedPct: d.budgetUsedPct,
+                  exhaustedUntil: d.exhaustedUntil, nextResetUtc: d.nextResetUtc
+                }
+              }));
+            } catch { console.log("Existing health response was not JSON."); }
+          '
       - name: Apply and verify D1 migrations
         if: steps.cloudflare-pages-access.outcome == 'success'
         working-directory: backend
@@ -484,9 +533,9 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
-          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','strategy_idea_audit') ORDER BY name;")"
+          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','d1_usage_totals','strategy_idea_audit') ORDER BY name;")"
           printf '%s\n' "$verification"
-          for table in order_ledger strategy_state strategy_signals d1_usage_daily strategy_idea_audit; do
+          for table in order_ledger strategy_state strategy_signals d1_usage_daily d1_usage_totals strategy_idea_audit; do
             grep -q "$table" <<<"$verification" || {
               echo "::error::D1 migration verification failed: required table $table is missing."
               exit 1
@@ -498,6 +547,7 @@ jobs:
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT agent_id, symbol, state_json, last_scan_at, last_candle_at, updated_at FROM strategy_state LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status, execution_error, exchange_order_id, client_order_id FROM strategy_signals LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read, rows_written, calls, shed, updated_at FROM d1_usage_daily LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, rows_read, updated_at FROM d1_usage_totals LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json FROM strategy_idea_audit LIMIT 0;"
 
       - name: Verify Bitget read-only authentication from GitHub runner egress
