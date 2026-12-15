@@ -17,14 +17,13 @@ data class TradeReport(
     val exitReason: String,
     val dataMode: String,          // REAL | SIMULATED | NO_STRATEGY
     val panel: List<String>,       // what each independent analyst said at entry
-    val expectedPf: Double?,       // sealed/design profit factor the strategy was approved with
+    val expectedPf: Double?,       // in-sample/out-of-sample profit factor the strategy was approved with
     val notes: List<String>,
     val executionMode: String = "DEMO", // DEMO and LIVE are separate account ledgers
     val openedAtMs: Long = 0L,
     val entrySession: String = "UNKNOWN",
     val exitSession: String = "UNKNOWN",
     val strategyVersion: String? = null,
-    val holdoutFingerprint: String? = null,
     /** Gross price P&L before costs; null for historical reports created before fee breakdowns were stored. */
     val grossPnlUsd: Double? = null,
     /** Total fees and execution charges deducted from gross P&L; positive means cost. */
@@ -82,6 +81,6 @@ object TradeReporter {
         }
         val entrySession = cycle?.session?.name ?: "UNKNOWN"
         val exitSession = SessionRuntime.current()?.name ?: "OUTSIDE_SESSION"
-        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase(), entrySession=entrySession, exitSession=exitSession, strategyVersion=cycle?.strategyVersion, holdoutFingerprint=cycle?.holdoutFingerprint)
+        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase(), entrySession=entrySession, exitSession=exitSession, strategyVersion=cycle?.strategyVersion)
     }
 }
