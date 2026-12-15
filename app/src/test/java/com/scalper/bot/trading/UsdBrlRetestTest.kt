@@ -14,7 +14,7 @@ class UsdBrlRetestTest {
         ForexBacktestTrade("USDBRL", "LONG", monday + i * day, monday + i * day + 3_600_000L, 5.0, 5.0, gross, gross - 0.40, if (gross > 0) "WIN" else "LOSS")
 
     private fun report(trades: List<ForexBacktestTrade>, status: String = "OK", m5: Int = 6000) =
-        ForexBacktestReport("USDBRL", 1500, m5, trades, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, monday, monday + 60 * day, status)
+        ForexBacktestReport("USDBRL", 1500, m5, trades, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, monday, monday + 60 * day, status, roundTripCostPct = 0.40)
 
     @Test fun recognisesBothMarketsOfTheSamePair() {
         assertTrue(UsdBrlRetest.isUsdBrl("USDBRL"))
@@ -66,7 +66,7 @@ class UsdBrlRetestTest {
         val trades = (0 until 60).map { trade(it, if (it % 2 == 0) -0.3 else 0.62) }
         val e = UsdBrlRetest.assess(report(trades), "test")
         assertEquals("FAILS_RETEST", e.verdict)
-        assertTrue(e.reasons.any { it.contains("stress cost") })
+        assertTrue(e.reasons.any { it.contains("modeled round-trip costs") })
     }
 
     @Test fun oneLuckyStretchIsCaughtByTheTimeSlices() {
