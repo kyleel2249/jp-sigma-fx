@@ -33,7 +33,7 @@ object SkillRegistry {
         return skillIds.distinct().mapNotNull { id -> corpus[id]?.let { id to it } }.toMap()
     }
     val shared: List<String> = listOf(
-        "jp-sigma-core", "agent-orchestration", "multi-agent-collaboration",
+        "jp-sigma-core", "agent-orchestration", "multi-agent-collaboration", "ict-fibonacci-confluence",
         "independent-decision-making", "agent-memory-and-learning", "market-data-intelligence",
         "market-regime-detection", "session-management", "risk-management", "audit-trail"
     )
