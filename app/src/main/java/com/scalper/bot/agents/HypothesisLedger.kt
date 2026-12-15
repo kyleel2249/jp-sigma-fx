@@ -2,6 +2,10 @@ package com.scalper.bot.agents
 
 import com.scalper.bot.strategy.StrategyCodec
 import com.scalper.bot.trading.EntryPolicy
+import com.scalper.bot.trading.Evidence
+import com.scalper.bot.trading.EvidenceClass
+import com.scalper.bot.trading.Finding
+import com.scalper.bot.trading.IdeaExplainer
 import com.scalper.bot.trading.RejectedRegistry
 import com.scalper.bot.strategy.StrategySpec
 
@@ -14,8 +18,22 @@ data class LedgerEntry(
     val reason: String,
     val atMs: Long,
     val parentId: String? = null,
-    val session: String = "UNKNOWN"
-)
+    val session: String = "UNKNOWN",
+    /** The filters that stopped the idea, with what each measured. Empty for entries saved by older builds. */
+    val findings: List<Finding> = emptyList()
+) {
+    /** Thin data and measured failure are kept apart; older entries are classified from their stage and wording. */
+    val evidence: EvidenceClass
+        get() = when {
+            stage == "INCONCLUSIVE" || HypothesisLedger.isInconclusive(reason) -> EvidenceClass.INSUFFICIENT_EVIDENCE
+            findings.isNotEmpty() -> Evidence.classify(findings)
+            reason.split("; ").all { " trades " in it && " < " in it } -> EvidenceClass.INSUFFICIENT_EVIDENCE
+            else -> EvidenceClass.FAILED
+        }
+
+    fun explain(idea: String = specId): List<String> =
+        IdeaExplainer.explain(idea, "$symbol ($regime)", stage, evidence, findings, reason)
+}
 
 /**
  * Every failed idea lands here. Proposing agents check it first so the same bad idea is not tested twice.
@@ -51,7 +69,7 @@ class HypothesisLedger(
     private fun sessionOf(spec: StrategySpec): String = spec.id.substringBefore(":").takeIf { it in setOf("NEW_YORK","LONDON","ASIA") } ?: "UNKNOWN"
 
     @Synchronized
-    fun record(spec: StrategySpec, symbol: String, regime: String, stage: String, reason: String, parentId: String?, nowMs: Long, sessionOverride: String? = null) {
+    fun record(spec: StrategySpec, symbol: String, regime: String, stage: String, reason: String, parentId: String?, nowMs: Long, sessionOverride: String? = null, findings: List<Finding> = emptyList()) {
         val fp = StrategyCodec.fingerprint(spec)
         val session = sessionOf(spec).takeIf { it != "UNKNOWN" } ?: sessionOverride?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") } ?: "UNKNOWN"
         fun same(it: LedgerEntry) = it.fingerprint == fp && it.symbol == symbol && it.regime == regime && it.session == session
@@ -59,7 +77,7 @@ class HypothesisLedger(
         // A standing verdict is kept. An expired one is replaced, and so is a window verdict that a final failure overrides.
         val overrides = stage !in WINDOW_STAGES && previous?.stage in WINDOW_STAGES
         if (previous != null && !overrides && (active(previous, nowMs) || nowMs < previous.atMs)) return
-        val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId, session)
+        val entry = LedgerEntry(fp, spec.id, symbol, regime, stage, reason.take(300), nowMs, parentId, session, findings)
         // Failing the Breaker, or being demoted on real results, is final: the idea may not return under another symbol or regime.
         if (permanentRejections && !EntryPolicy.open && (stage == "BREAKER" || stage == "DEMOTED")) RejectedRegistry.reject(RejectedRegistry.specKey(fp), "$stage: ${reason.take(200)}", spec.id, liveOnly = false, nowMs = nowMs)
         items.removeAll { same(it) }

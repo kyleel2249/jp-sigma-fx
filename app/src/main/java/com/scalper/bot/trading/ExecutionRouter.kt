@@ -449,7 +449,7 @@ object ExecutionRouter {
         // Only a cycle for this symbol and side may describe the order; an unrelated one would mislabel it.
         val report = if (retestApproval == null && callerEvidence == null)
             AppGraph.hub.lastReport?.takeIf { it.intent?.symbol == intent.symbol && it.side == intent.side } else null
-        val x = retestApproval?.gate?.evidence ?: report?.sessionGate?.evidence
+        val x = (retestApproval?.gate?.evidence ?: report?.sessionGate?.evidence)?.forSide(intent.side)
         val direction = intent.side.lowercase()
         fun family(name: String, confirmed: Boolean, group: String) =
             JSONObject().put("confirmed", confirmed).put("signals", org.json.JSONArray().put(JSONObject().put("name", name).put("correlationGroup", group).put("direction", direction)))

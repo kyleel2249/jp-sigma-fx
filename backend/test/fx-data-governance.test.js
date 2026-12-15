@@ -115,3 +115,25 @@ test('historical backfill provider cooldown persists across Worker invocations',
   const cleared=await post({provider:'twelve_data',clearPause:true},25000);
   assert.equal(cleared.status,200);
 });
+
+test('health reads a bounded recent window but still reports the true first candle', async () => {
+  const env = { LEDGER_DB: makeD1() };
+  const hour = 3600000, now = Date.UTC(2026, 10, 10);
+  const candle = (t) => ({ t, o: 1, h: 1.01, l: .99, c: 1, v: 1 });
+  await persistCandleObservations(env, 'EURUSD', '1h', 'twelve_data', [candle(now - 5000 * hour), candle(now - 2 * hour), candle(now - hour)], now);
+  const report = await dataCompletenessReport(env, 'EURUSD', '1h', now);
+  assert.equal(report.coverage.candles, 2);
+  assert.equal(report.coverage.firstAt, now - 5000 * hour);
+  assert.equal(report.providers[0].firstAt, now - 5000 * hour);
+  assert.equal((await dataCompletenessReport(env, 'EURUSD', '1h', now, { full: true })).coverage.candles, 3);
+});
+
+test('a spent D1 allowance is reported as a retryable 503 without query text', async () => {
+  const env = { LEDGER_DB: { prepare: () => { throw new Error("D1_ERROR: exceeded D1's free tier daily row read limit (7500) SELECT secret"); } } };
+  const response = await health({ request: new Request('https://x/api/market/data-health?pair=EURUSD&timeframe=1h'), env });
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.equal(body.error, 'd1_daily_limit');
+  assert.ok(body.retryAt);
+  assert.ok(!JSON.stringify(body).includes('secret'));
+});

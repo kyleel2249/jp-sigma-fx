@@ -31,6 +31,7 @@ import com.scalper.bot.trading.DeptApprovals
 import com.scalper.bot.trading.EvidenceBallot
 import com.scalper.bot.trading.FundingFilter
 import com.scalper.bot.trading.OrderBallots
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,8 @@ import java.util.UUID
  * sent to Live while Demo stays selected, through the same Live gates as any other Live agent order.
  */
 object ExecutionRepository {
+    private const val CFD_RECONCILE_ATTEMPTS = 3
+    private const val CFD_RECONCILE_DELAY_MS = 4_000L
     /** Backend answers that mean "the service cannot take this order right now" rather than "the order is invalid". */
     private val BACKEND_UNAVAILABLE_CODES = setOf(401, 403, 404, 408, 429)
 
@@ -226,15 +229,18 @@ object ExecutionRepository {
                     val exchangeOrderId = body.optString("exchangeOrderId").takeIf { it.isNotBlank() && it != "null" }
                         ?: body.optString("exchangeRequestId").takeIf { it.isNotBlank() && it != "null" }
                     val entryPrice = body.optDouble("entryPrice").takeIf { it.isFinite() && it > 0.0 }
-                    OrderResult(accepted, "bitget-cfd",
+                    val sent = OrderResult(accepted, "bitget-cfd",
                         body.optString("message", body.optString("error", "Forex CFD order was not accepted.")),
                         exchangeOrderId, entryPrice)
+                    if (!accepted && requestedMode == TradingModeStore.LIVE && body.optBoolean("ambiguous")) reconcileForexCfd(clientOrderId, token, sent)
+                    else sent
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    OrderResult(false, "bitget-cfd",
+                    val uncertain = OrderResult(false, "bitget-cfd",
                         "Forex CFD submission outcome is uncertain; no retry was sent. Reconcile Bitget order history before retrying. ${e.message ?: ""}",
                         null)
+                    if (requestedMode == TradingModeStore.LIVE) reconcileForexCfd(clientOrderId, token, uncertain) else uncertain
                 }
             }
         }
@@ -258,6 +264,32 @@ object ExecutionRepository {
             }
         }
         return result
+    }
+
+    /**
+     * Asks the server whether a Live Forex CFD order whose response was lost reached Bitget. Only reads; the order is never
+     * sent again. When it still cannot be told, [uncertain] is returned unchanged.
+     */
+    private suspend fun reconcileForexCfd(clientOrderId: String, token: String, uncertain: OrderResult): OrderResult {
+        repeat(CFD_RECONCILE_ATTEMPTS) {
+            delay(CFD_RECONCILE_DELAY_MS)
+            val answer = try {
+                val response = ApiClient.get("/api/orders/forex-cfd-status?clientOrderId=$clientOrderId", token)
+                if (response.code in 200..299) JSONObject(response.body) else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            when (answer?.optString("state")) {
+                "accepted" -> return OrderResult(true, "bitget-cfd",
+                    "Forex CFD order confirmed in Bitget order history after its response was lost; it was not sent again.",
+                    answer.optString("exchangeOrderId").takeIf { it.isNotBlank() && it != "null" })
+                "rejected" -> return OrderResult(false, "bitget-cfd",
+                    "Forex CFD order is not in Bitget order history; no position was opened by it.", null)
+            }
+        }
+        return uncertain
     }
 
     /**

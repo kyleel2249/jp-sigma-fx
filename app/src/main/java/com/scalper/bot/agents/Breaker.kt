@@ -5,6 +5,8 @@ import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.Backtester
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.strategy.StrategySpec
+import com.scalper.bot.trading.Finding
+import com.scalper.bot.trading.FindingKind
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -14,7 +16,9 @@ data class BreakerVerdict(
     val sealed2x: BacktestResult,
     val worstVolatility: BacktestResult?,
     val worstDrawdown: BacktestResult?,
-    val reasons: List<String>
+    val reasons: List<String>,
+    /** The same reasons with the numbers behind them, split into thin data and measured failure. */
+    val findings: List<Finding> = emptyList()
 )
 
 /**
@@ -55,22 +59,31 @@ object Breaker {
     fun test(full: Series, sealedFrom: Int, spec: StrategySpec, cfg: BacktestConfig, g: Gates): BreakerVerdict {
         val stressed = stress(cfg)
         val sealed = Backtester.run(full, spec, stressed, sealedFrom, full.size)
-        val reasons = mutableListOf<String>()
-        if (sealed.trades < g.minSealedTrades) reasons += "inconclusive: ${sealed.trades} sealed trades (need ${g.minSealedTrades})"
-        if (sealed.trades >= g.minSealedTrades) {
-            if (sealed.netPct <= 0.0) reasons += "loses money on sealed data at 2x costs (net ${"%.2f".format(sealed.netPct)}%)"
-            if (sealed.profitFactor < g.minPfSealed) reasons += "sealed PF ${"%.2f".format(sealed.profitFactor)} at 2x costs"
-            if (sealed.maxDrawdownPct > g.maxDrawdownPct) reasons += "sealed drawdown ${"%.2f".format(sealed.maxDrawdownPct)}% at 2x costs"
+        val findings = ArrayList<Finding>()
+        fun bad(filter: String, observed: Double, required: Double, detail: String, sample: Int = sealed.trades) {
+            findings += Finding(filter, FindingKind.PERFORMANCE_FAILURE, observed, required, sample, detail)
+        }
+        val enough = sealed.trades >= g.minSealedTrades
+        if (!enough) findings += Finding("sealed trade count", FindingKind.EVIDENCE_SHORTFALL, sealed.trades.toDouble(),
+            g.minSealedTrades.toDouble(), sealed.trades, "inconclusive: ${sealed.trades} sealed trades (need ${g.minSealedTrades})")
+        if (enough) {
+            if (sealed.netPct <= 0.0) bad("sealed net at 2x costs", sealed.netPct, 0.0, "loses money on sealed data at 2x costs (net ${"%.2f".format(sealed.netPct)}%)")
+            if (sealed.profitFactor < g.minPfSealed) bad("sealed profit factor", sealed.profitFactor, g.minPfSealed, "sealed PF ${"%.2f".format(sealed.profitFactor)} at 2x costs")
+            if (sealed.maxDrawdownPct > g.maxDrawdownPct) bad("sealed drawdown", sealed.maxDrawdownPct, g.maxDrawdownPct, "sealed drawdown ${"%.2f".format(sealed.maxDrawdownPct)}% at 2x costs")
         }
         val (vw, dw) = worstWindows(full, sealedFrom)
         val vr = vw?.let { Backtester.run(full, spec, stressed, it.first, it.last + 1) }
         val dr = dw?.let { Backtester.run(full, spec, stressed, it.first, it.last + 1) }
         listOf("most volatile" to vr, "steepest drawdown" to dr).forEach { (label, r) ->
             if (r != null && r.trades > 0) {
-                if (r.netPct < -g.worstWindowMaxLossPct) reasons += "$label window loses ${"%.2f".format(-r.netPct)}% at 2x costs"
-                if (r.maxDrawdownPct > g.maxDrawdownPct) reasons += "$label window drawdown ${"%.2f".format(r.maxDrawdownPct)}% at 2x costs"
+                // A losing window inside a sample too small to judge is noise; a drawdown beyond the limit is harm either way.
+                if (enough && r.netPct < -g.worstWindowMaxLossPct) bad("$label window loss", -r.netPct, g.worstWindowMaxLossPct,
+                    "$label window loses ${"%.2f".format(-r.netPct)}% at 2x costs", r.trades)
+                if (r.maxDrawdownPct > g.maxDrawdownPct) bad("$label window drawdown", r.maxDrawdownPct, g.maxDrawdownPct,
+                    "$label window drawdown ${"%.2f".format(r.maxDrawdownPct)}% at 2x costs", r.trades)
             }
         }
-        return BreakerVerdict(reasons.isEmpty(), full.size - sealedFrom, sealed, vr, dr, reasons)
+        val reasons = findings.map { it.detail }
+        return BreakerVerdict(reasons.isEmpty(), full.size - sealedFrom, sealed, vr, dr, reasons, findings)
     }
 }

@@ -1,4 +1,5 @@
-import { corsHeaders, error } from '../../_lib/http.js';
+import { corsHeaders, error, log } from '../../_lib/http.js';
+import { d1LimitResponse } from '../../_lib/d1-guard.js';
 import { schedulerAuthorised } from '../../_lib/fx-history.js';
 import { fetchEventIntelligence } from '../../_lib/event-intelligence.js';
 import { fetchFredVintageHistory } from '../../_lib/macro-news-intelligence.js';
@@ -77,7 +78,11 @@ export async function onRequestPost({request,env,nowMs}) {
       fredCached:fredResult?.cached===true,nextDueAt:Math.min(eventNextDue,fredNextDue),providerHealth,
       providerErrors:{...(eventResult?.providerErrors||{}),fred:fredResult?.failedSeries||[]},errors},
       {headers:{'cache-control':'no-store',...cors}});
-  } catch {
+  } catch(e) {
+    const limit=d1LimitResponse(e,now,cors); if(limit) return limit;
+    const message=String(e?.message||e);
+    log('economic_refresh_failed',{message:message.slice(0,200)});
+    if(/no such table/i.test(message)) return error(503,'schedule_migration_required');
     return error(502,'economic_refresh_failed');
   }
 }

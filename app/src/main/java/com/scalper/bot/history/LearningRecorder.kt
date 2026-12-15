@@ -55,7 +55,8 @@ class LearningRecorder(private val seenFile: File, private val sink: (JournalEve
         sink(
             JournalEvent(
                 e.atMs, EventType.DISCARDED, e.symbol, "Discarded at ${e.stage}: ${e.specId}",
-                listOfNotNull("rules: $rules", "reason: ${e.reason}", "market regime: ${e.regime}", e.parentId?.let { "rewritten from: $it" })
+                listOfNotNull("rules: $rules", "verdict: ${e.evidence.headline}", "reason: ${e.reason}", "market regime: ${e.regime}", e.parentId?.let { "rewritten from: $it" }) +
+                    e.explain()
             )
         )
     }

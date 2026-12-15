@@ -7,7 +7,8 @@ import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.StrategySpec
 import java.util.concurrent.ConcurrentHashMap
 
-enum class StrategyStatus { PAPER_APPROVED, PROVEN, DEMOTED }
+/** PROBATION: too little data to pass, nothing measured against it. Demo only, reduced size, until it passes the gates. */
+enum class StrategyStatus { PAPER_APPROVED, PROVEN, DEMOTED, PROBATION }
 
 class BookEntry(val spec: StrategySpec, var status: StrategyStatus, val backtestMaxDd: Double) {
     val outcomes: MutableList<Double> = ArrayList()
@@ -27,9 +28,25 @@ class StrategyBook(
 ) {
     private val entries = ConcurrentHashMap<String, BookEntry>()
 
+    companion object {
+        const val MAX_PROBATION = 12
+    }
+
     @Synchronized
     fun register(spec: StrategySpec, backtest: BacktestResult): BookEntry =
-        entries.getOrPut(spec.id) { BookEntry(spec, StrategyStatus.PAPER_APPROVED, backtest.maxDrawdownPct) }
+        entries.getOrPut(spec.id) { BookEntry(spec, StrategyStatus.PAPER_APPROVED, backtest.maxDrawdownPct) }.also {
+            // Passing the gates and the Breaker ends a probation. Its realised trades stay on record.
+            if (it.status == StrategyStatus.PROBATION) it.status = StrategyStatus.PAPER_APPROVED
+        }
+
+    /** Admits an under-sampled strategy to controlled forward testing. False when the probation places are full. */
+    @Synchronized
+    fun registerProbation(spec: StrategySpec, backtest: BacktestResult): Boolean {
+        entries[spec.id]?.let { return it.status != StrategyStatus.DEMOTED }
+        if (entries.values.count { it.status == StrategyStatus.PROBATION } >= MAX_PROBATION) return false
+        entries[spec.id] = BookEntry(spec, StrategyStatus.PROBATION, backtest.maxDrawdownPct)
+        return true
+    }
 
     fun get(id: String): BookEntry? = entries[id]
 
@@ -46,7 +63,7 @@ class StrategyBook(
         if (RejectedRegistry.get(RejectedRegistry.specKey(StrategyCodec.fingerprint(e.spec))) != null) return false
         return when (e.status) {
             StrategyStatus.DEMOTED -> false
-            StrategyStatus.PAPER_APPROVED -> !requireProven
+            StrategyStatus.PAPER_APPROVED, StrategyStatus.PROBATION -> !requireProven
             StrategyStatus.PROVEN -> true
         }
     }

@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.strategy.StrategyCodec
+import com.scalper.bot.trading.Evidence
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,7 +27,7 @@ class AgentStore(private val file: File) {
             ledger.entries().forEach { l ->
                 a.put(
                     JSONObject().put("fp", l.fingerprint).put("id", l.specId).put("sym", l.symbol).put("reg", l.regime)
-                        .put("stage", l.stage).put("why", l.reason).put("at", l.atMs).put("parent", l.parentId ?: JSONObject.NULL).put("session", l.session).put("permanent", true)
+                        .put("stage", l.stage).put("why", l.reason).put("at", l.atMs).put("parent", l.parentId ?: JSONObject.NULL).put("session", l.session).put("permanent", true).put("findings", Evidence.encode(l.findings))
                 )
             }
         })
@@ -55,7 +56,7 @@ class AgentStore(private val file: File) {
                 try {
                     val o = l.getJSONObject(i)
                     LedgerEntry(o.getString("fp"), o.getString("id"), o.getString("sym"), o.getString("reg"), o.getString("stage"),
-                        o.getString("why"), o.getLong("at"), if (o.isNull("parent")) null else o.getString("parent"), o.optString("session", "UNKNOWN"))
+                        o.getString("why"), o.getLong("at"), if (o.isNull("parent")) null else o.getString("parent"), o.optString("session", "UNKNOWN"), Evidence.decode(o.optJSONArray("findings")))
                 } catch (e: Exception) { null }
             })
             val r = root.optJSONArray("reports") ?: JSONArray()

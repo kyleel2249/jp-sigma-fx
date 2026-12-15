@@ -783,7 +783,8 @@ object AutoTradeController {
         OrderFlowHub.track(picked.symbol, checkAt)
         OrderFlowHub.onPolledTrades(picked.symbol, MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt, liveBook)
         val tapeReading = OrderFlowHub.tapeReading(picked.symbol, checkAt)
-        val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null)
+        val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null &&
+            SessionRuntime.candlesCurrent(candles15m, 15 * 60_000L))
         val institutional15m = InstitutionalCandleIntelligence.analyze(candles15m)
         val fvgGap15m = institutional15m.bullishFvg ?: institutional15m.bearishFvg
         val marketContext = AppGraph.hub.marketContext(picked.symbol, picked.broker)
@@ -795,6 +796,8 @@ object AutoTradeController {
         val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
         val finalEvidence = structural.copy(
             cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
+            flowLong = tapeReading?.let { it.cvdConfirms(1) && it.aggressionConfirms(1) } ?: false,
+            flowShort = tapeReading?.let { it.cvdConfirms(-1) && it.aggressionConfirms(-1) } ?: false,
             expectedSlippageBps = slip, marketIntelligenceAvailable = marketContext.oracleMarketStatus == "ok",
             bosConfirmed = structural.bosConfirmed || institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
             fvgLower = structural.fvgLower ?: fvgGap15m?.lower, fvgUpper = structural.fvgUpper ?: fvgGap15m?.upper
@@ -918,7 +921,9 @@ object AutoTradeController {
         // The trading desk (verified agents only) can resize this trade within hard bounds, never above the configured capital.
         // It cannot veto or delay an order; the risk guard below still evaluates the final size.
         val deskVote = DeskRuntime.advise(picked.symbol, side == "LONG")
-        val tradeCapitalUsd = minOf(cfg.capitalUsd, baseCapitalUsd * deskVote.sizeFactor)
+        // A strategy on controlled forward testing keeps its reduced size whatever the confidence or desk vote say.
+        val tradeCapitalUsd = minOf(cfg.capitalUsd, baseCapitalUsd * deskVote.sizeFactor) * cycle.sizeFactor
+        if (cycle.sizeFactor < 1.0) log("[FORWARD TEST] ${picked.symbol}: under-sampled strategy, size reduced to ${(cycle.sizeFactor * 100).toInt()}%.")
         AgentActivityBus.operation(picked.symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
         Audit.note(picked.symbol, "Trading desk", AuditOutcome.PASSED, "${deskVote.note}; size x${deskVote.sizeFactor} (sizes only, cannot veto)", mode = mode, flowId = DecisionAudit.flowFor(picked.symbol))
         log("[DESK VOTE] ${picked.symbol} $side: ${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.")
@@ -1468,7 +1473,8 @@ object AutoTradeController {
         OrderFlowHub.track(symbol, nowMs)
         OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs, retestBook)
         val tapeReading = OrderFlowHub.tapeReading(symbol, nowMs)
-        val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && retestBook != null && price > 0.0)
+        val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && retestBook != null && price > 0.0 &&
+            SessionRuntime.candlesCurrent(m15Candles, 15 * 60_000L))
         val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
         val gap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
         val cvdConfirmed = tapeReading?.cvdConfirms(dir) ?: false
@@ -1478,6 +1484,8 @@ object AutoTradeController {
         val retestEvidence = structural.copy(
             cvdConfirmed = cvdConfirmed,
             tapeAggressionConfirmed = tapeConfirmed,
+            flowLong = tapeReading?.let { it.cvdConfirms(1) && it.aggressionConfirms(1) } ?: false,
+            flowShort = tapeReading?.let { it.cvdConfirms(-1) && it.aggressionConfirms(-1) } ?: false,
             spreadBps = bookFlow.spreadBps,
             expectedSlippageBps = slippageEstimate,
             marketIntelligenceAvailable = retestMarket.oracleMarketStatus == "ok",

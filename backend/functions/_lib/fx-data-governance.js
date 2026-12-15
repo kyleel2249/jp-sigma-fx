@@ -106,7 +106,7 @@ export async function persistEconomicReleaseVintages(env, events, observedAt = D
     const releaseAt=Date.parse(event.time || event.releaseAt || '');
     if(!Number.isFinite(releaseAt) || !event.title) continue;
     const source=String(event.source || 'unknown').slice(0,80);
-    const title=String(event.title).trim().toLowerCase().replace(/\\s+/g,' ').slice(0,240);
+    const title=String(event.title).trim().toLowerCase().replace(/\s+/g,' ').slice(0,240);
     const eventKey=`${source}:${title}:${releaseAt}`;
     const eventObservedAt=event.observedAt==null?Number(observedAt):(Number.isFinite(Number(event.observedAt))?Number(event.observedAt):Date.parse(event.observedAt));
     const seenAt=Number.isFinite(eventObservedAt)?eventObservedAt:Number(observedAt);
@@ -179,32 +179,48 @@ export async function cachedCompletenessReport(env, pair, timeframe, now = Date.
   return report;
 }
 
-export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
+/** Bars analysed for gaps, counts and provider agreement. Scanning all stored history exhausts D1's daily row reads. */
+export const HEALTH_WINDOW_BARS = 1000;
+
+export async function dataCompletenessReport(env, pair, timeframe, now = Date.now(), { full = false } = {}) {
   pair=normaliseFxPairCode(pair);
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!isFxPairCode(pair) || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
-  const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
-    MAX(COALESCE(MAX(o.fetched_at),0),COALESCE(MAX(s.last_success_at),0)) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes,
+  // Calendar time for the window, widened by half again so weekends do not shrink it below the bar count.
+  const windowFrom=full?0:Math.max(0,Math.floor(now-HEALTH_WINDOW_BARS*INTERVAL_MS[timeframe]*1.5));
+  const {results=[]}=await database.prepare(`SELECT s.provider,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes,
     h.oldest_at AS history_oldest_at,COALESCE(h.complete,0) AS history_complete
-    FROM fx_pair_provider_stats s LEFT JOIN fx_candle_observations o
-    ON o.provider=s.provider AND o.pair=s.pair AND o.timeframe=s.timeframe
+    FROM fx_pair_provider_stats s
     LEFT JOIN fx_history_backfill_state h ON h.pair=s.pair AND h.timeframe=s.timeframe AND h.provider=s.provider
-    WHERE s.pair=?1 AND s.timeframe=?2 GROUP BY s.provider`).bind(pair,timeframe).all();
-  const providers=results.map(r=>({provider:r.provider,candles:Number(r.candles),firstAt:r.first_at==null?null:Number(r.first_at),lastAt:r.last_at==null?null:Number(r.last_at),
-    lastUpdate:r.last_update==null?null:Number(r.last_update),freshnessSeconds:r.last_update==null?null:Math.max(0,Math.round((now-Number(r.last_update))/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
-    reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null,
-    historicalBackfill:{oldestAt:r.history_oldest_at==null?null:Number(r.history_oldest_at),complete:Number(r.history_complete)===1}}));
-  const merged=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MIN(candle_at) AS first_at,MAX(candle_at) AS last_at,
-    MAX(fetched_at) AS last_update FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2`).bind(pair,timeframe).first();
+    WHERE s.pair=?1 AND s.timeframe=?2`).bind(pair,timeframe).all();
+  const providers=[];
+  for(const r of results) {
+    // First and last are single index seeks on the primary key; only the count is limited to the window.
+    const edge=async(order)=>database.prepare(`SELECT candle_at,fetched_at FROM fx_candle_observations
+      WHERE pair=?1 AND timeframe=?2 AND provider=?3 ORDER BY candle_at ${order} LIMIT 1`).bind(pair,timeframe,r.provider).first();
+    const [first,last,counted]=[await edge('ASC'),await edge('DESC'),await database.prepare(`SELECT COUNT(*) AS candles,MAX(fetched_at) AS last_update
+      FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 AND provider=?3 AND candle_at>=?4`).bind(pair,timeframe,r.provider,windowFrom).first()];
+    const lastUpdate=Number(counted?.last_update??last?.fetched_at)||null;
+    providers.push({provider:r.provider,candles:Number(counted?.candles)||0,firstAt:first?Number(first.candle_at):null,lastAt:last?Number(last.candle_at):null,
+      lastUpdate,freshnessSeconds:lastUpdate==null?null:Math.max(0,Math.round((now-lastUpdate)/1000)),failures:Number(r.failures)||0,successfulFetches:Number(r.successes)||0,
+      reliabilityPercent:(Number(r.successes)+Number(r.failures||0))>0?Math.round(Number(r.successes)/(Number(r.successes)+Number(r.failures||0))*100):null,
+      historicalBackfill:{oldestAt:r.history_oldest_at==null?null:Number(r.history_oldest_at),complete:Number(r.history_complete)===1}});
+  }
+  const windowed=await database.prepare(`SELECT COUNT(DISTINCT candle_at) AS candles,MAX(candle_at) AS last_at,MAX(fetched_at) AS last_update
+    FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 AND candle_at>=?3`).bind(pair,timeframe,windowFrom).first();
+  const edge=async(order)=>database.prepare(`SELECT candle_at,fetched_at FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2
+    ORDER BY candle_at ${order} LIMIT 1`).bind(pair,timeframe).first();
+  const [oldest,newest]=[await edge('ASC'),await edge('DESC')];
+  const merged={candles:windowed?.candles,first_at:oldest?.candle_at??null,last_at:newest?.candle_at??null,last_update:windowed?.last_update??newest?.fetched_at};
   const comparison=await database.prepare(`SELECT a.provider AS provider_a,b.provider AS provider_b,COUNT(*) AS overlap,
     AVG(ABS(a.close-b.close)/((a.close+b.close)/2)*10000) AS avg_abs_bps,
     MAX(ABS(a.close-b.close)/((a.close+b.close)/2)*10000) AS max_abs_bps
     FROM fx_candle_observations a JOIN fx_candle_observations b
     ON a.pair=b.pair AND a.timeframe=b.timeframe AND a.candle_at=b.candle_at AND a.provider<b.provider
-    WHERE a.pair=?1 AND a.timeframe=?2 AND a.provider<>'bitget_cfd' AND b.provider<>'bitget_cfd'
-    GROUP BY a.provider,b.provider`).bind(pair,timeframe).all();
+    WHERE a.pair=?1 AND a.timeframe=?2 AND a.candle_at>=?3 AND a.provider<>'bitget_cfd' AND b.provider<>'bitget_cfd'
+    GROUP BY a.provider,b.provider`).bind(pair,timeframe,windowFrom).all();
   const latest=Number(merged?.last_at)||0, barMs=INTERVAL_MS[timeframe];
-  const timeline=await database.prepare('SELECT DISTINCT candle_at FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 ORDER BY candle_at ASC').bind(pair,timeframe).all();
+  const timeline=await database.prepare('SELECT DISTINCT candle_at FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2 AND candle_at>=?3 ORDER BY candle_at ASC').bind(pair,timeframe,windowFrom).all();
   const missingRanges=[]; let missingCount=0, gapStart=null, gapEnd=null;
   const flushGap=()=>{if(gapStart!=null && missingRanges.length<100) missingRanges.push({from:gapStart,to:gapEnd});gapStart=null;gapEnd=null;};
   const stamps=(timeline.results||[]).map(r=>Number(r.candle_at));
@@ -220,10 +236,11 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const marketOpen=isFxMarketOpen(now);
   const staleAfter=barMs*2+60_000;
   const missingEstimate=merged?.first_at==null?null:missingCount;
+  const scope={bars:full?null:HEALTH_WINDOW_BARS,from:windowFrom};
   const observations=providers.reduce((n,p)=>n+p.successfulFetches,0), failures=providers.reduce((n,p)=>n+p.failures,0);
   const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
-    lastUpdate:Math.max(Number(merged?.last_update)||0,...providers.map(p=>p.lastUpdate||0))||null,estimatedMissingCandles:missingEstimate},providers,
+    lastUpdate:Math.max(Number(merged?.last_update)||0,...providers.map(p=>p.lastUpdate||0))||null,estimatedMissingCandles:missingEstimate,scope},providers,
     freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
     missingRanges,providerComparisons:(comparison.results||[]).map(r=>({providerA:r.provider_a,providerB:r.provider_b,overlappingCandles:Number(r.overlap),averageAbsoluteDifferenceBps:Number(r.avg_abs_bps)||0,maximumAbsoluteDifferenceBps:Number(r.max_abs_bps)||0})),
     sourceReliabilityPercent:reliability,status:!latest?'no_history':(marketOpen&&now-latest>staleAfter)?'stale':'available'};

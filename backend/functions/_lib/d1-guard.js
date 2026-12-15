@@ -39,6 +39,15 @@ export function isD1LimitError(error) {
   return /exceeded D1's free tier daily row (read|write) limit|\b7500\b/i.test(text);
 }
 
+/** A 503 saying when to retry, when [error] is a spent D1 allowance; null for any other error. No query text is exposed. */
+export function d1LimitResponse(error, now = Date.now(), headers = {}) {
+  if (!(error instanceof D1BudgetError) && !isD1LimitError(error)) return null;
+  const retryAt = Number(error.retryAt) || nextResetMs(now);
+  return new Response(JSON.stringify({ ok: false, error: 'd1_daily_limit', retryAt: new Date(retryAt).toISOString() }), {
+    status: 503, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
+  });
+}
+
 export const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 export const nextResetMs = (ms) => (Math.floor(ms / DAY_MS) + 1) * DAY_MS;
 

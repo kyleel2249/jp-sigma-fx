@@ -1,5 +1,8 @@
 package com.scalper.bot.lab
 
+import com.scalper.bot.history.TradeHistory
+import com.scalper.bot.history.JournalEvent
+import com.scalper.bot.history.EventType
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
@@ -75,6 +78,9 @@ object StrategyLab {
     private const val PREFS = "jp_sigma_lab"
     private const val KEY_FORWARD = "forward_v1"
     private const val KEY_AUTO = "auto"
+    /** Most under-sampled ideas followed at once. */
+    private const val MAX_EVIDENCE_FORWARD = 20
+    private const val MAX_DISCARD_LINES = 400
     private const val KEY_AUTO_SET = "auto_set"
     private const val KEY_AUTO_BACKTEST = "auto_backtest"
     private const val KEY_AUTO_WINNERS = "auto_forward_winners"
@@ -231,7 +237,7 @@ object StrategyLab {
         return cfd.ifEmpty { MarketRepository.spotFxKlines(symbol, interval, limit) }
     }
 
-    private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: Int)
+    private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: List<String>)
 
     private suspend fun execute() {
         val chosen = depth
@@ -245,7 +251,7 @@ object StrategyLab {
         fun step(text: String) { done++; progress = done.toFloat() / total; status = text }
         val out = ArrayList<LabResult>()
         val views = ArrayList<MarketView>()
-        var silent = 0
+        val silent = ArrayList<String>()
         val sessionsOnly = SessionStore.sessionsOnly
         val testedSymbols = HashSet<String>()
         val skipReasons = HashMap<String, String>()
@@ -267,12 +273,13 @@ object StrategyLab {
                     val atr = Indicators.atr(s.h, s.l, s.c, 14)
                     val hold = LabBenchmark.holdPct(s)
                     val found = ArrayList<LabResult>()
-                    var quiet = 0
+                    val quiet = ArrayList<String>()
+                    fun quietIdea(name: String) { quiet += "$name $symbol $interval: the rule never fired on ${s.size} candles (0 trades)" }
                     val votes = LabRunner.librarySignals(s, 0) { ensureActive() }
                     for ((id, arr) in votes) {
                         ensureActive()
                         val trades = LabRunner.libraryTrades(s, arr, atr, 0) { ensureActive() }
-                        if (trades.isEmpty()) { quiet++; continue }
+                        if (trades.isEmpty()) { quietIdea(LabRunner.libraryName(id)); continue }
                         var r = LabAnalyzer.analyze(LabTarget(LabKind.LIBRARY, id, LabRunner.libraryName(id), symbol, interval), trades, s.size, s.t.first(), s.t.last())
                             .copy(benchmarkPct = hold)
                         // A strategy with enough trades also has to earn across nearby stop and target settings, not only at one.
@@ -284,7 +291,7 @@ object StrategyLab {
                     for (spec in specs) {
                         ensureActive()
                         val trades = LabRunner.bookTrades(s, spec)
-                        if (trades.isEmpty()) { quiet++; continue }
+                        if (trades.isEmpty()) { quietIdea("Learned ${spec.id}"); continue }
                         found += LabAnalyzer.analyze(LabTarget(LabKind.BOOK, spec.id, "Learned ${spec.id}", symbol, interval), trades, s.size, s.t.first(), s.t.last())
                             .copy(benchmarkPct = hold)
                     }
@@ -293,7 +300,7 @@ object StrategyLab {
                         for (setup in LabSetup.values()) {
                             ensureActive()
                             val trades = LabSetups.trades(s, setup) { ensureActive() }
-                            if (trades.isEmpty()) { quiet++; continue }
+                            if (trades.isEmpty()) { quietIdea(setup.label); continue }
                             found += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, setup.id, setup.label, symbol, interval), trades, s.size, s.t.first(), s.t.last())
                                 .copy(benchmarkPct = hold)
                         }
@@ -322,7 +329,7 @@ object StrategyLab {
                 if (trades.isNotEmpty()) {
                     out += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, dept.name, "${dept.label} department", symbol, dept.interval), trades, report.bars, report.firstMs, report.lastMs)
                         .copy(benchmarkPct = hold)
-                } else silent++
+                } else silent += "${dept.label} department $symbol: the rule never fired on ${report.bars} candles (0 trades)"
                 step("${dept.label} $symbol: ${trades.size} trades")
             }
         }
@@ -339,7 +346,7 @@ object StrategyLab {
                 else LabAnalyzer.analyze(LabTarget(LabKind.RETEST, agent.id, "Retest ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())
                     .copy(benchmarkPct = LabBenchmark.holdPct(s))
             }
-            if (result != null) out += result else silent++
+            if (result != null) out += result else silent += "Retest ${agent.symbol}: the rule never fired on ${m15.size} candles (0 trades)"
             step("Retest ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
         }
 
@@ -358,9 +365,22 @@ object StrategyLab {
         lastRunMs = System.currentTimeMillis()
         progress = 1f
         val counts = LabVerdict.values().joinToString(", ") { v -> "${sorted.count { it.assessment.verdict == v }} ${v.label.lowercase(java.util.Locale.US)}" }
-        status = "Done: ${sorted.size} strategy tests ($counts). $silent produced no trades on this data. Costs, slippage and spread included. ${cover.summary()}"
+        status = "Done: ${sorted.size} strategy tests ($counts). ${silent.size} produced no trades on this data (not enough evidence, not failures). Costs, slippage and spread included. ${cover.summary()}"
         saveResults(sorted, withBest, lastRunMs)
+        recordDiscarded(sorted, silent)
         if (autoForwardWinners) startForward(false)
+    }
+
+    /** A permanent record of what this run set aside and why, kept in the trade journal. */
+    private fun recordDiscarded(results: List<LabResult>, silent: List<String>) {
+        val failed = results.filter { it.assessment.verdict == LabVerdict.REJECTED }
+        val thin = results.filter { it.assessment.verdict == LabVerdict.INSUFFICIENT }
+        if (failed.isEmpty() && thin.isEmpty() && silent.isEmpty()) return
+        fun line(r: LabResult) = "${r.assessment.verdict.label}: ${r.target.label} ${r.target.symbol} ${r.target.interval}: " +
+            "${r.assessment.unmet.joinToString("; ")} [${r.metrics.describe()}]"
+        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, "LAB",
+            "Strategy Lab: ${failed.size} failed on results, ${thin.size + silent.size} lack evidence",
+            (failed.map(::line) + thin.map(::line) + silent).take(MAX_DISCARD_LINES)))
     }
 
     private suspend fun saveResults(list: List<LabResult>, views: List<MarketView>, atMs: Long) {
@@ -392,13 +412,20 @@ object StrategyLab {
     }
 
     fun startForward(includePromising: Boolean) {
-        val wanted = results.filter {
+        val winners = results.filter {
             forexOnly(it.target.symbol) &&
                 (it.assessment.verdict == LabVerdict.PROFITABLE ||
                     (includePromising && it.assessment.verdict in setOf(LabVerdict.PROMISING, LabVerdict.INSUFFICIENT)))
         }
+        // Under-sampled ideas that have not lost money are followed too, so evidence can build. Forward tests place no orders.
+        val running = forwardEntries.keys.toSet()
+        val gathering = results.filter {
+            forexOnly(it.target.symbol) && it.assessment.verdict == LabVerdict.INSUFFICIENT && it.metrics.netPct > 0.0 && it.target.key !in running
+        }.sortedByDescending { it.metrics.netPct }
+            .take((MAX_EVIDENCE_FORWARD - results.count { it.assessment.verdict == LabVerdict.INSUFFICIENT && it.target.key in running }).coerceAtLeast(0))
+        val wanted = winners + gathering
         if (wanted.isEmpty()) {
-            forwardStatus = "Nothing eligible to forward-test yet: run a backtest first. Thin-sample candidates are available through the promising/insufficient experiment action."
+            forwardStatus = "Nothing to forward-test yet: run a backtest first. A strategy must be profitable or promising, or under-sampled without a loss; thin-sample candidates are also available through the promising/insufficient experiment action."
             return
         }
         val now = System.currentTimeMillis()

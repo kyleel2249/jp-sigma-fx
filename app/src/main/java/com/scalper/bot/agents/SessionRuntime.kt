@@ -3,6 +3,7 @@ package com.scalper.bot.agents
 import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
+import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -25,8 +26,21 @@ data class SessionEvidence(
     val fvgLower: Double? = null,
     val fvgUpper: Double? = null,
     /** "long" or "short": the side the sweep-led setup points to, or null when there is no sweep. */
-    val setupDirection: String? = null
-)
+    val setupDirection: String? = null,
+    /** Order-flow confirmation read separately for each side. Null when the caller only measured one side. */
+    val flowLong: Boolean? = null,
+    val flowShort: Boolean? = null
+) {
+    /**
+     * The same evidence with order flow read for [side]. A short is never confirmed by tape that confirms a long: this
+     * matters for a reversal, where the side traded is the opposite of the 15m bias.
+     */
+    fun forSide(side: String?): SessionEvidence {
+        val confirmed = when (side?.uppercase()) { "LONG" -> flowLong; "SHORT" -> flowShort; else -> null }
+        // Without per-side readings the caller's confirmations already describe the side it asks about.
+        return if (confirmed == null) this else copy(cvdConfirmed = confirmed, tapeAggressionConfirmed = confirmed)
+    }
+}
 data class SessionGate(val allowed: Boolean, val session: TradingSession?, val executionMode: String, val agents: List<String>, val reasons: List<String>, val evidence: SessionEvidence?,
     /** Confirmations that were missing but did not block, under the OPEN entry policy. */
     val advisories: List<String> = emptyList())
@@ -43,7 +57,9 @@ object SessionRuntime {
         TradingUniverse.allows(symbol)
     fun current(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("UTC"))): TradingSession? {
         fun active(zone:String,start:LocalTime,end:LocalTime):Boolean {
-            val t=now.withZoneSameInstant(ZoneId.of(zone)).toLocalTime()
+            val local=now.withZoneSameInstant(ZoneId.of(zone))
+            if(local.dayOfWeek==DayOfWeek.SATURDAY||local.dayOfWeek==DayOfWeek.SUNDAY) return false
+            val t=local.toLocalTime()
             return !t.isBefore(start) && t.isBefore(end)
         }
         // Only London and New York are execution sessions. Asia/Sydney remain observation-only.
@@ -59,6 +75,12 @@ object SessionRuntime {
         TradingSession.ASIA -> false
         null -> false
     }
+    /** True when the newest candle opened recently enough to describe the market now; a stalled feed is not fresh. */
+    fun candlesCurrent(candles: List<MarketCandle>, intervalMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
+        candles.isNotEmpty() && nowMs - candles.last().openTime <= MAX_CANDLE_AGE_INTERVALS * intervalMs
+
+    private const val MAX_CANDLE_AGE_INTERVALS = 3
+
     /** Closed candles in which a sweep, displacement, break of structure and retest may follow one another. */
     const val SETUP_WINDOW = 8
     private const val LOOKBACK = 20
@@ -130,7 +152,8 @@ object SessionRuntime {
             marketDataFresh=fresh,bosConfirmed=best?.bos==true,vwapPrice=vwap,vwapDistancePct=abs(last.close-vwap)/last.close*100.0,
             fvgLower=best?.gapLower,fvgUpper=best?.gapUpper,setupDirection=best?.direction)
     }
-    fun evaluate(session:TradingSession?,e:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean,direction:String?=null):SessionGate {
+    fun evaluate(session:TradingSession?,evidence:SessionEvidence?,family:String,live:Boolean,eventBlocked:Boolean,direction:String?=null):SessionGate {
+        val e=evidence?.forSide(direction)
         val reasons=mutableListOf<String>()
         if(session==null) reasons+="outside_configured_trading_sessions"
         if(session==TradingSession.ASIA) reasons+="asia_session_observation_only"

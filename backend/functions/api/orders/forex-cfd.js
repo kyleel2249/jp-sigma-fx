@@ -5,6 +5,7 @@ import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
 import { withRequiredForexCfdPairs, entryPolicy } from '../../_lib/forex-policy.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
+import { unresolvedCfdOrder } from '../../_lib/cfd-reconcile.js';
 import { executeDemoOrder } from '../../_lib/demo-execution.js';
 import { currentTradingSession, marketIntelligence, fxEntryClosed } from '../../_lib/session-intelligence.js';
 
@@ -129,6 +130,9 @@ export async function onRequestPost({request,env}) {
   return json({...sim,mode:'demo',exchange:'bitget-cfd',symbol,qty:plan.qty,stopLoss:null,takeProfit:plan.takeProfit,takeProfitPercent:tpPercent,
    message:'Forex CFD Demo position simulated from Bitget CFD market data; no exchange order was sent. It carries a net-profit take-profit and no loss-side stop.'},200,cors);
  }
+ // An earlier order with an unknown outcome on this pair is settled first; while it stays unknown, nothing new is sent.
+ let unresolved;try{unresolved=await unresolvedCfdOrder(env,auth.uid,symbol,clientOrderId);}catch{return json({ok:false,mode:'live',error:'order_ledger_unavailable_or_duplicate'},503,cors);}
+ if(unresolved)return json({ok:false,mode:'live',error:'forex_cfd_previous_order_unreconciled',unresolvedClientOrderId:unresolved.clientOrderId,reason:unresolved.detail},409,cors);
  const recorded=await recordIntentOnce(env,auth.uid,order,'live');
  if(!recorded)return json({ok:false,mode:'live',error:'order_ledger_unavailable_or_duplicate'},503,cors);
  const requestBody={symbol,orderType:'market',side:side==='LONG'?'buy':'sell',qty:plan.qty,takeProfit:plan.takeProfit};

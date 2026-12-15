@@ -1,5 +1,6 @@
 import { REQUIRED_FOREX_CFD_PAIRS } from '../../_lib/forex-policy.js';
-import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
+import { corsHeaders, error, log, rateLimit, clientKey } from '../../_lib/http.js';
+import { d1LimitResponse } from '../../_lib/d1-guard.js';
 import { schedulerAuthorised } from '../../_lib/fx-history.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { cachedCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
@@ -35,6 +36,11 @@ export async function onRequestGet({request,env,nowMs}) {
     const reports=[];
     for(const symbol of [...pairs].sort()) reports.push(await cachedCompletenessReport(env,symbol,timeframe,now,{fresh}));
     return Response.json({ok:true,priority:marketDataPriority(new Date(now)),reports},{headers:{'cache-control':'no-store',...cors}});
-  } catch(e) { return error(e.message==='unsupported_pair_or_timeframe'?400:502,e.message||'data_health_unavailable'); }
+  } catch(e) {
+    if(e.message==='unsupported_pair_or_timeframe') return error(400,e.message);
+    const limit=d1LimitResponse(e,now,cors); if(limit) return limit;
+    log('data_health_failed',{message:String(e?.message||e).slice(0,200)});
+    return error(502,'data_health_unavailable');
+  }
 }
 export function onRequestOptions({request,env}) { return new Response(null,{status:204,headers:corsHeaders(request,env)}); }

@@ -1,5 +1,7 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.trading.Evidence
+import com.scalper.bot.trading.EvidenceClass
 import com.scalper.bot.strategy.BacktestConfig
 import com.scalper.bot.strategy.Backtester
 import com.scalper.bot.strategy.Series
@@ -51,7 +53,10 @@ object CriticLab {
             val (passed, failed) = AgentCycle.evaluate(design, listOf(change.newSpec), gates, cfg)
             if (passed.isEmpty()) {
                 val why = failed.firstOrNull()?.second ?: "failed gates"
-                ledger.record(change.newSpec, symbol, regime, "CRITIC", why, change.parentId, nowMs)
+                val isR = Backtester.run(design, change.newSpec, cfg, 0, isEnd)
+                val findings = AgentCycle.gateFindings(isR, Backtester.run(design, change.newSpec, cfg, isEnd, design.size), gates)
+                val stage = if (Evidence.classify(findings) == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "CRITIC"
+                ledger.record(change.newSpec, symbol, regime, stage, why, change.parentId, nowMs, findings = findings)
                 attempts += Attempt(change, false, "Failed gates: $why")
                 record(change, false, "OUT_OF_SAMPLE_GATES", why, null)
             } else {
@@ -63,7 +68,8 @@ object CriticLab {
                     return LabResult(attempts, change.newSpec, "Adopted ${change.newSpec.id}.")
                 }
                 val why = verdict.reasons.joinToString("; ")
-                ledger.record(change.newSpec, symbol, regime, "BREAKER", why, change.parentId, nowMs)
+                val stage = if (Evidence.classify(verdict.findings) == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "BREAKER"
+                ledger.record(change.newSpec, symbol, regime, stage, why, change.parentId, nowMs, findings = verdict.findings)
                 attempts += Attempt(change, false, "Broken on sealed data: $why")
                 record(change, false, "SEALED_BREAKER", why, verdict)
             }

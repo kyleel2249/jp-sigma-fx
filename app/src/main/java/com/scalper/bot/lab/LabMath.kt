@@ -207,8 +207,13 @@ object LabJudge {
         check(share >= MIN_FOLD_SHARE, "${(share * 100).toInt()}% of walk-forward stretches profitable", "only ${(share * 100).toInt()}% of walk-forward stretches profitable, ${(MIN_FOLD_SHARE * 100).toInt()}% needed")
         if (mc != null) check(mc.probProfit >= MIN_MC_PROFIT, "${(mc.probProfit * 100).toInt()}% of resampled runs profitable", "only ${(mc.probProfit * 100).toInt()}% of resampled runs profitable")
         check(stressNet > 0.0, "still profitable at ${STRESS_FACTOR}x costs", "loses money at ${STRESS_FACTOR}x costs (net ${f(stressNet)}%)")
+        // With enough trades overall but too few out of sample, and nothing else wrong, the strategy has not failed: it is
+        // still unproven on unseen data.
+        val oosShort = oos.trades < MIN_OOS_TRADES
+        val onlyUnseenEvidence = oosShort && unmet.all { it.startsWith("only ${oos.trades} out-of-sample") || it.startsWith("fails on data it was not chosen on") }
         val verdict = when {
             unmet.isEmpty() -> LabVerdict.PROFITABLE
+            onlyUnseenEvidence -> LabVerdict.INSUFFICIENT
             all.netPct > 0.0 && oos.trades > 0 && oos.netPct > 0.0 && (pf == null || pf >= 1.1) -> LabVerdict.PROMISING
             else -> LabVerdict.REJECTED
         }

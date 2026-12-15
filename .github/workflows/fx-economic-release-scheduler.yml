@@ -33,8 +33,18 @@ jobs:
             echo "::error::DEPT_RUNNER_TOKEN is required for the economic release scheduler."
             exit 1
           fi
-          curl --fail-with-body --retry 3 --retry-all-errors --retry-delay 10 \
+          body="$(mktemp)"
+          code="$(curl --silent --show-error --retry 3 --retry-delay 10 --output "$body" --write-out '%{http_code}' \
             -X POST "${BACKEND_BASE_URL%/}/api/market/economic-refresh" \
             -H "x-gold-scheduler-token: ${DEPT_RUNNER_TOKEN}" \
             -H "content-type: application/json" \
-            --data '{}'
+            --data '{}')"
+          cat "$body"; echo
+          if [[ "$code" == 2* ]]; then exit 0; fi
+          # A spent database allowance resets at 00:00 UTC: report it without failing every five minutes.
+          if grep -q 'd1_daily_limit' "$body"; then
+            echo "::warning::Economic refresh deferred until the D1 daily allowance resets."
+            exit 0
+          fi
+          echo "::error::Economic refresh failed with HTTP ${code}."
+          exit 1

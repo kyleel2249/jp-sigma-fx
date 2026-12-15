@@ -86,6 +86,7 @@ object AppGraph {
             if (firstRun) ledger.entries().forEach { recorder.discarded(it, it.fingerprint) }
             ledger.permanentRejections = true
         ledger.listener = { entry, spec -> recorder.discarded(entry, RuleText.describe(spec)) }
+        com.scalper.bot.trading.FilterDiagnostics.source = { ledger.entries().map { it.findings } }
             hub.observer = recorder
             LossQueue.init(File(context.applicationContext.filesDir, "history/loss_queue.tsv"))
             TradeContexts.init(File(context.applicationContext.filesDir, "history/trade_contexts.tsv"))

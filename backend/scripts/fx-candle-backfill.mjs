@@ -1,3 +1,4 @@
+import { marketDataPriority } from '../functions/_lib/fx-data-governance.js';
 const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\/$/,'');
 const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
 const alphaKey=String(process.env.ALPHAVANTAGE_API_KEY||'').trim();
@@ -9,6 +10,12 @@ const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
 const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
+// A spent database allowance resets at 00:00 UTC. That is a deferral to report, not a failed run.
+const deferrable=e=>/d1_daily_limit|d1_read_budget_exhausted/i.test(String(e?.message||e));
+process.on('uncaughtException',e=>{
+  if(deferrable(e)){console.log('::warning::Backfill deferred: the D1 daily allowance is spent; it resumes after the 00:00 UTC reset.');process.exit(0);}
+  console.error(e);process.exit(1);
+});
 async function json(url,init){
   const r=await fetch(url,{...init,signal:init?.signal||AbortSignal.timeout(30000)});
   const raw=await r.text();let data=null;try{data=raw?JSON.parse(raw):null;}catch{}
@@ -63,16 +70,16 @@ async function ingest(pair,timeframe,provider,candles,historyComplete=false,olde
 const schedule=await json(base+'/api/market/data-backfill?provider=twelve_data',{headers:{'x-gold-scheduler-token':token}});
 const providerPaused=schedule.paused===true;
 const healthByFrame={},pairs=new Set(defaultPairs);
-let marketDataTier='normal';
-for(const timeframe of Object.keys(frames)) {
+// Decided from the clock before any history is read, so a deferred run costs the database almost nothing.
+let marketDataTier=marketDataPriority(new Date()).marketDataTier;
+const majorSessionActive=marketDataTier==='high'||marketDataTier==='critical';
+for(const timeframe of majorSessionActive?[]:Object.keys(frames)) {
   const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe,fresh:'1'}),{headers:{'x-gold-scheduler-token':token}});
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
-  if(health.priority?.marketDataTier==='critical'||health.priority?.marketDataTier==='high') marketDataTier=health.priority.marketDataTier;
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
   for(const report of health.reports) pairs.add(report.pair);
 }
 let stored=0,skipped=0,failed=0,historyCompleteCount=0,rateLimited=providerPaused;
-const majorSessionActive=marketDataTier==='high'||marketDataTier==='critical';
 if(majorSessionActive&&!providerPaused) {
   const now=new Date(),next=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),22,23));
   if(next.getTime()<=now.getTime()) next.setUTCDate(next.getUTCDate()+1);
@@ -134,6 +141,7 @@ pairsLoop: for(const pair of pairs) for(const [timeframe,apiInterval] of Object.
       console.log("::warning::Twelve Data quota/rate limit reached. Backfill paused persistently; no further candles will be requested until the provider cooldown expires.");
       break pairsLoop;
     }
+    if(deferrable(error)) throw error;
     failed++;console.log(JSON.stringify({pair,timeframe,error:String(error.message||error).slice(0,200)}));
   }
 }

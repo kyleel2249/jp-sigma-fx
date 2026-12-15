@@ -1,5 +1,7 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.trading.Finding
+import com.scalper.bot.trading.FindingKind
 import com.scalper.bot.history.AuditStage
 import com.scalper.bot.trading.Audit
 import androidx.compose.runtime.getValue
@@ -199,7 +201,8 @@ class AgentsHub(
             OrderFlowHub.track(symbol, now)
             OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, broker), now, bookSnapshot)
             val tapeReading = OrderFlowHub.tapeReading(symbol, now)
-            val structural = SessionRuntime.analyze(m15Candles, m15.size >= 25 && px != null && bookSnapshot != null)
+            val structural = SessionRuntime.analyze(m15Candles, m15.size >= 25 && px != null && bookSnapshot != null &&
+                SessionRuntime.candlesCurrent(m15Candles, 15 * 60_000L))
             val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
             val fvgGap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
             val biasLong = structural.bias == "long"
@@ -211,6 +214,8 @@ class AgentsHub(
             val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
             val sessionEvidence = structural.copy(
                 cvdConfirmed = cvdConfirmed, tapeAggressionConfirmed = tapeConfirmed,
+                flowLong = tapeReading?.let { it.cvdConfirms(1) && it.aggressionConfirms(1) } ?: false,
+                flowShort = tapeReading?.let { it.cvdConfirms(-1) && it.aggressionConfirms(-1) } ?: false,
                 spreadBps = bookFlow.spreadBps, expectedSlippageBps = slippageEstimate,
                 marketIntelligenceAvailable = market.oracleMarketStatus == "ok",
                 bosConfirmed = structural.bosConfirmed || institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
@@ -265,7 +270,10 @@ class AgentsHub(
         val changes = book.review()
         val regime = cycle?.research?.regime?.name ?: "UNKNOWN"
         changes.filter { it.to == StrategyStatus.DEMOTED }.forEach {
-            book.get(it.id)?.let { e -> ledger.record(e.spec, symbol, regime, "DEMOTED", it.reason, null, System.currentTimeMillis()) }
+            book.get(it.id)?.let { e ->
+                val finding = Finding("realised performance", FindingKind.PERFORMANCE_FAILURE, null, null, e.outcomes.size, it.reason)
+                ledger.record(e.spec, symbol, regime, "DEMOTED", it.reason, null, System.currentTimeMillis(), findings = listOf(finding))
+            }
         }
         val reportId = positionId.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val report = TradeReporter.build(

@@ -21,6 +21,10 @@ import com.scalper.bot.strategy.Sma
 import com.scalper.bot.strategy.StrategySpec
 import com.scalper.bot.strategy.StrategyValidator
 import com.scalper.bot.trading.EntryPolicy
+import com.scalper.bot.trading.Evidence
+import com.scalper.bot.trading.EvidenceClass
+import com.scalper.bot.trading.Finding
+import com.scalper.bot.trading.FindingKind
 import com.scalper.bot.trading.ProfitFirstScalpingPolicy
 import com.scalper.bot.trading.StrategyLibraryResult
 import com.scalper.bot.trading.SetupDirection
@@ -121,7 +125,9 @@ data class CycleReport(
     val holdoutFingerprint: String? = null,
     val marketContext: MarketContext? = null,
     /** Every strategy this cycle looked at and what each stage said about it. */
-    val evaluations: List<AuditCondition> = emptyList()
+    val evaluations: List<AuditCondition> = emptyList(),
+    /** Below 1 while the chosen strategy is on controlled forward testing; the caller applies it to its own size. */
+    val sizeFactor: Double = 1.0
 )
 
 object AgentCycle {
@@ -132,6 +138,9 @@ object AgentCycle {
     const val HISTORY_BARS = 1000
     /** OPEN accepts a signal from this many of the latest closed candles; STRICT only from the last one. */
     const val OPEN_SIGNAL_BARS = 3
+    /** Controlled forward testing of under-sampled strategies: how many per cycle and at what share of normal size. */
+    const val PROBATION_PER_CYCLE = 3
+    const val PROBATION_SIZE_FACTOR = 0.25
 
     // ---- Research -------------------------------------------------------------------------------
     fun research(s: Series): Research? {
@@ -225,18 +234,39 @@ object AgentCycle {
     private fun f2(d: Double) = String.format(java.util.Locale.US, "%.2f", d)
 
     // ---- Gates --------------------------------------------------------------------------------------
-    fun gateFailure(isR: BacktestResult, oosR: BacktestResult, g: Gates): String? {
-        val f = mutableListOf<String>()
-        if (isR.trades < g.minTradesInSample) f += "in-sample trades ${isR.trades} < ${g.minTradesInSample}"
-        if (oosR.trades < g.minTradesOutOfSample) f += "out-of-sample trades ${oosR.trades} < ${g.minTradesOutOfSample}"
-        if (isR.profitFactor < g.minPfInSample) f += "in-sample PF ${f2(isR.profitFactor)} < ${g.minPfInSample}"
-        if (oosR.profitFactor < g.minPfOutOfSample) f += "out-of-sample PF ${f2(oosR.profitFactor)} < ${g.minPfOutOfSample}"
-        if (oosR.netPct <= 0.0) f += "out-of-sample net ${f2(oosR.netPct)}% <= 0"
-        if (isR.netPct <= 0.0) f += "in-sample net ${f2(isR.netPct)}% <= 0"
-        if (max(isR.maxDrawdownPct, oosR.maxDrawdownPct) > g.maxDrawdownPct) f += "drawdown above ${g.maxDrawdownPct}%"
-        if (oosR.profitFactor < g.minOosToIsPfRatio * isR.profitFactor) f += "out-of-sample PF decays below ${(g.minOosToIsPfRatio * 100).toInt()}% of in-sample"
-        return if (f.isEmpty()) null else f.joinToString("; ")
+    /**
+     * Every gate the results did not clear, with what was measured. A period with too few trades yields only an evidence
+     * shortfall: its profit factor and net are noise (no trades reads as PF 0.00) and are not reported as failures.
+     */
+    fun gateFindings(isR: BacktestResult, oosR: BacktestResult, g: Gates): List<Finding> {
+        val out = ArrayList<Finding>()
+        val isEnough = isR.trades >= g.minTradesInSample
+        val oosEnough = oosR.trades >= g.minTradesOutOfSample
+        fun short(filter: String, label: String, r: BacktestResult, need: Int) = Finding(filter, FindingKind.EVIDENCE_SHORTFALL,
+            r.trades.toDouble(), need.toDouble(), r.trades,
+            "$label trades ${r.trades} < $need" + if (r.trades > 0) " (so far net ${f2(r.netPct)}%, too few to judge)" else " (the rule never fired)")
+        fun bad(filter: String, observed: Double, required: Double, sample: Int, detail: String) =
+            Finding(filter, FindingKind.PERFORMANCE_FAILURE, observed, required, sample, detail)
+        if (!isEnough) out += short("in-sample trade count", "in-sample", isR, g.minTradesInSample)
+        if (!oosEnough) out += short("out-of-sample trade count", "out-of-sample", oosR, g.minTradesOutOfSample)
+        if (isEnough && isR.profitFactor < g.minPfInSample) out += bad("in-sample profit factor", isR.profitFactor, g.minPfInSample, isR.trades,
+            "in-sample PF ${f2(isR.profitFactor)} < ${g.minPfInSample}")
+        if (oosEnough && oosR.profitFactor < g.minPfOutOfSample) out += bad("out-of-sample profit factor", oosR.profitFactor, g.minPfOutOfSample, oosR.trades,
+            "out-of-sample PF ${f2(oosR.profitFactor)} < ${g.minPfOutOfSample}")
+        if (oosEnough && oosR.netPct <= 0.0) out += bad("out-of-sample net result", oosR.netPct, 0.0, oosR.trades,
+            "out-of-sample net ${f2(oosR.netPct)}% <= 0")
+        if (isEnough && isR.netPct <= 0.0) out += bad("in-sample net result", isR.netPct, 0.0, isR.trades,
+            "in-sample net ${f2(isR.netPct)}% <= 0")
+        val dd = max(isR.maxDrawdownPct, oosR.maxDrawdownPct)
+        if (dd > g.maxDrawdownPct) out += bad("drawdown limit", dd, g.maxDrawdownPct, isR.trades + oosR.trades, "drawdown above ${g.maxDrawdownPct}%")
+        if (isEnough && oosEnough && oosR.profitFactor < g.minOosToIsPfRatio * isR.profitFactor) out += bad("out-of-sample decay",
+            oosR.profitFactor, g.minOosToIsPfRatio * isR.profitFactor, oosR.trades,
+            "out-of-sample PF decays below ${(g.minOosToIsPfRatio * 100).toInt()}% of in-sample")
+        return out
     }
+
+    fun gateFailure(isR: BacktestResult, oosR: BacktestResult, g: Gates): String? =
+        gateFindings(isR, oosR, g).takeIf { it.isNotEmpty() }?.joinToString("; ") { it.detail }
 
     /** Counts gate failures by kind, most common first, so the log says why a whole batch was turned down. */
     fun failureSummary(reasons: List<String>): String = reasons
@@ -352,19 +382,35 @@ object AgentCycle {
         val (passed0, failed0) = evaluate(design, fresh, g, c.cfg)
         passed0.forEach { checks += AuditCondition("Tester ${it.spec.id}", true, "passed in-sample and out-of-sample gates") }
         failed0.forEach { (sp, why) -> checks += AuditCondition("Tester ${sp.id}", false, why) }
-        failed0.forEach { (sp, why) -> c.ledger.record(sp, c.symbol, regime, "GATES", why, null, c.nowMs, c.session?.name) }
-        say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size} failures written to the ledger.")
+        // Each discarded idea is recorded with the exact filters and numbers; thin data is filed as INCONCLUSIVE, not as a failure.
+        val isEnd = (design.size * g.inSampleFraction).toInt()
+        fun findingsOf(spec: StrategySpec) = gateFindings(Backtester.run(design, spec, c.cfg, 0, isEnd), Backtester.run(design, spec, c.cfg, isEnd, design.size), g)
+        val thin = ArrayList<StrategySpec>()
+        failed0.forEach { (sp, why) ->
+            val findings = findingsOf(sp)
+            val insufficient = Evidence.classify(findings) == EvidenceClass.INSUFFICIENT_EVIDENCE
+            if (insufficient) thin += sp
+            c.ledger.record(sp, c.symbol, regime, if (insufficient) "INCONCLUSIVE" else "GATES", why, null, c.nowMs, c.session?.name, findings)
+        }
+        say(AgentRole.TESTER, "${passed0.size}/${fresh.size} passed in-sample and out-of-sample gates; ${failed0.size - thin.size} failed on measured results, " +
+            "${thin.size} had too little data to judge; all are written to the ledger with their filters and numbers.")
         if (failed0.isNotEmpty()) say(AgentRole.TESTER, "Why they failed: ${failureSummary(failed0.map { it.second })}.")
         if (fresh.isEmpty() && skipped > 0) say(AgentRole.TESTER, "Nothing new to test: every idea was judged recently or rejected. Window verdicts are re-tested after ${HypothesisLedger.RETEST_AFTER_MS / 60_000} minutes.")
 
         // OPEN: when nothing clears the gates, the best of what was tested goes forward, labelled provisional.
         val provisional = if (passed0.isEmpty() && EntryPolicy.bypass("Tester gates")) rankUngated(design, fresh, g, c.cfg) else emptyList()
         if (provisional.isNotEmpty()) say(AgentRole.TESTER, "OPEN entry policy: ${provisional.size} strategies passed provisionally (they did not clear the gates).")
-        val candidates = passed0.ifEmpty { provisional }
+        // Controlled forward testing (STRICT, Demo only): ideas with too little data, but nothing measured against them,
+        // may trade at reduced size so that evidence can accumulate. Live never takes them.
+        val probation = if (passed0.isEmpty() && provisional.isEmpty() && !c.requireProven && !EntryPolicy.open)
+            rankUngated(design, thin, g, c.cfg).filter { it.inSample.netPct + it.outOfSample.netPct > 0.0 }.take(PROBATION_PER_CYCLE)
+        else emptyList()
+        if (probation.isNotEmpty()) say(AgentRole.TESTER, "Controlled forward test: ${probation.size} under-sampled strategies may trade in Demo at ${(PROBATION_SIZE_FACTOR * 100).toInt()}% size.")
+        val candidates = passed0.ifEmpty { provisional }.ifEmpty { probation }
+        val probationIds = probation.map { it.spec.id }.toSet()
         // Independent Critic records competing explanations before any parameter change.
         say(AgentRole.CRITIC, "Competing root-cause hypotheses: " + Critic.competingHypotheses().joinToString(" | ") { "${it.id}: ${it.title}" })
         // Critic: bounded rewrite on design data only; sealed holdout remains untouched.
-        val isEnd = (design.size * g.inSampleFraction).toInt()
         val parents = HashMap<String, String>()
         val changes = ArrayList<CriticChange>()
         val variants = ArrayList<Scored>()
@@ -377,7 +423,9 @@ object AgentCycle {
                 say(AgentRole.CRITIC, "${ch.parentId}: ${ch.targeted.size} exact losing trades examined; rewrote ${ch.ruleDescription} ${ch.before} -> ${ch.after}, avoiding ${ch.avoidedLosers} of them (PF ${f2(ch.pfBefore)} -> ${f2(ch.pfAfter)}). Passed gates.")
             } else {
                 c.observer?.rewritten(c.symbol, ch, false, "Failed gates: " + (vf.firstOrNull()?.second ?: "unknown"))
-                c.ledger.record(ch.newSpec, c.symbol, regime, "CRITIC", vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs, c.session?.name)
+                val findings = findingsOf(ch.newSpec)
+                val stage = if (Evidence.classify(findings) == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "CRITIC"
+                c.ledger.record(ch.newSpec, c.symbol, regime, stage, vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs, c.session?.name, findings)
                 say(AgentRole.CRITIC, "${ch.parentId}: rewrite of ${ch.ruleDescription} failed the gates and was written to the ledger.")
             }
         }
@@ -391,20 +439,27 @@ object AgentCycle {
             val v = Breaker.test(s, dn, p.spec, c.cfg, g)
             lastVerdict = v
             checks += AuditCondition("Breaker ${p.spec.id}", v.passed, if (v.passed) "survived 2x costs on sealed data" else v.reasons.joinToString("; "))
-            if (v.passed) {
+            // Too few sealed trades is not a failure: the idea waits for more data instead of being banned.
+            val sealedVerdict = Evidence.classify(v.findings)
+            val onProbation = p.spec.id in probationIds
+            if (v.passed && !onProbation) {
                 approved += p to v
                 c.book.register(p.spec, p.inSample)
                 c.observer?.approved(c.symbol, p.spec, "Survived 2x costs on sealed data.")
-            } else {
-                if (EntryPolicy.bypass("Breaker")) {
+            } else if (onProbation && sealedVerdict != EvidenceClass.FAILED) {
+                if (c.book.registerProbation(p.spec, p.inSample)) {
                     approved += p to v
-                    c.book.register(p.spec, p.inSample)
-                    c.observer?.approved(c.symbol, p.spec, "Provisional (OPEN entry policy): failed the Breaker: ${v.reasons.joinToString("; ")}")
+                    c.observer?.approved(c.symbol, p.spec, "Controlled Demo forward test: too little data to pass, nothing measured against it.")
                 }
+            } else if (!v.passed && EntryPolicy.bypass("Breaker")) {
+                approved += p to v
+                c.book.register(p.spec, p.inSample)
+                c.observer?.approved(c.symbol, p.spec, "Provisional (OPEN entry policy): failed the Breaker: ${v.reasons.joinToString("; ")}")
+            }
+            if (!v.passed) {
                 val why = v.reasons.joinToString("; ")
-                // Too few sealed trades is not a failure: the idea waits for more data instead of being banned.
-                val stage = if (HypothesisLedger.isInconclusive(why)) "INCONCLUSIVE" else "BREAKER"
-                c.ledger.record(p.spec, c.symbol, regime, stage, why, parents[p.spec.id], c.nowMs, c.session?.name)
+                val stage = if (sealedVerdict == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "BREAKER"
+                c.ledger.record(p.spec, c.symbol, regime, stage, why, parents[p.spec.id], c.nowMs, c.session?.name, v.findings)
             }
         }
         val survived = approved.count { it.second.passed }
@@ -416,7 +471,10 @@ object AgentCycle {
         if (bookChanges.isEmpty()) say(AgentRole.REVIEWER, "No strategy status changes.")
         bookChanges.forEach {
             say(AgentRole.REVIEWER, "${it.id}: ${it.from} -> ${it.to} (${it.reason}).")
-            if (it.to == StrategyStatus.DEMOTED) c.book.get(it.id)?.let { e -> c.ledger.record(e.spec, c.symbol, regime, "DEMOTED", it.reason, null, c.nowMs, c.session?.name) }
+            if (it.to == StrategyStatus.DEMOTED) c.book.get(it.id)?.let { e ->
+                val finding = Finding("realised performance", FindingKind.PERFORMANCE_FAILURE, null, null, e.outcomes.size, it.reason)
+                c.ledger.record(e.spec, c.symbol, regime, "DEMOTED", it.reason, null, c.nowMs, c.session?.name, listOf(finding))
+            }
         }
 
         val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
@@ -458,7 +516,7 @@ object AgentCycle {
                 return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
             }
             say(AgentRole.TRADER, "Session policy passed: ${sessionGate.agents.joinToString()}")
-            val reversalConfirmed = c.sessionEvidence?.let { e ->
+            val reversalConfirmed = c.sessionEvidence?.forSide(side)?.let { e ->
                 e.bias?.equals(side, ignoreCase = true) == false &&
                     e.setupDirection?.equals(side, ignoreCase = true) == true &&
                     e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
@@ -572,7 +630,11 @@ object AgentCycle {
                 say(AgentRole.TRADER, "${c.leadAgent} holds no ${if (c.requireProven) "Live" else "Demo"} order skill; $side signal not sent.")
                 return withPanel.copy(decision = CycleDecision.BLOCKED)
             }
-            val intent = OrderIntent(c.symbol, c.broker, side, c.capitalUsd, c.leverage, live.spec.tpPct, live.spec.slPct)
+            // A strategy still on controlled forward testing only ever risks a fraction of the normal size.
+            val onProbation = entry?.status == StrategyStatus.PROBATION && !EntryPolicy.open
+            if (onProbation) say(AgentRole.TRADER, "${live.spec.id} is on controlled forward testing: Demo size reduced to ${(PROBATION_SIZE_FACTOR * 100).toInt()}%.")
+            val capital = if (onProbation) c.capitalUsd * PROBATION_SIZE_FACTOR else c.capitalUsd
+            val intent = OrderIntent(c.symbol, c.broker, side, capital, c.leverage, live.spec.tpPct, live.spec.slPct)
             val rv = c.risk.evaluate(intent)
             if (!rv.allowed) {
                 say(AgentRole.TRADER, "Signal $side from ${live.spec.id} blocked by risk guard: ${rv.reasons.joinToString(" ")}")
@@ -588,7 +650,8 @@ object AgentCycle {
             }
             checks += AuditCondition("Final direction consistency", true, "order side ${intent.side} matches the approved side; shared consensus ${consensusNow ?: "n/a"}")
             say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared every stage (design PF ${f2(live.score)}, sealed 2x-cost PF ${f2(verdict.sealed2x.profitFactor)}). ${panel.summary}")
-            return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+            return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint,
+                sizeFactor = if (onProbation) PROBATION_SIZE_FACTOR else 1.0)
         }
 
         var firstRefusal: CycleReport? = null

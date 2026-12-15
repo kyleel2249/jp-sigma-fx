@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -29,17 +30,22 @@ object SessionSchedule {
     private fun at(s: TradingSession, day: ZonedDateTime, hour: Int): Long =
         day.toLocalDate().atTime(hour, 0).atZone(s.zone).toInstant().toEpochMilli()
 
+    /** The session's own local Saturday and Sunday: the FX market is shut, so there is no London or New York session. */
+    private fun weekend(local: ZonedDateTime) = local.dayOfWeek == DayOfWeek.SATURDAY || local.dayOfWeek == DayOfWeek.SUNDAY
+
     fun isOpen(s: TradingSession, nowMs: Long): Boolean {
         if (s == TradingSession.ASIA) return false
         val local = Instant.ofEpochMilli(nowMs).atZone(s.zone)
+        if (weekend(local)) return false
         return nowMs >= at(s, local, s.openHour) && nowMs < at(s, local, s.closeHour)
     }
 
     /** Next opening strictly after [nowMs]. */
     fun nextOpen(s: TradingSession, nowMs: Long): Long {
         val local = Instant.ofEpochMilli(nowMs).atZone(s.zone)
-        val today = at(s, local, s.openHour)
-        return if (today > nowMs) today else at(s, local.plusDays(1), s.openHour)
+        var day = local
+        while (weekend(day) || at(s, day, s.openHour) <= nowMs) day = day.plusDays(1)
+        return at(s, day, s.openHour)
     }
 
     fun status(nowMs: Long): SessionStatus {

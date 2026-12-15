@@ -212,12 +212,16 @@ object StrategyIndicatorLibrary {
         val eligible = signals.filter { it.strategyId != "institutional_trend_analysis" && it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
             if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
-        val longScore = eligible.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
-        val shortScore = eligible.filter { it.direction == SetupDirection.SHORT }.sumOf { it.score }
-        // Chart-based votes alone must reach the threshold; context agents only tip or contest it.
+        // Indicators that read the same thing are one piece of evidence: each family counts once, at its strongest vote.
         val technical = eligible.filter { it.strategyId !in PersonaStrategies.CONTEXT_AGENT_IDS }
-        val technicalLong = technical.filter { it.direction == SetupDirection.LONG }.sumOf { it.score }
-        val technicalShort = technical.filter { it.direction == SetupDirection.SHORT }.sumOf { it.score }
+        val context = eligible.filter { it.strategyId in PersonaStrategies.CONTEXT_AGENT_IDS }
+        fun independent(list: List<StrategySignal>, side: SetupDirection) =
+            list.filter { it.direction == side }.groupBy(::evidenceFamilyOf).values.sumOf { family -> family.maxOf { it.score } }
+        val technicalLong = independent(technical, SetupDirection.LONG)
+        val technicalShort = independent(technical, SetupDirection.SHORT)
+        // Chart-based families alone must reach the threshold; context agents only tip or contest it.
+        val longScore = technicalLong + independent(context, SetupDirection.LONG)
+        val shortScore = technicalShort + independent(context, SetupDirection.SHORT)
         val direction = when {
             technicalLong >= 100 && longScore > shortScore * 1.15 -> SetupDirection.LONG
             technicalShort >= 100 && shortScore > longScore * 1.15 -> SetupDirection.SHORT
@@ -240,6 +244,15 @@ object StrategyIndicatorLibrary {
             eligible.map { it.strategyId }, rejected
         )
     }
+
+    /**
+     * The independent evidence family a signal belongs to. EMA trend and VWAP bias are one trend reading; the three
+     * smart-money candle signals are one structure reading; live order-book depth is separate because it is not candle data.
+     */
+    fun evidenceFamilyOf(signal: StrategySignal): String =
+        if (signal.strategyId == ORDER_BOOK_ID) "ORDER_FLOW" else signal.family.name
+
+    private const val ORDER_BOOK_ID = "live_order_book_depth_imbalance"
 
     private fun ema(values: List<Double>, period: Int): Double {
         if (values.isEmpty()) return 0.0

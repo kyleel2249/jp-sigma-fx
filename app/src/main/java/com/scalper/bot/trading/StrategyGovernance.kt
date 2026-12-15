@@ -148,9 +148,16 @@ object RejectedRegistry {
     private var entries: Map<String, Rejection> = emptyMap()
     private var store: ((String) -> Unit)? = null
 
-    /** True when the only Breaker finding was too few sealed trades: no evidence for or against the idea. */
+    /**
+     * True when the Breaker had too few sealed trades to judge the idea. Losses in a window of such a sample are noise;
+     * only a drawdown beyond the limit still counts against it.
+     */
     fun isInconclusive(reason: String): Boolean =
-        reason.substringAfter("BREAKER: ").startsWith("inconclusive:") && ';' !in reason
+        reason.substringAfter("BREAKER: ").startsWith("inconclusive:") && "drawdown " !in reason.substringAfter(';', "")
+
+    /** Pair bans older builds recorded when validation had too little history to judge anything. */
+    private fun thinDataPairBan(r: Rejection) = r.key.startsWith("PAIR:") &&
+        (r.reason.startsWith("no candle history") || Regex("^only \\d+ historical trades").containsMatchIn(r.reason))
 
     fun specKey(fingerprint: String) = "SPEC:$fingerprint"
     fun pairKey(dept: TradingDept, symbol: String) = "PAIR:${dept.name}:$symbol"
@@ -160,7 +167,7 @@ object RejectedRegistry {
         store = save
         val loaded = saved?.let { decode(it) } ?: emptyMap()
         // Older builds banned a strategy for good when the Breaker merely had too few sealed trades to judge it.
-        entries = loaded.filterValues { !(it.key.startsWith("SPEC:") && isInconclusive(it.reason)) }
+        entries = loaded.filterValues { !(it.key.startsWith("SPEC:") && isInconclusive(it.reason)) && !thinDataPairBan(it) }
         if (entries.size != loaded.size) save(encode(entries.values))
     }
 

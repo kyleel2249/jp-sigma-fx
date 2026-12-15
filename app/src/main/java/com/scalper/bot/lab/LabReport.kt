@@ -66,6 +66,19 @@ object LabReport {
         return lines
     }
 
+    /** Why one idea was set aside: every filter it did not clear, the numbers behind it and what happens next. */
+    fun discarded(r: LabResult): List<String> {
+        val thin = r.assessment.verdict == LabVerdict.INSUFFICIENT
+        val lines = arrayListOf("${r.assessment.verdict.label}: ${r.target.label} ${r.target.symbol} ${r.target.interval}")
+        lines += "  Evidence: ${headline(r)}; out of sample: ${r.outOfSample.describe()}"
+        if (r.assessment.unmet.isEmpty()) lines += "  No filter detail was saved for this result."
+        r.assessment.unmet.forEach { lines += "  Filter not cleared: $it" }
+        if (r.assessment.passed.isNotEmpty()) lines += "  Cleared: ${r.assessment.passed.joinToString("; ")}"
+        lines += if (thin) "  Next: not rejected. If it has not lost money so far it is followed in a forward test with no orders, and judged again on the next backtest."
+            else "  Next: not forward tested automatically. It is judged again on the next backtest; a changed result changes this verdict."
+        return lines
+    }
+
     /** Every trade of one result as CSV, to analyse elsewhere. */
     fun tradesCsv(r: LabResult): String {
         val sb = StringBuilder("entry_utc,exit_utc,side,net_pct,exit_reason,market,session\n")
@@ -112,12 +125,15 @@ object LabReport {
                 detail(r).forEach { lines += "  $it" }
             }
             lines += ""
-            lines += "OTHER STRATEGIES"
-            results.filter { it.assessment.verdict == LabVerdict.INSUFFICIENT || it.assessment.verdict == LabVerdict.REJECTED }.forEach { r ->
-                lines += ""
-                lines += "${r.assessment.verdict.label}: ${r.target.label} ${r.target.symbol} ${r.target.interval}"
-                detail(r).forEach { lines += "  $it" }
-            }
+            lines += "NOT ENOUGH EVIDENCE (not failed strategies: there are too few trades to say whether they work)"
+            val thin = results.filter { it.assessment.verdict == LabVerdict.INSUFFICIENT }
+            if (thin.isEmpty()) lines += "None."
+            thin.forEach { lines += discarded(it) }
+            lines += ""
+            lines += "REJECTED STRATEGIES (enough trades to judge, and the results fell short)"
+            val failed = results.filter { it.assessment.verdict == LabVerdict.REJECTED }
+            if (failed.isEmpty()) lines += "None."
+            failed.forEach { lines += discarded(it) }
         }
         lines += ""
         lines += "FORWARD TESTS (${forward.size}, ${forward.count { it.established }} established: backtest and forward results agree)"

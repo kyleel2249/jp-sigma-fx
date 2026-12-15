@@ -29,14 +29,24 @@ data class ValidationReport(
     val reasons: List<String>,
     val allowedRegimes: Set<MarketRegime>,
     val expectation: Expectation?,
-    val lines: List<String>
+    val lines: List<String>,
+    /** The failed checks with their numbers, split into thin history and measured failure. */
+    val findings: List<Finding> = emptyList()
 ) {
+    /** Older saved reports carry no findings: they keep their pass/fail and are otherwise unclassified as failures. */
+    val evidence: EvidenceClass
+        get() = if (passed) EvidenceClass.PASSED else if (findings.isEmpty()) EvidenceClass.FAILED else Evidence.classify(findings)
+
     /** Thin samples and broken measurements are never reported as genuine strategy failures. */
     val evidenceClass: StrategyEvidenceClass get() {
         if (reasons.isEmpty()) return StrategyEvidenceClass.PROMISING
+        // A measured performance failure on a sufficient sample is genuine, whatever else is thin.
+        if (findings.isNotEmpty() && Evidence.classify(findings) == EvidenceClass.FAILED) return StrategyEvidenceClass.GENUINE_FAILURE
+        if (findings.isNotEmpty() && Evidence.classify(findings) == EvidenceClass.INSUFFICIENT_EVIDENCE &&
+            findings.none { it.filter == "candle history" || it.filter == "market regimes" }) return StrategyEvidenceClass.INSUFFICIENT_EVIDENCE
         val thin = reasons.any {
             it.contains("historical trades,") || it.contains("period has") ||
-                it.contains("trades on data it was not chosen on")
+                it.contains("trades on data it was not chosen on") || it.contains("trades yet")
         }
         if (thin) return StrategyEvidenceClass.INSUFFICIENT_EVIDENCE
         if (reasons.any { it.contains("no candle history") || it.contains("regimes could not be classified") }) {
@@ -94,33 +104,63 @@ object StrategyValidation {
         }
         segments.forEach { (seg, s) -> lines += "${seg.label}: ${s.describe()}" }
 
-        if (report.lastMs <= report.firstMs) reasons += "no candle history to test on"
-        if (overall.trades < MIN_TOTAL_TRADES) reasons += "only ${overall.trades} historical trades, ${MIN_TOTAL_TRADES} needed"
-        segments.forEach { (seg, s) -> if (s.trades < MIN_SEGMENT_TRADES) reasons += "${seg.label.lowercase(Locale.US)} period has ${s.trades} trades, $MIN_SEGMENT_TRADES needed" }
+        val findings = ArrayList<Finding>()
+        // Results are only judged as good or bad once the whole history holds enough trades; thinner data is a shortfall.
+        val judgeable = overall.trades >= MIN_TOTAL_TRADES
+        fun short(filter: String, observed: Int, required: Int, detail: String) {
+            findings += Finding(filter, FindingKind.EVIDENCE_SHORTFALL, observed.toDouble(), required.toDouble(), observed, detail)
+            reasons += detail
+        }
+        fun bad(filter: String, observed: Double?, required: Double?, sample: Int, detail: String, judged: Boolean = judgeable) {
+            if (judged) {
+                findings += Finding(filter, FindingKind.PERFORMANCE_FAILURE, observed, required, sample, detail)
+                reasons += detail
+            } else lines += "Too few trades to hold this against the strategy: $detail"
+        }
+
+        if (report.lastMs <= report.firstMs) {
+            findings += Finding("candle history", FindingKind.EVIDENCE_SHORTFALL, 0.0, null, 0, "no candle history to test on")
+            reasons += "no candle history to test on"
+        }
+        if (overall.trades < MIN_TOTAL_TRADES) short("historical trade count", overall.trades, MIN_TOTAL_TRADES,
+            "only ${overall.trades} historical trades, ${MIN_TOTAL_TRADES} needed")
+        segments.forEach { (seg, s) ->
+            if (s.trades < MIN_SEGMENT_TRADES) short("${seg.label.lowercase(Locale.US)} period trade count", s.trades, MIN_SEGMENT_TRADES,
+                "${seg.label.lowercase(Locale.US)} period has ${s.trades} trades, $MIN_SEGMENT_TRADES needed")
+        }
         val pf = overall.profitFactor
-        if (overall.netPct <= 0.0 || (pf != null && pf < MIN_PROFIT_FACTOR)) reasons += "not profitable after costs (${overall.describe()})"
+        if (overall.trades > 0 && (overall.netPct <= 0.0 || (pf != null && pf < MIN_PROFIT_FACTOR)))
+            bad("profit after costs", pf, MIN_PROFIT_FACTOR, overall.trades, "not profitable after costs (${overall.describe()})")
         val fitFree = trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) != Segment.HISTORICAL }.map { it.netPct }
         val fitFreeStats = TradeStats.of(fitFree)
-        if (fitFree.size < MIN_FIT_FREE_TRADES) reasons += "only ${fitFree.size} trades on data it was not chosen on, $MIN_FIT_FREE_TRADES needed"
+        val fitFreeJudged = judgeable && fitFree.size >= MIN_FIT_FREE_TRADES
+        if (fitFree.size < MIN_FIT_FREE_TRADES) short("unchosen-data trade count", fitFree.size, MIN_FIT_FREE_TRADES,
+            "only ${fitFree.size} trades on data it was not chosen on, $MIN_FIT_FREE_TRADES needed")
         val validation = segments.getValue(Segment.VALIDATION)
         val unseen = segments.getValue(Segment.UNSEEN)
-        if (validation.trades >= MIN_SEGMENT_TRADES && validation.netPct <= 0.0) reasons += "validation period lost money"
+        if (validation.trades >= MIN_SEGMENT_TRADES && validation.netPct <= 0.0)
+            bad("validation period", validation.netPct, 0.0, validation.trades, "validation period lost money", fitFreeJudged)
         if (unseen.trades >= MIN_SEGMENT_TRADES) {
             val unseenPf = unseen.profitFactor
-            if (unseen.netPct <= 0.0 || (unseenPf != null && unseenPf < MIN_UNSEEN_PROFIT_FACTOR)) reasons += "unseen period is not profitable (${unseen.describe()})"
+            if (unseen.netPct <= 0.0 || (unseenPf != null && unseenPf < MIN_UNSEEN_PROFIT_FACTOR))
+                bad("unseen period", unseenPf, MIN_UNSEEN_PROFIT_FACTOR, unseen.trades, "unseen period is not profitable (${unseen.describe()})", fitFreeJudged)
             val historical = segments.getValue(Segment.HISTORICAL)
-            if (historical.averagePct > 0.0 && unseen.averagePct < historical.averagePct * MIN_UNSEEN_KEEP) reasons += "unseen average ${fmt(unseen.averagePct)}% fades from ${fmt(historical.averagePct)}%"
+            if (historical.averagePct > 0.0 && unseen.averagePct < historical.averagePct * MIN_UNSEEN_KEEP)
+                bad("fade on new data", unseen.averagePct, historical.averagePct * MIN_UNSEEN_KEEP, unseen.trades,
+                    "unseen average ${fmt(unseen.averagePct)}% fades from ${fmt(historical.averagePct)}%", fitFreeJudged)
         }
 
         // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
-        CostStress.failure("out-of-sample trades", fitFree)?.let { reasons += it }
+        CostStress.failure("out-of-sample trades", fitFree)?.let { bad("cost stress", null, null, fitFree.size, it, fitFreeJudged) }
         val oosMaxDrawdown = maxDrawdownPct(fitFree)
         if (oosMaxDrawdown != null && oosMaxDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
-            reasons += "out-of-sample max drawdown ${fmt(oosMaxDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%"
+            bad("out-of-sample max drawdown", oosMaxDrawdown, MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT, fitFree.size,
+                "out-of-sample max drawdown ${fmt(oosMaxDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%", fitFreeJudged)
         }
         if (oosMaxDrawdown != null) lines += "Out-of-sample max drawdown: ${fmt(oosMaxDrawdown)}%"
         if (unseen.trades >= MIN_SEGMENT_TRADES) {
-            CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })?.let { reasons += it }
+            CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })
+                ?.let { bad("unseen cost stress", null, null, unseen.trades, it, fitFreeJudged) }
         }
         lines += "Cost stress at ${ApprovalStandard.COST_STRESS.toInt()}x costs: " + (CostStress.failure("out-of-sample trades", fitFree) ?: "still profitable")
 
@@ -132,8 +172,14 @@ object StrategyValidation {
             val regimePf = s.profitFactor
             if (s.trades >= MIN_REGIME_TRADES && s.netPct > 0.0 && (regimePf == null || regimePf >= REGIME_MIN_PROFIT_FACTOR)) allowed += regime
         }
-        if (regimes.isEmpty()) reasons += "market regimes could not be classified"
-        else if (allowed.size < MIN_ALLOWED_REGIMES) reasons += "only ${allowed.size} profitable market regimes, $MIN_ALLOWED_REGIMES needed"
+        if (regimes.isEmpty()) {
+            findings += Finding("market regimes", FindingKind.EVIDENCE_SHORTFALL, 0.0, null, trades.size, "market regimes could not be classified")
+            reasons += "market regimes could not be classified"
+        } else if (allowed.size < MIN_ALLOWED_REGIMES) {
+            val detail = "only ${allowed.size} profitable market regimes, $MIN_ALLOWED_REGIMES needed"
+            if (regimes.values.count { it.trades >= MIN_REGIME_TRADES } >= MIN_ALLOWED_REGIMES) bad("repeatable regime", allowed.size.toDouble(), MIN_ALLOWED_REGIMES.toDouble(), overall.trades, detail)
+            else short("market regimes with enough trades", regimes.values.count { it.trades >= MIN_REGIME_TRADES }, MIN_ALLOWED_REGIMES, "$detail; too few trades per regime to judge")
+        }
 
         val expectation = if (fitFree.isEmpty()) null else {
             val mean = fitFreeStats.averagePct
@@ -142,7 +188,13 @@ object StrategyValidation {
         }
         expectation?.let { lines += "Expected per trade: ${fmt(it.averagePct)}% at ${it.winRatePct.toInt()}% wins (${it.trades} fit-free trades)" }
         lines += BacktestEvidence.lines(report)
-        return ValidationReport(report.dept, report.symbol, nowMs, reasons.isEmpty(), reasons, if (reasons.isEmpty()) allowed else emptySet(), expectation, lines)
+        val verdict = Evidence.classify(findings)
+        if (verdict != EvidenceClass.PASSED) lines += "Verdict: ${verdict.headline}"
+        findings.forEach { lines += "  ${it.line()}" }
+        // Measured failures are listed first, so the headline reason is never a shortfall when the strategy actually failed.
+        val failedDetails = findings.filter { it.kind == FindingKind.PERFORMANCE_FAILURE }.map { it.detail }.toSet()
+        val ordered = reasons.sortedBy { if (it in failedDetails) 0 else 1 }
+        return ValidationReport(report.dept, report.symbol, nowMs, ordered.isEmpty(), ordered, if (ordered.isEmpty()) allowed else emptySet(), expectation, lines, findings)
     }
 }
 
@@ -197,7 +249,8 @@ object ValidationRegistry {
         // Only a sufficiently evidenced performance failure becomes a sticky rejection.
         // Thin samples and technical/data failures remain eligible for controlled Demo investigation.
         if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE) {
-            RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), r.reasons.first(), "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
+            val why = r.findings.firstOrNull { it.kind == FindingKind.PERFORMANCE_FAILURE }?.detail ?: r.reasons.first()
+            RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), why, "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
         }
         reports = reports + (key(r.dept, r.symbol) to r)
         store?.invoke(encode(reports.values))
@@ -252,7 +305,7 @@ object ValidationRegistry {
     internal fun encode(list: Collection<ValidationReport>): String = JSONArray().also { a ->
         list.forEach { r ->
             a.put(JSONObject().put("dept", r.dept.name).put("symbol", r.symbol).put("at", r.atMs).put("passed", r.passed)
-                .put("reasons", JSONArray(r.reasons)).put("regimes", JSONArray(r.allowedRegimes.map { it.name })).put("lines", JSONArray(r.lines))
+                .put("reasons", JSONArray(r.reasons)).put("f", Evidence.encode(r.findings)).put("regimes", JSONArray(r.allowedRegimes.map { it.name })).put("lines", JSONArray(r.lines))
                 .put("exp", r.expectation?.let { JSONObject().put("n", it.trades).put("avg", it.averagePct).put("win", it.winRatePct).put("sd", it.stdevPct) }))
         }
     }.toString()
@@ -266,7 +319,7 @@ object ValidationRegistry {
                 val dept = TradingDept.valueOf(o.getString("dept"))
                 val exp = o.optJSONObject("exp")?.let { Expectation(it.getInt("n"), it.getDouble("avg"), it.getDouble("win"), it.getDouble("sd")) }
                 ValidationReport(dept, o.getString("symbol"), o.getLong("at"), o.getBoolean("passed"), strings("reasons"),
-                    strings("regimes").map { MarketRegime.valueOf(it) }.toSet(), exp, strings("lines"))
+                    strings("regimes").map { MarketRegime.valueOf(it) }.toSet(), exp, strings("lines"), Evidence.decode(o.optJSONArray("f")))
             }.getOrNull()
         }.associateBy { key(it.dept, it.symbol) }
     }.getOrNull()
