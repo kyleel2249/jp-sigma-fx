@@ -79,7 +79,7 @@ const state = {
   day: null,
   local: new Map(), // table -> usage today in this isolate
   pending: new Map(), // table -> usage not yet written to d1_usage_daily
-  persistedReads: 0, // today's reads as last read from d1_usage_daily (includes what this isolate already flushed)
+  persistedReads: 0, // today's aggregate reads from d1_usage_totals (includes what this isolate already flushed)
   lastLoad: 0,
   lastSync: 0,
   persistBlockedUntil: 0,
@@ -120,7 +120,7 @@ function record(table, { reads = 0, writes = 0, calls = 1, shed = 0 }, now) {
 
 const sum = (map, key) => { let n = 0; for (const b of map.values()) n += b[key]; return n; };
 
-/** Estimated rows read today across isolates: what d1_usage_daily holds plus what this isolate has not written yet. */
+/** Estimated rows read today across isolates: the daily aggregate plus what this isolate has not flushed yet. */
 export function estimatedReadsToday(now = Date.now()) {
   rollDay(now);
   return state.persistedReads + sum(state.pending, 'reads');

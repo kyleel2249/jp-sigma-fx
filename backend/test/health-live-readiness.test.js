@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { liveReadiness, forexStrategyStateStatus, isLiveUidAuthorized } from '../functions/api/health.js';
+import { liveReadiness, forexStrategyStateStatus, isLiveUidAuthorized, onRequestGet } from '../functions/api/health.js';
+import { resetD1Guard } from '../functions/_lib/d1-guard.js';
 
 const validEnv = {
   TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'authorised-account',
@@ -82,4 +83,23 @@ test('device Live authorization uses only an exact explicit Firebase UID', () =>
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,*' }, 'uid-one'), false);
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '' }, 'uid-one'), false);
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one' }, null), false);
+});
+
+test('public health exposes aggregate D1 quota diagnostics without per-table data', async () => {
+  resetD1Guard();
+  const response = await onRequestGet({
+    request: new Request('https://x.test/api/health'),
+    env: {
+      TRADING_MODE: 'paper',
+      LIVE_TRADING_ENABLED: 'false',
+      LEDGER_DB: { prepare: () => ({ first: async () => null }) },
+    },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.d1.dailyBudget, 2_000_000);
+  assert.equal(body.d1.freeTierReadLimit, 5_000_000);
+  assert.equal(typeof body.d1.estimatedReadsToday, 'number');
+  assert.equal(typeof body.d1.shedStartsAt, 'number');
+  assert.equal('tables' in body.d1, false);
 });

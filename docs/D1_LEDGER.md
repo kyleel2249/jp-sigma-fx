@@ -22,7 +22,7 @@ npx wrangler login                      # or export CLOUDFLARE_API_TOKEN / CLOUD
 npm run d1:migrate                      # remote
 npm run d1:migrate:local                # local development
 ```
-CI applies all pending remote migrations before each production deployment and verifies that `strategy_idea_audit` exists. A migration or verification failure fails the deployment; it is never downgraded to a warning. The `d1-reset-redeploy` workflow checks for a recognized D1 daily-quota failure and retries only the failed `deploy-backend` job after the quota reset.
+CI applies all pending remote migrations before each production deployment and verifies the order ledger, Forex strategy state/signal journal, usage tables (including `d1_usage_totals`) and strategy audit schema. A migration or verification failure fails the deployment; it is never downgraded to a warning. The `d1-reset-redeploy` workflow checks for a recognized D1 daily-quota failure and retries only the failed `deploy-backend` job after the quota reset.
 
 ## Verify
 ```bash
