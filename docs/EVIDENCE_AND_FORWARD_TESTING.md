@@ -9,7 +9,7 @@ Each ledger entry stores the filter, measured value, required value and sample s
 what it means and what happens next. `FilterDiagnostics` reports, per filter, blocks, sole-blocker count, near misses and filters that never act alone.
 Nothing is loosened automatically.
 
-Forward testing (Strict policy only; the Open default is unchanged): an under-sampled strategy with positive results and nothing measured against it
+Forward testing (manual only; automatic refresh and automatic winner enrollment are disabled): an under-sampled strategy with positive results and nothing measured against it
 enters `PROBATION`: Demo only, 25% size, at most 12 at once, never Live. Passing the gates and the Breaker ends probation.
 The Strategy Lab also follows under-sampled, not-losing ideas in no-order forward tests.
 
