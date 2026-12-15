@@ -1,7 +1,7 @@
 name: Redeploy after D1 daily limit reset
 
-# Cloudflare D1 daily read/write quotas reset at 00:00 UTC. In particular, migration 0015_strategy_idea_audit.sql
-# can hit the daily row-write quota (Cloudflare error 7500). Scheduled checks retry the failed main deploy after reset.
+# Cloudflare D1 daily read/write quotas reset at 00:00 UTC. The deployment checks both the live health diagnostics
+# and remote migration verification; recognized error 7500 failures are retried after reset.
 # Retries target only deploy-backend and require a recognized D1 quota error; unrelated failures are never retried.
 on:
   schedule:
@@ -23,7 +23,7 @@ jobs:
   redeploy:
     runs-on: ubuntu-latest
     steps:
-      - name: Re-run the backend deploy if D1 quota blocked migration 0015
+      - name: Re-run the backend deploy if D1 quota blocked health or migration verification
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

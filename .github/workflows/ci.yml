@@ -514,17 +514,25 @@ jobs:
               const j = JSON.parse(input);
               const d = j.d1 || {};
               console.log(JSON.stringify({
-                ledger: j.ledger,
-                ledgerDiagnostic: j.ledgerDiagnostic,
-                forexStrategyState: j.forexStrategyState,
-                forexStrategyDiagnostic: j.forexStrategyDiagnostic,
+                ledger: j.ledger, ledgerDiagnostic: j.ledgerDiagnostic,
+                forexStrategyState: j.forexStrategyState, forexStrategyDiagnostic: j.forexStrategyDiagnostic,
                 d1: {
                   level: d.level, estimatedReadsToday: d.estimatedReadsToday,
-                  dailyBudget: d.dailyBudget, budgetUsedPct: d.budgetUsedPct,
+                  dailyBudget: d.dailyBudget, shedStartsAt: d.shedStartsAt,
+                  freeTierReadLimit: d.freeTierReadLimit, budgetUsedPct: d.budgetUsedPct,
                   exhaustedUntil: d.exhaustedUntil, nextResetUtc: d.nextResetUtc
                 }
               }));
-            } catch { console.log("Existing health response was not JSON."); }
+              const quota = d.level === "exhausted" ||
+                j.ledgerDiagnostic?.reason === "d1_daily_quota_exhausted" ||
+                j.forexStrategyDiagnostic?.reason === "d1_daily_quota_exhausted";
+              if (quota) {
+                console.error("D1 daily row read limit exhausted (Cloudflare error 7500); retry after 00:00 UTC.");
+                process.exitCode = 75;
+              }
+            } catch {
+              console.log("Existing health response was not JSON.");
+            }
           '
       - name: Apply and verify D1 migrations
         if: steps.cloudflare-pages-access.outcome == 'success'
