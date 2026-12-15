@@ -59,7 +59,7 @@ private fun LabEquityCurve(pcts: List<Double>) {
 }
 
 /**
- * Backtesting and forward testing, run at will. Backtest replays every strategy on past candles with real costs and judges it on
+ * Manual backtesting and forward testing. Backtest replays every strategy on past candles with real costs and judges it on
  * out-of-sample, walk-forward, Monte Carlo, cost-stress and parameter-robustness evidence; forward testing then follows the winners
  * on new candles only, and a strategy whose forward results keep up with its backtest is ESTABLISHED. Nothing here places an order.
  */
