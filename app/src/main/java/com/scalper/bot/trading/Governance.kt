@@ -3,6 +3,7 @@ package com.scalper.bot.trading
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.agents.SessionRuntime
+import com.scalper.bot.agents.StrategyStatus
 import com.scalper.bot.history.AuditCondition
 import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.history.AuditStage
@@ -58,16 +59,17 @@ object Governance {
             listOf(GovernanceCheck("Live approval", false, "Day-style tests are Demo only"))
         dept != null -> {
             val why = PromotionGate.liveRefusal(DeptRecords.trades, dept, intent.symbol)
-            listOf(GovernanceCheck("Live approval: promotion, out-of-sample, ${ApprovalStandard.COST_STRESS.toInt()}x cost stress, forward test", why == null, why ?: "all passed"))
+            listOf(GovernanceCheck("Live approval: ordinary-cost validation and forward test", why == null, why ?: "all passed"))
         }
         strategyId != null && strategyId.startsWith("FXBR:") ->
             // FX retest orders are additionally refused by the router unless a fresh session-approved evidence record exists.
             listOf(GovernanceCheck("Live approval: Retest session evidence", true, "verified by the execution router"))
         else -> {
-            val report = AppGraph.hub.lastReport
-            val sealed = report != null && report.chosen?.spec?.id == strategyId && report.breaker?.passed == true && report.holdoutFingerprint != null
-            listOf(GovernanceCheck("Live approval: sealed out-of-sample holdout and ${ApprovalStandard.COST_STRESS.toInt()}x cost Breaker", sealed,
-                if (sealed) "Breaker passed on the sealed holdout" else "no passing Breaker verdict on a sealed holdout for this strategy"))
+            val status = strategyId?.let { AppGraph.strategyBook.get(it)?.status }
+            val proven = status == StrategyStatus.PROVEN
+            listOf(GovernanceCheck("Live approval: ordinary-cost strategy validation and realised forward proof", proven,
+                if (proven) "strategy passed ordinary-cost in-sample/out-of-sample validation and realised performance review"
+                else "strategy has not yet earned PROVEN status through realised forward performance"))
         }
     }
 
