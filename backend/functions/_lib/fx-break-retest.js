@@ -22,6 +22,7 @@ export const FX_RETEST_AGENTS = Object.freeze([
   direct('EURUSD', 'Euro / US dollar'),
   direct('GBPUSD', 'Pound / US dollar'),
   direct('USDJPY', 'US dollar / Yen'),
+  direct('USDBRL', 'US dollar / Brazilian real'),
 ]);
 
 export const ALL_RETEST_AGENTS = Object.freeze([
