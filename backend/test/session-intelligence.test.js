@@ -39,12 +39,11 @@ test("Sydney and Asia are observation-only and cannot pass the automated executi
  assert.ok(result.reasons.includes("unknown_session"));
  assert.equal(evaluateSessionSetup("SYDNEY",x).allowed,false);
 });
-test("Critic uses hard gates and never grants live approval",()=>{
- const good={holdoutSealed:true,holdoutFingerprint:"a".repeat(64),outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,expectancyAt2xCostsR:0.08,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
+test("Critic uses ordinary-cost evidence gates without sealed holdout or 2x-cost requirements",()=>{
+ const good={outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
  const s=scoreValidation(good); assert.equal(s.decision,"approve_paper"); assert.equal(s.eligibleForLive,false); assert.ok(s.score>=80);
- assert.equal(scoreValidation({...good,holdoutSealed:false}).decision,"quarantine");
- assert.equal(scoreValidation({...good,expectancyAt2xCostsR:-0.1}).decision,"quarantine");
- assert.ok(scoreValidation({...good,holdoutFingerprint:"bad"}).hardFailures.includes("sealed_holdout_fingerprint_missing_or_invalid"));
+ // Legacy sealed/2x fields are ignored; they no longer gate paper approval.
+ assert.equal(scoreValidation({...good,holdoutSealed:false,holdoutFingerprint:"bad",expectancyAt2xCostsR:-0.1}).decision,"approve_paper");
  assert.throws(()=>makeTradeLifecycle({tradeId:"bad-date",entrySession:"ASIA",entryTime:"not-a-date"}));
 });
 test("Critic diagnosis generates distinct hypotheses and experiment cap",()=>{
