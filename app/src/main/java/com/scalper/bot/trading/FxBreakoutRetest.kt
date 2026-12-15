@@ -9,13 +9,14 @@ import kotlin.math.min
 enum class CrossOp { NONE, DIVIDE, MULTIPLY }
 
 /**
- * The five FX break-and-retest agents. Bitget lists EURUSDUSDT, GBPUSDUSDT and USDJPYUSDT FX perpetuals; those three agents
+ * The direct FX break-and-retest agents plus two synthetic cross observers. Bitget lists EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT and USDBRLUSDT; the four direct agents
  * trade their own contract. The two crosses are synthetic (a Bitget contract combined with a spot rate from the validated
  * provider chain, see FxRepository) and only report signals: ordering one leg would not carry the cross.
  *
  *   EURUSD   Bitget EURUSDUSDT                 orders EURUSDUSDT
  *   GBPUSD   Bitget GBPUSDUSDT                 orders GBPUSDUSDT
  *   USDJPY   Bitget USDJPYUSDT                 orders USDJPYUSDT
+ *   USDBRL   Bitget USDBRLUSDT                 orders USDBRLUSDT
  *   EURGBP   EURUSDUSDT / GBPUSD spot          signal only
  *   EURJPY   EURUSDUSDT * USDJPY spot          signal only
  */
