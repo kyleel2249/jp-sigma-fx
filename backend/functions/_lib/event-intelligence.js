@@ -71,10 +71,11 @@ async function fetchFinancialJuice() {
   const r=await request(FJ_URL,{headers:{accept:"application/rss+xml, application/xml, text/xml"}});
   return {status:"ok",items:parseFinancialJuice(await r.text()),fetchedAt:new Date().toISOString(),freshness:"current",source:"financial_juice"};
 }
-const cache=new Map(), TTL=5*60_000;
-export function resetEventCache() { cache.clear(); }
+const cache=new Map(), lastGoodEconomicCalendar=new Map(), TTL=5*60_000, LAST_GOOD_CALENDAR_TTL=6*60*60_000;
+export function resetEventCache() { cache.clear(); lastGoodEconomicCalendar.clear(); }
 export async function fetchEventIntelligence(env,now=new Date()) {
-  const key=[Boolean(env.FINNHUB_API_KEY),Boolean(env.COINMARKETCAL_API_KEY),iso(now)].join(":");
+  const credentialKey=[Boolean(env.FINNHUB_API_KEY),Boolean(env.COINMARKETCAL_API_KEY)].join(":");
+  const key=[credentialKey,iso(now)].join(":");
   const old=cache.get(key);
   if(old) {
     const nextRelease=old.value?.economicEvents?.events?.map(e=>Date.parse(e.time)).filter(Number.isFinite).filter(t=>t>=Date.now()-30*60_000).sort((a,b)=>a-b)[0] ?? null;
@@ -89,7 +90,16 @@ export async function fetchEventIntelligence(env,now=new Date()) {
     const prior=eventMap.get(keyEvent);
     if(!prior||event.importance>prior.importance) eventMap.set(keyEvent,event);
   }
-  const economicEvents={provider:"forex_factory+finnhub",status:(ff.status==="ok"||fh.status==="ok")?"ok":"error",events:[...eventMap.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)),sources:{forexFactory:ff.status,finnhub:fh.status},sourceErrors:{...(ff.error?{forexFactory:ff.error}:{}),...(fh.error?{finnhub:fh.error}:{})},fetchedAt:new Date().toISOString(),freshness:(ff.status==="ok"||fh.status==="ok")?"current":"unknown"};
+  let economicEvents={provider:"forex_factory+finnhub",status:(ff.status==="ok"||fh.status==="ok")?"ok":"error",events:[...eventMap.values()].sort((a,b)=>Date.parse(a.time)-Date.parse(b.time)),sources:{forexFactory:ff.status,finnhub:fh.status},sourceErrors:{...(ff.error?{forexFactory:ff.error}:{}),...(fh.error?{finnhub:fh.error}:{})},fetchedAt:new Date().toISOString(),freshness:(ff.status==="ok"||fh.status==="ok")?"current":"unknown"};
+  if(economicEvents.status==="ok") {
+    lastGoodEconomicCalendar.set(credentialKey,{at:Date.now(),value:economicEvents});
+  } else {
+    const prior=lastGoodEconomicCalendar.get(credentialKey);
+    if(prior && Date.now()-prior.at<=LAST_GOOD_CALENDAR_TTL) {
+      economicEvents={...prior.value,status:"stale",freshness:"stale",stale:true,lastGoodAt:new Date(prior.at).toISOString(),
+        sourceErrors:economicEvents.sourceErrors,providerStatus:economicEvents.sources};
+    }
+  }
   const value={economicEvents,cryptoEvents:cmc,financialNews:fj,providerHealth:{forexFactory:ff.status,finnhub:fh.status,coinMarketCal:cmc.status,financialJuice:fj.status},fetchedAt:new Date().toISOString()};
   await persistEconomicReleaseVintages(env,economicEvents.events,Date.now()).catch(()=>0);
   if(cache.size>=50) cache.delete(cache.keys().next().value);
