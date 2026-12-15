@@ -10,8 +10,8 @@
 // a one-row read. The estimate is conservative, not an exact account-wide meter.
 
 const DAY_MS = 86_400_000;
-const SYNC_MS = 60_000;
-const RELOAD_MS = 120_000;
+const SYNC_MS = 5 * 60_000;
+const RELOAD_MS = 5 * 60_000;
 const CACHE_MAX = 200;
 
 export const CACHE_TABLES = new Set(['fx_candle_cache', 'fx_provider_holds']);
@@ -60,8 +60,11 @@ const num = (value, fallback) => {
 export function guardConfig(env) {
   // Keep a wide margin below the 5M free-tier ceiling for isolate sync, deployments and unrelated databases.
   const budget = num(env?.D1_DAILY_READ_BUDGET, 2_000_000);
+  // The Free plan allows 100k rows written/day. Keep a separate conservative budget.
+  const writeBudget = num(env?.D1_DAILY_WRITE_BUDGET, 70_000);
   return {
     budget,
+    writeBudget,
     shedPct: Math.min(100, Math.max(1, num(env?.D1_SHED_START_PCT, 70))),
     cacheMs: num(env?.D1_READ_CACHE_MS, 15_000),
     enabled: String(env?.D1_GUARD ?? 'true').trim().toLowerCase() !== 'false',
@@ -89,6 +92,7 @@ const state = {
   local: new Map(), // table -> usage today in this isolate
   pending: new Map(), // table -> usage not yet written to d1_usage_daily
   persistedReads: 0, // today's aggregate reads from d1_usage_totals (includes what this isolate already flushed)
+  persistedWrites: 0, // today's aggregate writes from d1_usage_totals
   lastLoad: 0,
   lastSync: 0,
   persistBlockedUntil: 0,
@@ -101,7 +105,7 @@ const state = {
 };
 
 export function resetD1Guard() {
-  state.day = null; state.local.clear(); state.pending.clear(); state.persistedReads = 0; state.lastLoad = 0;
+  state.day = null; state.local.clear(); state.pending.clear(); state.persistedReads = 0; state.persistedWrites = 0; state.lastLoad = 0;
   state.lastSync = 0; state.persistBlockedUntil = 0; state.exhaustedUntil = 0; state.exhaustedAt = 0; state.syncing = null;
   state.cache.clear(); state.cacheHits = 0; state.cacheMisses = 0;
 }
@@ -109,7 +113,7 @@ export function resetD1Guard() {
 function rollDay(now) {
   const day = dayOf(now);
   if (state.day === day) return;
-  state.day = day; state.local.clear(); state.pending.clear(); state.persistedReads = 0; state.lastLoad = 0;
+  state.day = day; state.local.clear(); state.pending.clear(); state.persistedReads = 0; state.persistedWrites = 0; state.lastLoad = 0;
   state.exhaustedUntil = state.exhaustedUntil > now ? state.exhaustedUntil : 0;
 }
 
@@ -135,10 +139,17 @@ export function estimatedReadsToday(now = Date.now()) {
   return state.persistedReads + sum(state.pending, 'reads');
 }
 
+export function estimatedWritesToday(now = Date.now()) {
+  rollDay(now);
+  return state.persistedWrites + sum(state.pending, 'writes');
+}
+
 export function guardLevel(env, now = Date.now()) {
   const cfg = guardConfig(env);
   if (state.exhaustedUntil > now) return 'exhausted';
-  if (cfg.budget > 0 && estimatedReadsToday(now) >= cfg.budget * (cfg.shedPct / 100)) return 'shedding';
+  const readPressure = cfg.budget > 0 && estimatedReadsToday(now) >= cfg.budget * (cfg.shedPct / 100);
+  const writePressure = cfg.writeBudget > 0 && estimatedWritesToday(now) >= cfg.writeBudget * (cfg.shedPct / 100);
+  if (readPressure || writePressure) return 'shedding';
   return 'ok';
 }
 
@@ -170,16 +181,19 @@ function cacheInvalidate(tables) {
 // ---- persistence ---------------------------------------------------------------------------------------------------
 async function loadPersisted(raw, now) {
   const day = dayOf(now);
-  let row = await raw.prepare('SELECT rows_read FROM d1_usage_totals WHERE day = ?1').bind(day).first();
+  let row = await raw.prepare('SELECT rows_read, rows_written FROM d1_usage_totals WHERE day = ?1').bind(day).first();
   if (!row) {
     // One-time migration from the older per-table aggregate. Subsequent refreshes read one row, not every table row.
-    const legacy = await raw.prepare('SELECT COALESCE(SUM(rows_read), 0) AS reads FROM d1_usage_daily WHERE day = ?1').bind(day).first();
+    const legacy = await raw.prepare('SELECT COALESCE(SUM(rows_read), 0) AS reads, COALESCE(SUM(rows_written), 0) AS writes FROM d1_usage_daily WHERE day = ?1').bind(day).first();
     const reads = Math.max(Number(legacy?.reads) || 0, 0);
-    await raw.prepare('INSERT OR IGNORE INTO d1_usage_totals (day, rows_read, updated_at) VALUES (?1, ?2, ?3)').bind(day, reads, now).run();
-    row = await raw.prepare('SELECT rows_read FROM d1_usage_totals WHERE day = ?1').bind(day).first();
+    const writes = Math.max(Number(legacy?.writes) || 0, 0);
+    await raw.prepare('INSERT OR IGNORE INTO d1_usage_totals (day, rows_read, rows_written, updated_at) VALUES (?1, ?2, ?3, ?4)').bind(day, reads, writes, now).run();
+    row = await raw.prepare('SELECT rows_read, rows_written FROM d1_usage_totals WHERE day = ?1').bind(day).first();
     state.persistedReads = Math.max(Number(row?.rows_read) || reads, 0);
+    state.persistedWrites = Math.max(Number(row?.rows_written) || writes, 0);
   } else {
     state.persistedReads = Math.max(Number(row.rows_read) || 0, 0);
+    state.persistedWrites = Math.max(Number(row.rows_written) || 0, 0);
   }
   state.lastLoad = now;
 }
@@ -195,14 +209,17 @@ async function flushPending(raw, now) {
        calls = calls + excluded.calls, shed = shed + excluded.shed, updated_at = excluded.updated_at`,
   ).bind(day, table, b.reads, b.writes, b.calls, b.shed, now));
   const flushedReads = flushedRows.reduce((total, [, usage]) => total + usage.reads, 0);
-  // A single aggregate row lets every isolate refresh the global total with a one-row read.
+  const flushedWrites = flushedRows.reduce((total, [, usage]) => total + usage.writes, 0);
+  // One aggregate row keeps cross-isolate read and write budget refreshes cheap.
   statements.push(raw.prepare(
-    `INSERT INTO d1_usage_totals (day, rows_read, updated_at) VALUES (?1, ?2, ?3)
-     ON CONFLICT(day) DO UPDATE SET rows_read = rows_read + excluded.rows_read, updated_at = excluded.updated_at`,
-  ).bind(day, flushedReads, now));
+    `INSERT INTO d1_usage_totals (day, rows_read, rows_written, updated_at) VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT(day) DO UPDATE SET rows_read = rows_read + excluded.rows_read,
+       rows_written = rows_written + excluded.rows_written, updated_at = excluded.updated_at`,
+  ).bind(day, flushedReads, flushedWrites, now));
   await raw.batch(statements);
   for (const [table] of flushedRows) state.pending.delete(table);
   state.persistedReads += flushedReads;
+  state.persistedWrites += flushedWrites;
 }
 
 /** Writes unflushed usage to d1_usage_daily and refreshes the cross-isolate total. At most once per minute; never throws. */
@@ -236,22 +253,36 @@ function markExhausted(now) {
 // ---- the guarded database -----------------------------------------------------------------------------------------
 function gate(env, sql, now) {
   const cfg = guardConfig(env);
-  if (!cfg.enabled || !isReadSql(sql)) return;
+  if (!cfg.enabled) return;
   const level = guardLevel(env, now);
-  if (level === 'ok') return;
   const tables = tablesOf(sql);
+
+  // Once Cloudflare rejects either allowance, fail fast for every operation. Required order/risk writes
+  // must fail closed rather than repeatedly calling a database that has already stopped accepting writes.
   if (level === 'exhausted') {
-    // Cloudflare has already rejected the account's D1 reads: fail fast for every table, including risk/ledger reads.
-    // Those checks cannot be safely bypassed, and repeating remote queries only adds noise.
     const table = tables[0] || 'unknown';
     record(table, { calls: 0, shed: 1 }, now);
     throw new D1BudgetError(table, state.exhaustedUntil || nextResetMs(now), 'exhausted');
   }
-  if (tables.length === 0 || !tables.every((t) => SHEDDABLE.has(t))) return; // essential or unknown: keep serving before hard exhaustion
-  if (!tables.some((t) => RESEARCH_TABLES.has(t))) return; // tiny cache tables remain readable while shedding
-  const table = tables.find((t) => RESEARCH_TABLES.has(t)) || tables[0];
-  record(table, { calls: 0, shed: 1 }, now);
-  throw new D1BudgetError(table, nextResetMs(now), 'shedding');
+
+  if (isReadSql(sql)) {
+    if (level !== 'shedding') return;
+    if (tables.length === 0 || !tables.every((t) => SHEDDABLE.has(t))) return;
+    if (!tables.some((t) => RESEARCH_TABLES.has(t))) return;
+    const table = tables.find((t) => RESEARCH_TABLES.has(t)) || tables[0];
+    record(table, { calls: 0, shed: 1 }, now);
+    throw new D1BudgetError(table, nextResetMs(now), 'shedding');
+  }
+
+  // Shed only non-critical research persistence near the write budget. Orders, positions, risk
+  // approvals and the execution ledger remain writable until Cloudflare's actual limit is reached.
+  const writeThreshold = cfg.writeBudget * (cfg.shedPct / 100);
+  if (cfg.writeBudget > 0 && estimatedWritesToday(now) >= writeThreshold &&
+      tables.length > 0 && tables.every((t) => RESEARCH_TABLES.has(t))) {
+    const table = tables[0];
+    record(table, { calls: 0, shed: 1 }, now);
+    throw new D1BudgetError(table, nextResetMs(now), 'write_shedding');
+  }
 }
 
 function meterResult(sql, result, now) {
@@ -371,13 +402,18 @@ export function d1UsageSnapshot(env, now = Date.now()) {
     dailyBudget: cfg.budget,
     shedStartsAt: Math.round(cfg.budget * (cfg.shedPct / 100)),
     budgetUsedPct: cfg.budget > 0 ? Math.round((reads / cfg.budget) * 1000) / 10 : null,
+    estimatedWritesToday: estimatedWritesToday(now),
+    dailyWriteBudget: cfg.writeBudget,
+    shedStartsAtWrite: Math.round(cfg.writeBudget * (cfg.shedPct / 100)),
+    writeBudgetUsedPct: cfg.writeBudget > 0 ? Math.round((estimatedWritesToday(now) / cfg.writeBudget) * 1000) / 10 : null,
     freeTierReadLimit: 5_000_000,
+    freeTierWriteLimit: 100_000,
     exhaustedUntil: state.exhaustedUntil > now ? new Date(state.exhaustedUntil).toISOString() : null,
     nextResetUtc: new Date(nextResetMs(now)).toISOString(),
     thisIsolate: { reads: sum(state.local, 'reads'), writes: sum(state.local, 'writes'), calls: sum(state.local, 'calls'), shed: sum(state.local, 'shed') },
     cache: { entries: state.cache.size, hits: state.cacheHits, misses: state.cacheMisses, ttlMs: cfg.cacheMs },
     tables,
-    note: 'Estimate: per-isolate counts merged through d1_usage_totals; per-table detail is retained in d1_usage_daily. D1 itself is the authority on the real limit.',
+    note: 'Estimate: per-isolate read/write counts merged through d1_usage_totals; per-table detail is retained in d1_usage_daily. D1 itself is the authority on the real account-wide limits.',
   };
 }
 
