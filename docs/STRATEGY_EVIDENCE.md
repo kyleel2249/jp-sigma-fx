@@ -4,8 +4,8 @@
 
 - **Insufficient evidence**: total or out-of-sample sample is below its minimum. A negative result from a thin sample is provisional, not a genuine strategy failure. The Android Strategy Lab can place these candidates into a separately labelled, provisional Demo forward test.
 - **Technical / data inconclusive**: missing, stale, duplicated or incomplete data prevents a reliable performance judgment. Repair the feed and rerun.
-- **Genuine failure**: the required total and out-of-sample samples exist, but expectancy, profit factor, robustness, cost stress or risk checks fail. The rejection is version-specific and retains its evidence.
-- **Promising / historically profitable**: configured historical checks pass. Neither outcome independently grants Live approval; the existing Critic, sealed holdout, forward evidence, account authorization, direction, execution and risk controls remain authoritative.
+- **Genuine failure**: the required total and out-of-sample samples exist, but expectancy, profit factor, ordinary-cost out-of-sample performance or risk checks fail. The rejection is version-specific and retains its evidence.
+- **Promising / historically profitable**: configured historical checks pass. Neither outcome independently grants Live approval; the existing Critic, ordinary-cost out-of-sample evidence, forward evidence, account authorization, direction, execution and risk controls remain authoritative.
 
 ## Research report
 
