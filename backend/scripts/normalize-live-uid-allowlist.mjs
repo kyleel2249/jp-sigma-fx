@@ -10,7 +10,7 @@ export function normalizeLiveUidAllowlist(value) {
   const uids = [];
   for (const part of String(value ?? '').split(',')) {
     const uid = part.trim();
-    if (!uid || uid === '*' || uid.length > 128 || /\\s/.test(uid) || seen.has(uid)) continue;
+    if (!uid || uid === '*' || uid.length > 128 || /\s/.test(uid) || seen.has(uid)) continue;
     seen.add(uid);
     uids.push(uid);
   }
