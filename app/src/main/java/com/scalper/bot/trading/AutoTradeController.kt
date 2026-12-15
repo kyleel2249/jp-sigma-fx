@@ -608,10 +608,8 @@ object AutoTradeController {
                         "Critic discarded ${discarded.size} rule variants of ${spec.id}", discarded))
                     result.attempts.forEach { AppGraph.hub.observer?.rewritten(loss.symbol, it.change, it.adopted, it.verdict) }
                     val sessionName = loss.entrySession.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") }
-                    val holdoutStart = series.size - AgentCycle.sealedBars(series.size, Gates())
-                    val holdoutFingerprint = AgentCycle.fingerprintHoldout(series, holdoutStart)
                     val token = AuthRepository.idToken()
-                    if (sessionName != null && holdoutFingerprint != null && token != null) {
+                    if (sessionName != null && token != null) {
                         fun version(candidate: StrategySpec): String = java.security.MessageDigest.getInstance("SHA-256")
                             .digest(StrategyCodec.fingerprint(candidate).toByteArray(Charsets.UTF_8))
                             .joinToString("") { "%02x".format(it) }
@@ -630,7 +628,6 @@ object AutoTradeController {
                                 .put("strategyId", spec.id)
                                 .put("strategyVersion", candidateVersion)
                                 .put("parentVersion", version(spec))
-                                .put("holdoutFingerprint", holdoutFingerprint)
                                 .put("stage", if (attempt.adopted) "validation" else "reject")
                                 .put("reason", if (attempt.adopted) JSONObject.NULL else attempt.verdict)
                                 .put("payload", payload)
@@ -1496,15 +1493,11 @@ object AutoTradeController {
         val sessionGate = SessionRuntime.evaluate(activeSession, retestEvidence, "trend", live, retestMarket.economicEventBlocked, side)
         if (live && !sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
         if (live) {
-            val retestSeries = Series.from(closedM15)
-            val holdoutStart = retestSeries.size - AgentCycle.sealedBars(retestSeries.size, Gates())
-            val fingerprint = AgentCycle.fingerprintHoldout(retestSeries, holdoutStart)
-                ?: return skip("FX retest strategy holdout fingerprint unavailable")
             val strategyVersion = java.security.MessageDigest.getInstance("SHA-256")
                 .digest("FxBreakoutRetest-v1|${agent.id}|${RetestParams()}".toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
             val approvedSession = sessionGate.session ?: return skip("Retest session unavailable")
-            RetestSessionApprovals.put(symbol, RetestSessionApproval(approvedSession, sessionGate, strategyVersion, fingerprint, nowMs))
+            RetestSessionApprovals.put(symbol, RetestSessionApproval(approvedSession, sessionGate, strategyVersion, nowMs))
         }
         // A 15m close back inside the broken zone ends the setup (expressed in the ordered contract's prices).
         val edge = if (dir > 0) signal.zone.high else signal.zone.low
