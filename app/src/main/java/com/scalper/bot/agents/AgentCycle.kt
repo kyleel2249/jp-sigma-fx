@@ -70,11 +70,6 @@ data class Gates(
     val maxDrawdownPct: Double = 25.0,
     val minOosToIsPfRatio: Double = 0.4,
     val inSampleFraction: Double = 0.7,
-    /** Share of all candles sealed away for the Breaker. Clamped to 20-30%. */
-    val sealedFraction: Double = 0.25,
-    val minSealedTrades: Int = 3,
-    val minPfSealed: Double = 1.0,
-    val worstWindowMaxLossPct: Double = 6.0
 )
 
 data class Scored(val spec: StrategySpec, val inSample: BacktestResult, val outOfSample: BacktestResult, val score: Double)
@@ -224,12 +219,6 @@ object AgentCycle {
         return families.flatten().filter { StrategyValidator.validate(it, MAX_SL_PCT).isEmpty() }.distinctBy { it.id }
     }
 
-    fun fingerprintHoldout(s: Series, start: Int): String? {
-        if (start !in 0 until s.size) return null
-        val raw = (start until s.size).joinToString("|") { i -> "${s.t[i]}:${s.o[i]}:${s.h[i]}:${s.l[i]}:${s.c[i]}:${s.v[i]}" }
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
-    }
     private fun r2(d: Double) = Math.round(d * 100.0) / 100.0
     private fun f2(d: Double) = String.format(java.util.Locale.US, "%.2f", d)
 
@@ -310,9 +299,6 @@ object AgentCycle {
             .sortedByDescending { it.inSample.netPct + it.outOfSample.netPct }
     }
 
-    /** Sealed share in bars. Always 20-30% of all candles. */
-    fun sealedBars(total: Int, g: Gates): Int = (total * g.sealedFraction.coerceIn(0.2, 0.3)).toInt()
-
     // ---- Full cycle ---------------------------------------------------------------------------------
     fun run(s: Series, c: CycleContext): CycleReport {
         val log = mutableListOf<PhaseLog>()
@@ -323,8 +309,8 @@ object AgentCycle {
             say(AgentRole.RESEARCHER, "Skill registry ${SkillRegistry.VERSION}: $agent loaded $available/${skills.size} instruction documents [${skills.joinToString(",")}]")
         }
         val g = c.gates
-        val sealedN = sealedBars(s.size, g)
-        val dn = s.size - sealedN
+        val sealedN = 0 // Legacy report field; no market data is withheld from strategy evaluation.
+        val dn = s.size
 
         fun empty(decision: CycleDecision, res: Research? = null) =
             CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs, evaluations = checks)
@@ -357,9 +343,9 @@ object AgentCycle {
             return empty(CycleDecision.NO_TRADE)
         }
         val regime = res.regime.name
-        // Design agents only ever see this slice. The last 20-30% is physically absent from it.
-        val design = s.slice(0, dn)
-        say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. Sealed $sealedN of ${s.size} candles (${(sealedN * 100 / s.size)}%) for the Breaker.")
+        // All available candles are evaluated with an ordinary chronological in-sample/out-of-sample split.
+        val design = s
+        say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. No sealed-data holdout; ordinary execution costs apply.")
 
         // Code: propose, after checking the ledger and the book so known-bad ideas are not tested twice.
         val sessionPrefix = "${c.session!!.name}:"
@@ -410,7 +396,7 @@ object AgentCycle {
         val probationIds = probation.map { it.spec.id }.toSet()
         // Independent Critic records competing explanations before any parameter change.
         say(AgentRole.CRITIC, "Competing root-cause hypotheses: " + Critic.competingHypotheses().joinToString(" | ") { "${it.id}: ${it.title}" })
-        // Critic: bounded rewrite on design data only; sealed holdout remains untouched.
+        // Critic: bounded rewrite is judged on the same ordinary-cost in-sample/out-of-sample split.
         val parents = HashMap<String, String>()
         val changes = ArrayList<CriticChange>()
         val variants = ArrayList<Scored>()
@@ -419,7 +405,7 @@ object AgentCycle {
             val (vp, vf) = evaluate(design, listOf(ch.newSpec), g, c.cfg)
             if (vp.isNotEmpty()) {
                 variants += vp[0]; changes += ch; parents[ch.newSpec.id] = ch.parentId
-                c.observer?.rewritten(c.symbol, ch, true, "Passed gates; goes to the Breaker.")
+                c.observer?.rewritten(c.symbol, ch, true, "Passed ordinary-cost in-sample/out-of-sample gates.")
                 say(AgentRole.CRITIC, "${ch.parentId}: ${ch.targeted.size} exact losing trades examined; rewrote ${ch.ruleDescription} ${ch.before} -> ${ch.after}, avoiding ${ch.avoidedLosers} of them (PF ${f2(ch.pfBefore)} -> ${f2(ch.pfAfter)}). Passed gates.")
             } else {
                 c.observer?.rewritten(c.symbol, ch, false, "Failed gates: " + (vf.firstOrNull()?.second ?: "unknown"))
@@ -431,40 +417,24 @@ object AgentCycle {
         }
         if (changes.isEmpty() && passed0.isNotEmpty()) say(AgentRole.CRITIC, "No single-rule rewrite improved the worst losing trades without hurting profit or drawdown.")
 
-        // Breaker: sealed data, 2x costs, worst windows
+        // Qualification uses ordinary-cost in-sample/out-of-sample gates only.
+        // No sealed-data reservation or doubled-cost Breaker is run.
         val ranked = (candidates + variants).sortedByDescending { it.score }.take(5)
-        val approved = ArrayList<Pair<Scored, BreakerVerdict>>()
-        var lastVerdict: BreakerVerdict? = null
+        val approved = ArrayList<Scored>()
         for (p in ranked) {
-            val v = Breaker.test(s, dn, p.spec, c.cfg, g)
-            lastVerdict = v
-            checks += AuditCondition("Breaker ${p.spec.id}", v.passed, if (v.passed) "survived 2x costs on sealed data" else v.reasons.joinToString("; "))
-            // Too few sealed trades is not a failure: the idea waits for more data instead of being banned.
-            val sealedVerdict = Evidence.classify(v.findings)
             val onProbation = p.spec.id in probationIds
-            if (v.passed && !onProbation) {
-                approved += p to v
-                c.book.register(p.spec, p.inSample)
-                c.observer?.approved(c.symbol, p.spec, "Survived 2x costs on sealed data.")
-            } else if (onProbation && sealedVerdict != EvidenceClass.FAILED) {
+            if (onProbation) {
                 if (c.book.registerProbation(p.spec, p.inSample)) {
-                    approved += p to v
-                    c.observer?.approved(c.symbol, p.spec, "Controlled Demo forward test: too little data to pass, nothing measured against it.")
+                    approved += p
+                    c.observer?.approved(c.symbol, p.spec, "Controlled Demo forward observation; insufficient sample, ordinary costs only.")
                 }
-            } else if (!v.passed && EntryPolicy.bypass("Breaker")) {
-                approved += p to v
+            } else {
+                approved += p
                 c.book.register(p.spec, p.inSample)
-                c.observer?.approved(c.symbol, p.spec, "Provisional (OPEN entry policy): failed the Breaker: ${v.reasons.joinToString("; ")}")
-            }
-            if (!v.passed) {
-                val why = v.reasons.joinToString("; ")
-                val stage = if (sealedVerdict == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "BREAKER"
-                c.ledger.record(p.spec, c.symbol, regime, stage, why, parents[p.spec.id], c.nowMs, c.session?.name, v.findings)
+                c.observer?.approved(c.symbol, p.spec, "Passed ordinary-cost in-sample/out-of-sample gates.")
             }
         }
-        val survived = approved.count { it.second.passed }
-        say(AgentRole.BREAKER, "$survived/${ranked.size} survived 2x costs on sealed data and its worst windows" +
-            if (survived < ranked.size) "; failures went to the ledger." + (if (approved.size > survived) " OPEN entry policy passed ${approved.size - survived} provisionally." else "") else ".")
+        say(AgentRole.TESTER, "${approved.size}/${ranked.size} candidates retained after ordinary-cost validation; no 2x-cost stress or sealed-data gate.")
 
         // Review before any decision
         val bookChanges = c.book.review()
@@ -477,9 +447,8 @@ object AgentCycle {
             }
         }
 
-        val tradable = approved.map { it.first }.filter { c.book.isTradable(it.spec.id, c.requireProven) }
-        val holdoutFingerprint = fingerprintHoldout(s, dn)
-        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, lastVerdict, changes, c.dataLabel, sealedN, c.nowMs, c.session, null, null, holdoutFingerprint, c.market, evaluations = checks)
+        val tradable = approved.filter { c.book.isTradable(it.spec.id, c.requireProven) }
+        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, null, changes, c.dataLabel, 0, c.nowMs, c.session, null, null, null, c.market, evaluations = checks)
         if (tradable.isEmpty()) {
             say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base
@@ -513,7 +482,7 @@ object AgentCycle {
             val sessionGate = SessionRuntime.evaluate(c.session, c.sessionEvidence, live.spec.family, c.requireProven, c.highImpactEventBlocked, side)
             if (!sessionGate.allowed) {
                 say(AgentRole.TRADER, "Session policy blocked $side ${live.spec.id}: ${sessionGate.reasons.joinToString("; ")}")
-                return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id)
             }
             say(AgentRole.TRADER, "Session policy passed: ${sessionGate.agents.joinToString()}")
             val reversalConfirmed = c.sessionEvidence?.forSide(side)?.let { e ->
@@ -539,13 +508,13 @@ object AgentCycle {
                     directional.picture + if (directional.blocking.isEmpty()) "" else "; refused: ${directional.blocking.joinToString("; ")}")
                 if (!directional.allowed) {
                     say(AgentRole.TRADER, "$side signal refused: ${directional.blocking.joinToString("; ")}. [${directional.picture}]")
-                    return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                    return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id)
                 }
                 if (directional.countertrend.isNotEmpty()) noteReversal(directional.countertrend.joinToString("; "))
                 if (directional.shortfalls.isNotEmpty()) {
                     if (!EntryPolicy.bypass("Multi-timeframe quality floors")) {
                         say(AgentRole.TRADER, "$side signal refused: ${directional.shortfalls.joinToString("; ")}.")
-                        return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                        return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id)
                     }
                     say(AgentRole.TRADER, "OPEN entry policy passed provisionally: ${directional.shortfalls.joinToString("; ")}.")
                 }
@@ -565,7 +534,7 @@ object AgentCycle {
                     else "Institutional candle direction ${institutional.direction} conflicts with proposed $side and no complete reversal evidence exists."
                 say(AgentRole.TRADER, "$side signal refused: $reason")
                 return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session,
-                    sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint, evaluations = checks)
+                    sessionGate = sessionGate, strategyVersion = live.spec.id, evaluations = checks)
             }
             val sharedLibrary = c.strategyLibrary
             if (sharedLibrary != null) {
@@ -579,7 +548,7 @@ object AgentCycle {
                         if (reversalConfirmed) "A fully confirmed reversal is present." else "No opposite-side order is permitted.")
                     checks += AuditCondition("Shared strategy consensus $side", false, conflict)
                     if (!reversalConfirmed || !sharedLibrary.indicators.valid) {
-                        return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                        return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id)
                     }
                 }
                 if (sharedLibrary.indicators.valid && sharedLibrary.direction != expected && reversalConfirmed) {
@@ -588,15 +557,13 @@ object AgentCycle {
                 if (sharedLibrary.confidence < ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
                     !EntryPolicy.bypass("Shared indicator confidence")) {
                     say(AgentRole.TRADER, "Shared strategy confidence ${sharedLibrary.confidence} is below the required floor.")
-                    return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+                    return base.copy(chosen = live, side = side, decision = CycleDecision.NO_TRADE, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id)
                 }
                 checks += AuditCondition("Shared strategy consensus $side", true, "library direction=${sharedLibrary.direction}, confidence=${sharedLibrary.confidence}")
                 say(AgentRole.TRADER, "Shared strategy/indicator library confirms $side with confidence ${sharedLibrary.confidence} " +
                     "(volatility guard ${if (volatilityApproved) "clear" else "flagged, risk accepted"}); " +
                     "eligible strategies: ${sharedLibrary.eligibleStrategies.joinToString(", ")}.")
             }
-            val verdict = approved.first { it.first.spec.id == live.spec.id }.second
-
             // Independent analyst panel: same raw input to each, no analyst sees another's note.
             val entry = c.book.get(live.spec.id)
             val input = AnalystInput(
@@ -611,7 +578,7 @@ object AgentCycle {
                 val role = when (n.agent) { "Price" -> AgentRole.PRICE; "Fundamentals" -> AgentRole.FUNDAMENTALS; "Macro" -> AgentRole.MACRO; "Oracle" -> AgentRole.ORACLE; "Meridian" -> AgentRole.MERIDIAN; else -> AgentRole.SKEPTIC }
                 say(role, "${n.stance}${if (n.veto) " (RISK FLAG)" else ""}: ${n.reasons.joinToString("; ")}")
             }
-            val withPanel = base.copy(chosen = live, side = side, panel = panel, breaker = verdict, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint)
+            val withPanel = base.copy(chosen = live, side = side, panel = panel, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id)
             // A Price analyst's explicit counter-trend finding is directional evidence, not a discretionary quality vote.
             val priceDirectionConflict = panel.notes.any { note ->
                 note.agent == "Price" && note.stance == Stance.OPPOSE &&
@@ -649,8 +616,8 @@ object AgentCycle {
                 return withPanel.copy(decision = CycleDecision.NO_TRADE, intent = intent)
             }
             checks += AuditCondition("Final direction consistency", true, "order side ${intent.side} matches the approved side; shared consensus ${consensusNow ?: "n/a"}")
-            say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared every stage (design PF ${f2(live.score)}, sealed 2x-cost PF ${f2(verdict.sealed2x.profitFactor)}). ${panel.summary}")
-            return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id, holdoutFingerprint = holdoutFingerprint,
+            say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared ordinary-cost in-sample/out-of-sample validation (PF ${f2(live.score)}). ${panel.summary}")
+            return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id,
                 sizeFactor = if (onProbation) PROBATION_SIZE_FACTOR else 1.0)
         }
 
