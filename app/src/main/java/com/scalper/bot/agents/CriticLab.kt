@@ -44,8 +44,8 @@ object CriticLab {
         val attempts = ArrayList<Attempt>()
         var current = scopedSpec
         // Permanent Critic record: one dossier per attempt (see CriticRecord). Never affects the outcome.
-        fun record(change: CriticChange, approved: Boolean, stage: String, verdict: String, breaker: BreakerVerdict?) = CriticRecord.rewrite(
-            series, design.size, isEnd, current, spec.id, change, cfg, approved, stage, verdict, breaker, book, symbol, session, regime, nowMs
+        fun record(change: CriticChange, approved: Boolean, stage: String, verdict: String) = CriticRecord.rewrite(
+            series, design.size, isEnd, current, spec.id, change, cfg, approved, stage, verdict, book, symbol, session, regime, nowMs
         )
         repeat(MAX_ROUNDS) {
             val change = Critic.rewrite(design, current, cfg, isEnd, ledger, symbol, regime, nowMs, realLossTimes, rejected)
@@ -58,11 +58,11 @@ object CriticLab {
                 val stage = if (Evidence.classify(findings) == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "CRITIC"
                 ledger.record(change.newSpec, symbol, regime, stage, why, change.parentId, nowMs, findings = findings)
                 attempts += Attempt(change, false, "Failed gates: $why")
-                record(change, false, "OUT_OF_SAMPLE_GATES", why, null)
+                record(change, false, "OUT_OF_SAMPLE_GATES", why)
             } else {
                 book.register(change.newSpec, Backtester.run(design, change.newSpec, cfg, 0, isEnd))
                 attempts += Attempt(change, true, "Passed ordinary-cost in-sample/out-of-sample gates.")
-                record(change, true, "APPROVED", "Passed ordinary-cost in-sample/out-of-sample gates", null)
+                record(change, true, "APPROVED", "Passed ordinary-cost in-sample/out-of-sample gates")
                 return LabResult(attempts, change.newSpec, "Adopted ${change.newSpec.id}.")
             }
             current = change.newSpec
