@@ -22,7 +22,7 @@ object ForexMarketUniverse {
         "EURUSDT" to "EURUSDUSDT",
         "BRLUSDT" to "USDBRLUSDT"
     )
-    val STRATEGY_PAIRS = SPOT_PAIRS + FX_PERPETUAL_ALIASES.keys + FX_PERPETUAL_ALIASES.values
+    val STRATEGY_PAIRS = SPOT_PAIRS + FX_PERPETUAL_ALIASES.keys + FX_PERPETUAL_ALIASES.values + "USDBRL"
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()
