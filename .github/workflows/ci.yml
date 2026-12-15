@@ -377,11 +377,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ -z "${LIVE_TRADING_UIDS//[[:space:]]/}" ] || [[ ",${LIVE_TRADING_UIDS//[[:space:]]/}," == *",*,"* ]]; then
-            echo "::error::LIVE_TRADING_UIDS must contain explicit Firebase UIDs and must not contain '*'. Set the repository variable before deploying Live execution."
-            exit 1
-          fi
-          echo "Explicit Firebase UID allowlist configured; values are masked and will not be printed."
+          node --input-type=module <<'NODE'
+          const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
+          if (!uids.length || uids.includes('*') || uids.some(uid => uid.length > 128 || /\\s/.test(uid))) {
+            console.error("::error::LIVE_TRADING_UIDS must contain explicit Firebase UIDs (comma-separated), no wildcard, empty entries or whitespace inside a UID.");
+            process.exit(1);
+          }
+          console.log("Explicit Firebase UID allowlist configured; values are not printed.");
+          NODE
       - name: Check Cloudflare Pages project access
         id: cloudflare-pages-access
         working-directory: backend
