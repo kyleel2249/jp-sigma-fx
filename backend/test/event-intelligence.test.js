@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fetchEventIntelligence } from "../functions/_lib/event-intelligence.js";
+import { fetchEventIntelligence, resetEventCache } from "../functions/_lib/event-intelligence.js";
 
 test("multi-source intelligence normalizes Forex Factory, Finnhub, CoinMarketCal and FinancialJuice", async () => {
   const original=globalThis.fetch;
@@ -52,4 +52,29 @@ test("missing API keys are explicit and do not fabricate crypto events", async (
     assert.deepEqual(result.cryptoEvents.events,[]);
     assert.equal(result.financialNews.status,"ok");
   } finally { globalThis.fetch=original; }
+});
+
+
+test("economic calendar outage uses a bounded six-hour last-good calendar and marks it stale", async () => {
+  const original=globalThis.fetch;
+  resetEventCache();
+  let unavailable=false;
+  globalThis.fetch=async url=>{
+    const host=new URL(String(url)).hostname;
+    if(unavailable) throw new Error("provider offline");
+    if(host==="nfs.faireconomy.media") return new Response(JSON.stringify([
+      {title:"US CPI",country:"USD",impact:"High",date:new Date(Date.now()+60*60_000).toISOString()}
+    ]),{status:200});
+    if(host==="www.financialjuice.com") return new Response("<rss><channel></channel></rss>",{status:200});
+    throw new Error("unexpected request "+host);
+  };
+  try {
+    const first=await fetchEventIntelligence({},new Date());
+    assert.equal(first.economicEvents.status,"ok");
+    unavailable=true;
+    const next=await fetchEventIntelligence({},new Date(Date.now()+24*60*60_000));
+    assert.equal(next.economicEvents.status,"stale");
+    assert.equal(next.economicEvents.stale,true);
+    assert.equal(next.economicEvents.events[0].title,"US CPI");
+  } finally { globalThis.fetch=original; resetEventCache(); }
 });
