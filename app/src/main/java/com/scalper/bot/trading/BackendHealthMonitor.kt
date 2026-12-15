@@ -65,9 +65,14 @@ internal fun classifyProbe(code: Int, body: String): ProbeOutcome {
     val j = try { JSONObject(body) } catch (_: Exception) { return ProbeOutcome(false, null, "Health endpoint did not return JSON") }
     if (j.has("ok") && !j.optBoolean("ok", true)) return ProbeOutcome(false, null, "Backend reports it is not ok")
     val mode = j.optString("tradingMode").takeIf { it.isNotEmpty() }
-    val blocker = if (mode == "live" && j.has("liveExecutionReady") && !j.optBoolean("liveExecutionReady")) {
-        j.optJSONArray("blockers")?.optString(0)?.takeIf { it.isNotEmpty() } ?: "The server reports its Live route is not ready."
-    } else null
+    val callerAuthorized = j.optBoolean("liveUserAuthorized", false)
+    val blocker = when {
+        mode == "live" && j.has("liveUserAuthorized") && !callerAuthorized ->
+            "This signed-in Firebase account is not on the explicit Live UID allowlist."
+        mode == "live" && j.has("liveExecutionReady") && !j.optBoolean("liveExecutionReady") ->
+            j.optJSONArray("blockers")?.optString(0)?.takeIf { it.isNotEmpty() } ?: "The server reports its Live route is not ready."
+        else -> null
+    }
     return ProbeOutcome(true, mode, "", blocker?.take(200), j.optBoolean("bitgetEgressBlocked", false), j.optBoolean("liveUserAuthorized", false))
 }
 

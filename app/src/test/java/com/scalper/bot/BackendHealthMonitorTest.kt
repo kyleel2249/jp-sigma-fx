@@ -32,6 +32,7 @@ class BackendHealthMonitorTest {
         assertTrue(allowed.liveUserAuthorized)
         val denied = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""")
         assertFalse(denied.liveUserAuthorized)
+        assertTrue(denied.liveBlocker?.contains("not on the explicit Live UID allowlist") == true)
     }
 
     @Test fun htmlWith200IsNotHealthy() {
