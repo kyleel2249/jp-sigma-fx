@@ -4,42 +4,36 @@ import { recomputeFromTrades, APPROVAL_STANDARD } from "../functions/_lib/approv
 import { auditValidation } from "../functions/_lib/critic-auditor.js";
 import { reviewOrderIntent, activeRejection, isOwner } from "../functions/_lib/order-critic.js";
 
-const HASH = "a".repeat(64);
 const fam = (name, group) => ({ confirmed: true, signals: [{ name, correlationGroup: group, direction: "buy" }] });
 const ballot = () => ({
   market_structure: fam("structure", "s"), liquidity_behaviour: fam("sweep", "l"), momentum_volume: fam("fvg", "m"),
   execution_conditions: { confirmed: true, signals: [{ name: "spread", correlationGroup: "e" }] },
   risk_market_regime: { confirmed: true, signals: [{ name: "risk", correlationGroup: "r" }] },
 });
-const trades = (oosR, costR = 0.1, n = 120) => [
-  ...Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, period: "train", r: 0.3, costR, t: 1000 + i, regime: "trend" })),
-  ...Array.from({ length: n }, (_, i) => ({ id: `o${i}`, period: i % 2 ? "oos" : "sealed", r: typeof oosR === "function" ? oosR(i) : oosR, costR, t: 5000 + i, regime: i % 3 ? "trend" : "range" })),
+const trades = (oosR, n = 120) => [
+  ...Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, period: "train", r: 0.3, t: 1000 + i, regime: i % 2 ? "trend" : "range" })),
+  ...Array.from({ length: n }, (_, i) => ({ id: `o${i}`, period: "oos", r: typeof oosR === "function" ? oosR(i) : oosR, t: 5000 + i, regime: i % 2 ? "trend" : "range" })),
 ];
-const metrics = { holdoutSealed: true, holdoutFingerprint: HASH, maxDrawdownPct: 8, executionSuccessRate: 0.99 };
+const metrics = { maxDrawdownPct: 8, executionSuccessRate: 0.99 };
 
-test("canonical Live approval thresholds match the Android promotion gates", () => {
+test("canonical approval thresholds retain transparent OOS and risk checks without cost multipliers", () => {
   assert.equal(APPROVAL_STANDARD.minOosTrades, 30);
   assert.equal(APPROVAL_STANDARD.minOosProfitFactor, 1.1);
-  assert.equal(APPROVAL_STANDARD.costStress, 2);
   assert.equal(APPROVAL_STANDARD.maxDrawdownPct, 20);
   assert.equal(APPROVAL_STANDARD.minRegimes, 2);
   assert.equal(APPROVAL_STANDARD.minScore, 80);
   assert.deepEqual(APPROVAL_STANDARD.minDirectionalFamilies, { NEW_YORK: 4, LONDON: 3, ASIA: 3 });
+  assert.equal("costStress" in APPROVAL_STANDARD, false);
 });
 
-test("canonical Critic score threshold matches the paper-approval requirement", () => {
-  assert.equal(APPROVAL_STANDARD.minScore, 80);
-});
-
-test("recompute splits train from out-of-sample and re-prices costs at 2x", () => {
-  const r = recomputeFromTrades(trades(0.5, 0.1));
+test("recompute splits training from normal-cost out-of-sample results", () => {
+  const r = recomputeFromTrades(trades(0.5));
   assert.equal(r.oosTrades, 120);
   assert.ok(Math.abs(r.oosExpectancyR - 0.5) < 1e-9);
-  assert.ok(Math.abs(r.expectancyAtStressR - 0.4) < 1e-9);
   assert.deepEqual(r.independenceFailures, []);
 });
 
-test("overlap between training and out-of-sample, duplicate ids and a missing split are independence failures", () => {
+test("overlap, duplicate ids and missing training split remain integrity failures", () => {
   const overlap = trades(0.5).map((t) => (t.period !== "train" ? { ...t, t: 1010 } : t));
   assert.ok(recomputeFromTrades(overlap).independenceFailures.includes("out_of_sample_overlaps_training_period"));
   const dup = trades(0.5); dup[50].id = dup[0].id;
@@ -47,7 +41,7 @@ test("overlap between training and out-of-sample, duplicate ids and a missing sp
   assert.ok(recomputeFromTrades(trades(0.5).filter((t) => t.period !== "train")).independenceFailures.includes("no_training_trades_to_prove_the_split"));
 });
 
-test("audit approves only an independently recomputed, cost-stress-proof strategy", () => {
+test("audit approves independently recomputed normal-cost OOS performance across regimes", () => {
   const ok = auditValidation({ metrics, trades: trades((i) => (i % 4 === 0 ? -0.4 : 0.6)) });
   assert.equal(ok.independent, true);
   assert.deepEqual(ok.hardFailures, []);
@@ -55,18 +49,18 @@ test("audit approves only an independently recomputed, cost-stress-proof strateg
 });
 
 test("audit refuses submitted metrics with no trade list", () => {
-  const r = auditValidation({ metrics: { ...metrics, outOfSampleTrades: 500, outOfSampleProfitFactor: 3, outOfSampleExpectancyR: 1, expectancyAt2xCostsR: 1, regimeExpectanciesR: { a: 1, b: 1 } } });
+  const r = auditValidation({ metrics: { ...metrics, outOfSampleTrades: 500, outOfSampleProfitFactor: 3, outOfSampleExpectancyR: 1, regimeExpectanciesR: { a: 1, b: 1 } } });
   assert.equal(r.decision, "collecting_evidence");
   assert.equal(r.evidencePending, true);
   assert.ok(r.hardFailures.includes("independent_recompute_missing"));
 });
 
-test("audit catches inflated metrics and a strategy that dies at 2x costs", () => {
+test("audit catches inflated submitted metrics without imposing synthetic costs", () => {
   const inflated = auditValidation({ metrics: { ...metrics, outOfSampleExpectancyR: 2 }, trades: trades((i) => (i % 4 === 0 ? -0.4 : 0.6)) });
   assert.ok(inflated.hardFailures.includes("submitted_metrics_do_not_match_recomputed"));
-  const fragile = auditValidation({ metrics, trades: trades((i) => (i % 4 === 0 ? -0.4 : 0.56), 0.5) });
-  assert.ok(fragile.hardFailures.includes("non_positive_expectancy_at_2x_costs") || fragile.hardFailures.includes("profit_factor_below_1_at_2x_costs"));
-  assert.equal(fragile.decision, "quarantine");
+  const ordinaryCostLoss = auditValidation({ metrics, trades: trades(-0.2) });
+  assert.ok(ordinaryCostLoss.hardFailures.includes("non_positive_out_of_sample_expectancy"));
+  assert.equal(ordinaryCostLoss.decision, "quarantine");
 });
 
 // In-memory D1 for the three tables the order Critic touches.
@@ -150,7 +144,6 @@ test("only an explicit owner uid may reinstate; the wildcard never counts", () =
   assert.equal(isOwner({ LIVE_TRADING_UIDS: "*" }, "u"), false);
   assert.equal(isOwner({ LIVE_TRADING_UIDS: "a, u" }, "u"), true);
   assert.equal(isOwner({}, "u"), false);
-  assert.equal(APPROVAL_STANDARD.costStress, 2);
 });
 
 
