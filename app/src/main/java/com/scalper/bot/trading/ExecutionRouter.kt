@@ -370,8 +370,10 @@ object ExecutionRouter {
         }
         val health = BackendHealthMonitor.health.value
         val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
-        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode, health.liveUserAuthorized)
-            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked, health.liveUserAuthorized)
+        val callerAuthorized = health.liveUserAuthorized &&
+            health.liveAuthorizedUid != null && health.liveAuthorizedUid == AuthRepository.currentUserId
+        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode, callerAuthorized)
+            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked, callerAuthorized)
         // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
         // reach /api/orders so server-side D1 approval, Critic, evidence and session checks run before fallback.
         val device = shouldUseDirectDeviceRoute(strategyId, deptOrder, deviceReady)
@@ -401,7 +403,10 @@ object ExecutionRouter {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
                     // The authenticated order endpoint only emits this refusal after its own UID authorization passed.
-                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, liveUserAuthorized = true)) {
+                    // Re-check the signed-in UID so an account switch during the request cannot reuse that authorization.
+                    val uidBeforeBackend = AuthRepository.currentUserId
+                    if (attempt.egressBlocked && uidBeforeBackend != null && uidBeforeBackend == AuthRepository.currentUserId &&
+                        useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, liveUserAuthorized = true)) {
                         BackendHealthMonitor.kick()
                         return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
                     }

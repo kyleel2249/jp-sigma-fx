@@ -85,12 +85,14 @@ class BackendHealthMonitorTest {
     }
 
     @Test fun backendFailureClearsStaleEgressAndCallerAuthorization() {
-        BackendHealthMonitor.applySuccess(100, "live", "Bitget blocked", egressBlocked = true, liveUserAuthorized = true)
+        BackendHealthMonitor.applySuccess(100, "live", "Bitget blocked", egressBlocked = true, liveUserAuthorized = true, authorizedUid = "uid-one")
         assertTrue(state.egressBlocked)
         assertTrue(state.liveUserAuthorized)
+        assertEquals("uid-one", state.liveAuthorizedUid)
         BackendHealthMonitor.applyFailure("health timeout")
         assertFalse(state.egressBlocked)
         assertFalse(state.liveUserAuthorized)
+        assertNull(state.liveAuthorizedUid)
         assertTrue(state.liveBlocker?.contains("authorization is verified") == true)
     }
 
