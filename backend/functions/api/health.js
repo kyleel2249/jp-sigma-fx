@@ -32,8 +32,8 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   const liveMode = env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true';
   const allowlist = String(env.LIVE_TRADING_UIDS || '').split(',').map((uid) => uid.trim()).filter(Boolean);
   const wildcardAllowlist = allowlist.includes('*');
-  // Live server execution requires explicit Firebase UIDs. A wildcard is deliberately fail-closed.
-  const allowlistConfigured = allowlist.length > 0 && !wildcardAllowlist;
+  // Live server execution needs at least one entry: explicit Firebase UIDs, or `*` for any signed-in user.
+  const allowlistConfigured = allowlist.length > 0;
   const bitgetCredentialsConfigured = Boolean(env.BITGET_API_KEY && env.BITGET_SECRET_KEY && env.BITGET_API_PASSPHRASE);
   const configuredBitgetBase = env.BITGET_BASE_URL || 'https://api.bitget.com';
   const bitgetProductionEndpoint = ['https://api.bitget.com', 'https://capi.bitget.com'].includes(configuredBitgetBase);
@@ -61,7 +61,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   }
   const blockers = [];
   if (!liveMode) blockers.push('Server live mode is off (TRADING_MODE=live and LIVE_TRADING_ENABLED=true).');
-  if (!allowlistConfigured) blockers.push(wildcardAllowlist ? 'LIVE_TRADING_UIDS contains *; configure explicit Firebase UIDs to authorize server Live trading.' : 'LIVE_TRADING_UIDS is empty; configure explicit Firebase UIDs to authorize server Live trading.');
+  if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS is empty; set explicit Firebase UIDs, or * for any signed-in user, to authorize server Live trading.');
   if (!bitgetCredentialsConfigured) blockers.push('Bitget API key, secret or passphrase is missing.');
   if (!bitgetProductionEndpoint) blockers.push('BITGET_BASE_URL is not a Bitget production endpoint.');
   if (bitgetEgressBlocked) blockers.push('Bitget is refusing requests from Cloudflare; turn on Device execution in the app; the Worker region is set in wrangler.toml (see docs/BITGET_CONNECTIVITY.md).');
@@ -77,7 +77,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
     liveExchange: 'bitget',
     allowlistConfigured,
     wildcardAllowlist,
-    allowlistPolicy: allowlistConfigured ? 'explicit_uids' : (wildcardAllowlist ? 'wildcard_rejected' : 'missing'),
+    allowlistPolicy: wildcardAllowlist ? 'any_signed_in_user' : (allowlistConfigured ? 'explicit_uids' : 'missing'),
     bitgetCredentialsConfigured,
     bitgetProductionEndpoint,
     bitgetApiAuthenticated,
@@ -92,7 +92,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
 export function isLiveUidAuthorized(env, uid) {
   if (!uid) return false;
   const allowed = String(env?.LIVE_TRADING_UIDS || '').split(',').map((value) => value.trim()).filter(Boolean);
-  return allowed.length > 0 && !allowed.includes('*') && allowed.includes(uid);
+  return allowed.includes('*') || allowed.includes(uid);
 }
 
 export async function onRequestGet({ env, request }) {
