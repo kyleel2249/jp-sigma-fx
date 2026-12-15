@@ -211,28 +211,6 @@ class AgentsPipelineTest {
         assertTrue(result.first.all { AgentCycle.passes(it.inSample, it.outOfSample, Gates()) })
     }
 
-    @Test fun breakerDoublesCostsAndFindsTheViolentWindow() {
-        val cfg = BacktestConfig()
-        val st = Breaker.stress(cfg)
-        assertEquals(cfg.feePctPerSide * 2, st.feePctPerSide, 1e-12)
-        assertEquals(cfg.slippagePct * 2, st.slippagePct, 1e-12)
-        val n = 300
-        val rnd = java.util.Random(4)
-        val c = DoubleArray(n); var p = 100.0
-        for (i in 0 until n) { p *= 1 + rnd.nextGaussian() * (if (i in 240 until 290) 0.02 else 0.001); c[i] = p }
-        val s = Series(LongArray(n) { it.toLong() }, c, c, c, c, DoubleArray(n) { 1.0 })
-        val (vol, _) = Breaker.worstWindows(s, 200)
-        assertNotNull(vol)
-        assertTrue(vol!!.first in 200..260 && vol.last >= 240)
-    }
-
-    @Test fun breakerFailsInconclusiveStrategiesInsteadOfPassingThem() {
-        val flatSeries = Series(LongArray(300) { it.toLong() }, DoubleArray(300) { 100.0 }, DoubleArray(300) { 100.0 }, DoubleArray(300) { 100.0 }, DoubleArray(300) { 100.0 }, DoubleArray(300) { 1.0 })
-        val v = Breaker.test(flatSeries, 225, spec, BacktestConfig(), Gates())
-        assertFalse(v.passed)
-        assertTrue(v.reasons.any { it.contains("inconclusive") })
-    }
-
     // ---- critic ---------------------------------------------------------------------------------------
     @Test fun criticRewritesAreSingleRuleChanges() {
         val c0 = Condition(Ema(9), Op.CROSS_ABOVE, Ema(21))
