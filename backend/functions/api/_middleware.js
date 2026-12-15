@@ -17,7 +17,7 @@ import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/tr
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
 import { loadRankings, strategyEligibility } from '../_lib/strategy-rankings.js';
 import { isRetestAgentOrder } from './orders.js';
-import { guardDatabase, syncD1Usage } from '../_lib/d1-guard.js';
+import { D1BudgetError, guardDatabase, isD1LimitError, nextResetMs, syncD1Usage } from '../_lib/d1-guard.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
 
@@ -37,6 +37,7 @@ async function safeNext(next) {
     return await next();
   } catch (e) {
     if (e?.code === 'd1_read_budget') return budgetRefusal(e);
+    if (isD1LimitError(e)) return budgetRefusal(new D1BudgetError('unknown', nextResetMs(Date.now()), 'exhausted'));
     console.log(JSON.stringify({ event: 'api_unhandled_error', message: String(e?.message || e).slice(0, 200) }));
     return refusal({ ok: false, error: 'internal_error' }, 500);
   }
@@ -48,7 +49,9 @@ function budgetRefusal(e) {
   const res = refusal({
     ok: false, error: 'd1_read_budget', table: e.table, reason: e.reason,
     retryAt: retryAt ? new Date(retryAt).toISOString() : null,
-    message: 'D1 reads are paused for research data until the daily allowance resets at 00:00 UTC. Orders, the ledger and risk checks are unaffected.',
+    message: e.reason === 'exhausted'
+      ? 'Cloudflare D1 has exhausted the account-wide daily row allowance. D1-backed reads, including risk and position checks, are paused until 00:00 UTC; live orders fail closed when required data cannot be verified.'
+      : 'Research data reads are paused until the daily allowance resets at 00:00 UTC. Essential ledger, risk and position reads remain available.',
   }, 503);
   if (retryAt) res.headers.set('retry-after', String(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))));
   return res;
@@ -64,29 +67,40 @@ export async function onRequest(context) {
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
 
   if (request.method === 'POST' && path === '/api/orders') {
-    let body = null;
-    try { body = await request.clone().json(); } catch { /* malformed JSON is answered by the handler */ }
-    if (body && typeof body === 'object') {
-      const user = await requireUser(request, env);
-      const allowed = await allowedSymbolsFor(env, user.uid);
-      if (!isTradableSymbol(body.symbol, allowed)) {
-        return withHeaders(refusal(symbolRejection(body.symbol, allowed), 422), extra);
+    try {
+      let body = null;
+      try { body = await request.clone().json(); } catch { /* malformed JSON is answered by the handler */ }
+      if (body && typeof body === 'object') {
+        const user = await requireUser(request, env);
+        const allowed = await allowedSymbolsFor(env, user.uid);
+        if (!isTradableSymbol(body.symbol, allowed)) {
+          return withHeaders(refusal(symbolRejection(body.symbol, allowed), 422), extra);
+        }
       }
-    }
-    // nowMs is injected by tests only; Pages never sets it.
-    const now = new Date(typeof context.nowMs === 'number' ? context.nowMs : Date.now());
-    if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
-      return withHeaders(refusal(weekendRejection(now), 423), extra);
-    }
-    if (body && typeof body === 'object' && body.requestedMode === 'live' && isRetestAgentOrder(body) && ledgerBound(env)) {
-      const rankings = await loadRankings(env.LEDGER_DB).catch(() => null);
-      const eligibility = strategyEligibility(rankings, 'fx-break-retest', String(body.symbol || '').toUpperCase(), now.getTime());
-      if (!eligibility.allowed) {
-        return withHeaders(refusal({
-          ok: false, error: 'strategy_not_among_best_ranked', reason: eligibility.reason,
-          message: 'Only the strategies ranked best in the latest weekend research may trade live.',
-        }, 403), extra);
+      // nowMs is injected by tests only; Pages never sets it.
+      const now = new Date(typeof context.nowMs === 'number' ? context.nowMs : Date.now());
+      if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
+        return withHeaders(refusal(weekendRejection(now), 423), extra);
       }
+      if (body && typeof body === 'object' && body.requestedMode === 'live' && isRetestAgentOrder(body) && ledgerBound(env)) {
+        let rankings = null;
+        try { rankings = await loadRankings(env.LEDGER_DB); }
+        catch (error) {
+          if (error?.code === 'd1_read_budget' || isD1LimitError(error)) throw error;
+          // Preserve the prior non-quota fallback; a hard D1 quota must never bypass strategy eligibility.
+        }
+        const eligibility = strategyEligibility(rankings, 'fx-break-retest', String(body.symbol || '').toUpperCase(), now.getTime());
+        if (!eligibility.allowed) {
+          return withHeaders(refusal({
+            ok: false, error: 'strategy_not_among_best_ranked', reason: eligibility.reason,
+            message: 'Only the strategies ranked best in the latest weekend research may trade live.',
+          }, 403), extra);
+        }
+      }
+    } catch (error) {
+      if (error?.code === 'd1_read_budget') return withHeaders(budgetRefusal(error), extra);
+      if (isD1LimitError(error)) return withHeaders(budgetRefusal(new D1BudgetError('unknown', nextResetMs(clockNow()), 'exhausted')), extra);
+      throw error;
     }
   }
 

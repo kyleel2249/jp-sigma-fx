@@ -19,6 +19,7 @@ export async function forexStrategyStateStatus(env) {
     return { status: 'ready', reason: null };
   } catch (error) {
     const message = String(error?.message || error || '').toLowerCase();
+    if (error?.code === 'd1_read_budget' && error?.reason === 'exhausted') return { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted' };
     if (/no such table|no such column|has no column/.test(message)) {
       return { status: 'migration_missing', reason: /column/.test(message) ? 'schema_column_missing' : 'schema_table_missing' };
     }
@@ -123,7 +124,9 @@ export async function onRequestGet({ env, request }) {
     // Legacy alias retained for older clients.
     goldStrategyState: forexStrategyHealth.status,
     // From the guard's in-memory counts: reading it costs no D1 rows. Full detail: GET /api/d1-usage (signed in).
-    d1: (({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }) => ({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }))(d1UsageSnapshot(env)),
+    d1: (({ level, estimatedReadsToday, dailyBudget, shedStartsAt, freeTierReadLimit, budgetUsedPct, nextResetUtc, exhaustedUntil }) => ({
+      level, estimatedReadsToday, dailyBudget, shedStartsAt, freeTierReadLimit, budgetUsedPct, nextResetUtc, exhaustedUntil,
+    }))(d1UsageSnapshot(env)),
     // The scheduler no longer uses a token, so it is always ready from the server's side. The field name is kept for clients that read it.
     goldSchedulerConfigured: true,
     marketContextConfigured: Boolean(env.TWELVE_DATA_API_KEY),

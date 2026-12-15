@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { normalizeLiveUidAllowlist } from '../scripts/normalize-live-uid-allowlist.mjs';
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -43,18 +44,30 @@ test('production deploy applies and verifies D1 audit migrations in its existing
   assert.match(deploy, /name: Apply and verify D1 migrations/);
   assert.match(deploy, /wrangler d1 migrations apply jp-sigma-fx-ledger --remote/);
   assert.match(deploy, /strategy_idea_audit/);
+  assert.match(deploy, /d1_usage_totals/);
   assert.ok(!ci.slice(0, ci.indexOf('  deploy-backend:')).includes('Apply and verify D1 migrations'));
   const retry = read('../../.github/workflows/d1-reset-redeploy.yml');
   assert.match(retry, /gh run rerun "\$run_id" --job "\$deploy_job_id"/);
+  assert.match(retry, /daily row \(read\|write\) limit/);
+  assert.ok(ci.indexOf('Capture current production D1 health and usage') < ci.indexOf('Apply and verify D1 migrations'));
   assert.doesNotMatch(retry, /gh run rerun "\$run_id" --failed/);
 });
 
-test('deployment requires explicit Firebase UIDs and preserves take-profit-only TPSL values', () => {
+test('Live UID normalization removes wildcard and malformed entries while retaining explicit UIDs', () => {
+  assert.deepEqual(normalizeLiveUidAllowlist('*, uid-one,uid-two,uid-one, bad uid, '), ['uid-one', 'uid-two']);
+  assert.deepEqual(normalizeLiveUidAllowlist('* , ,'), []);
+});
+
+test('deployment requires explicit Firebase UIDs, masks them before use, and preserves take-profit-only TPSL values', () => {
   const toml = read('../wrangler.toml');
   const ci = read('../../.github/workflows/ci.yml');
   assert.match(toml, /^LIVE_TRADING_UIDS = ""$/m);
   assert.match(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| ''/);
   assert.match(ci, /uid === '\*'/);
+  assert.ok(ci.includes('actions/variables/LIVE_TRADING_UIDS'));
+  assert.match(ci, /Read, mask and normalize explicit Live UIDs/);
+  assert.doesNotMatch(ci, /LIVE_TRADING_UIDS: \$\{\{ vars\.LIVE_TRADING_UIDS \}\}/);
+  assert.ok(ci.indexOf('Read, mask and normalize explicit Live UIDs') < ci.indexOf('Apply GitHub repository variables to Cloudflare Pages'));
   assert.doesNotMatch(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| '\*'/);
   assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
   assert.match(toml, /^DEPT_GUARD_ARM_PCT = "0\.4"$/m);
