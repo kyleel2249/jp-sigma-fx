@@ -68,7 +68,7 @@ object PromotionGate {
         RejectedRegistry.blocked(RejectedRegistry.pairKey(dept, symbol), live = true)?.let { return "rejected: ${it.reason}; release it on the Trade screen to re-review" }
         val verdict = judge(trades, dept, symbol)
         if (!verdict.promoted) return verdict.reason
-        // Repeatable profit means more than Demo luck: history, unseen data, cost stress, market regimes and forward results must agree.
+        // Repeatable profit means more than Demo luck: history, unseen data, ordinary modeled costs, market regimes and forward results must agree.
         return ValidationRegistry.refusal(trades, dept, symbol, System.currentTimeMillis())
     }
 
