@@ -381,10 +381,10 @@ jobs:
           const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim());
           if (!uids.length || uids.some(uid => !uid || uid === '*' || uid.length > 128 || /\s/.test(uid)) ||
               new Set(uids).size !== uids.length) {
-            console.error("::error::LIVE_TRADING_UIDS must contain explicit Firebase UIDs (comma-separated), no wildcard, empty entries or whitespace inside a UID.");
-            process.exit(1);
+            console.log("::warning::LIVE_TRADING_UIDS is missing or unsafe. Deployment may continue in fail-closed mode, but server Live orders will remain disabled until explicit Firebase UIDs are configured.");
+          } else {
+            console.log("Explicit Firebase UID allowlist configured; values are not printed.");
           }
-          console.log("Explicit Firebase UID allowlist configured; values are not printed.");
           NODE
       - name: Check Cloudflare Pages project access
         id: cloudflare-pages-access
@@ -650,7 +650,9 @@ jobs:
                     // An exchange-side network block cannot be fixed by redeploying: live orders then go from the app (docs/DEVICE_EXECUTION.md).
                     const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===1 &&
                       j.allowlistConfigured===true && j.wildcardAllowlist!==true && j.exchangeCredentialsConfigured===true;
-                    const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly) &&
+                    const allowlistBlocked=j.allowlistConfigured===false && j.liveExecutionReady===false &&
+                      ["missing","wildcard_rejected"].includes(j.allowlistPolicy);
+                    const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly || allowlistBlocked) &&
                       j.authConfigured===true && j.ledger==="ready" && j.forexStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
@@ -659,8 +661,9 @@ jobs:
                       j.stopLossEnabled===false && j.trailingProtection==="take_profit_only" && j.tpslGuardianEnabled===false && j.tpslArmPct===0.4 && j.tpslTrailPct===0.25;
                     if(!valid) process.exit(1);
                     if(deviceOnly) console.log("::warning::Server live route is blocked by Bitget. The deployment is healthy, but the server cannot trade; use Device execution in the app.");
+                    if(allowlistBlocked) console.log("::warning::Server Live orders are disabled until LIVE_TRADING_UIDS contains explicit Firebase UIDs; wildcard access is rejected.");
                     console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
-                      " liveExecutionReady="+j.liveExecutionReady+" exchangeCredentialsConfigured="+
+                      " liveExecutionReady="+j.liveExecutionReady+" allowlistPolicy="+j.allowlistPolicy+" exchangeCredentialsConfigured="+
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+
                       " sessions="+j.automatedSessions.join(",")+" protection="+j.trailingProtection+
             " stopLoss="+j.stopLossEnabled+" guardian="+j.tpslGuardianEnabled+
