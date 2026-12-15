@@ -4,7 +4,7 @@ import { makeD1 } from './helpers-d1.js';
 import { onRequest } from '../functions/api/_middleware.js';
 import { DISTINCT_OBSERVED_PAIRS } from '../functions/api/market/data-health.js';
 import {
-  D1BudgetError, guardDatabase, tablesOf, isD1LimitError, d1UsageSnapshot, estimatedReadsToday, guardLevel,
+  D1BudgetError, guardConfig, guardDatabase, tablesOf, isD1LimitError, d1UsageSnapshot, estimatedReadsToday, guardLevel,
   resetD1Guard, syncD1Usage, nextResetMs, dayOf, d1UsageHistory,
 } from '../functions/_lib/d1-guard.js';
 
@@ -25,6 +25,12 @@ function meteredD1(readsPer = null) {
 }
 
 const envWith = (db, extra = {}) => ({ LEDGER_DB: db, ...extra });
+
+test('free-tier guard defaults leave headroom and shed research before the account limit', () => {
+  const cfg = guardConfig({});
+  assert.equal(cfg.budget, 2_000_000);
+  assert.equal(cfg.shedPct, 70);
+});
 
 test('tablesOf finds tables, ignores CTE names, and the loose-scan query reads only the observations table', () => {
   assert.deepEqual(tablesOf('SELECT a FROM x JOIN y ON 1 WHERE b IN (SELECT 1 FROM z)').sort(), ['x', 'y', 'z']);
@@ -98,6 +104,8 @@ test('research reads are shed once the budget share is spent, essential ones nev
   for (let i = 0; i < 3; i += 1) await essential(); // 3 x 1000 reads
   assert.equal(guardLevel(env, NOON), 'shedding');
   await assert.rejects(research(), (e) => e instanceof D1BudgetError && e.table === 'fx_candle_observations' && e.retryAt === nextResetMs(NOON));
+  await assert.rejects(env.LEDGER_DB.prepare('SELECT idea_id FROM strategy_idea_audit LIMIT 5').all(), (e) => e instanceof D1BudgetError && e.table === 'strategy_idea_audit');
+  await assert.rejects(env.LEDGER_DB.prepare('SELECT task FROM market_data_schedule LIMIT 5').all(), (e) => e instanceof D1BudgetError && e.table === 'market_data_schedule');
   await essential(); // still served
   await env.LEDGER_DB.prepare('INSERT INTO fx_provider_holds (provider, reason, until_ms) VALUES (?1, ?2, ?3)').bind('p', 'r', NOON + 1).run();
   assert.ok((await env.LEDGER_DB.prepare('SELECT provider FROM fx_provider_holds WHERE until_ms > ?1').bind(0).all()).results.length === 1, 'cache tables stay readable while shedding');
@@ -153,14 +161,18 @@ test('usage is flushed to d1_usage_daily, summed across isolates and read back a
   await env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all();
   // another isolate already recorded 500 reads today
   db._raw.prepare('INSERT INTO d1_usage_daily (day, table_name, rows_read, rows_written, calls, shed, updated_at) VALUES (?, ?, 500, 0, 5, 0, 1)').run(dayOf(NOON), 'order_ledger');
+  db._raw.prepare('INSERT INTO d1_usage_totals (day, rows_read, updated_at) VALUES (?, 500, 1)').run(dayOf(NOON));
   await syncD1Usage(env, NOON);
   const total = () => db._raw.prepare('SELECT SUM(rows_read) AS r FROM d1_usage_daily WHERE day = ?').get(dayOf(NOON)).r;
+  const globalTotal = () => db._raw.prepare('SELECT rows_read FROM d1_usage_totals WHERE day = ?').get(dayOf(NOON)).rows_read;
   assert.equal(total(), 510, "this isolate's 10 reads are added to the other isolate's 500");
+  assert.equal(globalTotal(), 510, 'the aggregate row tracks the cross-isolate total');
   assert.equal(estimatedReadsToday(NOON), 510, 'the estimate now covers both isolates');
   await env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all();
   assert.equal(estimatedReadsToday(NOON), 520, 'unflushed reads are included');
   await syncD1Usage(env, NOON + 61_000);
   assert.equal(total(), 520);
+  assert.equal(globalTotal(), 520);
   const history = await d1UsageHistory(env, 7, NOON + 61_000);
   assert.equal(history[0].day, dayOf(NOON));
   assert.equal(history[0].rowsRead, 520);

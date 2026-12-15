@@ -21,6 +21,7 @@ export const CACHE_TABLES = new Set(['fx_candle_cache', 'fx_provider_holds']);
 export const RESEARCH_TABLES = new Set([
   'fx_candle_observations', 'economic_release_vintages', 'fx_pair_provider_stats',
   'market_data_provider_stats', 'fx_history_backfill_state', 'fx_daily', 'fx_analysis_snapshot',
+  'market_data_schedule', 'strategy_idea_audit',
 ]);
 const SHEDDABLE = new Set([...CACHE_TABLES, ...RESEARCH_TABLES]);
 
@@ -51,10 +52,11 @@ const num = (value, fallback) => {
 };
 
 export function guardConfig(env) {
-  const budget = num(env?.D1_DAILY_READ_BUDGET, 4_000_000); // free tier allows 5,000,000 reads per day
+  // Keep a wide margin below the 5M free-tier ceiling for isolate sync, deployments and unrelated databases.
+  const budget = num(env?.D1_DAILY_READ_BUDGET, 2_000_000);
   return {
     budget,
-    shedPct: Math.min(100, Math.max(1, num(env?.D1_SHED_START_PCT, 85))),
+    shedPct: Math.min(100, Math.max(1, num(env?.D1_SHED_START_PCT, 70))),
     cacheMs: num(env?.D1_READ_CACHE_MS, 15_000),
     enabled: String(env?.D1_GUARD ?? 'true').trim().toLowerCase() !== 'false',
   };
@@ -161,8 +163,18 @@ function cacheInvalidate(tables) {
 
 // ---- persistence ---------------------------------------------------------------------------------------------------
 async function loadPersisted(raw, now) {
-  const row = await raw.prepare('SELECT COALESCE(SUM(rows_read), 0) AS reads FROM d1_usage_daily WHERE day = ?1').bind(dayOf(now)).first();
-  state.persistedReads = Math.max(Number(row?.reads) || 0, 0);
+  const day = dayOf(now);
+  let row = await raw.prepare('SELECT rows_read FROM d1_usage_totals WHERE day = ?1').bind(day).first();
+  if (!row) {
+    // One-time migration from the older per-table aggregate. Subsequent refreshes read one row, not every table row.
+    const legacy = await raw.prepare('SELECT COALESCE(SUM(rows_read), 0) AS reads FROM d1_usage_daily WHERE day = ?1').bind(day).first();
+    const reads = Math.max(Number(legacy?.reads) || 0, 0);
+    await raw.prepare('INSERT OR IGNORE INTO d1_usage_totals (day, rows_read, updated_at) VALUES (?1, ?2, ?3)').bind(day, reads, now).run();
+    row = await raw.prepare('SELECT rows_read FROM d1_usage_totals WHERE day = ?1').bind(day).first();
+    state.persistedReads = Math.max(Number(row?.rows_read) || reads, 0);
+  } else {
+    state.persistedReads = Math.max(Number(row.rows_read) || 0, 0);
+  }
   state.lastLoad = now;
 }
 
@@ -170,14 +182,20 @@ async function flushPending(raw, now) {
   const rows = [...state.pending].filter(([, b]) => b.reads || b.writes || b.calls || b.shed);
   if (rows.length === 0) return;
   const day = state.day || dayOf(now);
-  const statements = rows.slice(0, 40).map(([table, b]) => raw.prepare(
+  const flushedRows = rows.slice(0, 40);
+  const statements = flushedRows.map(([table, b]) => raw.prepare(
     `INSERT INTO d1_usage_daily (day, table_name, rows_read, rows_written, calls, shed, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
      ON CONFLICT(day, table_name) DO UPDATE SET rows_read = rows_read + excluded.rows_read, rows_written = rows_written + excluded.rows_written,
        calls = calls + excluded.calls, shed = shed + excluded.shed, updated_at = excluded.updated_at`,
   ).bind(day, table, b.reads, b.writes, b.calls, b.shed, now));
+  const flushedReads = flushedRows.reduce((total, [, usage]) => total + usage.reads, 0);
+  // A single aggregate row lets every isolate refresh the global total with a one-row read.
+  statements.push(raw.prepare(
+    `INSERT INTO d1_usage_totals (day, rows_read, updated_at) VALUES (?1, ?2, ?3)
+     ON CONFLICT(day) DO UPDATE SET rows_read = rows_read + excluded.rows_read, updated_at = excluded.updated_at`,
+  ).bind(day, flushedReads, now));
   await raw.batch(statements);
-  let flushedReads = 0;
-  for (const [table, b] of rows.slice(0, 40)) { flushedReads += b.reads; state.pending.delete(table); }
+  for (const [table] of flushedRows) state.pending.delete(table);
   state.persistedReads += flushedReads;
 }
 
@@ -192,8 +210,8 @@ export async function syncD1Usage(env, now = Date.now()) {
   if (state.exhaustedUntil > now) return; // D1 refuses everything right now; keep the counts in memory
   state.syncing = (async () => {
     try {
+      if (dueLoad) await loadPersisted(raw, now);
       if (dueFlush) { state.lastSync = now; await flushPending(raw, now); }
-      if (dueLoad || dueFlush) await loadPersisted(raw, now);
     } catch (error) {
       if (isD1LimitError(error)) markExhausted(now);
       else state.persistBlockedUntil = now + 300_000; // table missing or D1 unreachable: retry in 5 minutes
