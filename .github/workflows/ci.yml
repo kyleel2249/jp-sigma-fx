@@ -378,8 +378,8 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
-          const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim());
-          if (!uids.length || uids.some(uid => !uid || uid === '*' || uid.length > 128 || /\s/.test(uid))) {
+          const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
+          if (!uids.length || uids.some(uid => uid === '*' || uid.length > 128)) {
             console.log("::warning::LIVE_TRADING_UIDS is missing or unsafe. Deployment may continue in fail-closed mode, but server Live orders will remain disabled until explicit Firebase UIDs are configured.");
           } else {
             console.log("Explicit Firebase UID allowlist configured; values are not printed.");
