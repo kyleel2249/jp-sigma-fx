@@ -484,12 +484,19 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
-          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='strategy_idea_audit';")"
+          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','strategy_idea_audit') ORDER BY name;")"
           printf '%s\n' "$verification"
-          grep -q 'strategy_idea_audit' <<<"$verification" || {
-            echo "::error::D1 migration verification failed: strategy_idea_audit table is missing."
-            exit 1
-          }
+          for table in order_ledger strategy_state strategy_signals d1_usage_daily strategy_idea_audit; do
+            grep -q "$table" <<<"$verification" || {
+              echo "::error::D1 migration verification failed: required table $table is missing."
+              exit 1
+            }
+          done
+          # Verify the columns health and order-audit paths actually query, not merely table names.
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, client_order_id, uid, status FROM order_ledger LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT agent_id, state_json FROM strategy_state LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT decision, execution_status FROM strategy_signals LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read FROM d1_usage_daily LIMIT 0;"
 
       - name: Verify Bitget read-only authentication from GitHub runner egress
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'

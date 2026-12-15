@@ -48,3 +48,15 @@ test('production deploy applies and verifies D1 audit migrations in its existing
   assert.match(retry, /gh run rerun "\$run_id" --job "\$deploy_job_id"/);
   assert.doesNotMatch(retry, /gh run rerun "\$run_id" --failed/);
 });
+
+test('deployment requires explicit Firebase UIDs and preserves take-profit-only TPSL values', () => {
+  const toml = read('../wrangler.toml');
+  const ci = read('../../.github/workflows/ci.yml');
+  assert.match(toml, /^LIVE_TRADING_UIDS = ""$/m);
+  assert.match(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| ''/);
+  assert.match(ci, /uids\.includes\('\*'\)/);
+  assert.doesNotMatch(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| '\*'/);
+  assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
+  assert.match(toml, /^DEPT_GUARD_ARM_PCT = "0\.4"$/m);
+  assert.match(toml, /^DEPT_GUARD_TRAIL_PCT = "0\.25"$/m);
+});
