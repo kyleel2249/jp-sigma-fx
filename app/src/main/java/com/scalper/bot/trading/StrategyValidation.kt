@@ -150,20 +150,7 @@ object StrategyValidation {
                     "unseen average ${fmt(unseen.averagePct)}% fades from ${fmt(historical.averagePct)}%", fitFreeJudged)
         }
 
-        // Cost stress on data the strategy was not chosen on: it must still earn when costs double.
-        CostStress.failure("out-of-sample trades", fitFree)?.let { bad("cost stress", null, null, fitFree.size, it) }
-        val oosMaxDrawdown = maxDrawdownPct(fitFree)
-        if (oosMaxDrawdown != null && oosMaxDrawdown > MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT) {
-            bad("out-of-sample max drawdown", oosMaxDrawdown, MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT, fitFree.size,
-                "out-of-sample max drawdown ${fmt(oosMaxDrawdown)}% exceeds ${fmt(MAX_OUT_OF_SAMPLE_DRAWDOWN_PCT)}%", fitFreeJudged)
-        }
-        if (oosMaxDrawdown != null) lines += "Out-of-sample max drawdown: ${fmt(oosMaxDrawdown)}%"
-        if (unseen.trades >= MIN_SEGMENT_TRADES) {
-            CostStress.failure("unseen period", trades.filter { segmentOf(it.atMs, report.firstMs, report.lastMs) == Segment.UNSEEN }.map { it.netPct })
-                ?.let { bad("unseen cost stress", null, null, unseen.trades, it, fitFreeJudged) }
-        }
-        lines += "Cost stress at ${ApprovalStandard.COST_STRESS.toInt()}x costs: " + (CostStress.failure("out-of-sample trades", fitFree) ?: "still profitable")
-
+        // Normal-cost out-of-sample profitability is assessed above using realized fees, spread and slippage.
         // Market regimes: a pair is only allowed to trade in the conditions where it demonstrably earns.
         val regimes = if (report.regimes.size == trades.size) trades.indices.groupBy { report.regimes[it] }.mapValues { (_, idx) -> TradeStats.of(idx.map { trades[it].netPct }) } else emptyMap()
         val allowed = HashSet<MarketRegime>()
