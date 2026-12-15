@@ -304,7 +304,7 @@ class AgentsHub(
                         put("entryPrice", entryPrice).put("exitPrice", exitPrice).put("pnlPct", pnlPct).put("pnlUsd", pnlUsd).put("exitReason", exitReason)
                         put("entrySession", entrySession).put("exitSession", withReview.exitSession)
                         put("marketRegime", cycle?.research?.regime?.name ?: "UNKNOWN")
-                        put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", withReview.holdoutFingerprint ?: JSONObject.NULL)
+                        put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
                         put("sessionEvidence", JSONObject().apply {
                             if (e != null) {
                                 put("bias", e.bias ?: JSONObject.NULL).put("sweep", e.sweep).put("reclaim", e.reclaim)
@@ -325,7 +325,6 @@ class AgentsHub(
                         .put("exitTime", java.time.Instant.ofEpochMilli(closedAtMs).toString())
                         .put("strategyId", strategyId ?: JSONObject.NULL)
                         .put("strategyVersion", withReview.strategyVersion ?: JSONObject.NULL)
-                        .put("holdoutFingerprint", withReview.holdoutFingerprint ?: JSONObject.NULL)
                         .put("context", context)
                     ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", entrySession).put("trade", trade).toString(), token)
                     if (pnlUsd < 0.0) {
