@@ -83,7 +83,10 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
       FROM json_each(?1) WHERE 1
       ON CONFLICT(pair,timeframe,provider,candle_at) DO UPDATE SET
         open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,fetched_at=excluded.fetched_at
-      WHERE excluded.fetched_at >= fx_candle_observations.fetched_at`).bind(JSON.stringify(chunk)));
+      WHERE excluded.fetched_at >= fx_candle_observations.fetched_at
+        AND (excluded.open IS NOT fx_candle_observations.open OR excluded.high IS NOT fx_candle_observations.high
+          OR excluded.low IS NOT fx_candle_observations.low OR excluded.close IS NOT fx_candle_observations.close
+          OR excluded.volume IS NOT fx_candle_observations.volume)`).bind(JSON.stringify(chunk)));
   }
   await database.batch(safe);
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
@@ -142,12 +145,46 @@ export async function economicReleaseHistory(env, { from = 0, to = Date.now()+86
   return results.map(r=>({...r,release_at:Number(r.release_at),first_observed_at:Number(r.first_observed_at),last_observed_at:Number(r.last_observed_at),vintages:Number(r.vintages)}));
 }
 
+// A completeness report scans every stored candle of a pair several times, so it is saved and reused (default 6 h,
+// D1_HEALTH_CACHE_MS, "0" disables). Freshness stays live: the newest candle costs about one indexed row read.
+export async function cachedCompletenessReport(env, pair, timeframe, now = Date.now(), { fresh = false } = {}) {
+  pair=normaliseFxPairCode(pair);
+  const database=db(env);
+  const raw=String(env?.D1_HEALTH_CACHE_MS??'').trim(), ttl=raw!==''&&Number(raw)>=0?Number(raw):6*3600000;
+  if(!database || !ttl || !isFxPairCode(pair) || !FX_INTERVALS[timeframe]) return dataCompletenessReport(env,pair,timeframe,now);
+  const kind='health_'+timeframe;
+  if(!fresh) {
+    try {
+      const row=await database.prepare('SELECT generated_at, report_json FROM fx_analysis_snapshot WHERE pair = ?1 AND kind = ?2').bind(pair,kind).first();
+      const age=now-Number(row?.generated_at);
+      if(row && age>=0 && age<ttl) {
+        const report=JSON.parse(row.report_json);
+        const newest=await database.prepare('SELECT MAX(candle_at) AS last_at FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2').bind(pair,timeframe).first();
+        const latest=Number(newest?.last_at)||0, marketOpen=isFxMarketOpen(now);
+        const stale=!latest||(marketOpen&&now-latest>INTERVAL_MS[timeframe]*2+60_000);
+        return {...report,cachedAt:Number(row.generated_at),coverage:{...report.coverage,lastAt:latest||null},
+          freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale},
+          status:!latest?'no_history':(marketOpen&&stale)?'stale':'available'};
+      }
+    } catch { /* no usable snapshot: compute it */ }
+  }
+  const report=await dataCompletenessReport(env,pair,timeframe,now);
+  if(report.status!=='no_history') {
+    try {
+      await database.prepare(`INSERT INTO fx_analysis_snapshot (pair, kind, generated_at, rows, first_date, last_date, report_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        ON CONFLICT(pair, kind) DO UPDATE SET generated_at=excluded.generated_at, rows=excluded.rows, first_date=excluded.first_date, last_date=excluded.last_date, report_json=excluded.report_json`)
+        .bind(pair,kind,now,report.coverage.candles,new Date(report.coverage.firstAt).toISOString().slice(0,10),new Date(report.coverage.lastAt).toISOString().slice(0,10),JSON.stringify(report)).run();
+    } catch { /* caching is optional */ }
+  }
+  return report;
+}
+
 export async function dataCompletenessReport(env, pair, timeframe, now = Date.now()) {
   pair=normaliseFxPairCode(pair);
   const database=db(env); if(!database) throw new Error('history_database_unavailable');
   if(!isFxPairCode(pair) || !FX_INTERVALS[timeframe]) throw new Error('unsupported_pair_or_timeframe');
   const {results=[]}=await database.prepare(`SELECT s.provider,COUNT(o.candle_at) AS candles,MIN(o.candle_at) AS first_at,MAX(o.candle_at) AS last_at,
-    MAX(o.fetched_at) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes,
+    MAX(COALESCE(MAX(o.fetched_at),0),COALESCE(MAX(s.last_success_at),0)) AS last_update,COALESCE(s.failures,0) AS failures,COALESCE(s.successes,0) AS successes,
     h.oldest_at AS history_oldest_at,COALESCE(h.complete,0) AS history_complete
     FROM fx_pair_provider_stats s LEFT JOIN fx_candle_observations o
     ON o.provider=s.provider AND o.pair=s.pair AND o.timeframe=s.timeframe
@@ -186,7 +223,7 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const observations=providers.reduce((n,p)=>n+p.successfulFetches,0), failures=providers.reduce((n,p)=>n+p.failures,0);
   const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
-    lastUpdate:Number(merged?.last_update)||null,estimatedMissingCandles:missingEstimate},providers,
+    lastUpdate:Math.max(Number(merged?.last_update)||0,...providers.map(p=>p.lastUpdate||0))||null,estimatedMissingCandles:missingEstimate},providers,
     freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
     missingRanges,providerComparisons:(comparison.results||[]).map(r=>({providerA:r.provider_a,providerB:r.provider_b,overlappingCandles:Number(r.overlap),averageAbsoluteDifferenceBps:Number(r.avg_abs_bps)||0,maximumAbsoluteDifferenceBps:Number(r.max_abs_bps)||0})),
     sourceReliabilityPercent:reliability,status:!latest?'no_history':(marketOpen&&now-latest>staleAfter)?'stale':'available'};

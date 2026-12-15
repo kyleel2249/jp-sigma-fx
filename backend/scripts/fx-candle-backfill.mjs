@@ -65,7 +65,7 @@ const providerPaused=schedule.paused===true;
 const healthByFrame={},pairs=new Set(defaultPairs);
 let marketDataTier='normal';
 for(const timeframe of Object.keys(frames)) {
-  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}));
+  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe,fresh:'1'}),{headers:{'x-gold-scheduler-token':token}});
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
   if(health.priority?.marketDataTier==='critical'||health.priority?.marketDataTier==='high') marketDataTier=health.priority.marketDataTier;
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));

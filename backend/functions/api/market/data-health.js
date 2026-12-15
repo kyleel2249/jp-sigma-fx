@@ -1,7 +1,8 @@
 import { REQUIRED_FOREX_CFD_PAIRS } from '../../_lib/forex-policy.js';
 import { corsHeaders, error, rateLimit, clientKey } from '../../_lib/http.js';
+import { schedulerAuthorised } from '../../_lib/fx-history.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
-import { dataCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
+import { cachedCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
 
 // Loose index scan over idx_fx_candle_history_time (pair leads the index): reads about one index row per pair instead of
 // every stored candle, which is what a plain SELECT DISTINCT pair does and what counts against D1's daily row reads.
@@ -16,8 +17,10 @@ export async function onRequestGet({request,env,nowMs}) {
   if(!env?.LEDGER_DB?.prepare) return error(503,'history_database_unavailable');
   const p=new URL(request.url).searchParams,pair=String(p.get('pair')||'').toUpperCase(),timeframe=p.get('timeframe')||'1h';
   const now=Number(nowMs)||Date.now();
+  // Only the scheduler may force a recalculation; anonymous callers get the saved report.
+  const fresh=p.get('fresh')==='1'&&schedulerAuthorised(request,env);
   try {
-    if(pair) return Response.json({ok:true,priority:marketDataPriority(new Date(now)),report:await dataCompletenessReport(env,pair,timeframe,now)},{headers:{'cache-control':'no-store',...cors}});
+    if(pair) return Response.json({ok:true,priority:marketDataPriority(new Date(now)),report:await cachedCompletenessReport(env,pair,timeframe,now,{fresh})},{headers:{'cache-control':'no-store',...cors}});
     const pairs=new Set([...Object.keys(FX_PAIRS),...REQUIRED_FOREX_CFD_PAIRS.map(normaliseFxPairCode)]);
     try {
       const observed=await env.LEDGER_DB.prepare(DISTINCT_OBSERVED_PAIRS).all();
@@ -30,7 +33,7 @@ export async function onRequestGet({request,env,nowMs}) {
       }
     } catch {}
     const reports=[];
-    for(const symbol of [...pairs].sort()) reports.push(await dataCompletenessReport(env,symbol,timeframe,now));
+    for(const symbol of [...pairs].sort()) reports.push(await cachedCompletenessReport(env,symbol,timeframe,now,{fresh}));
     return Response.json({ok:true,priority:marketDataPriority(new Date(now)),reports},{headers:{'cache-control':'no-store',...cors}});
   } catch(e) { return error(e.message==='unsupported_pair_or_timeframe'?400:502,e.message||'data_health_unavailable'); }
 }
