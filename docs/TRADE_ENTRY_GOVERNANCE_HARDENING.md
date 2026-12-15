@@ -14,7 +14,7 @@ The existing high-impact-only, traded-currency matching policy should remain eve
 - Conservative: 30 minutes before / 15 minutes after a confirmed high-impact event affecting either currency.
 - Balanced: 15 minutes before / 10 minutes after; extend only for CPI, employment and central-bank decisions where the pair is sensitive.
 - Adaptive: derive windows from event class, realized volatility and measured spread; extend only while spread/volatility remains abnormal.
-A failed calendar feed must be represented as unknown, never as a clean calendar. Do not globally halt every pair just because an optional feed is down; retain fresh-price, spread/slippage, session confirmation and risk gates, and expose the unknown event status for operator policy. News headlines are not substitutes for scheduled release timestamps.
+A failed calendar feed is represented as unknown/stale, never as a clean calendar. The default degraded policy permits an entry only after all non-calendar requirements pass; confirmed high-impact events still block. ENTRY_POLICY=strict is an explicit owner override that blocks when every calendar provider is unavailable. A last-good calendar is retained for at most six hours and is visibly marked stale; it is not represented as current. News headlines are not substitutes for scheduled release timestamps.
 
 ## Strategy qualification
 Insufficient OOS trades means insufficient evidence, not a failed strategy. Keep the existing paper/live qualification thresholds, sealed holdout, 2x-cost, drawdown, regime, execution and owner-approval gates. Candidates should collect independent paper-forward evidence until they can be judged; do not convert a low sample into terminal rejection or bypass full Live qualification.
@@ -37,7 +37,14 @@ The runtime supports a compact `EVENT_BLOCK_MINUTES` value: a number such as `30
 Recommended starting profiles for evaluation, not automatic strategy approval:
 - Ordinary high-impact scheduled releases: 20 minutes before / 10 minutes after.
 - CPI, employment/NFP, central-bank rate decisions and press conferences: 30 minutes before / 20 minutes after.
-- Calendar unavailable or stale: mark event risk as unknown, retry/fallback to a second configured calendar, and do not label it as a confirmed event. Keep the existing market-data freshness and execution checks; never infer a clear event window from missing calendar data.
+- Calendar unavailable or stale: use a last-good calendar for at most six hours, mark it stale, retry/fallback to the second configured calendar, and do not label it as current or clear. The default degraded policy avoids a blanket outage lock while retaining all session, setup, quote, spread, slippage and risk gates; set ENTRY_POLICY=strict when an operator explicitly prefers fail-closed calendar behaviour.
 - Expand the post-release window only when measured spread, volatility or slippage remains abnormal; shorten it only after the feed is fresh and execution conditions have normalised.
 
 The initial deployed default remains 30/30 until explicit repository variables are set. This avoids silently weakening or widening the current event policy.
+
+
+## Entry-gate deduplication and execution boundary
+
+Directional family metadata now requires three independent families in New York and London, with market structure and liquidity represented plus momentum or order flow. This removes a redundant fourth family-metadata vote: the actual New York setup still requires 15m structure/BOS, sweep/reclaim, displacement/FVG, CVD and tape aggression; London still requires sweep, displacement, retest, setup classification and its order-flow confirmation. H4/H1/M5 direction, freshness, spread/slippage, risk and market-data requirements remain intact.
+
+The scheduled fx-scan retest endpoint remains a signal journal, not a Live order executor. It has no authenticated user identity or owner-approval context and must not bypass the authenticated Forex CFD order endpoint. Live execution is available only through that authenticated route after strategy approval, selected-pair, session, evidence, quote, account, position, exposure and idempotency checks. Connecting a scheduler-generated retest signal to a user-authorized execution client is a separate handoff integration; changing signal_only to a direct server order would bypass the identity/approval boundary and is deliberately not done by this change.
