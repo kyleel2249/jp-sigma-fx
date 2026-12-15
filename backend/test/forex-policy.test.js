@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent } from '../functions/_lib/forex-policy.js';
+import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
+
+test('calendar outage defaults to degraded mode; strict remains an explicit owner setting', () => {
+  assert.equal(entryPolicy({}), 'degraded');
+  assert.equal(entryPolicy({ENTRY_POLICY:'degraded'}), 'degraded');
+  assert.equal(entryPolicy({ENTRY_POLICY:'open'}), 'degraded');
+  assert.equal(entryPolicy({ENTRY_POLICY:'strict'}), 'strict');
+});
 
 test('Forex spot whitelist includes GBPUSD and excludes crypto, gold and synthetic GBPUSDT', () => {
   assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
