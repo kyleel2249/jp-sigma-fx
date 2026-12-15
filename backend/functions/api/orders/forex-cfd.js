@@ -74,7 +74,10 @@ export async function onRequestPost({request,env}) {
  const session=currentTradingSession(new Date());
  if(!validForexCfdSessionEvidence(body,side,session,Date.now(),entryPolicy(env)==='open'))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
  let intelligence;try{intelligence=await marketIntelligence(env);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}
- if(intelligence.economicEvents?.status!=='ok'&&entryPolicy(env)!=='open')return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
+ if(intelligence.economicEvents?.status!=='ok') {
+  if(entryPolicy(env)==='strict') return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
+  log('forex_calendar_degraded_allow',{mode,session,reason:'all_economic_calendar_providers_unavailable',policy:'degraded'});
+ }
  if(intelligence.highImpactEventBlocked)return json({ok:false,mode,error:'forex_high_impact_event_block',events:intelligence.blockingEvents||[]},403,cors);
  const [catalog,tickerResult,accountResult,positionsResult]=await Promise.all([
   bitgetCfdRequest(env,'/api/v3/cfd/account/instruments'),bitgetCfdRequest(env,'/api/v3/cfd/market/tickers'),

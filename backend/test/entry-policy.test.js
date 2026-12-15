@@ -9,10 +9,11 @@ const instrument = { stepVolume: '0.01', minVolume: 0.01, maxVolume: 100, contra
 const base = { instrument, ticker: { bid: 1.0999, ask: 1.1 }, account: { balance: 100, marginFree: 100, leverage: 500 },
   side: 'LONG', capitalUsd: 1, tpPercent: 0.64, slPercent: 0.32 };
 
-test('entry policy is strict unless the owner explicitly opts into open', () => {
-  assert.equal(entryPolicy({}), 'strict');
+test('calendar outage policy defaults to degraded and strict remains an explicit fail-closed override', () => {
+  assert.equal(entryPolicy({}), 'degraded');
+  assert.equal(entryPolicy({ ENTRY_POLICY: ' DEGRADED ' }), 'degraded');
+  assert.equal(entryPolicy({ ENTRY_POLICY: ' OPEN ' }), 'degraded');
   assert.equal(entryPolicy({ ENTRY_POLICY: ' STRICT ' }), 'strict');
-  assert.equal(entryPolicy({ ENTRY_POLICY: ' OPEN ' }), 'open');
 });
 
 test('a risk budget below the smallest lot is refused without the fallback', () => {

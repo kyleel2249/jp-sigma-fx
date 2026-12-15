@@ -59,7 +59,9 @@ export function sessionPolicy(session) { return SESSION_POLICIES[String(session|
 // Six evidence families. Individual indicators are evidence details, never independent votes.
 export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow","execution_conditions","risk_market_regime"];
 const DIRECTIONAL_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow"];
-const FAMILY_MINIMUMS = { NEW_YORK: 4, LONDON: 3 };
+// Evidence-family metadata supplements, but must not duplicate, the explicit session setup checks below.
+// NY still requires the complete 15m structure/sweep/reclaim/displacement/FVG/CVD/tape trigger.
+const FAMILY_MINIMUMS = { NEW_YORK: 3, LONDON: 3 };
 export function evaluateEvidenceFamilies(input={}, direction="short", session="NEW_YORK") {
   const normalized = {}, accepted = [], rejected = [], globalGroups = new Set();
   for (const family of EVIDENCE_FAMILIES) {
@@ -84,7 +86,7 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
   }
   const s=String(session).toUpperCase(), directional=accepted.filter(f=>DIRECTIONAL_FAMILIES.includes(f));
   const minimum=FAMILY_MINIMUMS[s]||3;
-  const required=s==="NEW_YORK"?DIRECTIONAL_FAMILIES:s==="LONDON"?["market_structure","liquidity_behaviour"]:[];
+  const required=s==="NEW_YORK"||s==="LONDON"?["market_structure","liquidity_behaviour"]:[];
   const missingRequired=required.filter(f=>!normalized[f]?.confirmed);
   const hasMomentumOrFlow=normalized.momentum_volume?.confirmed||normalized.order_flow?.confirmed;
   const gates=["execution_conditions","risk_market_regime"],missingGates=gates.filter(f=>!normalized[f]?.confirmed),reasons=[];
@@ -92,7 +94,7 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
   if(missingRequired.length) reasons.push("missing_required_evidence_families:"+missingRequired.join(","));
   if(!hasMomentumOrFlow) reasons.push("missing_momentum_or_orderflow_family");
   if(missingGates.length) reasons.push("missing_hard_gate_families:"+missingGates.join(","));
-  return {allowed:reasons.length===0,direction,session:s,familyCount:directional.length,minimumRequired:minimum,confirmedFamilies:directional,hardGates:gates.filter(f=>normalized[f]?.confirmed),missingRequired,missingGates,reasons,normalized,rejectedSignals:rejected,voteCount:directional.length,note:"Only the four directional evidence families vote. Execution and risk/regime are mandatory pass/fail gates, not directional votes. Correlated indicators sharing a correlationGroup are deduplicated."};
+  return {allowed:reasons.length===0,direction,session:s,familyCount:directional.length,minimumRequired:minimum,confirmedFamilies:directional,hardGates:gates.filter(f=>normalized[f]?.confirmed),missingRequired,missingGates,reasons,normalized,rejectedSignals:rejected,voteCount:directional.length,note:"Three independent directional families are sufficient when market structure, liquidity, and momentum or order flow are represented. Explicit London/New York setup confirmations and execution/risk hard gates remain mandatory. Correlated indicators sharing a correlationGroup are deduplicated."};
 }
 export function evaluateSessionSetup(session, x={}) {
   const s = String(session||"").toUpperCase(), p = sessionPolicy(s);
