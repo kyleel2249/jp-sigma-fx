@@ -11,9 +11,12 @@ object ForexMultiTimeframeBreakRetest {
     const val MIN_H4_BARS = 55
     const val MIN_H1_BARS = 25
     const val MIN_M5_BARS = 60
+    /** M5 bars (one hour) searched for a touch of the broken zone. The Forex council's Retest Agent reads the same value. */
+    const val RETEST_LOOKBACK = 12
+    /** The rejection close may be the latest closed M5 candle or one of the previous [CONFIRM_GRACE_BARS] - 1, so a late scan does not lose the setup. */
+    private const val CONFIRM_GRACE_BARS = 3
     private const val ZONE_BARS = 20
     private const val BREAK_LOOKBACK = 8
-    private const val RETEST_LOOKBACK = 6
     private const val ATR_PERIOD = 14
     private const val RETEST_TOL_ATR = 0.35
     private const val MIN_WICK_SHARE = 0.30
@@ -52,24 +55,33 @@ object ForexMultiTimeframeBreakRetest {
         val from = max(0, last - RETEST_LOOKBACK + 1)
         if (m5Atr[last].isNaN() || m5Atr[last] <= 0.0) return DeptDecision(null, "M5 ATR unavailable")
         val tolerance = RETEST_TOL_ATR * m5Atr[last]
-        val touched = (from..last).any { i ->
+        fun touchedAt(i: Int): Boolean =
             m5.t[i] >= breakoutClosedAt && (if (dir > 0) m5.l[i] <= zone + tolerance else m5.h[i] >= zone - tolerance)
-        }
-        if (!touched) return DeptDecision(null, "waiting for M5 retest of the broken H4 zone")
+        if (!(from..last).any { touchedAt(it) }) return DeptDecision(null, "waiting for M5 retest of the broken H4 zone")
         ForexEntryFilters.structureRefusal(h1, breakout, zone, dir, h1Atr, m5.c[last], m5.t[last])
             ?.let {
                 // A closed market always blocks; a failed or extended breakout is a quality judgement.
                 if (ForexEntryFilters.marketClosed(m5.t[last] + 5 * 60_000L) || !EntryPolicy.bypass("Breakout structure")) return DeptDecision(null, it)
             }
-        val range = m5.h[last] - m5.l[last]
-        if (range <= 0.0) return DeptDecision(null, "M5 confirmation candle is invalid")
-        val body = (m5.c[last] - m5.o[last]) * dir
-        val wick = if (dir > 0) min(m5.o[last], m5.c[last]) - m5.l[last] else m5.h[last] - max(m5.o[last], m5.c[last])
-        val wickShare = wick / range
-        val closeLocation = if (dir > 0) (m5.c[last] - m5.l[last]) / range else (m5.h[last] - m5.c[last]) / range
-        if ((m5.c[last] - zone) * dir <= 0.0 || body <= 0.0 ||
-            (wickShare < MIN_WICK_SHARE || closeLocation < MIN_CLOSE_LOCATION) && !EntryPolicy.bypass("M5 rejection shape"))
-            return DeptDecision(null, "M5 retest has not produced a directional rejection close")
+        /** A directional close at [k]: body with the trend, close beyond the zone and, unless [relaxShape], a real rejection wick and close location. */
+        fun rejectsAt(k: Int, relaxShape: Boolean): Boolean {
+            val candleRange = m5.h[k] - m5.l[k]
+            if (candleRange <= 0.0) return false
+            if ((m5.c[k] - m5.o[k]) * dir <= 0.0 || (m5.c[k] - zone) * dir <= 0.0) return false
+            if (relaxShape) return true
+            val wick = if (dir > 0) min(m5.o[k], m5.c[k]) - m5.l[k] else m5.h[k] - max(m5.o[k], m5.c[k])
+            val closeLocation = if (dir > 0) (m5.c[k] - m5.l[k]) / candleRange else (m5.h[k] - m5.c[k]) / candleRange
+            return wick / candleRange >= MIN_WICK_SHARE && closeLocation >= MIN_CLOSE_LOCATION
+        }
+        // Newest first. The zone must have been touched at or before the confirming candle, and the structure checks above
+        // already ran on the current price, so a stale or run-away setup is refused.
+        val earliest = max(from, last - CONFIRM_GRACE_BARS + 1)
+        var confirm: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
+        if (confirm == null && rejectsAt(last, true) && EntryPolicy.bypass("M5 rejection shape")) confirm = last
+        if (confirm == null) {
+            return DeptDecision(null, if (m5.h[last] - m5.l[last] <= 0.0) "M5 confirmation candle is invalid" else "M5 retest has not produced a directional rejection close")
+        }
+        val barsAgo = last - confirm
         val price = m5.c[last]
         var extreme = if (dir > 0) m5.l[last] else m5.h[last]
         for (i in from..last) extreme = if (dir > 0) min(extreme, m5.l[i]) else max(extreme, m5.h[i])
@@ -83,8 +95,9 @@ object ForexMultiTimeframeBreakRetest {
             "H1 candle closed beyond the H4 zone; wick-only breaks are ignored",
             "M5 returned to the broken zone and printed a directional rejection candle",
             "Target is 2R from structural invalidation"
-        )
-        return DeptDecision(DeptSignal(TradingDept.DAY, dir, 80, structuralStop * RR, structuralStop, m5.t[last], tags, reasons,
+        ) + (if (barsAgo > 0) listOf("Rejection closed $barsAgo M5 candle(s) ago; price still holds beyond the zone and is not extended") else emptyList())
+        // Keyed to the confirming candle, so the same rejection cannot be signalled again on the next scan.
+        return DeptDecision(DeptSignal(TradingDept.DAY, dir, 80, structuralStop * RR, structuralStop, m5.t[confirm], tags, reasons,
             botId = "day_vector", botName = "Vector"), "forex MTF breakout/retest qualified")
     }
     /** Build complete UTC H4 candles from closed H1 bars, then evaluate with the supplied closed M5 series. */

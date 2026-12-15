@@ -48,8 +48,9 @@ object ForexDayTradingCouncil {
         val m5Atr = if (m5Last >= 14) Indicators.atr(m5.h, m5.l, m5.c, 14)[m5Last] else Double.NaN
         val retestTolerance = if (m5Atr.isFinite() && m5Atr > 0.0) m5Atr * 0.35 else 0.0
         val breakoutClosedAt = breakoutIndex?.let { h1.t[it] + 60L * 60L * 1000L } ?: Long.MAX_VALUE
+        // Same retest window as the evaluator, so the Retest Agent and the Vector signal never disagree about a touch.
         val retestTouched = dir != 0 && m5Last >= 0 && zone.isFinite() && retestTolerance > 0.0 &&
-            (max(0, m5Last - 5)..m5Last).any { i ->
+            (max(0, m5Last - ForexMultiTimeframeBreakRetest.RETEST_LOOKBACK + 1)..m5Last).any { i ->
                 m5.t[i] >= breakoutClosedAt && (if (dir > 0) m5.l[i] <= zone + retestTolerance else m5.h[i] >= zone - retestTolerance)
             }
         val h1Atr = if (h1.size >= 15) Indicators.atr(h1.h, h1.l, h1.c, 14)[h1.size - 1] else Double.NaN
