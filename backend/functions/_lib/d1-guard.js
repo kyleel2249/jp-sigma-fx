@@ -231,14 +231,21 @@ function markExhausted(now) {
 function gate(env, sql, now) {
   const cfg = guardConfig(env);
   if (!cfg.enabled || !isReadSql(sql)) return;
-  const tables = tablesOf(sql);
-  if (tables.length === 0 || !tables.every((t) => SHEDDABLE.has(t))) return; // essential or unknown: never shed
   const level = guardLevel(env, now);
   if (level === 'ok') return;
-  if (level === 'shedding' && !tables.some((t) => RESEARCH_TABLES.has(t))) return; // cache tables are tiny: keep serving them
+  const tables = tablesOf(sql);
+  if (level === 'exhausted') {
+    // Cloudflare has already rejected the account's D1 reads: fail fast for every table, including risk/ledger reads.
+    // Those checks cannot be safely bypassed, and repeating remote queries only adds noise.
+    const table = tables[0] || 'unknown';
+    record(table, { calls: 0, shed: 1 }, now);
+    throw new D1BudgetError(table, state.exhaustedUntil || nextResetMs(now), 'exhausted');
+  }
+  if (tables.length === 0 || !tables.every((t) => SHEDDABLE.has(t))) return; // essential or unknown: keep serving before hard exhaustion
+  if (!tables.some((t) => RESEARCH_TABLES.has(t))) return; // tiny cache tables remain readable while shedding
   const table = tables.find((t) => RESEARCH_TABLES.has(t)) || tables[0];
   record(table, { calls: 0, shed: 1 }, now);
-  throw new D1BudgetError(table, level === 'exhausted' ? state.exhaustedUntil : nextResetMs(now), level);
+  throw new D1BudgetError(table, nextResetMs(now), 'shedding');
 }
 
 function meterResult(sql, result, now) {

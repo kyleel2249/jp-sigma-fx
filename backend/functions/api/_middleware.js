@@ -32,7 +32,7 @@ const refusal = (payload, status) => new Response(JSON.stringify(payload), {
 });
 
 /** An unexpected handler exception becomes a JSON 500 that still carries CORS/security headers (and no stack trace). */
-async async function safeNext(next) {
+async function safeNext(next) {
   try {
     return await next();
   } catch (e) {
