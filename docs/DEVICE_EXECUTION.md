@@ -34,9 +34,7 @@ If the backend itself is offline or the request is refused by governance, the au
 Department signals remain app-owned and use the separate local governance path while the backend is reachable and Live.
 
 ## Account check
-Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be
-read, if your open-position, total or per-symbol limits would be exceeded, or if a Gold order's contract already has a
-position.
+Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be read, if your open-position, total or per-symbol limits would be exceeded, or if the Forex pair already has a position.
 
 ## What still applies, and what does not
 Applies: the XAUT/SOL/SOPH universe, session and strategy or department-signal approval, safety gate, risk guard, account
