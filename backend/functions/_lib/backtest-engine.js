@@ -124,7 +124,7 @@ export function evaluateSplit(trades, startT, endT, gates, inSampleShare = SIM_D
  * nothing is refitted: the point is to see whether the edge holds in every part of the period rather than in one split.
  * A window with no trades counts as not positive, so thin coverage is penalised instead of hidden.
  */
-export function walkForwardFolds(trades, startT, endT, { folds = 4, warmupShare = 0.4, costMultiple = 1 } = {}) {
+export function walkForwardFolds(trades, startT, endT, { folds = 4, warmupShare = 0.4 } = {}) {
   const n = Math.max(1, Math.floor(folds));
   const testStart = startT + (endT - startT) * warmupShare;
   const width = (endT - testStart) / n;
@@ -133,7 +133,7 @@ export function walkForwardFolds(trades, startT, endT, { folds = 4, warmupShare 
     const from = testStart + k * width;
     const to = k === n - 1 ? Infinity : from + width;
     const inFold = trades.filter((t) => t.t >= from && t.t < to);
-    list.push({ index: k, from, to: k === n - 1 ? endT : to, ...stats(inFold, costMultiple) });
+    list.push({ index: k, from, to: k === n - 1 ? endT : to, ...stats(inFold) });
   }
   const withTrades = list.filter((f) => f.trades > 0);
   const positive = withTrades.filter((f) => f.expectancyR > 0);
