@@ -40,7 +40,7 @@ object FxRetestCfdPlan {
     /** The strategy id the Bitget CFD route validates; the retest agents order under it with their own agent id. */
     const val STRATEGY_ID = "FOREX:MTF_BREAK_RETEST"
     /** Same drift limit as the perpetual retest agents: a later price may not be further than this from the confirmation close. */
-    const val MAX_DRIFT_ATR = 0.25
+    const val MAX_DRIFT_ATR = 0.5
     const val MIN_REWARD_RISK = 1.5
     const val MAX_STOP_PERCENT = 2.0
 
@@ -102,7 +102,7 @@ object FxRetestCfdEngine {
     private const val SCAN_EVERY_MS = 30_000L
     private const val PAIR_GAP_MS = 60_000L
     private const val BATCH = 6
-    private const val ORDER_GAP_MS = 60 * 60_000L
+    private const val ORDER_GAP_MS = 15 * 60_000L
     private const val CATALOG_EVERY_MS = 10 * 60_000L
     private const val CATALOG_RETRY_MS = 60_000L
     private const val QUOTE_MAX_AGE_MS = 15_000L
@@ -273,7 +273,7 @@ object FxRetestCfdEngine {
 
         val sentAt = lastOrderAt[symbol]
         if (sentAt != null && System.currentTimeMillis() - sentAt < ORDER_GAP_MS) {
-            return refuse("an order for $pair was sent less than an hour ago", true)
+            return refuse("an order for $pair was sent less than 15 minutes ago", true)
         }
         DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return refuse("Oracle: $it", false)

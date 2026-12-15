@@ -57,7 +57,20 @@ class FxBreakoutRetestTest {
         assertNotNull(s)
         assertEquals("LONG", s!!.side)
         assertTrue(s.stop < s.zone.high && s.target > s.entry)
-        assertEquals(2.0, s.tpPercent / s.slPercent, 1e-6)
+        assertEquals(1.5, s.tpPercent / s.slPercent, 1e-6)
+    }
+
+    @Test fun androidDefaultsMatchTheLessBrittleServerRetestCalibration() {
+        val p = RetestParams()
+        assertEquals(1.5, p.minImpulseAtr, 1e-9)
+        assertEquals(3.5, p.maxZoneAtr, 1e-9)
+        assertEquals(0.05, p.breakoutBufferAtr, 1e-9)
+        assertEquals(0.4, p.minBreakoutBodyRatio, 1e-9)
+        assertEquals(0.5, p.maxRetestPenetration, 1e-9)
+        assertEquals(0.35, p.retestToleranceAtr, 1e-9)
+        assertEquals(0.25, p.minRejectionWick, 1e-9)
+        assertEquals(32, p.maxWaitBars)
+        assertEquals(1.5, p.rewardRisk, 1e-9)
     }
 
     @Test fun shortMirrorsLong() {
