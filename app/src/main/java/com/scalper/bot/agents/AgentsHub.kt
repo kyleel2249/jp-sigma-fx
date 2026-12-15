@@ -189,7 +189,7 @@ class AgentsHub(
                 return null
             }
             val requireProven = TradingModeStore.current() == TradingModeStore.LIVE
-            val gates = if (opportunityMode) Gates(minTradesInSample = 7, minTradesOutOfSample = 3, minPfInSample = 1.15, minPfOutOfSample = 1.05, maxDrawdownPct = 10.0, minOosToIsPfRatio = 0.50, sealedFraction = 0.25, minSealedTrades = 3, minPfSealed = 1.0, worstWindowMaxLossPct = 2.0) else Gates()
+            val gates = if (opportunityMode) Gates(minTradesInSample = 7, minTradesOutOfSample = 3, minPfInSample = 1.15, minPfOutOfSample = 1.05, maxDrawdownPct = 10.0, minOosToIsPfRatio = 0.50) else Gates()
             val strategyCandles = klines.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
             val session = SessionRuntime.current()
             val m15 = MarketRepository.klines(symbol, broker, "15m", 120)
