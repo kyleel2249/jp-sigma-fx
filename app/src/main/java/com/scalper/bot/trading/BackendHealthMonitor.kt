@@ -230,7 +230,11 @@ object BackendHealthMonitor {
             wentOffline = failures == OFFLINE_AFTER_FAILURES
             prev.copy(
                 state = if (failures >= OFFLINE_AFTER_FAILURES) BackendState.OFFLINE else BackendState.DEGRADED,
-                lastCheckAt = now, consecutiveFailures = failures, detail = detail.take(120)
+                lastCheckAt = now, consecutiveFailures = failures, detail = detail.take(120),
+                // Never reuse a stale egress block or UID authorization after the backend becomes unreachable.
+                egressBlocked = false,
+                liveUserAuthorized = false,
+                liveBlocker = "Backend health is unavailable; device execution is paused until caller authorization is verified."
             )
         }
         // Do not let the next attempt reuse a keep-alive socket that may be the very thing that died.
