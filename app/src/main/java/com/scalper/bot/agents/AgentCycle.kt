@@ -309,11 +309,9 @@ object AgentCycle {
             say(AgentRole.RESEARCHER, "Skill registry ${SkillRegistry.VERSION}: $agent loaded $available/${skills.size} instruction documents [${skills.joinToString(",")}]")
         }
         val g = c.gates
-        val sealedN = 0 // Legacy report field; no market data is withheld from strategy evaluation.
-        val dn = s.size
 
         fun empty(decision: CycleDecision, res: Research? = null) =
-            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = sealedN, atMs = c.nowMs, evaluations = checks)
+            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = 0, atMs = c.nowMs, evaluations = checks)
 
         if (c.session == null) { say(AgentRole.TRADER, "Outside configured entry windows; managing open positions only."); return empty(CycleDecision.NO_TRADE) }
         val assignedAgents = SessionRuntime.agents(c.session)
@@ -338,7 +336,7 @@ object AgentCycle {
         }
         say(AgentRole.RESEARCHER, "Session ${c.session}; agents: ${SessionRuntime.agents(c.session).joinToString()}")
         val res = research(s)
-        if (res == null || dn < 120) {
+        if (res == null || s.size < 120) {
             say(AgentRole.RESEARCHER, "${c.leadAgent}: not enough clean candles for ${c.symbol}; skipping this cycle until there is data to find an edge.")
             return empty(CycleDecision.NO_TRADE)
         }
