@@ -33,8 +33,7 @@ data class StrategyVersion(val id: String, val fingerprint: String, val rules: S
 data class Comparison(val slice: String, val original: PerfSnapshot, val modified: PerfSnapshot)
 
 /**
- * What the sealed slice showed, at double fees and slippage. Only exists when the slice was actually opened for this version:
- * a version rejected earlier never touches it, so sealed data cannot leak into the search for a better rewrite.
+ * Legacy sealed evidence shape retained only to read historical dossiers. New dossiers never populate it.
  */
 data class SealedEvidence(
     val modified: PerfSnapshot,
@@ -139,8 +138,7 @@ object CriticEvidence {
             historical = Comparison("design data, in-sample bars 0-$isEnd", run(original, 0, isEnd), run(modified, 0, isEnd)),
             outOfSample = Comparison("design data, out-of-sample bars $isEnd-$designSize", run(original, isEnd, designSize), run(modified, isEnd, designSize)),
             sealed = sealed,
-            sealedNote = if (breaker != null) "Sealed slice (${breaker.sealedBars} bars) opened once, at double fees and slippage"
-                else "Not opened: the version was rejected at $stage, before the Breaker, so sealed data stays sealed",
+            sealedNote = "Not used: sealed-data holdout and doubled-cost Breaker have been removed; ordinary-cost out-of-sample evidence is used.",
             originalRealised = book?.get(bookId)?.outcomes?.toList()?.takeIf { it.isNotEmpty() }?.let(PerfSnapshot::ofPcts),
             decision = RecordDecision(approved, stage, verdict, nowMs)
         )
