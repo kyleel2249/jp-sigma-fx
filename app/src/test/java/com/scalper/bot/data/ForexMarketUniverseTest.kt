@@ -17,7 +17,7 @@ class ForexMarketUniverseTest {
     }
 
     @Test fun recognisesBitgetUsdtForexPerpetualsInBothNamingStyles() {
-        for (s in listOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "EURGBPUSDT", "GBPUSDT", "EURUSDT", "gbpusdusdt")) {
+        for (s in listOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "EURGBPUSDT", "GBPUSDT", "EURUSDT", "BRLUSDT", "USDBRLUSDT", "gbpusdusdt")) {
             assertTrue(s, ForexMarketUniverse.isBitgetForexPerpetual(s))
         }
     }
@@ -33,19 +33,23 @@ class ForexMarketUniverseTest {
         assertEquals("GBP/USD", ForexMarketUniverse.displayPair("GBPUSDT"))
         assertEquals("USD/JPY", ForexMarketUniverse.displayPair("USDJPYUSDT"))
         assertEquals("SOLUSDT", ForexMarketUniverse.displayPair("SOLUSDT"))
+        assertEquals("USD/BRL", ForexMarketUniverse.displayPair("BRLUSDT"))
         for (s in listOf("EURUSD", "GBPUSD.s", "USDJPYUSDT", "GBPUSDT", "AUDUSD.pro")) assertTrue(s, ForexMarketUniverse.isMajor(s))
         for (s in listOf("EURGBP", "GBPJPYUSDT", "SOLUSDT")) assertFalse(s, ForexMarketUniverse.isMajor(s))
     }
 
-    @Test fun contractCandidatesTryBothNamesForTheSameMarket() {
-        assertEquals(listOf("GBPUSDT", "GBPUSDUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDT"))
+    @Test fun contractCandidatesTryCanonicalContractBeforeLegacyAlias() {
+        assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDT"))
         assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("gbpusdusdt"))
+        assertEquals(listOf("EURUSDUSDT", "EURUSDT"), ForexMarketUniverse.contractCandidates("EURUSDT"))
+        assertEquals(listOf("USDBRLUSDT", "BRLUSDT"), ForexMarketUniverse.contractCandidates("BRLUSDT"))
         assertEquals(listOf("USDJPYUSDT"), ForexMarketUniverse.contractCandidates("USDJPYUSDT"))
         assertEquals(listOf("SOLUSDT"), ForexMarketUniverse.contractCandidates("SOLUSDT"))
     }
 
     @Test fun perpetualsAreStrategyPairsSoTheForexCouncilCanReadThem() {
         assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
+        assertTrue(ForexMarketUniverse.isForexStrategyPair("USDBRLUSDT"))
         assertFalse(ForexMarketUniverse.isForexStrategyPair("XAUTUSDT"))
     }
 }
