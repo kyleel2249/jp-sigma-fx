@@ -12,9 +12,9 @@ export function scoreValidation(m={}) {
     outOfSampleProfitability: exp>0?25:0,
     profitFactorExpectancy: clamp((pf-1)*10,0,10)+(exp>0?10:0),
     drawdownRiskStability: clamp((APPROVAL_STANDARD.maxDrawdownPct-dd)/APPROVAL_STANDARD.maxDrawdownPct,0,1)*15,
-    regimeRobustness: regimes.length>=APPROVAL_STANDARD.minRegimes?profitable*10:0,
-    sampleSufficiency: clamp(sample/APPROVAL_STANDARD.minOosTrades,0,1)*10,
-    executionReliability: clamp(Number(m.executionSuccessRate||0),0,1)*5
+    regimeRobustness: regimes.length>=APPROVAL_STANDARD.minRegimes?profitable*15:0,
+    sampleSufficiency: clamp(sample/APPROVAL_STANDARD.minOosTrades,0,1)*15,
+    executionReliability: clamp(Number(m.executionSuccessRate||0),0,1)*10
   };
   const score=Math.round(Object.values(parts).reduce((a,b)=>a+b,0)*100)/100;
   const hardFailures=[];
