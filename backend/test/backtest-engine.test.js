@@ -76,7 +76,22 @@ test('stats: win rate, profit factor, expectancy and drawdown', () => {
   assert.equal(stats([]).profitFactor, 0);
   assert.equal(stats([{ t: 0, gross: 1, costR: 0 }]).profitFactor, 99);
   assert.ok(stats([{ t: 0, gross: 1, costR: 0.5 }]).expectancyR === 0.5);
-  assert.ok(stats([{ t: 0, gross: 1, costR: 0.5 }], 2).expectancyR === 0);
+  assert.ok(stats([{ t: 0, gross: 1, costR: 0.5 }]).expectancyR === 0.5);
+});
+
+test('qualification uses only actual modeled costs, not a doubled-cost stress scenario', () => {
+  const trades = [
+    { t: 100, gross: 0.3, costR: 0.2 },
+    { t: 900, gross: 0.3, costR: 0.2 },
+  ];
+  const verdict = evaluateSplit(trades, 0, 1000, {
+    minTotalTrades: 1, minOosTrades: 1, minOosProfitFactor: 1,
+    minOosExpectancyR: 0, maxOosDrawdownR: 10,
+  });
+  assert.equal(verdict.oos.expectancyR, 0.1);
+  assert.equal(verdict.passed, true);
+  assert.equal(verdict.oosDoubleCosts, undefined);
+  assert.ok(!verdict.reasons.includes('not_profitable_at_double_costs'));
 });
 
 test('evaluateSplit reports each failed gate with its reason code', () => {
