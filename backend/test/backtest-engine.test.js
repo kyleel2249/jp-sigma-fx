@@ -88,7 +88,7 @@ test('qualification uses only actual modeled costs, not a doubled-cost stress sc
     minTotalTrades: 1, minOosTrades: 1, minOosProfitFactor: 1,
     minOosExpectancyR: 0, maxOosDrawdownR: 10,
   });
-  assert.equal(verdict.oos.expectancyR, 0.1);
+  assert.ok(Math.abs(verdict.oos.expectancyR - 0.1) < 1e-9);
   assert.equal(verdict.passed, true);
   assert.equal(verdict.oosDoubleCosts, undefined);
   assert.ok(!verdict.reasons.includes('not_profitable_at_double_costs'));
