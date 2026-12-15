@@ -41,6 +41,15 @@ class LiveRouteReadinessTest {
         assertNotNull(OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0).order)
     }
 
+    @Test fun deviceAuthorizationMustBeRecentAndMatchTheCurrentFirebaseUid() {
+        assertTrue(isCallerAuthorizationCurrent(true, "uid-one", "uid-one", 100_000L, 120_000L))
+        assertFalse(isCallerAuthorizationCurrent(true, "uid-one", "uid-two", 100_000L, 120_000L))
+        assertFalse(isCallerAuthorizationCurrent(true, "uid-one", "uid-one", 80_000L, 120_001L))
+        assertFalse(isCallerAuthorizationCurrent(true, "uid-one", "uid-one", 121_000L, 120_000L))
+        assertFalse(isCallerAuthorizationCurrent(false, "uid-one", "uid-one", 100_000L, 120_000L))
+        assertFalse(isCallerAuthorizationCurrent(true, null, "uid-one", 100_000L, 120_000L))
+    }
+
     @Test fun deviceRouteNeedsOptInKeysAndABlockedServer() {
         assertTrue(useDeviceRoute(true, "bitget", true, true, liveUserAuthorized = true))
         assertFalse(useDeviceRoute(false, "bitget", true, true))

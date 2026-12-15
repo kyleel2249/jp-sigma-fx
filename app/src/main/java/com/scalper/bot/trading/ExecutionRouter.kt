@@ -121,6 +121,13 @@ internal fun useDepartmentDeviceRoute(
     backendMode: String?, liveUserAuthorized: Boolean = false
 ): Boolean = enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live" && liveUserAuthorized
 
+/** Device execution only trusts a recent authorization probe for the same Firebase account. */
+internal fun isCallerAuthorizationCurrent(
+    authorized: Boolean, authorizedUid: String?, currentUid: String?, lastCheckAt: Long?,
+    nowMs: Long, maxAgeMs: Long = 30_000L
+): Boolean = authorized && authorizedUid != null && authorizedUid == currentUid &&
+    lastCheckAt != null && nowMs >= lastCheckAt && nowMs - lastCheckAt <= maxAgeMs
+
 /**
  * Non-department automated orders must pass through the backend's D1 approval and Critic checks first.
  * Device fallback is allowed only after that preflight explicitly reports Bitget egress blocked.
@@ -370,8 +377,10 @@ object ExecutionRouter {
         }
         val health = BackendHealthMonitor.health.value
         val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
-        val callerAuthorized = health.liveUserAuthorized &&
-            health.liveAuthorizedUid != null && health.liveAuthorizedUid == AuthRepository.currentUserId
+        val callerAuthorized = isCallerAuthorizationCurrent(
+            health.liveUserAuthorized, health.liveAuthorizedUid, AuthRepository.currentUserId,
+            health.lastCheckAt, System.currentTimeMillis()
+        )
         val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode, callerAuthorized)
             else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked, callerAuthorized)
         // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
