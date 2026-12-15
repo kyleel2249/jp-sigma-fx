@@ -392,7 +392,7 @@ export function d1UsageSnapshot(env, now = Date.now()) {
   rollDay(now);
   const cfg = guardConfig(env);
   const tables = [...state.local].map(([table, b]) => ({ table, ...b, class: CACHE_TABLES.has(table) ? 'cache' : RESEARCH_TABLES.has(table) ? 'research' : 'essential' }))
-    .sort((a, b) => b.reads - a.reads);
+    .sort((a, b) => (b.reads + b.writes) - (a.reads + a.writes));
   const reads = estimatedReadsToday(now);
   return {
     guard: cfg.enabled ? 'on' : 'off',
