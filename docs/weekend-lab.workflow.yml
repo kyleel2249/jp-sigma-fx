@@ -2,13 +2,8 @@
 # (The automation account that wrote it cannot create workflow files, so it lives in docs/ until you move it.)
 name: Weekend backtest and forward test
 
-# Runs every Saturday and Sunday (UTC). Research only: it places no orders, uses no exchange credentials and publishes
-# nothing to the backend, so it cannot bench or change any live strategy. Saturday freezes a new rules snapshot when the
-# previous one is at least six days old; both days forward-test the current snapshot. See docs/WEEKEND_LAB.md.
+# Manual-only research workflow. Automatic schedules are intentionally disabled.
 on:
-  schedule:
-    # Wednesday only extends the forward-test ledger and keeps its cache from expiring after 7 idle days.
-    - cron: "17 5 * * 3,6,0"
   workflow_dispatch:
     inputs:
       force_freeze:
