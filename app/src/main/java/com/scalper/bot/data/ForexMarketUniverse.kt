@@ -16,7 +16,13 @@ object ForexMarketUniverse {
     const val GBP_USDT_CONTRACT = "GBPUSDT"
     /** The contract Bitget actually lists for GBP/USD. */
     const val GBP_PERPETUAL = "GBPUSDUSDT"
-    val STRATEGY_PAIRS = SPOT_PAIRS + GBP_USDT_CONTRACT + GBP_PERPETUAL
+    /** Legacy short aliases -> exact Bitget FX perpetuals; BRL is quoted as USD/BRL on Bitget. */
+    private val FX_PERPETUAL_ALIASES = mapOf(
+        "GBPUSDT" to "GBPUSDUSDT",
+        "EURUSDT" to "EURUSDUSDT",
+        "BRLUSDT" to "USDBRLUSDT"
+    )
+    val STRATEGY_PAIRS = SPOT_PAIRS + FX_PERPETUAL_ALIASES.keys + FX_PERPETUAL_ALIASES.values
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
         val pair = symbol.trim().uppercase()
@@ -30,12 +36,10 @@ object ForexMarketUniverse {
 
     /** "GBPUSDUSDT" and "GBPUSDT" both give "GBP/USD"; "USDJPYUSDT" gives "USD/JPY". Other symbols are returned unchanged. */
     fun displayPair(symbol: String): String {
-        val head = symbol.trim().uppercase().removeSuffix("USDT")
-        return when {
-            head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS) -> head.take(3) + "/" + head.takeLast(3)
-            head.length == 3 && isBitgetForexPerpetual(symbol) -> "$head/USD"
-            else -> symbol
-        }
+        val head = canonicalForexPair(symbol)
+        return if (head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS)) {
+            head.take(3) + "/" + head.takeLast(3)
+        } else symbol
     }
 
     /**
@@ -44,6 +48,7 @@ object ForexMarketUniverse {
      */
     fun contractCandidates(symbol: String): List<String> {
         val s = symbol.trim().uppercase()
+        FX_PERPETUAL_ALIASES[s]?.let { return listOf(it, s).distinct() }
         val head = s.removeSuffix("USDT")
         val alternate = when {
             !isBitgetForexPerpetual(s) -> null
@@ -56,8 +61,7 @@ object ForexMarketUniverse {
 
     /** Base and quote currency of an FX symbol (spot, CFD or USDT perpetual): "EURUSDUSDT" and "EURUSDT" are EUR to USD. */
     fun legs(symbol: String): Pair<String, String>? {
-        val head = symbol.trim().uppercase().substringBefore('.').removeSuffix("USDT")
-        val pair = if (head.length == 3 && head != "USD") head + "USD" else head
+        val pair = canonicalForexPair(symbol)
         if (pair.length != 6) return null
         val base = pair.take(3)
         val quote = pair.takeLast(3)
@@ -106,11 +110,17 @@ object ForexMarketUniverse {
         return pair.length == 6 && pair.take(3) != pair.takeLast(3) && pair.take(3) in CFD_CURRENCIES && pair.takeLast(3) in CFD_CURRENCIES
     }
 
-    fun canonicalForexPair(symbol: String): String =
-        normaliseBitgetForexCfdSymbol(symbol).substringBefore('.')
+    fun canonicalForexPair(symbol: String): String {
+        val raw = symbol.trim().uppercase().substringBefore('.')
+        FX_PERPETUAL_ALIASES[raw]?.let { return it.removeSuffix("USDT") }
+        val head = normaliseBitgetForexCfdSymbol(symbol).substringBefore('.').removeSuffix("USDT")
+        return if (head.length == 3 && head != "USD") head + "USD" else head
+    }
 
     /** Strict FX-pair predicate for autonomous entries; a single fiat-vs-USDT contract is not a forex pair. */
     fun isForexCurrencyPair(symbol: String): Boolean {
+        val raw = symbol.trim().uppercase().substringBefore('.')
+        if (raw in FX_PERPETUAL_ALIASES) return true
         val pair = normaliseBitgetForexCfdSymbol(symbol).uppercase()
         if (pair in SPOT_PAIRS || isBitgetForexCfd(pair)) return true
         val head = pair.removeSuffix("USDT")
