@@ -35,7 +35,7 @@ test('a weekday scan reads only FX contracts and never posts to the exchange', a
     const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST' });
     const response = await onRequestPost({ request, env: { LEDGER_DB: db }, nowMs: WEEKDAY });
     const body = await response.json();
-    assert.deepEqual(body.results.map((r) => r.symbol), ['EURUSD', 'GBPUSD', 'USDJPY', 'EURGBP', 'EURJPY']);
+    assert.deepEqual(body.results.map((r) => r.symbol), ['EURUSD', 'GBPUSD', 'USDJPY', 'USDBRL', 'EURGBP', 'EURJPY']);
     assert.equal(body.mode, 'observation');
     assert.ok(urls.length > 0);
     for (const url of urls) assert.doesNotMatch(url, /XAU|BTC|SOL/);
