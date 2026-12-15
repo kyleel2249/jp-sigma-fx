@@ -150,7 +150,7 @@ test("only an explicit owner uid may reinstate; the wildcard never counts", () =
 test("30 independent out-of-sample trades can qualify for paper approval", () => {
   const candidate = auditValidation({
     metrics: { ...metrics, maxDrawdownPct: 12 },
-    trades: trades((i) => (i % 4 === 0 ? -0.4 : 0.6), 0.1, 30),
+    trades: trades((i) => (i % 4 === 0 ? -0.4 : 0.6), 30),
   });
   assert.equal(candidate.independent, true);
   assert.equal(candidate.decision, "approve_paper");
