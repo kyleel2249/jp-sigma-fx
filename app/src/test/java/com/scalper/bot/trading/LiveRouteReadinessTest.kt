@@ -39,7 +39,7 @@ class LiveRouteReadinessTest {
     }
 
     @Test fun deviceRouteNeedsOptInKeysAndABlockedServer() {
-        assertTrue(useDeviceRoute(true, "bitget", true, true))
+        assertTrue(useDeviceRoute(true, "bitget", true, true, liveUserAuthorized = true))
         assertFalse(useDeviceRoute(false, "bitget", true, true))
         assertFalse(useDeviceRoute(true, "bitget", false, true))
         assertFalse(useDeviceRoute(true, "bitget", true, false))

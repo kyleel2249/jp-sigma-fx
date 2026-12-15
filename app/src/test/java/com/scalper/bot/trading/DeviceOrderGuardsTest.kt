@@ -25,7 +25,7 @@ class DeviceOrderGuardsTest {
     }
 
     @Test fun departmentOrdersNeedOptInKeysAndALiveServer() {
-        assertTrue(useDepartmentDeviceRoute(true, "bitget", true, true, "live"))
+        assertTrue(useDepartmentDeviceRoute(true, "bitget", true, true, "live", liveUserAuthorized = true))
         assertFalse(useDepartmentDeviceRoute(false, "bitget", true, true, "live"))
         assertFalse(useDepartmentDeviceRoute(true, "bitget", false, true, "live"))
         assertFalse(useDepartmentDeviceRoute(true, "bitget", true, false, "live"))
