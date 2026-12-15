@@ -123,7 +123,9 @@ export async function onRequestGet({ env, request }) {
     // Legacy alias retained for older clients.
     goldStrategyState: forexStrategyHealth.status,
     // From the guard's in-memory counts: reading it costs no D1 rows. Full detail: GET /api/d1-usage (signed in).
-    d1: (({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }) => ({ level, budgetUsedPct, nextResetUtc, exhaustedUntil }))(d1UsageSnapshot(env)),
+    d1: (({ level, estimatedReadsToday, dailyBudget, shedStartsAt, freeTierReadLimit, budgetUsedPct, nextResetUtc, exhaustedUntil }) => ({
+      level, estimatedReadsToday, dailyBudget, shedStartsAt, freeTierReadLimit, budgetUsedPct, nextResetUtc, exhaustedUntil,
+    }))(d1UsageSnapshot(env)),
     // The scheduler no longer uses a token, so it is always ready from the server's side. The field name is kept for clients that read it.
     goldSchedulerConfigured: true,
     marketContextConfigured: Boolean(env.TWELVE_DATA_API_KEY),
