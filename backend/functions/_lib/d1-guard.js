@@ -1,16 +1,13 @@
 // D1 row-read guard. Cloudflare D1's free tier stops every query once the account passes its daily row-read limit
 // (error code 7500), and that also blocks the deploy's own migration step. This module sits between the handlers and
-// env.LEDGER_DB and does four things, all fail-open (an error inside the guard never changes what a query returns):
-//   1. METER   rows_read / rows_written / calls per table, from the meta D1 returns for every statement.
-//   2. CACHE   a short read-through cache for the two tiny cache tables (fx_candle_cache, fx_provider_holds), cleared
-//              whenever the same table is written through the guard.
-//   3. SHED    once estimated reads reach D1_SHED_START_PCT of D1_DAILY_READ_BUDGET, research/analytics reads
-//              (candle observations, release vintages, daily history, provider stats) are refused with D1BudgetError
-//              so order, ledger, risk and watchdog queries keep their share of the day's reads. Writes are never shed.
-//   4. REMEMBER  when D1 itself reports the daily limit, every sheddable read is refused until the next 00:00 UTC
-//              (no point sending queries D1 will refuse) and the reset time is exposed to callers.
-// Totals are kept per isolate and merged through the d1_usage_daily table (migration 0017), so the figure is an
-// estimate across isolates, not an exact count. Unknown tables are treated as essential and are never shed.
+// env.LEDGER_DB and protects the account-wide daily row allowance:
+//   1. METER   rows_read / rows_written / calls per table, from D1 statement metadata.
+//   2. CACHE   a short read-through cache for the two tiny cache tables, cleared whenever those tables are written.
+//   3. SHED    research/analytics reads once the conservative daily budget reaches its configured threshold; writes
+//              and essential order-governance reads keep their share while D1 itself is still available.
+//   4. FAIL FAST  after Cloudflare reports quota error 7500, all further D1 reads return a clear 503 until 00:00 UTC.
+// Usage detail is kept in d1_usage_daily; a single daily aggregate in d1_usage_totals makes cross-isolate refreshes
+// a one-row read. The estimate is conservative, not an exact account-wide meter.
 
 const DAY_MS = 86_400_000;
 const SYNC_MS = 60_000;
@@ -371,7 +368,7 @@ export function d1UsageSnapshot(env, now = Date.now()) {
     thisIsolate: { reads: sum(state.local, 'reads'), writes: sum(state.local, 'writes'), calls: sum(state.local, 'calls'), shed: sum(state.local, 'shed') },
     cache: { entries: state.cache.size, hits: state.cacheHits, misses: state.cacheMisses, ttlMs: cfg.cacheMs },
     tables,
-    note: 'Estimate: per-isolate counts merged through d1_usage_daily. D1 itself is the authority on the real limit.',
+    note: 'Estimate: per-isolate counts merged through d1_usage_totals; per-table detail is retained in d1_usage_daily. D1 itself is the authority on the real limit.',
   };
 }
 

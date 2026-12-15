@@ -133,6 +133,8 @@ test("D1's own limit error pauses sheddable reads until 00:00 UTC and clears aft
   await assert.rejects(env.LEDGER_DB.prepare('SELECT 1 FROM user_trading_pairs').bind().all(), /7500/);
   assert.equal(guardLevel(env, NOON), 'exhausted');
   await assert.rejects(env.LEDGER_DB.prepare('SELECT pair FROM fx_candle_observations').bind().all(), (e) => e instanceof D1BudgetError && e.reason === 'exhausted');
+  await assert.rejects(env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all(), (e) => e instanceof D1BudgetError && e.reason === 'exhausted',
+    'once Cloudflare enforces the account-wide quota, essential reads fail fast too');
   const reset = nextResetMs(NOON);
   assert.equal(d1UsageSnapshot(env, NOON).exhaustedUntil, new Date(reset).toISOString());
   limited = false;
@@ -218,6 +220,41 @@ test('middleware guards the binding, and a shed read becomes a 503 with the retr
   assert.equal(body.retryAt, new Date(nextResetMs(NOON)).toISOString());
   assert.ok(Number(res.headers.get('retry-after')) > 0);
   assert.ok(res.headers.get('x-content-type-options'), 'security headers still apply');
+});
+
+test('middleware converts Cloudflare D1 quota error 7500 into a clear fail-closed 503', async () => {
+  resetD1Guard();
+  const base = meteredD1();
+  const db = {
+    ...base,
+    prepare: (sql) => {
+      const wrap = (statement) => ({
+        ...statement,
+        bind: (...params) => wrap(statement.bind(...params)),
+        all: async () => { throw new Error("Your account has exceeded D1's free tier daily row read limit [code: 7500]"); },
+        first: async () => { throw new Error("Your account has exceeded D1's free tier daily row read limit [code: 7500]"); },
+        run: async () => { throw new Error("Your account has exceeded D1's free tier daily row read limit [code: 7500]"); },
+      });
+      return wrap(base.prepare(sql));
+    },
+  };
+  const env = envWith(db);
+  const context = () => ({
+    request: new Request('https://x.test/api/ping'),
+    env,
+    nowMs: NOON,
+    next: async () => {
+      await env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all();
+      return Response.json({ ok: true });
+    },
+  });
+  const first = await onRequest(context());
+  assert.equal(first.status, 503);
+  const body = await first.json();
+  assert.equal(body.reason, 'exhausted');
+  assert.match(body.message, /account-wide daily row allowance/);
+  const second = await onRequest(context());
+  assert.equal(second.status, 503, 'subsequent essential reads are rejected locally without another D1 request');
 });
 
 test('health reports the guard level without exposing table detail', async () => {
