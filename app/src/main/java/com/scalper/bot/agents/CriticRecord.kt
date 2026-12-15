@@ -113,15 +113,7 @@ object CriticEvidence {
         val design = series.slice(0, designSize)
         val modified = change.newSpec
         fun run(spec: StrategySpec, from: Int, to: Int) = PerfSnapshot.of(Backtester.run(design, spec, cfg, from, to))
-        val sealed = breaker?.let {
-            SealedEvidence(
-                modified = PerfSnapshot.of(it.sealed2x),
-                original = PerfSnapshot.of(Backtester.run(series, original, Breaker.stress(cfg), designSize, series.size)),
-                worstVolatilityWindow = it.worstVolatility?.let(PerfSnapshot::of),
-                worstDrawdownWindow = it.worstDrawdown?.let(PerfSnapshot::of),
-                sealedBars = it.sealedBars, breakerPassed = it.passed, breakerReasons = it.reasons
-            )
-        }
+        val sealed: SealedEvidence? = null // New dossiers never reserve or evaluate sealed data.
         val where = session?.takeIf { it != "UNKNOWN" }?.let { " in the $it session" } ?: ""
         return CriticDossier(
             id = idOf(original, modified, symbol, nowMs), openedAtMs = nowMs, symbol = symbol, session = session ?: "UNKNOWN", regime = regime,
