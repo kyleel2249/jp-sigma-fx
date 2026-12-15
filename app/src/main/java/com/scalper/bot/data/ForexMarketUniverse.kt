@@ -25,7 +25,9 @@ object ForexMarketUniverse {
     val STRATEGY_PAIRS = SPOT_PAIRS + FX_PERPETUAL_ALIASES.keys + FX_PERPETUAL_ALIASES.values + "USDBRL"
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
-        val pair = symbol.trim().uppercase()
+        val raw = symbol.trim().uppercase()
+        if (raw in FX_PERPETUAL_ALIASES) return true
+        val pair = raw
         if (!pair.endsWith("USDT") || pair.length <= 4) return false
         val head = pair.dropLast(4)
         if (head in FIAT_BASE_CURRENCIES) return true
