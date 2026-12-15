@@ -19,6 +19,7 @@ export async function forexStrategyStateStatus(env) {
     return { status: 'ready', reason: null };
   } catch (error) {
     const message = String(error?.message || error || '').toLowerCase();
+    if (error?.code === 'd1_read_budget' && error?.reason === 'exhausted') return { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted' };
     if (/no such table|no such column|has no column/.test(message)) {
       return { status: 'migration_missing', reason: /column/.test(message) ? 'schema_column_missing' : 'schema_table_missing' };
     }

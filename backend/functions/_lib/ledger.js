@@ -109,6 +109,9 @@ export async function ledgerHealthStatus(env) {
   } catch (error) {
     const message = String(error?.message || error || '').toLowerCase();
     const rawCode = String(error?.code || '').trim();
+    if (error?.code === 'd1_read_budget' && error?.reason === 'exhausted') {
+      return { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted', errorCode: 'd1_read_budget' };
+    }
     const errorCode = /^[a-z0-9_-]{1,32}$/i.test(rawCode) ? rawCode : null;
     if (/no such table|no such column|has no column/.test(message)) {
       return { status: 'migration_missing', reason: /column/.test(message) ? 'schema_column_missing' : 'schema_table_missing', errorCode };

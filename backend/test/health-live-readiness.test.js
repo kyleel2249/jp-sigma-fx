@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { liveReadiness, forexStrategyStateStatus, isLiveUidAuthorized, onRequestGet } from '../functions/api/health.js';
-import { resetD1Guard } from '../functions/_lib/d1-guard.js';
+import { D1BudgetError, resetD1Guard } from '../functions/_lib/d1-guard.js';
+import { ledgerHealthStatus } from '../functions/_lib/ledger.js';
 
 const validEnv = {
   TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'authorised-account',
@@ -74,6 +75,17 @@ test('Forex strategy readiness verifies migrated state and signal journal schema
   const quota = await forexStrategyStateStatus({ LEDGER_DB: { prepare: () => ({ first: async () => { throw new Error('D1 daily row read limit exceeded 7500'); } }) } });
   assert.deepEqual(quota, { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted' });
   assert.deepEqual(await forexStrategyStateStatus({}), { status: 'not_bound', reason: 'd1_binding_missing' });
+});
+
+test('ledger and Forex health classify the guard exhaustion error as D1 quota exhaustion', async () => {
+  const exhausted = () => new D1BudgetError('user_trading_pairs', Date.UTC(2026, 11, 16), 'exhausted');
+  const db = { prepare: () => ({ first: async () => { throw exhausted(); } }) };
+  assert.deepEqual(await ledgerHealthStatus({ LEDGER_DB: db }), {
+    status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted', errorCode: 'd1_read_budget',
+  });
+  assert.deepEqual(await forexStrategyStateStatus({ LEDGER_DB: db }), {
+    status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted',
+  });
 });
 
 test('device Live authorization uses only an exact explicit Firebase UID', () => {
