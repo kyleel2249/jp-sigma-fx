@@ -651,7 +651,9 @@ jobs:
                     const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===1 &&
                       j.allowlistConfigured===true && j.wildcardAllowlist!==true && j.exchangeCredentialsConfigured===true;
                     const allowlistBlocked=j.allowlistConfigured===false && j.liveExecutionReady===false &&
-                      ["missing","wildcard_rejected"].includes(j.allowlistPolicy);
+                      ["missing","wildcard_rejected"].includes(j.allowlistPolicy) &&
+                      j.exchangeCredentialsConfigured===true &&
+                      (j.bitgetApiAuthenticated===true || j.bitgetEgressBlocked===true);
                     const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly || allowlistBlocked) &&
                       j.authConfigured===true && j.ledger==="ready" && j.forexStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
