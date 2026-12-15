@@ -70,6 +70,10 @@ data class Gates(
     val maxDrawdownPct: Double = 25.0,
     val minOosToIsPfRatio: Double = 0.4,
     val inSampleFraction: Double = 0.7,
+    @Deprecated("Sealed holdout validation is retired; retained only for legacy Breaker source compatibility.") val sealedFraction: Double = 0.25,
+    @Deprecated("Sealed holdout validation is retired.") val minSealedTrades: Int = 3,
+    @Deprecated("Sealed holdout validation is retired.") val minPfSealed: Double = 1.0,
+    @Deprecated("Sealed holdout validation is retired.") val worstWindowMaxLossPct: Double = 6.0,
 )
 
 data class Scored(val spec: StrategySpec, val inSample: BacktestResult, val outOfSample: BacktestResult, val score: Double)
@@ -300,6 +304,12 @@ object AgentCycle {
     }
 
     // ---- Full cycle ---------------------------------------------------------------------------------
+    /** Legacy API compatibility: no candles are withheld. */
+    fun sealedBars(total: Int, g: Gates = Gates()): Int = 0
+
+    /** Legacy API compatibility: sealed fingerprints are no longer generated. */
+    fun fingerprintHoldout(s: Series, start: Int): String? = null
+
     fun run(s: Series, c: CycleContext): CycleReport {
         val log = mutableListOf<PhaseLog>()
         fun say(role: AgentRole, text: String) { log += PhaseLog(role, text) }
