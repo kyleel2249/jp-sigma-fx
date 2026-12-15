@@ -253,7 +253,7 @@ object FxRetestCfdEngine {
         if (usedBar[symbol] == signal.barT) return
         // ICT/Fibonacci enriches the decision audit and agent context; it does not replace the
         // established breakout/retest confirmation or weaken any execution/risk control.
-        val ictFib = withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(s15, signal.direction) }
+        val ictFib = signal.ictFib ?: withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(s15, signal.direction) }
         enter(symbol, pair, agentId, mode, session, signal, ictFib)
     }
 
