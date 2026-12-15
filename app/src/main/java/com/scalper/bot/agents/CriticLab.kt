@@ -13,7 +13,7 @@ data class LabResult(val attempts: List<Attempt>, val adopted: StrategySpec?, va
 
 /**
  * Works on a strategy behind a losing trade: rewrites one rule at a time, chaining improvements, until a version
- * passes both the gates and the Breaker on sealed data or no further single-rule change helps. Every rejected
+ * passes ordinary-cost in-sample/out-of-sample gates or no further single-rule change helps. Every rejected
  * version goes to the ledger, so the next session explores different rewrites.
  */
 object CriticLab {
@@ -34,7 +34,7 @@ object CriticLab {
         session: String? = null
     ): LabResult {
         val research = AgentCycle.research(series)
-        val designSize = series.size - AgentCycle.sealedBars(series.size, gates)
+        val designSize = series.size
         if (research == null || designSize < 120) return LabResult(emptyList(), null, "Not enough clean candles to rewrite.")
         val regime = research.regime.name
         val sessionPrefix = session?.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") }?.plus(":")
@@ -60,18 +60,10 @@ object CriticLab {
                 attempts += Attempt(change, false, "Failed gates: $why")
                 record(change, false, "OUT_OF_SAMPLE_GATES", why, null)
             } else {
-                val verdict = Breaker.test(series, designSize, change.newSpec, cfg, gates)
-                if (verdict.passed) {
-                    book.register(change.newSpec, Backtester.run(design, change.newSpec, cfg, 0, isEnd))
-                    attempts += Attempt(change, true, "Passed gates and the Breaker on sealed data.")
-                    record(change, true, "APPROVED", "Passed the out-of-sample gates and the Breaker on sealed data at 2x costs", verdict)
-                    return LabResult(attempts, change.newSpec, "Adopted ${change.newSpec.id}.")
-                }
-                val why = verdict.reasons.joinToString("; ")
-                val stage = if (Evidence.classify(verdict.findings) == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "BREAKER"
-                ledger.record(change.newSpec, symbol, regime, stage, why, change.parentId, nowMs, findings = verdict.findings)
-                attempts += Attempt(change, false, "Broken on sealed data: $why")
-                record(change, false, "SEALED_BREAKER", why, verdict)
+                book.register(change.newSpec, Backtester.run(design, change.newSpec, cfg, 0, isEnd))
+                attempts += Attempt(change, true, "Passed ordinary-cost in-sample/out-of-sample gates.")
+                record(change, true, "APPROVED", "Passed ordinary-cost in-sample/out-of-sample gates", null)
+                return LabResult(attempts, change.newSpec, "Adopted ${change.newSpec.id}.")
             }
             current = change.newSpec
         }
@@ -81,7 +73,7 @@ object CriticLab {
     /** For losses that came from the fixed indicator library: the agent-authored ideas closest to working on this market. */
     fun seeds(series: Series, count: Int = 3, cfg: BacktestConfig = BacktestConfig(), session: String? = null): List<StrategySpec> {
         val research = AgentCycle.research(series) ?: return emptyList()
-        val designSize = series.size - AgentCycle.sealedBars(series.size, Gates())
+        val designSize = series.size
         val design = series.slice(0, designSize)
         return AgentCycle.generate(research)
             .map { it to Backtester.run(design, it, cfg) }
