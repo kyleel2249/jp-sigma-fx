@@ -31,3 +31,19 @@ Do not enable loss-side stop-losses. Preserve the deployed take-profit-only TPSL
 
 ## Validation
 Measure every selected instrument, department, timeframe and session separately. Include actual maker/taker fees, the 2x conservative performance-cost stress, funding, spread, slippage and execution latency. Use out-of-sample and forward tests before promotion. Do not state that the strategy is profitable without validated evidence.
+
+## Failure handling
+- Reject malformed, unsorted, stale or incomplete candle input as unavailable evidence; never synthesize missing prices or candles.
+- If there are too few confirmed pivots, return a zero-evidence result with an explicit reason rather than estimating an anchor.
+- If an indicator calculation is non-finite, omit that evidence and record the cause.
+- Retry data retrieval only through the existing validated provider chain and within its configured quotas.
+- Keep the original strategy decision and all mandatory execution gates intact; an ICT/Fibonacci calculation failure must not invent a signal or authorize an order.
+
+## Validation checklist
+- Confirm all input candles are closed, chronologically ordered and valid OHLCV.
+- Confirm pivots are only used after right-hand confirmation bars close.
+- Verify long and short retracement/extension calculations against hand-calculated fixtures.
+- Test currency contract direction, including inverse pairs such as USDBRLUSDT.
+- Test every selected pair, department, timeframe and session separately.
+- Compare baseline, baseline + ICT, and baseline + ICT + Fibonacci out of sample with real fees, funding, spread and slippage.
+- Confirm evidence remains advisory and TP/SL settings, Live authorization and existing execution gates are unchanged.
