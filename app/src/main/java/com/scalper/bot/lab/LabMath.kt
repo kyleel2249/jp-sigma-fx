@@ -159,15 +159,10 @@ object LabFolds {
     }
 }
 
-object LabStress {
-    /** Net result if every trade had paid [factor] times the assumed costs. */
-    fun net(pcts: List<Double>, factor: Double): Double = pcts.sum() - pcts.size * (factor - 1.0) * LAB_ROUND_TRIP_COST_PCT
-}
-
 /**
  * Decides what a strategy has earned. Every gate is about repeatable profit after costs, not about one good run:
  * enough trades, positive expectancy and profit factor, an edge that is not luck, profit on data it was not chosen on,
- * profit in most stretches of time, a bootstrap that mostly stays positive, and profit that survives higher costs.
+ * profit in most stretches of time, a bootstrap that mostly stays positive.
  */
 object LabJudge {
     const val MIN_TRADES = 30
@@ -177,11 +172,10 @@ object LabJudge {
     const val MIN_T_STAT = 1.0
     const val MIN_FOLD_SHARE = 0.6
     const val MIN_MC_PROFIT = 0.9
-    const val STRESS_FACTOR = 1.5
 
     private fun f(v: Double, dp: Int = 2) = String.format(Locale.US, "%.${dp}f", v)
 
-    fun judge(all: LabMetrics, oos: LabMetrics, folds: List<LabFold>, mc: MonteCarlo?, stressNet: Double): LabAssessment {
+    fun judge(all: LabMetrics, oos: LabMetrics, folds: List<LabFold>, mc: MonteCarlo?): LabAssessment {
         if (all.trades < MIN_TRADES) {
             return LabAssessment(LabVerdict.INSUFFICIENT, emptyList(), listOf(
                 "insufficient total sample: ${all.trades}/$MIN_TRADES closed trades; this is not evidence of strategy failure"
@@ -206,7 +200,6 @@ object LabJudge {
         val share = LabFolds.profitableShare(folds)
         check(share >= MIN_FOLD_SHARE, "${(share * 100).toInt()}% of walk-forward stretches profitable", "only ${(share * 100).toInt()}% of walk-forward stretches profitable, ${(MIN_FOLD_SHARE * 100).toInt()}% needed")
         if (mc != null) check(mc.probProfit >= MIN_MC_PROFIT, "${(mc.probProfit * 100).toInt()}% of resampled runs profitable", "only ${(mc.probProfit * 100).toInt()}% of resampled runs profitable")
-        check(stressNet > 0.0, "still profitable at ${STRESS_FACTOR}x costs", "loses money at ${STRESS_FACTOR}x costs (net ${f(stressNet)}%)")
         // With enough trades overall but too few out of sample, and nothing else wrong, the strategy has not failed: it is
         // still unproven on unseen data.
         val oosShort = oos.trades < MIN_OOS_TRADES
@@ -235,11 +228,9 @@ object LabAnalyzer {
         val oos = LabMetrics.of(oosPcts)
         val folds = LabFolds.split(sorted, firstMs, lastMs)
         val mc = LabMonteCarlo.run(pcts)
-        val stress15 = LabStress.net(pcts, LabJudge.STRESS_FACTOR)
-        val stress2 = LabStress.net(pcts, 2.0)
         val byRegime = sorted.filter { it.regime.isNotEmpty() }.groupBy { it.regime }.mapValues { e -> LabMetrics.of(e.value.map { it.netPct }) }
         val bySession = sorted.filter { it.session.isNotEmpty() }.groupBy { it.session }.mapValues { e -> LabMetrics.of(e.value.map { it.netPct }) }
-        val assessment = LabJudge.judge(metrics, oos, folds, mc, stress15)
+        val assessment = LabJudge.judge(metrics, oos, folds, mc)
         val expectation = if (oosPcts.isEmpty()) null else {
             val n = oosPcts.size
             val mean = oosPcts.average()
@@ -247,6 +238,6 @@ object LabAnalyzer {
             for (v in oosPcts) squares += (v - mean) * (v - mean)
             Expectation(n, mean, oosPcts.count { it > 0.0 } * 100.0 / n, if (n > 1) sqrt(squares / (n - 1)) else 0.0)
         }
-        return LabResult(target, bars, firstMs, lastMs, sorted, metrics, oos, folds, mc, stress15, stress2, byRegime, bySession, assessment, expectation, atMs)
+        return LabResult(target, bars, firstMs, lastMs, sorted, metrics, oos, folds, mc, byRegime, bySession, assessment, expectation, atMs)
     }
 }
