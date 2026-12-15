@@ -48,7 +48,7 @@ object FxRetestCfdPlan {
      * The five named retest agents. They trade a pair only when the user has selected it for Day trading; nothing adds these
      * pairs to a selection on the user's behalf.
      */
-    val NAMED_PAIRS: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "EURGBP", "EURJPY")
+    val NAMED_PAIRS: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "USDBRL", "EURGBP", "EURJPY")
 
     data class Exits(val slPercent: Double, val tpPercent: Double)
     data class ExitPlan(val exits: Exits?, val refusal: String?)
