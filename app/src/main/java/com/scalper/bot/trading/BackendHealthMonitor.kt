@@ -184,15 +184,18 @@ object BackendHealthMonitor {
         }
         val t0 = System.nanoTime()
         try {
-            // Bound the probe well below the client's 15 s call timeout so an outage is noticed quickly.
-            val uidBefore = AuthRepository.currentUserId
-            val token = AuthRepository.idToken()
-            val authorizedUid = uidBefore?.takeIf { it == AuthRepository.currentUserId && token != null }
-            val r = withTimeoutOrNull(PROBE_TIMEOUT_MS) { ApiClient.get("/api/health", token) }
-            if (r == null) {
+            // Bound token refresh and the HTTP request together, well below the client's 15 s call timeout.
+            val probe = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
+                val uidBefore = AuthRepository.currentUserId
+                val token = AuthRepository.idToken()
+                val authorizedUid = uidBefore?.takeIf { it == AuthRepository.currentUserId && token != null }
+                ApiClient.get("/api/health", token) to authorizedUid
+            }
+            if (probe == null) {
                 applyFailure("No answer within ${PROBE_TIMEOUT_MS / 1000} s")
                 return
             }
+            val (r, authorizedUid) = probe
             val latency = (System.nanoTime() - t0) / 1_000_000L
             val outcome = classifyProbe(r.code, r.body)
             if (outcome.ok) applySuccess(
