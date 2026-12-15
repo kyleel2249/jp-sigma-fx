@@ -38,27 +38,28 @@ test('live readiness fails closed when Bitget UTA authentication or endpoint is 
   assert.equal(wrongEndpoint.liveExecutionReady, false);
 });
 
-test('live readiness requires explicit Firebase UIDs and the live flags', async () => {
+test('live readiness needs a non-empty allowlist (explicit UIDs or *) and the live flags', async () => {
   const noAllowlist = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: '' }, utaFetch());
   assert.equal(noAllowlist.liveExecutionReady, false);
   const wildcard = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: '*' }, utaFetch());
-  assert.equal(wildcard.liveExecutionReady, false);
-  assert.equal(wildcard.allowlistConfigured, false);
+  assert.equal(wildcard.liveExecutionReady, true);
+  assert.equal(wildcard.allowlistConfigured, true);
   assert.equal(wildcard.wildcardAllowlist, true);
-  assert.equal(wildcard.allowlistPolicy, 'wildcard_rejected');
+  assert.equal(wildcard.allowlistPolicy, 'any_signed_in_user');
   const paper = await liveReadiness({ ...validEnv, TRADING_MODE: 'paper' }, async () => {
     throw new Error('paper mode must not make exchange calls');
   });
   assert.equal(paper.liveExecutionReady, false);
 });
 
-test('live readiness accepts explicit UID lists but rejects wildcard mixed with UIDs', async () => {
+test('live readiness accepts explicit UID lists and wildcard mixed with UIDs', async () => {
   const explicit = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: 'uid-one, uid-two' }, utaFetch());
   assert.equal(explicit.liveExecutionReady, true);
   assert.equal(explicit.allowlistPolicy, 'explicit_uids');
   const mixed = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: 'uid-one,*' }, utaFetch());
-  assert.equal(mixed.liveExecutionReady, false);
-  assert.equal(mixed.allowlistConfigured, false);
+  assert.equal(mixed.liveExecutionReady, true);
+  assert.equal(mixed.allowlistConfigured, true);
+  assert.equal(mixed.allowlistPolicy, 'any_signed_in_user');
 });
 
 test('Forex strategy readiness verifies migrated state and signal journal schema', async () => {
@@ -88,11 +89,12 @@ test('ledger and Forex health classify the guard exhaustion error as D1 quota ex
   });
 });
 
-test('device Live authorization uses only an exact explicit Firebase UID', () => {
+test('device Live authorization: exact UID, or any signed-in user when * is listed', () => {
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,uid-two' }, 'uid-one'), true);
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,uid-two' }, 'uid-three'), false);
-  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '*' }, 'uid-one'), false);
-  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,*' }, 'uid-one'), false);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '*' }, 'uid-one'), true);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one,*' }, 'uid-two'), true);
+  assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '*' }, null), false);
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: '' }, 'uid-one'), false);
   assert.equal(isLiveUidAuthorized({ LIVE_TRADING_UIDS: 'uid-one' }, null), false);
 });

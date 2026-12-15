@@ -53,9 +53,10 @@ test('production deploy applies and verifies D1 audit migrations in its existing
   assert.doesNotMatch(retry, /gh run rerun "\$run_id" --failed/);
 });
 
-test('Live UID normalization removes wildcard and malformed entries while retaining explicit UIDs', () => {
-  assert.deepEqual(normalizeLiveUidAllowlist('*, uid-one,uid-two,uid-one, bad uid, '), ['uid-one', 'uid-two']);
-  assert.deepEqual(normalizeLiveUidAllowlist('* , ,'), []);
+test('Live UID normalization keeps the wildcard and explicit UIDs, and drops malformed and duplicate entries', () => {
+  assert.deepEqual(normalizeLiveUidAllowlist('*, uid-one,uid-two,uid-one, bad uid, '), ['*', 'uid-one', 'uid-two']);
+  assert.deepEqual(normalizeLiveUidAllowlist('* , ,'), ['*']);
+  assert.deepEqual(normalizeLiveUidAllowlist(' , ,'), []);
 });
 
 test('deployment requires explicit Firebase UIDs, masks them before use, and preserves take-profit-only TPSL values', () => {

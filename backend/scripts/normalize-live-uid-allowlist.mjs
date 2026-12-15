@@ -2,15 +2,14 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Keep only explicit Firebase UIDs. A wildcard would authorize every signed-in account,
- * so it is discarded along with malformed and duplicate entries.
+ * Keep explicit Firebase UIDs and the `*` wildcard (any signed-in user); malformed and duplicate entries are discarded.
  */
 export function normalizeLiveUidAllowlist(value) {
   const seen = new Set();
   const uids = [];
   for (const part of String(value ?? '').split(',')) {
     const uid = part.trim();
-    if (!uid || uid === '*' || uid.length > 128 || /\s/.test(uid) || seen.has(uid)) continue;
+    if (!uid || uid.length > 128 || /\s/.test(uid) || seen.has(uid)) continue;
     seen.add(uid);
     uids.push(uid);
   }

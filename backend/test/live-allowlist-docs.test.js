@@ -5,9 +5,12 @@ import { resolveExecution } from '../functions/api/orders.js';
 
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('server Live gate: explicit UID required, wildcard value alone does not authorize', () => {
+test('server Live gate: * authorizes any signed-in user, an empty list authorizes nobody', () => {
   const env = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: '*' };
-  assert.equal(resolveExecution(env, 'live', 'any-uid').denied, 'live_not_authorized_for_user');
+  assert.equal(resolveExecution(env, 'live', 'any-uid').denied, undefined);
+  assert.equal(resolveExecution(env, 'live', '').denied, 'live_not_authorized_for_user');
+  assert.equal(resolveExecution({ ...env, LIVE_TRADING_UIDS: '' }, 'live', 'any-uid').denied, 'live_not_authorized_for_user');
+  assert.equal(resolveExecution({ ...env, LIVE_TRADING_UIDS: 'uid-1' }, 'live', 'uid-2').denied, 'live_not_authorized_for_user');
   assert.equal(resolveExecution({ ...env, LIVE_TRADING_UIDS: 'uid-1' }, 'live', 'uid-1').denied, undefined);
 });
 
