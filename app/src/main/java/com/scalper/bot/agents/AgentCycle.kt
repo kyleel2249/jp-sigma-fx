@@ -353,7 +353,7 @@ object AgentCycle {
         val regime = res.regime.name
         // All available candles are evaluated with an ordinary chronological in-sample/out-of-sample split.
         val design = s
-        say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. No sealed-data holdout; ordinary execution costs apply.")
+        say(AgentRole.RESEARCHER, "${c.symbol} regime ${res.regime}, ATR ${f2(res.atrPct)}%, EMA20-50 gap ${f2(res.slopePct)}%. Full candle history evaluated with ordinary execution costs.")
 
         // Code: propose, after checking the ledger and the book so known-bad ideas are not tested twice.
         val sessionPrefix = "${c.session!!.name}:"
@@ -426,7 +426,7 @@ object AgentCycle {
         if (changes.isEmpty() && passed0.isNotEmpty()) say(AgentRole.CRITIC, "No single-rule rewrite improved the worst losing trades without hurting profit or drawdown.")
 
         // Qualification uses ordinary-cost in-sample/out-of-sample gates only.
-        // No sealed-data reservation or doubled-cost Breaker is run.
+        // Qualification uses ordinary-cost in-sample/out-of-sample evidence only.
         val ranked = (candidates + variants).sortedByDescending { it.score }.take(5)
         val approved = ArrayList<Scored>()
         for (p in ranked) {
@@ -442,7 +442,7 @@ object AgentCycle {
                 c.observer?.approved(c.symbol, p.spec, "Passed ordinary-cost in-sample/out-of-sample gates.")
             }
         }
-        say(AgentRole.TESTER, "${approved.size}/${ranked.size} candidates retained after ordinary-cost validation; no 2x-cost stress or sealed-data gate.")
+        say(AgentRole.TESTER, "${approved.size}/${ranked.size} candidates retained after ordinary-cost validation; no additional cost multiplier or reserved-data gate.")
 
         // Review before any decision
         val bookChanges = c.book.review()
