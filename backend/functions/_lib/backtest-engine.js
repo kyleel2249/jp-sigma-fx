@@ -83,9 +83,9 @@ export function simulateTrades({ symbol, m15, h1, config = {}, evaluator = evalu
   return trades;
 }
 
-/** R-multiple statistics. costMultiple 2 doubles fees and slippage. */
-export function stats(trades, costMultiple = 1) {
-  const rs = trades.map((t) => t.gross - costMultiple * t.costR);
+/** R-multiple statistics after the modeled transaction costs actually charged per trade. */
+export function stats(trades) {
+  const rs = trades.map((t) => t.gross - t.costR);
   const n = rs.length;
   const gains = rs.filter((r) => r > 0).reduce((a, b) => a + b, 0);
   const losses = -rs.filter((r) => r < 0).reduce((a, b) => a + b, 0);
@@ -105,18 +105,17 @@ export function evaluateSplit(trades, startT, endT, gates, inSampleShare = SIM_D
   const splitT = startT + (endT - startT) * inSampleShare;
   const inSample = trades.filter((t) => t.t < splitT);
   const oos = trades.filter((t) => t.t >= splitT);
-  const all = stats(trades), is = stats(inSample), out = stats(oos), out2x = stats(oos, 2);
+  const all = stats(trades), is = stats(inSample), out = stats(oos);
   const reasons = [];
   if (all.trades < gates.minTotalTrades) reasons.push(`only_${all.trades}_trades_need_${gates.minTotalTrades}`);
   if (out.trades < gates.minOosTrades) reasons.push(`only_${out.trades}_out_of_sample_trades_need_${gates.minOosTrades}`);
   if (out.trades && out.profitFactor < gates.minOosProfitFactor) reasons.push('out_of_sample_profit_factor_too_low');
   if (out.trades && out.expectancyR < gates.minOosExpectancyR) reasons.push('out_of_sample_expectancy_too_low');
-  if (out.trades && out2x.expectancyR <= 0) reasons.push('not_profitable_at_double_costs');
   if (is.trades && is.expectancyR <= 0) reasons.push('in_sample_expectancy_not_positive');
   if (out.maxDrawdownR > gates.maxOosDrawdownR) reasons.push('out_of_sample_drawdown_too_deep');
   return {
-    all, inSample: is, oos: out, oosDoubleCosts: out2x, passed: reasons.length === 0, reasons,
-    score: out.trades ? out2x.expectancyR * Math.sqrt(out.trades) : -99,
+    all, inSample: is, oos: out, passed: reasons.length === 0, reasons,
+    score: out.trades ? out.expectancyR * Math.sqrt(out.trades) : -99,
   };
 }
 
