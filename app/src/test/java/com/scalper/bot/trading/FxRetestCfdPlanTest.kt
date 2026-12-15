@@ -14,10 +14,11 @@ class FxRetestCfdPlanTest {
         assertEquals("fx-eurgbp", FxRetestCfdPlan.agentId("EURGBP.s"))
         assertEquals("fx-eurgbp", FxRetestCfdPlan.agentId("EURGBP.pro"))
         assertEquals("fx-usdjpy", FxRetestCfdPlan.agentId("USDJPY"))
+        assertEquals("fx-usdbrl", FxRetestCfdPlan.agentId("USDBRL"))
     }
 
     @Test fun namedPairsNotYetSelectedAreReported() {
-        assertEquals(listOf("USDJPY", "EURGBP", "EURJPY"), FxRetestCfdPlan.missingNamed(listOf("EURUSD.s", "GBPUSD")))
+        assertEquals(listOf("USDJPY", "USDBRL", "EURGBP", "EURJPY"), FxRetestCfdPlan.missingNamed(listOf("EURUSD.s", "GBPUSD")))
         assertTrue(FxRetestCfdPlan.missingNamed(FxRetestCfdPlan.NAMED_PAIRS).isEmpty())
         assertEquals(listOf("EURJPY"), FxRetestCfdPlan.missingNamed(emptyList()) { it == "EURJPY" })
     }
