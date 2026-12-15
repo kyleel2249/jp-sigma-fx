@@ -107,7 +107,7 @@ object CriticEvidence {
 
     fun dossier(
         series: Series, designSize: Int, isEnd: Int, original: StrategySpec, bookId: String, change: CriticChange, cfg: BacktestConfig,
-        approved: Boolean, stage: String, verdict: String, breaker: BreakerVerdict?, book: StrategyBook?,
+        approved: Boolean, stage: String, verdict: String, book: StrategyBook?,
         symbol: String, session: String?, regime: String, nowMs: Long
     ): CriticDossier {
         val design = series.slice(0, designSize)
@@ -279,11 +279,11 @@ object CriticRecord {
     /** Called for the Critic's analysis of one rewrite attempt (see [CriticLab]). */
     fun rewrite(
         series: Series, designSize: Int, isEnd: Int, original: StrategySpec, bookId: String, change: CriticChange, cfg: BacktestConfig,
-        approved: Boolean, stage: String, verdict: String, breaker: BreakerVerdict?, book: StrategyBook?,
+        approved: Boolean, stage: String, verdict: String, book: StrategyBook?,
         symbol: String, session: String?, regime: String, nowMs: Long
     ) = safe {
         if (archive == null) return@safe
-        open(CriticEvidence.dossier(series, designSize, isEnd, original, bookId, change, cfg, approved, stage, verdict, breaker, book, symbol, session, regime, nowMs))
+        open(CriticEvidence.dossier(series, designSize, isEnd, original, bookId, change, cfg, approved, stage, verdict, book, symbol, session, regime, nowMs))
     }
 
     /** Every closed trade of a strategy that a dossier is about, on either side of the comparison. Demo is paper trading. */
