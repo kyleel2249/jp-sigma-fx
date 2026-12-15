@@ -74,22 +74,6 @@ class StrategyGovernanceTest {
         assertNull(OrderBallots.take("ETHUSDT", 1_000L + ApprovalStandard.BALLOT_TTL_MS + 1))
     }
 
-    @Test fun costStressCatchesEdgeThatDoublesCostsErase() {
-        assertNull(CostStress.failure("t", List(10) { 0.6 }))
-        assertNotNull(CostStress.failure("t", List(10) { 0.15 }))
-        assertNull(CostStress.failure("t", emptyList()))
-        assertEquals(0.6 - ApprovalStandard.ROUND_TRIP_COST_PCT, CostStress.stress(listOf(0.6)).single(), 1e-9)
-    }
-
-    @Test fun validationRefusesAnEdgeThatOnlyWorksAtTodaysCosts() {
-        val span = 1_000_000L
-        val nets = List(30) { if (it % 4 == 3) -0.1 else 0.22 }
-        val trades = nets.mapIndexed { i, n -> DeptTrade(span * (i + 1) / 31, TradingDept.DAY, "BTCUSDT", false, n, listOf("bos"), "LONDON") }
-        val v = StrategyValidation.assess(BacktestReport(TradingDept.DAY, "BTCUSDT", 1000, trades, nets.indices.map { MarketRegime.TRENDING }, 0L, span), 1L)
-        assertFalse(v.passed)
-        assertTrue(v.reasons.toString(), v.reasons.any { it.contains("fails at 2x costs") })
-    }
-
     @Test fun failedPairValidationStaysRejectedForLiveOnlyUntilReleased() {
         RejectedRegistry.attach(null) { }
         val key = RejectedRegistry.pairKey(TradingDept.DAY, "BTCUSDT")

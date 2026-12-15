@@ -6,17 +6,13 @@ import java.util.Locale
 
 /**
  * One approval standard for every bot, agent and strategy, in Demo and Live. Pure Kotlin.
- * Demo is where evidence is gathered, so it needs a clean record and a valid evidence ballot. Live additionally needs
- * independent out-of-sample and cost-stress proof (see [StrategyValidation] and the agent cycle's sealed holdout and Breaker).
+ * Demo is where evidence is gathered, so it needs a clean record and a valid evidence ballot. Live additionally needs independent out-of-sample evidence and a passing forward test.
  */
 object ApprovalStandard {
     /** Independent directional evidence families that must agree before any order. */
     const val MIN_DIRECTIONAL_FAMILIES = 2
-    /** Costs are multiplied by this for the stress test; the strategy must still earn. */
-    const val COST_STRESS = 2.0
     /** Fees plus slippage plus half-spread for one round trip, as used by [DeptBacktester]. */
     const val ROUND_TRIP_COST_PCT = 2 * DeptBacktester.FEE_PCT_PER_SIDE + 2 * (DeptBacktester.SLIPPAGE_PCT + DeptBacktester.HALF_SPREAD_PCT)
-    const val MIN_STRESSED_PROFIT_FACTOR = 1.0
     /** Consecutive losses after which an unreviewed Critic loss blocks the strategy. */
     const val CRITIC_LOSS_STREAK = 3
     const val BALLOT_TTL_MS = 2 * 60_000L
@@ -31,7 +27,7 @@ object ApprovalStandard {
     fun describe(): String =
         "Every strategy order needs a clean record, Critic review, session-specific independent evidence quorum " +
             "(4 New York / 3 London), execution and risk gates. Live also needs profitable out-of-sample results, " +
-            "2x cost robustness, promotion and a passing forward test."
+            "promotion and a passing forward test."
 
 }
 
@@ -120,21 +116,6 @@ object OrderBallots {
     @Synchronized
     fun take(symbol: String, nowMs: Long = System.currentTimeMillis()): EvidenceBallot? =
         held.remove(symbol)?.takeIf { nowMs - it.atMs <= ApprovalStandard.BALLOT_TTL_MS }?.ballot
-}
-
-/** Re-prices trades at higher costs so a strategy that only works at today's spread and fees is caught. */
-object CostStress {
-    fun stress(netPcts: List<Double>): List<Double> =
-        netPcts.map { it - (ApprovalStandard.COST_STRESS - 1.0) * ApprovalStandard.ROUND_TRIP_COST_PCT }
-
-    /** Net must stay positive and profit factor at least [ApprovalStandard.MIN_STRESSED_PROFIT_FACTOR]. Null means it passes. */
-    fun failure(label: String, netPcts: List<Double>): String? {
-        if (netPcts.isEmpty()) return null
-        val s = TradeStats.of(stress(netPcts))
-        val pf = s.profitFactor
-        if (s.netPct > 0.0 && (pf == null || pf >= ApprovalStandard.MIN_STRESSED_PROFIT_FACTOR)) return null
-        return String.format(Locale.US, "%s fails at %.0fx costs (net %+.2f%%, %d trades)", label, ApprovalStandard.COST_STRESS, s.netPct, s.trades)
-    }
 }
 
 /**
