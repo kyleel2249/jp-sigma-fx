@@ -100,13 +100,25 @@ export async function listOrders(env, uid, { limit = 50, before } = {}) {
   }
 }
 
-/** Health probe: 'not_bound' | 'ready' | 'migration_missing' | 'unreachable'. */
-export async function ledgerStatus(env) {
-  if (!ledgerBound(env)) return 'not_bound';
+/** Read-only ledger health with safe, low-cardinality diagnostics. Never returns SQL or credentials. */
+export async function ledgerHealthStatus(env) {
+  if (!ledgerBound(env)) return { status: 'not_bound', reason: 'd1_binding_missing', errorCode: null };
   try {
-    await env.LEDGER_DB.prepare('SELECT 1 FROM order_ledger LIMIT 1').first();
-    return 'ready';
-  } catch (e) {
-    return /no such table/i.test(String(e?.message || e)) ? 'migration_missing' : 'unreachable';
+    await env.LEDGER_DB.prepare('SELECT id, client_order_id, uid, status FROM order_ledger LIMIT 1').first();
+    return { status: 'ready', reason: null, errorCode: null };
+  } catch (error) {
+    const message = String(error?.message || error || '').toLowerCase();
+    const rawCode = String(error?.code || '').trim();
+    const errorCode = /^[a-z0-9_-]{1,32}$/i.test(rawCode) ? rawCode : null;
+    if (/no such table|no such column|has no column/.test(message)) {
+      return { status: 'migration_missing', reason: /column/.test(message) ? 'schema_column_missing' : 'schema_table_missing', errorCode };
+    }
+    if (/exceeded d1|daily row.*limit|7500/.test(message)) return { status: 'quota_exhausted', reason: 'd1_daily_quota_exhausted', errorCode };
+    return { status: 'unreachable', reason: 'd1_query_failed', errorCode };
   }
+}
+
+/** Backwards-compatible status-only helper. */
+export async function ledgerStatus(env) {
+  return (await ledgerHealthStatus(env)).status;
 }

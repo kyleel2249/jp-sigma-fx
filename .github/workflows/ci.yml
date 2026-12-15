@@ -350,7 +350,7 @@ jobs:
             FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'com-scalper-bot',
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
-            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '*',
+            LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
             ALPHAVANTAGE_FX_INTRADAY_PREMIUM: process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM || 'false',
             BITGET_BASE_URL: process.env.BITGET_BASE_URL || 'https://api.bitget.com',
             MAX_CAPITAL_USD: process.env.MAX_CAPITAL_USD || '1000',
@@ -373,6 +373,15 @@ jobs:
           }
           fs.writeFileSync(file, config);
           NODE
+      - name: Validate explicit Live trading UID allowlist
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${LIVE_TRADING_UIDS//[[:space:]]/}" ] || [[ ",${LIVE_TRADING_UIDS//[[:space:]]/}," == *",*,"* ]]; then
+            echo "::error::LIVE_TRADING_UIDS must contain explicit Firebase UIDs and must not contain '*'. Set the repository variable before deploying Live execution."
+            exit 1
+          fi
+          echo "Explicit Firebase UID allowlist configured; values are masked and will not be printed."
       - name: Check Cloudflare Pages project access
         id: cloudflare-pages-access
         working-directory: backend
@@ -629,9 +638,9 @@ jobs:
                     const j=JSON.parse(s);
                     // An exchange-side network block cannot be fixed by redeploying: live orders then go from the app (docs/DEVICE_EXECUTION.md).
                     const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===1 &&
-                      j.allowlistConfigured===true && j.exchangeCredentialsConfigured===true;
+                      j.allowlistConfigured===true && j.wildcardAllowlist!==true && j.exchangeCredentialsConfigured===true;
                     const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly) &&
-                      j.authConfigured===true && j.ledger==="ready" && j.goldStrategyState==="ready" &&
+                      j.authConfigured===true && j.ledger==="ready" && j.forexStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
                       j.automatedInstrumentPolicy==="forex_only" &&
@@ -657,7 +666,7 @@ jobs:
             done
             echo "::error::Runtime verification failed for $url; expected live mode, authorised exchange readiness, London/New York sessions and take-profit-only protection."
             if [ -n "$body" ]; then
-              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,egress:j.egress,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,goldStrategyState:j.goldStrategyState,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
+              printf '%s' "$body" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);for(const b of j.blockers||[])console.log("::error::Live blocker: "+b);console.log(JSON.stringify({bitgetRoute:j.bitgetRoute,egress:j.egress,tradingMode:j.tradingMode,liveExecutionReady:j.liveExecutionReady,allowlistConfigured:j.allowlistConfigured,exchangeCredentialsConfigured:j.exchangeCredentialsConfigured,bitgetApiErrorCode:j.bitgetApiErrorCode,bitgetApiErrorMessage:j.bitgetApiErrorMessage,bitgetApiHttpStatus:j.bitgetApiHttpStatus,bitgetApiContentType:j.bitgetApiContentType,authConfigured:j.authConfigured,ledger:j.ledger,ledgerDiagnostic:j.ledgerDiagnostic,forexStrategyState:j.forexStrategyState,forexStrategyDiagnostic:j.forexStrategyDiagnostic,automatedSessions:j.automatedSessions,trailingProtection:j.trailingProtection,tpslGuardianEnabled:j.tpslGuardianEnabled,tpslArmPct:j.tpslArmPct,tpslTrailPct:j.tpslTrailPct}))}catch{console.log("No valid health payload")}})'
             fi
             return 1
           }

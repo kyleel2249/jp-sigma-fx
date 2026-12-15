@@ -36,14 +36,25 @@ test('live readiness fails closed when Bitget UTA authentication or endpoint is 
   assert.equal(wrongEndpoint.liveExecutionReady, false);
 });
 
-test('live readiness needs a non-empty allowlist (UID or *) and the live flags', async () => {
+test('live readiness requires explicit Firebase UIDs and the live flags', async () => {
   const noAllowlist = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: '' }, utaFetch());
   assert.equal(noAllowlist.liveExecutionReady, false);
   const wildcard = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: '*' }, utaFetch());
-  assert.equal(wildcard.liveExecutionReady, true);
-  assert.equal(wildcard.allowlistConfigured, true);
+  assert.equal(wildcard.liveExecutionReady, false);
+  assert.equal(wildcard.allowlistConfigured, false);
+  assert.equal(wildcard.wildcardAllowlist, true);
+  assert.equal(wildcard.allowlistPolicy, 'wildcard_rejected');
   const paper = await liveReadiness({ ...validEnv, TRADING_MODE: 'paper' }, async () => {
     throw new Error('paper mode must not make exchange calls');
   });
   assert.equal(paper.liveExecutionReady, false);
+});
+
+test('live readiness accepts explicit UID lists but rejects wildcard mixed with UIDs', async () => {
+  const explicit = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: 'uid-one, uid-two' }, utaFetch());
+  assert.equal(explicit.liveExecutionReady, true);
+  assert.equal(explicit.allowlistPolicy, 'explicit_uids');
+  const mixed = await liveReadiness({ ...validEnv, LIVE_TRADING_UIDS: 'uid-one,*' }, utaFetch());
+  assert.equal(mixed.liveExecutionReady, false);
+  assert.equal(mixed.allowlistConfigured, false);
 });
