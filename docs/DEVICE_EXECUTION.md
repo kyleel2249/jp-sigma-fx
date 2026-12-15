@@ -42,7 +42,7 @@ position.
 Applies: the XAUT/SOL/SOPH universe, session and strategy or department-signal approval, safety gate, risk guard, account
 exposure check, order ledger, exchange-attached
 stop-loss and take-profit, reconciliation, and per-trade sizing (1% of capital at the stop, as on the server).
-Does not: server-side validation or the backend's Live UID allowlist. Direct-device execution remains a fallback with weaker server authority; it relies on the signed-in app, local strategy/rejection state and exchange-account checks. The server-side scheduler does not submit the direct-device order.
+Does not: server-side validation or the backend's Live UID allowlist. Direct-device execution remains a separate fallback with weaker server authority; it relies on the signed-in app, local strategy/rejection state and exchange-account checks. It does not inherit the server's explicit-UID restriction, so keep it enabled only on the intended signed-in device/account and protect the Bitget API key with trade-only permissions (withdrawals off). The server-side scheduler does not submit the direct-device order.
 
 Because size is limited by risk, small capital can fall below Bitget's minimum order and be rejected.
 
