@@ -43,8 +43,15 @@ class FxRetestCfdPlanTest {
         assertTrue(plan.exits!!.tpPercent > plan.exits!!.slPercent * FxRetestCfdPlan.MIN_REWARD_RISK)
     }
 
-    @Test fun aChasedEntryIsRefused() {
-        val plan = FxRetestCfdPlan.plan(signal(1, 100.0, 99.0, 102.0), 100.5)
+    @Test fun boundedDriftIsAllowedWhenTheRemainingRewardStillMeetsTheRRFloor() {
+        val plan = FxRetestCfdPlan.plan(signal(1, 100.0, 99.0, 102.0), 100.15)
+        assertNull(plan.refusal)
+        assertNotNull(plan.exits)
+        assertTrue(plan.exits!!.tpPercent >= plan.exits!!.slPercent * FxRetestCfdPlan.MIN_REWARD_RISK)
+    }
+
+    @Test fun aChasedEntryBeyondHalfAnAtrIsRefused() {
+        val plan = FxRetestCfdPlan.plan(signal(1, 100.0, 99.0, 102.0), 100.75)
         assertNull(plan.exits)
         assertTrue(plan.refusal!!.contains("moved"))
     }
