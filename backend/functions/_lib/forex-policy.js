@@ -1,11 +1,15 @@
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
 /**
- * "strict" (default): an unavailable economic calendar blocks automated entries until event risk can be verified.
- * "open" is an explicit owner override. Known high-impact releases, instrument, session, quote, spread, exposure and risk
- * checks block in either mode. Live strategy promotion and order governance are enforced independently of this setting.
+ * "degraded" (default): an unavailable calendar is logged but does not become a fabricated event or a blanket outage lock.
+ * "strict" explicitly blocks when every calendar provider is unavailable; "open" is retained as a legacy alias for degraded.
+ * Confirmed high-impact releases, instrument, session, quote, spread, exposure and risk checks block in every mode.
+ * Live strategy promotion and order governance are enforced independently of this setting.
  * The strict code default avoids consuming another Cloudflare Worker variable under the 64-entry deployment limit.
  */
-export const entryPolicy = (env = {}) => (String(env.ENTRY_POLICY || 'strict').trim().toLowerCase() === 'open' ? 'open' : 'strict');
+export const entryPolicy = (env = {}) => {
+  const value = String(env.ENTRY_POLICY || 'degraded').trim().toLowerCase();
+  return value === 'strict' ? 'strict' : value === 'open' ? 'degraded' : 'degraded';
+};
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
 const PAIRS = new Set(FOREX_SPOT_PAIRS);
 
