@@ -22,8 +22,8 @@ object UsdBrlRetest {
     const val FOLDS = 4
     const val MIN_FOLD_TRADES = 3
     val COST_LADDER_PCT = listOf(0.18, 0.40, 0.60, 0.80)
-    /** The stress cost the replay is charged; the retest must still earn at this level. */
-    const val STRESS_COST_PCT = ForexBacktester.USDBRL_STRESS_COST_PCT
+    /** Actual modeled USDBRL round-trip transaction cost; not a multiplier or stress overlay. */
+    const val ROUND_TRIP_COST_PCT = ForexBacktester.USDBRL_ROUND_TRIP_COST_PCT
 
     /**
      * Entry window in UTC minutes of the day, Monday to Friday. It follows the Bitget catalogue trade time for USDBRL.s
@@ -87,14 +87,14 @@ object UsdBrlRetest {
         val trades = report.trades
         val ladder = COST_LADDER_PCT.map { costPoint(trades, it) }
         val grossMean = if (trades.isEmpty()) 0.0 else trades.map { it.grossPct }.average()
-        val slices = folds(trades, STRESS_COST_PCT)
-        val net = trades.map { it.grossPct - STRESS_COST_PCT }
+        val slices = folds(trades, report.roundTripCostPct)
+        val net = trades.map { it.grossPct - report.roundTripCostPct }
         val interval = BacktestEvidence.meanInterval(net)
         val risk = BacktestEvidence.drawdownRisk(net)
         val psr = BacktestEvidence.probabilisticSharpe(net)
         val days = if (report.lastBarAt > report.firstBarAt) (report.lastBarAt - report.firstBarAt) / 86_400_000.0 else 0.0
         val positive = slices.count { it.trades >= MIN_FOLD_TRADES && it.netPct > 0.0 }
-        val stress = ladder.first { abs(it.costPct - STRESS_COST_PCT) < 1e-9 }
+        val actualCostPoint = ladder.first { abs(it.costPct - report.roundTripCostPct) < 1e-9 }
         val reasons = ArrayList<String>()
         val verdict = when {
             report.status == "DATA_UNAVAILABLE" || (trades.isEmpty() && report.m5Bars == 0) -> {
@@ -106,7 +106,7 @@ object UsdBrlRetest {
                 "INSUFFICIENT_SAMPLE"
             }
             else -> {
-                if (stress.expectancyPct <= 0.0) reasons += "average trade is not positive at the ${STRESS_COST_PCT}% stress cost"
+                if (actualCostPoint.expectancyPct <= 0.0) reasons += "average trade is not positive after modeled round-trip costs of ${report.roundTripCostPct}%"
                 if (interval != null && interval.lowPct <= 0.0) reasons += "90% range for the average trade includes zero or less"
                 if (positive < (FOLDS + 1) / 2) reasons += "only $positive of $FOLDS time slices were profitable with at least $MIN_FOLD_TRADES trades"
                 if (risk != null && risk.profitableShare < 0.6) reasons += "only ${"%.0f".format(risk.profitableShare * 100)}% of reshuffled trade orders end profitable"
@@ -123,7 +123,7 @@ object UsdBrlRetest {
         out += "Cost ladder (avg net per trade): " + e.costLadder.joinToString(", ") { "${"%.2f".format(it.costPct)}% -> ${"%+.3f".format(it.expectancyPct)}%" } +
             "; break-even round-trip cost ${"%.3f".format(e.breakEvenCostPct)}%."
         out += "Time slices (${FOLDS}): " + e.folds.joinToString(", ") { "${it.trades}t ${"%+.2f".format(it.netPct)}%" } + "; profitable ${e.positiveFolds}."
-        e.interval?.let { out += "90% range for the average trade at stress cost: ${"%.3f".format(it.lowPct)}% to ${"%.3f".format(it.highPct)}%." }
+        e.interval?.let { out += "90% range for the average trade at modeled round-trip cost: ${"%.3f".format(it.lowPct)}% to ${"%.3f".format(it.highPct)}%." }
         e.risk?.let { out += "Reshuffled-order drawdown: median ${"%.2f".format(it.medianDrawdownPct)}%, bad case ${"%.2f".format(it.badDrawdownPct)}%; ${"%.0f".format(it.profitableShare * 100)}% end profitable." }
         e.probabilisticSharpe?.let { out += "Probability the true Sharpe is above zero: ${"%.0f".format(it * 100)}%." }
         out += e.reasons.map { "Reason: $it" }
