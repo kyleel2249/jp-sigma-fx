@@ -31,6 +31,7 @@ enum class RetestAgent(
     EURUSD("fx-eurusd", "EURUSD", "EURUSDUSDT", CrossOp.NONE, null),
     GBPUSD("fx-gbpusd", "GBPUSD", "GBPUSDUSDT", CrossOp.NONE, null),
     USDJPY("fx-usdjpy", "USDJPY", "USDJPYUSDT", CrossOp.NONE, null),
+    USDBRL("fx-usdbrl", "USDBRL", "USDBRLUSDT", CrossOp.NONE, null),
     EURGBP("fx-eurgbp", "EURGBP", "EURUSDUSDT", CrossOp.DIVIDE, "GBPUSD"),
     EURJPY("fx-eurjpy", "EURJPY", "EURUSDUSDT", CrossOp.MULTIPLY, "USDJPY");
 
