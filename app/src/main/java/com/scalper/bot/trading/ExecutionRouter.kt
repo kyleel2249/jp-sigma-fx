@@ -400,7 +400,8 @@ object ExecutionRouter {
             when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval, callerEvidence)) {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
-                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, BackendHealthMonitor.health.value.liveUserAuthorized)) {
+                    // The authenticated order endpoint only emits this refusal after its own UID authorization passed.
+                    if (attempt.egressBlocked && useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, liveUserAuthorized = true)) {
                         BackendHealthMonitor.kick()
                         return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
                     }
