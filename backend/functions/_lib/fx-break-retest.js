@@ -8,13 +8,14 @@
  * It deliberately does not place orders. Execution must still pass through the existing
  * authenticated order router, contract checks, exposure checks and idempotency controls.
  */
-// Bitget lists the EURUSDUSDT, GBPUSDUSDT and USDJPYUSDT FX perpetuals. The two crosses are synthetic: a Bitget contract
-// combined with a spot rate from the validated provider chain in fx-feed.js. Every agent here is observation-only.
+// Direct agents order their own listed Bitget contracts; synthetic crosses remain observation-only and require
+// a validated secondary FX rate from fx-feed.js. The selected-pair department engine separately covers every selected pair.
 //
 //   agent       signal series              Bitget contract   external rate
 //   fx-eurusd   Bitget EURUSDUSDT          EURUSDUSDT        none
 //   fx-gbpusd   Bitget GBPUSDUSDT          GBPUSDUSDT        none
 //   fx-usdjpy   Bitget USDJPYUSDT          USDJPYUSDT        none
+//   fx-usdbrl   Bitget USDBRLUSDT          USDBRLUSDT        none
 //   fx-eurgbp   EURUSDUSDT / GBPUSD        EURUSDUSDT        GBPUSD
 //   fx-eurjpy   EURUSDUSDT * USDJPY        EURUSDUSDT        USDJPY
 const direct = (symbol, display) => ({ id: `fx-${symbol.toLowerCase()}`, symbol, contract: `${symbol}USDT`, display, source: { type: 'bitget' }, orders: true });
