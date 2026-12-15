@@ -492,11 +492,13 @@ jobs:
               exit 1
             }
           done
-          # Verify the columns health and order-audit paths actually query, not merely table names.
-          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, client_order_id, uid, status FROM order_ledger LIMIT 0;"
-          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT agent_id, state_json FROM strategy_state LIMIT 0;"
-          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT decision, execution_status FROM strategy_signals LIMIT 0;"
-          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read FROM d1_usage_daily LIMIT 0;"
+          # Verify every column used by health, order-ledger writes/reads, strategy state, audit and usage metering.
+          # LIMIT 0 validates schema without scanning production rows.
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, client_order_id, uid, exchange, symbol, side, capital_usd, leverage, tp_percent, sl_percent, requested_mode, mode, status, http_status, exchange_order_id, error, attempts, created_at, updated_at, details_json, result_json FROM order_ledger LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT agent_id, symbol, state_json, last_scan_at, last_candle_at, updated_at FROM strategy_state LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status, execution_error, exchange_order_id, client_order_id FROM strategy_signals LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read, rows_written, calls, shed, updated_at FROM d1_usage_daily LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json FROM strategy_idea_audit LIMIT 0;"
 
       - name: Verify Bitget read-only authentication from GitHub runner egress
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
