@@ -94,7 +94,7 @@ object UsdBrlRetest {
         val psr = BacktestEvidence.probabilisticSharpe(net)
         val days = if (report.lastBarAt > report.firstBarAt) (report.lastBarAt - report.firstBarAt) / 86_400_000.0 else 0.0
         val positive = slices.count { it.trades >= MIN_FOLD_TRADES && it.netPct > 0.0 }
-        val actualCostPoint = ladder.first { abs(it.costPct - report.roundTripCostPct) < 1e-9 }
+        val actualCostPoint = costPoint(trades, report.roundTripCostPct)
         val reasons = ArrayList<String>()
         val verdict = when {
             report.status == "DATA_UNAVAILABLE" || (trades.isEmpty() && report.m5Bars == 0) -> {
