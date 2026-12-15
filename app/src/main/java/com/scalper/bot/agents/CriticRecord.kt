@@ -343,8 +343,9 @@ object CriticRecordReport {
         out += "5. Out-of-sample performance (${d.outOfSample.slice}):"
         out += "     original: ${p(d.outOfSample.original)}"
         out += "     modified: ${p(d.outOfSample.modified)}"
-        out += "6. Sealed-data performance: ${d.sealedNote}"
-        d.sealed?.let {
+        out += "6. Validation basis: ordinary modeled transaction costs and chronological in-sample/out-of-sample evidence."
+        d.sealed?.let { out += "Historical legacy sealed-data evidence (read-only): ${d.sealedNote}"
+
             out += "     modified: ${p(it.modified)}"
             out += "     original: ${p(it.original)}"
             it.worstVolatilityWindow?.let { w -> out += "     most volatile window (modified): ${p(w)}" }
