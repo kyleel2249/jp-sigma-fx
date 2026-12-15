@@ -215,9 +215,9 @@ async function main() {
     `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. **Demo profile**: paper fills at the signal price. **Live profile**: next bar open and slippage x${PROFILES.live.slippageMultiple}. These are models of each mode's fills, not recorded fills.`, '',
     '## Data', ...notes.map((n) => `- ${n}`), '',
     '## Backtest by profile (R = multiples of the trade risk; OOS = out-of-sample)', '',
-    '| Profile | Symbol | Setting | Trades | OOS trades | OOS PF | OOS exp R | OOS exp R @2x costs | Interval low (adjusted) | Param stability | MC drawdown p95 R | Capped Kelly risk | Verdict |',
+    '| Profile | Symbol | Setting | Trades | OOS trades | OOS PF | OOS exp R | Interval low (adjusted) | Param stability | MC drawdown p95 R | Capped Kelly risk | Verdict |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|---|',
-    ...runs.map((r) => `| ${r.profile} | ${r.symbol} | ${r.cfg.id}${r.cfg.base ? ' (live strategy)' : ' (research)'} | ${r.evaluation.all.trades} | ${r.evaluation.oos.trades} | ${f(r.evaluation.oos.profitFactor)} | ${f(r.evaluation.oos.expectancyR)} | ${f(r.evaluation.oosDoubleCosts.expectancyR)} | ${f(r.adjLower)} | ${r.stability?.stable === null || r.stability === undefined ? 'n/a' : r.stability.stable ? 'stable' : 'fragile'} | ${f(r.risk?.drawdownR.p95)} | ${r.kelly ? pct(r.kelly.suggestedRiskFraction, 2) : 'n/a'} | ${r.evaluation.passed ? 'PASS' : r.evaluation.reasons.join(', ')} |`),
+    ...runs.map((r) => `| ${r.profile} | ${r.symbol} | ${r.cfg.id}${r.cfg.base ? ' (live strategy)' : ' (research)'} | ${r.evaluation.all.trades} | ${r.evaluation.oos.trades} | ${f(r.evaluation.oos.profitFactor)} | ${f(r.evaluation.oos.expectancyR)} | ${f(r.adjLower)} | ${r.stability?.stable === null || r.stability === undefined ? 'n/a' : r.stability.stable ? 'stable' : 'fragile'} | ${f(r.risk?.drawdownR.p95)} | ${r.kelly ? pct(r.kelly.suggestedRiskFraction, 2) : 'n/a'} | ${r.evaluation.passed ? 'PASS' : r.evaluation.reasons.join(', ')} |`),
     '', '## Forward test',
     previous
       ? `Each row counts trades since its rules were first frozen and keeps them across weeks; changed rules start again (verdict needs at least ${FORWARD_MIN_TRADES} trades).`
@@ -240,7 +240,7 @@ async function main() {
   fs.writeFileSync(path.join(OUT, 'report.md'), lines.join('\n'));
   fs.writeFileSync(path.join(OUT, 'lab.json'), JSON.stringify({
     generatedAt: new Date(now).toISOString(), periodDays: DAYS, gates: GATES, grid: grid.map((g) => ({ id: g.id, config: g.config })),
-    runs: runs.map((r) => ({ profile: r.profile, symbol: r.symbol, strategyId: r.cfg.id, passed: r.evaluation.passed, reasons: r.evaluation.reasons, oos: r.evaluation.oos, oosDoubleCosts: r.evaluation.oosDoubleCosts, confidence: r.evaluation.confidence, adjustedIntervalLow: r.adjLower, stability: r.stability, risk: r.risk, kelly: r.kelly })),
+    runs: runs.map((r) => ({ profile: r.profile, symbol: r.symbol, strategyId: r.cfg.id, passed: r.evaluation.passed, reasons: r.evaluation.reasons, oos: r.evaluation.oos, confidence: r.evaluation.confidence, adjustedIntervalLow: r.adjLower, stability: r.stability, risk: r.risk, kelly: r.kelly })),
     forward: forward.map((x) => ({ profile: x.entry.profile, symbol: x.entry.symbol, strategyId: x.entry.strategyId, verdict: x.verdict, forward: x.forward, expected: x.entry.expected })),
     snapshot: activeState, candidates: candidates.map((r) => ({ profile: r.profile, symbol: r.symbol, strategyId: r.cfg.id })),
   }, null, 2));
