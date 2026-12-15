@@ -28,7 +28,8 @@ object TradingUniverse {
     val label: String get() = symbols.joinToString(", ") { it.removeSuffix("USDT") }.ifEmpty { "no pairs (none selected)" }
 
     /** Older saved selections and callers used "GBPUSDT"; it means the GBPUSDUSDT contract, the only GBP/USD market Bitget lists. */
-    fun canonical(symbol: String): String = symbol.trim().uppercase().let { if (it == "GBPUSDT") "GBPUSDUSDT" else it }
+    fun canonical(symbol: String): String = com.scalper.bot.data.ForexMarketUniverse.contractCandidates(symbol).firstOrNull()
+        ?: symbol.trim().uppercase()
 
     fun clean(list: List<String>): List<String> =
         list.map { canonical(it) }.filter { FORMAT.matches(it) && com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it) }.distinct().take(MAX_PER_DEPARTMENT)
