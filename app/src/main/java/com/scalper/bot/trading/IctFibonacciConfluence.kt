@@ -6,6 +6,7 @@ import com.scalper.bot.desk.intel.StructureEngine
 import com.scalper.bot.strategy.Series
 import kotlin.math.abs
 import kotlin.math.max
+import org.json.JSONObject
 
 /**
  * Read-only ICT + Fibonacci confluence evidence for Forex signals.
@@ -39,6 +40,30 @@ data class IctFibEvidence(
         score >= 65 -> "moderate_confluence"
         else -> "low_confluence"
     }
+}
+
+fun IctFibEvidence.toJson(): JSONObject = JSONObject().apply {
+    put("version", "1.0")
+    put("direction", if (direction > 0) "LONG" else "SHORT")
+    put("score", score)
+    put("scoreBand", scoreBand)
+    put("note", note)
+    put("oteLow", oteLow ?: JSONObject.NULL)
+    put("oteHigh", oteHigh ?: JSONObject.NULL)
+    put("fib382", fib382 ?: JSONObject.NULL)
+    put("fib500", fib500 ?: JSONObject.NULL)
+    put("fib618", fib618 ?: JSONObject.NULL)
+    put("fib705", fib705 ?: JSONObject.NULL)
+    put("fib786", fib786 ?: JSONObject.NULL)
+    put("extension1272", extension1272 ?: JSONObject.NULL)
+    put("extension1618", extension1618 ?: JSONObject.NULL)
+    put("liquiditySweep", liquiditySweep)
+    put("marketStructureShift", marketStructureShift)
+    put("displacement", displacement)
+    put("fvgRetest", fvgRetest)
+    put("orderBlockRetest", orderBlockRetest)
+    put("inOte", inOte)
+    put("executionAuthority", "ADVISORY_ONLY")
 }
 
 object IctFibonacciConfluence {
