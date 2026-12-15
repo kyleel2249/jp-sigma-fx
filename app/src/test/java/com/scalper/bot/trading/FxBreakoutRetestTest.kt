@@ -46,7 +46,7 @@ class FxBreakoutRetestTest {
         assertEquals(listOf("EURUSD", "GBPUSD", "USDJPY", "USDBRL", "EURGBP", "EURJPY"), RetestAgent.values().map { it.symbol })
         assertTrue(RetestAgent.values().all { com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it.contract) })
         assertEquals(listOf(null, null, null, null, "GBPUSD", "USDJPY"), RetestAgent.values().map { it.fxPair })
-        assertEquals(listOf("USDBRLUSDT", "EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT"), RetestAgent.values().filter { it.ordersContract }.map { it.contract }.sorted())
+        assertEquals(listOf("EURUSDUSDT", "GBPUSDUSDT", "USDBRLUSDT", "USDJPYUSDT"), RetestAgent.values().filter { it.ordersContract }.map { it.contract }.sorted())
         assertEquals(listOf("EURGBP", "EURJPY"), RetestAgent.values().filter { !it.ordersContract }.map { it.symbol })
     }
 
