@@ -8,7 +8,6 @@ data class RetestSessionApproval(
     val session: TradingSession,
     val gate: SessionGate,
     val strategyVersion: String,
-    val holdoutFingerprint: String,
     val observedAtMs: Long
 )
 
