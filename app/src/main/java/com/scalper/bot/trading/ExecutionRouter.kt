@@ -399,13 +399,13 @@ object ExecutionRouter {
         if (device) {
             backendNote = if (deptOrder) "Department order: device execution is on." else "Bitget is refusing the server; device execution is on."
         } else if (backendUsable) {
+            val requestUid = AuthRepository.currentUserId
             when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval, callerEvidence)) {
                 is BackendAttempt.Done -> {
                     // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
                     // The authenticated order endpoint only emits this refusal after its own UID authorization passed.
                     // Re-check the signed-in UID so an account switch during the request cannot reuse that authorization.
-                    val uidBeforeBackend = AuthRepository.currentUserId
-                    if (attempt.egressBlocked && uidBeforeBackend != null && uidBeforeBackend == AuthRepository.currentUserId &&
+                    if (attempt.egressBlocked && requestUid != null && requestUid == AuthRepository.currentUserId &&
                         useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, liveUserAuthorized = true)) {
                         BackendHealthMonitor.kick()
                         return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
