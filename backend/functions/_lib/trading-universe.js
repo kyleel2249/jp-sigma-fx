@@ -3,10 +3,15 @@
 // Bitget lists GBP/USD as GBPUSDUSDT; a plain GBPUSDT contract does not exist (the exchange answers HTTP 400).
 export const TRADING_SYMBOLS = Object.freeze(['GBPUSDUSDT']);
 
-/** Older saved selections and callers used GBPUSDT; it means the GBPUSDUSDT contract. */
+/** Legacy short aliases resolve to the exact Bitget FX perpetual contract and its actual quote direction. */
+const LEGACY_CONTRACT_ALIASES = Object.freeze({
+  GBPUSDT: 'GBPUSDUSDT',
+  EURUSDT: 'EURUSDUSDT',
+  BRLUSDT: 'USDBRLUSDT',
+});
 export function canonicalSymbol(symbol) {
   const text = String(symbol ?? '').trim().toUpperCase();
-  return text === 'GBPUSDT' ? 'GBPUSDUSDT' : text;
+  return LEGACY_CONTRACT_ALIASES[text] || text;
 }
 export const MAX_SELECTED_SYMBOLS = 100;
 
@@ -16,7 +21,7 @@ export const FOREX_FIAT_BASES = Object.freeze([
 ]);
 
 export function isForexPerpetualSymbol(symbol) {
-  const value = String(symbol ?? '').trim().toUpperCase();
+  const value = canonicalSymbol(symbol);
   if (!value.endsWith('USDT')) return false;
   const base = value.slice(0, -4);
   return FOREX_FIAT_BASES.includes(base) || (base.length === 6 && base.slice(0, 3) !== base.slice(3) && FOREX_FIAT_BASES.includes(base.slice(0, 3)) && FOREX_FIAT_BASES.includes(base.slice(3)));
@@ -29,7 +34,7 @@ const FORMAT = /^[A-Z0-9]{2,16}USDT$/;
 
 /** Twelve Data pair for a USDT perpetual ("GBPUSDUSDT" is "GBP/USD"); null when the text is not a contract. */
 export function toMarketSymbol(contract) {
-  const text = String(contract ?? '').trim().toUpperCase();
+  const text = canonicalSymbol(contract);
   if (!FORMAT.test(text) || !isForexPerpetualSymbol(text)) return null;
   const base = text.slice(0, -4);
   return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
@@ -70,7 +75,8 @@ export async function allowedSymbolsForSignals(env) {
 }
 
 export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {
-  return allowed.includes(String(symbol ?? '').trim().toUpperCase());
+  const contract = canonicalSymbol(symbol);
+  return normalizeSymbols(allowed)?.includes(contract) ?? false;
 }
 
 export function symbolRejection(symbol, allowed = TRADING_SYMBOLS) {

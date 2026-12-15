@@ -9,13 +9,14 @@ import kotlin.math.min
 enum class CrossOp { NONE, DIVIDE, MULTIPLY }
 
 /**
- * The five FX break-and-retest agents. Bitget lists EURUSDUSDT, GBPUSDUSDT and USDJPYUSDT FX perpetuals; those three agents
+ * The direct FX break-and-retest agents plus two synthetic cross observers. Bitget lists EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT and USDBRLUSDT; the four direct agents
  * trade their own contract. The two crosses are synthetic (a Bitget contract combined with a spot rate from the validated
  * provider chain, see FxRepository) and only report signals: ordering one leg would not carry the cross.
  *
  *   EURUSD   Bitget EURUSDUSDT                 orders EURUSDUSDT
  *   GBPUSD   Bitget GBPUSDUSDT                 orders GBPUSDUSDT
  *   USDJPY   Bitget USDJPYUSDT                 orders USDJPYUSDT
+ *   USDBRL   Bitget USDBRLUSDT                 orders USDBRLUSDT
  *   EURGBP   EURUSDUSDT / GBPUSD spot          signal only
  *   EURJPY   EURUSDUSDT * USDJPY spot          signal only
  */
@@ -31,6 +32,7 @@ enum class RetestAgent(
     EURUSD("fx-eurusd", "EURUSD", "EURUSDUSDT", CrossOp.NONE, null),
     GBPUSD("fx-gbpusd", "GBPUSD", "GBPUSDUSDT", CrossOp.NONE, null),
     USDJPY("fx-usdjpy", "USDJPY", "USDJPYUSDT", CrossOp.NONE, null),
+    USDBRL("fx-usdbrl", "USDBRL", "USDBRLUSDT", CrossOp.NONE, null),
     EURGBP("fx-eurgbp", "EURGBP", "EURUSDUSDT", CrossOp.DIVIDE, "GBPUSD"),
     EURJPY("fx-eurjpy", "EURJPY", "EURUSDUSDT", CrossOp.MULTIPLY, "USDJPY");
 
@@ -77,7 +79,8 @@ data class RetestSignal(
     val atr: Double,
     val zone: RetestZone,
     val barT: Long,
-    val breakoutT: Long
+    val breakoutT: Long,
+    val ictFib: IctFibEvidence? = null
 ) {
     val side: String get() = if (direction > 0) "LONG" else "SHORT"
     val slPercent: Double get() = abs(entry - stop) / entry * 100.0
@@ -152,7 +155,7 @@ object FxBreakoutRetest {
                         val stop = anchor - d * active.atr * p.stopBufferAtr
                         val risk = (entry - stop) * d
                         if (risk > 0.0) {
-                            val signal = RetestSignal(d, entry, stop, entry + d * risk * p.rewardRisk, active.atr, z, m15.t[i], m15.t[active.bar])
+                            val signal = RetestSignal(d, entry, stop, entry + d * risk * p.rewardRisk, active.atr, z, m15.t[i], m15.t[active.bar], IctFibonacciConfluence.evaluate(m15, d))
                             return RetestDecision(signal, "SIGNAL", note)
                         }
                         note = "invalid_structural_stop"

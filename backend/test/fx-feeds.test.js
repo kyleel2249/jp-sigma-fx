@@ -152,8 +152,8 @@ test('cross series combines gold with the currency rate on identical bar times o
 });
 
 test('every retest agent is audited: only FX contracts are requested from Bitget', () => {
-  for (const agent of ALL_RETEST_AGENTS) assert.match(agent.contract, /^(EURUSD|GBPUSD|USDJPY)USDT$/, agent.id);
-  assert.deepEqual(ALL_RETEST_AGENTS.map((a) => retestDependencies(a).fx.join()), ['', '', '', 'GBPUSD', 'USDJPY']);
+  for (const agent of ALL_RETEST_AGENTS) assert.match(agent.contract, /^(EURUSD|GBPUSD|USDJPY|USDBRL)USDT$/, agent.id);
+  assert.deepEqual(ALL_RETEST_AGENTS.map((a) => retestDependencies(a).fx.join()), ['', '', '', '', 'GBPUSD', 'USDJPY']);
   assert.ok(ALL_RETEST_AGENTS.filter((a) => a.source.type === 'cross').every((a) => a.orders === false));
 });
 
@@ -175,7 +175,7 @@ test('the scan reports a dead feed as unavailable data, never as no opportunity,
     return new Response(JSON.stringify({ code: '40404', msg: 'not found', data: [] }), { status: 200 });
   };
   const out = await demoScan({}, dead, NOW);
-  assert.equal(out.results.length, 5);
+  assert.equal(out.results.length, 6);
   assert.ok(out.results.every((r) => r.dataStatus === 'data_unavailable'));
   assert.equal(out.dataHealth.agentsWithData, 0);
 });
@@ -191,7 +191,7 @@ test('feed health reports blocked agents up front and cooling feeds without call
   try {
     const body = await (await feedsEndpoint({ request: new Request('https://x/api/market/feeds'), env: {} })).json();
     assert.equal(calls, 0, 'health makes no provider requests');
-    assert.deepEqual(body.bitgetSymbols, ['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT']);
+    assert.deepEqual(body.bitgetSymbols, ['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT', 'USDBRLUSDT']);
     assert.equal(body.fx.anyProviderConfigured, false);
     const by = Object.fromEntries(body.agents.map((a) => [a.agentId, a.state]));
     assert.equal(by['fx-eurusd'], 'ready_to_scan');

@@ -14,6 +14,9 @@ import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.TrendAnalysisEngine
+import com.scalper.bot.trading.IctFibonacciConfluence
+import com.scalper.bot.trading.toJson
+import com.scalper.bot.strategy.Series
 import com.scalper.bot.risk.OrderIntent
 import org.json.JSONObject
 
@@ -75,10 +78,17 @@ object ForexScalpCycleRunner {
                 "Trend engine M1: ${m1Trend.direction} / ${m1Trend.state}, strength ${m1Trend.strength}/100") +
                 h1Trend.warnings + m1Trend.warnings),
             botId="forex_scalp_momentum",botName="Forex Momentum Scalper")
-        val decision=DeptDecision(signal,"Bitget Forex CFD M1 momentum/pullback scalp qualified")
+        val ictFib = IctFibonacciConfluence.evaluate(Series.from(m1), direction)
+        val enrichedSignal = signal.copy(
+            tags = signal.tags + ("ict_fibonacci_" + ictFib.scoreBand),
+            reasons = signal.reasons + ("ICT/Fibonacci " + ictFib.score + "/100: " + ictFib.note +
+                "; OTE " + (ictFib.oteLow ?: "n/a") + ".." + (ictFib.oteHigh ?: "n/a"))
+        )
+        val decision=DeptDecision(enrichedSignal,"Bitget Forex CFD M1 momentum/pullback scalp qualified")
         val evidence=JSONObject().apply{
             put("observedAtMs",System.currentTimeMillis());put("h1Bias",signal.side)
             put("m1Pullback",true);put("m1Momentum",true);put("rsiConfirmed",true)
+            put("ictFibonacci", ictFib.toJson())
             put("trendAnalysis", JSONObject().apply {
                 put("h1State",h1Trend.state.name);put("h1Direction",h1Trend.direction.name);put("h1Strength",h1Trend.strength)
                 put("m1State",m1Trend.state.name);put("m1Direction",m1Trend.direction.name);put("m1Strength",m1Trend.strength)

@@ -64,11 +64,12 @@ test('Forex-only universe refuses metals and crypto', () => {
   for (const s of ['XAUUSDT', 'XAUTUSDT', 'BTCUSDT']) assert.equal(isTradableSymbol(s, ['GBPUSDUSDT']), false, s);
 });
 
-test('legacy GBPUSDT selections migrate to the contract Bitget actually lists', async () => {
-  assert.deepEqual(normalizeSymbols(['GBPUSDT']), ['GBPUSDUSDT']);
+test('legacy FX aliases migrate to their exact Bitget contracts and remain accepted at the order boundary', async () => {
+  assert.deepEqual(normalizeSymbols(['GBPUSDT', 'EURUSDT', 'BRLUSDT']), ['GBPUSDUSDT', 'EURUSDUSDT', 'USDBRLUSDT']);
   const env = { LEDGER_DB: d1() };
-  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('legacy', '["GBPUSDT","eurusdusdt"]');
-  assert.deepEqual(await allowedSymbolsFor(env, 'legacy'), ['GBPUSDUSDT', 'EURUSDUSDT']);
-  // An order for the non-existent name is refused rather than silently rewritten.
-  assert.equal(isTradableSymbol('GBPUSDT', ['GBPUSDUSDT']), false);
+  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('legacy', '["GBPUSDT","EURUSDT","BRLUSDT"]');
+  assert.deepEqual(await allowedSymbolsFor(env, 'legacy'), ['GBPUSDUSDT', 'EURUSDUSDT', 'USDBRLUSDT']);
+  assert.equal(isTradableSymbol('GBPUSDT', ['GBPUSDUSDT']), true);
+  assert.equal(isTradableSymbol('EURUSDT', ['EURUSDUSDT']), true);
+  assert.equal(isTradableSymbol('BRLUSDT', ['USDBRLUSDT']), true);
 });

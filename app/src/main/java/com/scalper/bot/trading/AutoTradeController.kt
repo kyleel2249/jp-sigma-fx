@@ -1546,7 +1546,12 @@ object AutoTradeController {
 
     private var validationTriedMs = 0L
 
-    private class Evaluated(val symbol: String, val decision: DeptDecision, val regime: com.scalper.bot.desk.MarketRegime? = null)
+    private class Evaluated(
+        val symbol: String,
+        val decision: DeptDecision,
+        val regime: com.scalper.bot.desk.MarketRegime? = null,
+        val ictFib: IctFibEvidence? = null
+    )
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
@@ -1637,7 +1642,7 @@ object AutoTradeController {
                     Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
                     continue
                 }
-                enterDepartment(cfg, mode, r.symbol, signal)
+                enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
             }
         }
     }
@@ -1721,19 +1726,27 @@ object AutoTradeController {
             val barMs = if (dept == TradingDept.SCALPING) 60_000L else 15 * 60_000L
             if (System.currentTimeMillis() - klines.last().t > 2 * barMs) {
                 Evaluated(symbol, DeptDecision(null, "candles are stale"))
-            } else if (dept == TradingDept.SCALPING) {
-                val book = BitgetStream.book(symbol) ?: MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
-                val reading = book?.let { depth.getOrPut(symbol) { DepthTracker() }.update(it) }
-                val now = System.currentTimeMillis()
-                OrderFlowHub.track(symbol, now)
-                // The live stream pushes every print into the hub; poll only when it is not delivering.
-                if (BitgetStream.trades(symbol, now).isEmpty()) OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), now, book)
-                val flow = OrderFlowHub.tapeReading(symbol, now)
-                val measured = OrderFlowHub.snapshot(symbol, now)
-                val bars = OrderFlowHub.barFlow(symbol, closed.t, 60_000L)
-                Evaluated(symbol, withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) }, regime)
             } else {
-                Evaluated(symbol, withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) }, regime)
+                val decision = if (dept == TradingDept.SCALPING) {
+                    val book = BitgetStream.book(symbol) ?: MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
+                    val reading = book?.let { depth.getOrPut(symbol) { DepthTracker() }.update(it) }
+                    val now = System.currentTimeMillis()
+                    OrderFlowHub.track(symbol, now)
+                    // The live stream pushes every print into the hub; poll only when it is not delivering.
+                    if (BitgetStream.trades(symbol, now).isEmpty()) OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), now, book)
+                    val flow = OrderFlowHub.tapeReading(symbol, now)
+                    val measured = OrderFlowHub.snapshot(symbol, now)
+                    val bars = OrderFlowHub.barFlow(symbol, closed.t, 60_000L)
+                    withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) }
+                } else {
+                    withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) }
+                }
+                // Asset-agnostic ICT/Fibonacci evidence enriches every selected pair in both departments.
+                // It is advisory and does not veto an otherwise valid strategy signal.
+                val ictFib = decision.signal?.let { signal ->
+                    withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closed, signal.direction) }
+                }
+                Evaluated(symbol, decision, regime, ictFib)
             }
         }
         }
@@ -1764,17 +1777,25 @@ object AutoTradeController {
         val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
         returns[symbol] = CorrelationGuard.returns(closedH1.c.copyOfRange(maxOf(0, closedH1.size - 120), closedH1.size))
         val decision = withContext(Dispatchers.Default) { DayTradingSquad.evaluateForex(symbol, closedH1, closedM5, paused) }
+        val ictFib = decision.signal?.let { signal ->
+            withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closedM5, signal.direction) }
+        }
         ForexScanStatus.record(symbol, decision.note)
-        return Evaluated(symbol, decision)
+        return Evaluated(symbol, decision, ictFib = ictFib)
     }
 
-    private suspend fun enterDepartment(cfg: AutoConfig, mode: String, symbol: String, signal: DeptSignal) {
+    private suspend fun enterDepartment(
+        cfg: AutoConfig, mode: String, symbol: String, signal: DeptSignal, ictFib: IctFibEvidence? = null
+    ) {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
         val live = mode == TradingModeStore.LIVE
         val dayBot = if (dept == TradingDept.DAY) DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId } else null
         Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
-            signal.tags.map { AuditCondition(it, true) })
+            signal.tags.map { AuditCondition(it, true) } + listOfNotNull(ictFib?.let {
+                AuditCondition("ICT/Fibonacci confluence", true,
+                    "score=${it.score}/100 (${it.scoreBand}); ${it.note}; OTE=${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}")
+            }))
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
             val nowMs = System.currentTimeMillis()
             val blocked = if (ForexEntryFilters.marketClosed(nowMs)) "FX market is closed (Friday 22:00 to Sunday 22:00 UTC)"
@@ -1827,7 +1848,10 @@ object AutoTradeController {
             Audit.refused(symbol, "Funding and market-pressure filter", crowded, mode)
             return
         }
-        val why = signal.reasons.joinToString("; ")
+        val ictSummary = ictFib?.let {
+            "ICT/Fibonacci ${it.score}/100 (${it.scoreBand}); ${it.note}; OTE ${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}"
+        }
+        val why = (signal.reasons + listOfNotNull(ictSummary)).joinToString("; ")
         val details = listOf("department: ${dept.label}", "bot: ${signal.botName} (${signal.botId})", "strategy: ${signal.tags.joinToString(", ")}", "score ${signal.score}/100: $why",
             "TP ${String.format(Locale.US, "%.3f", signal.tpPercent)}% SL ${String.format(Locale.US, "%.3f", signal.slPercent)}%")
         val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,

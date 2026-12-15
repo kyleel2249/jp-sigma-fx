@@ -19,6 +19,8 @@ import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexEntryFilters
 import com.scalper.bot.trading.ForexPairStore
+import com.scalper.bot.trading.IctFibonacciConfluence
+import com.scalper.bot.trading.toJson
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.min
@@ -150,7 +152,16 @@ object ForexAgentCycleRunner {
                 session, "DATA_UNAVAILABLE", "Stale multi-timeframe candles; no order was submitted.", h1.size, m5.size)
         }
         var decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
-        val signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        var signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        // ICT/Fibonacci uses completed M5 candles for each selected Bitget FX CFD/perpetual.
+        // It enriches the existing signal and audit; it does not replace setup confirmations.
+        val ictFib = IctFibonacciConfluence.evaluate(Series.from(m5), signal.direction)
+        decision = decision.copy(signal = signal.copy(
+            tags = signal.tags + ("ict_fibonacci_" + ictFib.scoreBand),
+            reasons = signal.reasons + ("ICT/Fibonacci " + ictFib.score + "/100: " + ictFib.note +
+                "; OTE " + (ictFib.oteLow ?: "n/a") + ".." + (ictFib.oteHigh ?: "n/a"))
+        ))
+        signal = decision.signal ?: signal
         // Derive execution evidence from the strategy's actual closed-candle qualification tags.
         // Never manufacture breakout, retest or rejection evidence merely because a signal object exists.
         val h1CloseBreakoutConfirmed = "h1_close_breakout" in signal.tags
@@ -218,6 +229,7 @@ object ForexAgentCycleRunner {
                 put("m5TriggerContextDirection", intelligence5m.direction.name)
                 put("m5TriggerContextScore", intelligence5m.score)
                 put("trendAnalysis", trendEvidence(trend))
+                put("ictFibonacci", ictFib.toJson())
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
             ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
@@ -263,6 +275,7 @@ object ForexAgentCycleRunner {
                 put("m5TriggerContextDirection", intelligence5m.direction.name)
                 put("m5TriggerContextScore", intelligence5m.score)
                 put("trendAnalysis", trendEvidence(trend))
+                put("ictFibonacci", ictFib.toJson())
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
             val mode = TradingModeStore.current()
@@ -316,6 +329,7 @@ object ForexAgentCycleRunner {
                 put("intelligenceScore", intelligenceScore)
                 put("intelligenceApproved", h4h1Aligned)
                 put("trendAnalysis", trendEvidence(trend))
+                put("ictFibonacci", ictFib.toJson())
             })
         }.toString()
         return try {

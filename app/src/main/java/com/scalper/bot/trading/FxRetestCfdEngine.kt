@@ -48,7 +48,7 @@ object FxRetestCfdPlan {
      * The five named retest agents. They trade a pair only when the user has selected it for Day trading; nothing adds these
      * pairs to a selection on the user's behalf.
      */
-    val NAMED_PAIRS: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "EURGBP", "EURJPY")
+    val NAMED_PAIRS: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "USDBRL", "EURGBP", "EURJPY")
 
     data class Exits(val slPercent: Double, val tpPercent: Double)
     data class ExitPlan(val exits: Exits?, val refusal: String?)
@@ -251,10 +251,16 @@ object FxRetestCfdEngine {
         }
         val signal = decision.signal ?: return
         if (usedBar[symbol] == signal.barT) return
-        enter(symbol, pair, agentId, mode, session, signal)
+        // ICT/Fibonacci enriches the decision audit and agent context; it does not replace the
+        // established breakout/retest confirmation or weaken any execution/risk control.
+        val ictFib = signal.ictFib ?: withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(s15, signal.direction) }
+        enter(symbol, pair, agentId, mode, session, signal, ictFib)
     }
 
-    private suspend fun enter(symbol: String, pair: String, agentId: String, mode: String, session: String, signal: RetestSignal) {
+    private suspend fun enter(
+        symbol: String, pair: String, agentId: String, mode: String, session: String,
+        signal: RetestSignal, ictFib: IctFibEvidence
+    ) {
         val side = signal.side
         val live = mode == TradingModeStore.LIVE
         Audit.signal(symbol, "FX retest agent $agentId", "$side break-and-retest confirmed on $symbol", mode)
@@ -310,6 +316,21 @@ object FxRetestCfdEngine {
             put("m5Retest", true)
             put("m5Rejection", true)
             put("retestAgent", agentId)
+            put("ictFibVersion", "1.0")
+            put("ictFibScore", ictFib.score)
+            put("ictFibScoreBand", ictFib.scoreBand)
+            put("ictFibDirection", if (ictFib.direction > 0) "LONG" else "SHORT")
+            put("ictFibNote", ictFib.note)
+            put("ictFibLiquiditySweep", ictFib.liquiditySweep)
+            put("ictFibMss", ictFib.marketStructureShift)
+            put("ictFibDisplacement", ictFib.displacement)
+            put("ictFibFvgRetest", ictFib.fvgRetest)
+            put("ictFibOrderBlockRetest", ictFib.orderBlockRetest)
+            put("ictFibInOte", ictFib.inOte)
+            put("ictFibOteLow", ictFib.oteLow ?: JSONObject.NULL)
+            put("ictFibOteHigh", ictFib.oteHigh ?: JSONObject.NULL)
+            put("ictFibExtension1272", ictFib.extension1272 ?: JSONObject.NULL)
+            put("ictFibExtension1618", ictFib.extension1618 ?: JSONObject.NULL)
         }
         // An order and its bookkeeping must not be torn apart by a stop request.
         withContext(NonCancellable) {

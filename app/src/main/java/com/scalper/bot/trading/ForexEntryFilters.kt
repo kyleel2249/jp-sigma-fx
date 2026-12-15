@@ -1,6 +1,7 @@
 package com.scalper.bot.trading
 
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.data.ForexMarketUniverse
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneOffset
@@ -60,7 +61,9 @@ object ForexEntryFilters {
     fun usdDirection(symbol: String, side: String): Int {
         val c = currencies(symbol)
         if ("USD" !in c) return 0
-        val s = symbol.trim().uppercase(Locale.US).substringBefore('.').removeSuffix("USDT")
+        // Resolve legacy aliases first: BRLUSDT is mapped to Bitget's USDBRLUSDT, so its
+        // long/short USD exposure must follow the exchange contract's actual base/quote order.
+        val s = ForexMarketUniverse.canonicalForexPair(symbol).substringBefore('.').removeSuffix("USDT")
         val d = if (side.equals("SHORT", true) || side.equals("SELL", true)) -1 else 1
         return if (s.startsWith("USD") && s.length == 6) d else -d
     }

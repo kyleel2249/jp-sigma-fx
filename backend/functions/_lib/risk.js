@@ -1,4 +1,4 @@
-import { isTradableSymbol, TRADING_SYMBOLS } from './trading-universe.js';
+import { canonicalSymbol, isTradableSymbol, TRADING_SYMBOLS } from './trading-universe.js';
 
 // Server-side risk validation. The server never trusts the client's own risk checks.
 export function limitsFromEnv(env) {
@@ -51,7 +51,7 @@ export function validateOrder(body, limits, now = new Date()) {
   const b = body && typeof body === 'object' ? body : {};
   const order = {
     clientOrderId: String(b.clientOrderId ?? ''),
-    symbol: String(b.symbol ?? ''),
+    symbol: canonicalSymbol(b.symbol),
     exchange: String(b.exchange ?? '').toLowerCase(),
     side: String(b.side ?? ''),
     capitalUsd: Number(b.capitalUsd),
