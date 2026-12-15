@@ -57,15 +57,17 @@ test('Live is never inferred: it needs an explicit request and both server flags
   assert.equal(off.status, 403);
 });
 
-test('Live requires an explicit Firebase UID allowlist and rejects wildcard access', () => {
+test('Live requires a Firebase UID allowlist; an explicit * entry (owner decision) authorizes any signed-in user', () => {
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
   const empty = resolveExecution(base, 'live', 'anyone');
   assert.equal(empty.denied, 'live_not_authorized_for_user');
   const wildcard = resolveExecution({ ...base, LIVE_TRADING_UIDS: '*' }, 'live', 'anyone');
-  assert.equal(wildcard.denied, 'live_not_authorized_for_user');
-  assert.equal(wildcard.status, 403);
-  const mixedWildcard = resolveExecution({ ...base, LIVE_TRADING_UIDS: 'owner-1,*' }, 'live', 'owner-1');
-  assert.equal(mixedWildcard.denied, 'live_not_authorized_for_user');
+  assert.deepEqual(wildcard, { mode: 'live' });
+  const anonymous = resolveExecution({ ...base, LIVE_TRADING_UIDS: '*' }, 'live', '');
+  assert.equal(anonymous.denied, 'live_not_authorized_for_user');
+  assert.equal(anonymous.status, 403);
+  const mixedWildcard = resolveExecution({ ...base, LIVE_TRADING_UIDS: 'owner-1,*' }, 'live', 'someone-else');
+  assert.deepEqual(mixedWildcard, { mode: 'live' });
   const blank = resolveExecution({ ...base, LIVE_TRADING_UIDS: ' ,, ' }, 'live', 'anyone');
   assert.equal(blank.denied, 'live_not_authorized_for_user');
 
