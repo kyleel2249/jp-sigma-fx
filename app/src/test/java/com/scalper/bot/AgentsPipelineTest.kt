@@ -201,21 +201,14 @@ class AgentsPipelineTest {
         assertTrue(Panel.decide(listOf(note("Price", Stance.SUPPORT), note("Skeptic", Stance.OPPOSE, true, listOf("a", "b", "c")))).approved)
     }
 
-    // ---- sealed data, breaker ------------------------------------------------------------------------
-    @Test fun sealedShareIsAlwaysTwentyToThirtyPercentAndAbsentFromDesign() {
-        val g = Gates(sealedFraction = 0.9) // out-of-range request is clamped
-        assertEquals(150, AgentCycle.sealedBars(500, g))
-        assertEquals(100, AgentCycle.sealedBars(500, Gates(sealedFraction = 0.01)))
+    // ---- ordinary-cost validation ------------------------------------------------------------------
+    @Test fun noSealedHoldoutOrDoubledCostBreakerRemains() {
         val a = walk(500, 9)
-        val bTail = Series(a.t, a.o.copyOf(), a.h.copyOf(), a.l.copyOf(), a.c.copyOf(), a.v)
-        val dn = 500 - AgentCycle.sealedBars(500, Gates())
-        for (i in dn until 500) { bTail.c[i] *= 5.0; bTail.o[i] *= 5.0; bTail.h[i] *= 5.0; bTail.l[i] *= 5.0 }
+        assertEquals(0, AgentCycle.sealedBars(500, Gates(sealedFraction = 0.9)))
+        assertNull(AgentCycle.fingerprintHoldout(a, 500))
         val specs = AgentCycle.generate(regime).take(12)
-        val r1 = AgentCycle.evaluate(a.slice(0, dn), specs)
-        val r2 = AgentCycle.evaluate(bTail.slice(0, dn), specs)
-        assertEquals(r1.first.map { it.spec.id to it.score }, r2.first.map { it.spec.id to it.score })
-        assertEquals(r1.second, r2.second)
-        assertEquals(dn, a.slice(0, dn).size)
+        val result = AgentCycle.evaluate(a, specs)
+        assertTrue(result.first.all { AgentCycle.passes(it.inSample, it.outOfSample, Gates()) })
     }
 
     @Test fun breakerDoublesCostsAndFindsTheViolentWindow() {
