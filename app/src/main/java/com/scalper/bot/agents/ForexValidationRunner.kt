@@ -55,9 +55,9 @@ object ForexValidationRunner {
             } else if (!usdBrl) {
                 out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = ForexBacktester.ROUND_TRIP_COST_PCT) }
             } else {
-                val cost = ForexBacktester.USDBRL_STRESS_COST_PCT
+                val cost = ForexBacktester.USDBRL_ROUND_TRIP_COST_PCT
                 withContext(Dispatchers.Default) {
-                    // Both replays use the same stress cost and the same entry window; each gets its own evidence block.
+                    // Both replays use the same modeled round-trip transaction cost and entry window; each gets its own evidence block.
                     val breakRetest = ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = cost, entryAllowed = UsdBrlRetest::windowOpen)
                     val regime = ForexBacktester.runRegimeAware(pair, m5, sessionsOnly = true, roundTripCostPct = cost, entryAllowed = UsdBrlRetest::windowOpen)
                     listOf(breakRetest, regime).map {
