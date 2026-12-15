@@ -1,6 +1,7 @@
 package com.scalper.bot.trading
 
 import com.scalper.bot.strategy.Series
+import com.scalper.bot.data.ForexMarketUniverse
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneOffset
