@@ -37,7 +37,6 @@ enum class AgentRole(val label: String) {
     CODER("Strategy Coder"),
     TESTER("Gate Tester"),
     CRITIC("Critic Agent"),
-    BREAKER("Breaker Agent"),
     PRICE("Price Analyst"),
     FUNDAMENTALS("Fundamentals Analyst"),
     MACRO("Macro Analyst"),
@@ -70,10 +69,6 @@ data class Gates(
     val maxDrawdownPct: Double = 25.0,
     val minOosToIsPfRatio: Double = 0.4,
     val inSampleFraction: Double = 0.7,
-    @Deprecated("Sealed holdout validation is retired; retained only for legacy Breaker source compatibility.") val sealedFraction: Double = 0.25,
-    @Deprecated("Sealed holdout validation is retired.") val minSealedTrades: Int = 3,
-    @Deprecated("Sealed holdout validation is retired.") val minPfSealed: Double = 1.0,
-    @Deprecated("Sealed holdout validation is retired.") val worstWindowMaxLossPct: Double = 6.0,
 )
 
 data class Scored(val spec: StrategySpec, val inSample: BacktestResult, val outOfSample: BacktestResult, val score: Double)
@@ -113,15 +108,12 @@ data class CycleReport(
     val side: String?,
     val intent: OrderIntent?,
     val panel: PanelResult? = null,
-    val breaker: BreakerVerdict? = null,
     val criticChanges: List<CriticChange> = emptyList(),
     val dataLabel: String = "REAL",
-    val sealedBars: Int = 0,
     val atMs: Long = 0L,
     val session: TradingSession? = null,
     val sessionGate: SessionGate? = null,
     val strategyVersion: String? = null,
-    val holdoutFingerprint: String? = null,
     val marketContext: MarketContext? = null,
     /** Every strategy this cycle looked at and what each stage said about it. */
     val evaluations: List<AuditCondition> = emptyList(),
@@ -131,7 +123,7 @@ data class CycleReport(
 
 object AgentCycle {
     private const val MAX_SL_PCT = 2.0
-    /** Twice the backtester's round-trip cost (0.06% fee and 0.02% slippage per side). */
+    /** Minimum stop-distance floor accounts for modeled round-trip execution costs. */
     const val MIN_STOP_PCT = 0.32
     /** Candles per cycle: the most the exchange returns in one request, so trade-count gates have enough history. */
     const val HISTORY_BARS = 1000
@@ -304,12 +296,6 @@ object AgentCycle {
     }
 
     // ---- Full cycle ---------------------------------------------------------------------------------
-    /** Legacy API compatibility: no candles are withheld. */
-    fun sealedBars(total: Int, g: Gates = Gates()): Int = 0
-
-    /** Legacy API compatibility: sealed fingerprints are no longer generated. */
-    fun fingerprintHoldout(s: Series, start: Int): String? = null
-
     fun run(s: Series, c: CycleContext): CycleReport {
         val log = mutableListOf<PhaseLog>()
         fun say(role: AgentRole, text: String) { log += PhaseLog(role, text) }
@@ -321,7 +307,7 @@ object AgentCycle {
         val g = c.gates
 
         fun empty(decision: CycleDecision, res: Research? = null) =
-            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, sealedBars = 0, atMs = c.nowMs, evaluations = checks)
+            CycleReport(log, res, null, decision, null, null, dataLabel = c.dataLabel, atMs = c.nowMs, evaluations = checks)
 
         if (c.session == null) { say(AgentRole.TRADER, "Outside configured entry windows; managing open positions only."); return empty(CycleDecision.NO_TRADE) }
         val assignedAgents = SessionRuntime.agents(c.session)
@@ -456,7 +442,7 @@ object AgentCycle {
         }
 
         val tradable = approved.filter { c.book.isTradable(it.spec.id, c.requireProven) }
-        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, null, changes, c.dataLabel, 0, c.nowMs, c.session, null, null, null, c.market, evaluations = checks)
+        val base = CycleReport(log, res, null, CycleDecision.NO_TRADE, null, null, null, changes, c.dataLabel, c.nowMs, c.session, null, null, c.market, evaluations = checks)
         if (tradable.isEmpty()) {
             say(AgentRole.TRADER, "No strategy survived every stage" + (if (c.requireProven) " (live mode needs PROVEN)" else "") + ". NO TRADE (no validated edge this cycle).")
             return base
