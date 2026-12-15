@@ -185,10 +185,10 @@ test('usage is flushed to d1_usage_daily, summed across isolates and read back a
   assert.equal(estimatedReadsToday(NOON), 510, 'the estimate now covers both isolates');
   await env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all();
   assert.equal(estimatedReadsToday(NOON), 520, 'unflushed reads are included');
-  await syncD1Usage(env, NOON + 61_000);
+  await syncD1Usage(env, NOON + 5 * 60_000 + 1);
   assert.equal(total(), 520);
   assert.equal(globalTotal(), 520);
-  const history = await d1UsageHistory(env, 7, NOON + 61_000);
+  const history = await d1UsageHistory(env, 7, NOON + 5 * 60_000 + 1);
   assert.equal(history[0].day, dayOf(NOON));
   assert.equal(history[0].rowsRead, 520);
   assert.ok(history[0].calls >= 7);
