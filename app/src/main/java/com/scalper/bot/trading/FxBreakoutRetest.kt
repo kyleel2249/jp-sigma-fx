@@ -77,7 +77,8 @@ data class RetestSignal(
     val atr: Double,
     val zone: RetestZone,
     val barT: Long,
-    val breakoutT: Long
+    val breakoutT: Long,
+    val ictFib: IctFibEvidence? = null
 ) {
     val side: String get() = if (direction > 0) "LONG" else "SHORT"
     val slPercent: Double get() = abs(entry - stop) / entry * 100.0
@@ -152,7 +153,7 @@ object FxBreakoutRetest {
                         val stop = anchor - d * active.atr * p.stopBufferAtr
                         val risk = (entry - stop) * d
                         if (risk > 0.0) {
-                            val signal = RetestSignal(d, entry, stop, entry + d * risk * p.rewardRisk, active.atr, z, m15.t[i], m15.t[active.bar])
+                            val signal = RetestSignal(d, entry, stop, entry + d * risk * p.rewardRisk, active.atr, z, m15.t[i], m15.t[active.bar], IctFibonacciConfluence.evaluate(m15, d))
                             return RetestDecision(signal, "SIGNAL", note)
                         }
                         note = "invalid_structural_stop"
