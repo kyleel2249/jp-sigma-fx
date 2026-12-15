@@ -15,12 +15,6 @@ database_id = "d7dd1a0e-5344-4ed9-afde-6652e9336305"
 migrations_dir = "migrations"
 
 [vars]
-# Internal D1 safety budgets: shed research before the Free-plan account-wide daily row ceilings.
-D1_GUARD = "true"
-D1_DAILY_READ_BUDGET = "2000000"
-D1_DAILY_WRITE_BUDGET = "70000"
-D1_SHED_START_PCT = "70"
-D1_READ_CACHE_MS = "15000"
 FIREBASE_PROJECT_ID = "com-scalper-bot"
 TRADING_MODE = "live"
 LIVE_TRADING_ENABLED = "true"
