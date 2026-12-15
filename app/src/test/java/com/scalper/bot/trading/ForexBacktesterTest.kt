@@ -29,7 +29,7 @@ class ForexBacktesterTest {
         }
         val report = ForexBacktester.runRegimeAware("USDBRL", bars)
         assertEquals("FOREX:REGIME_ROUTER", report.strategyId)
-        assertEquals(ForexBacktester.USDBRL_STRESS_COST_PCT, report.roundTripCostPct, 1e-9)
+        assertEquals(ForexBacktester.USDBRL_ROUND_TRIP_COST_PCT, report.roundTripCostPct, 1e-9)
         assertEquals("USDBRL", report.symbol)
         assertTrue(report.trades.isEmpty())
     }
