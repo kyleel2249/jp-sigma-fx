@@ -46,7 +46,7 @@ import kotlin.math.sqrt
 import java.io.File
 
 /**
- * Backtesting and forward testing, run at will (or on a schedule). Forex pairs only.
+ * Backtesting and forward testing, available only through explicit manual actions. Forex pairs only.
  *
  * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
  * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
@@ -58,11 +58,10 @@ import java.io.File
  * forex CFD pairs ([ForexPairStore]). [coverage] reports which selected pairs were tested and why any were not.
  * Non-forex symbols are never tested; saved results or forward tests on them from older versions are dropped.
  *
- * FORWARD TESTING watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
+ * FORWARD TESTING (manual) watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
  * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
  * ([ForwardCheck]): on track, still pending, or diverging. A strategy whose forward results keep up with its backtest is ESTABLISHED.
- * The forward refresh loop is on by default and is switched on whenever a forward test is added; failing markets are reported in
- * the forward status instead of being skipped silently.
+ * Forward tests refresh only when explicitly requested; no background refresh loop is started.
  *
  * Department pairs also feed the existing validation gate ([ValidationRegistry]) exactly as the Department backtest does.
  * Nothing here places an order.
