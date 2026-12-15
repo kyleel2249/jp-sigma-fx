@@ -1,8 +1,7 @@
 name: Forex pair research
 
 on:
-  push:
-    branches: ["research/**"]
+  workflow_dispatch:
 
 permissions:
   contents: read
