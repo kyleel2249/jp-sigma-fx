@@ -7,6 +7,22 @@ import {
 
 const NOW = Date.UTC(2026, 11, 15, 12);
 
+function meteredDatabase(base) {
+  const wrap = (statement, sql) => ({
+    ...statement,
+    bind: (...args) => wrap(statement.bind(...args), sql),
+    run: async () => {
+      const result = await statement.run();
+      return { ...result, meta: { ...result.meta, rows_read: 0, rows_written: Number(result.meta?.changes) || 0 } };
+    },
+    all: async () => {
+      const result = await statement.all();
+      return { ...result, meta: { rows_read: result.results?.length || 0, rows_written: 0 } };
+    },
+  });
+  return { ...base, prepare: (sql) => wrap(base.prepare(sql), sql) };
+}
+
 function insertCandle(db, at) {
   return db.prepare(`INSERT INTO fx_candle_observations
     (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
@@ -15,7 +31,7 @@ function insertCandle(db, at) {
 
 test('research writes are shed at the configured daily write threshold while essential order settings remain writable', async () => {
   resetD1Guard();
-  const raw = makeD1();
+  const raw = meteredDatabase(makeD1());
   const env = { LEDGER_DB: raw, D1_DAILY_WRITE_BUDGET: '4', D1_SHED_START_PCT: '50' };
   guardDatabase(env, { now: () => NOW });
 
