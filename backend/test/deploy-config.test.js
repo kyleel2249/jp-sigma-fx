@@ -54,7 +54,7 @@ test('deployment requires explicit Firebase UIDs and preserves take-profit-only 
   const ci = read('../../.github/workflows/ci.yml');
   assert.match(toml, /^LIVE_TRADING_UIDS = ""$/m);
   assert.match(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| ''/);
-  assert.match(ci, /uids\.includes\('\*'\)/);
+  assert.match(ci, /uid === '\*'/);
   assert.doesNotMatch(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| '\*'/);
   assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
   assert.match(toml, /^DEPT_GUARD_ARM_PCT = "0\.4"$/m);
