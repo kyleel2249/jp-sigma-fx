@@ -36,7 +36,6 @@ data class LedgerEntry(
     val trailingBreakEvenLocked: Boolean = false,
     val entrySession: String? = null,
     val strategyVersion: String? = null,
-    val holdoutFingerprint: String? = null,
     /** Null, "pending" (outcome unknown, never re-sent), "stop" (half closed, stop still to move), "done" or "failed". */
     val partialState: String? = null,
     /** Take-profit levels already taken, the position size before the first one, and failed stop placements. */
@@ -100,7 +99,7 @@ object OrderLedger {
     fun begin(
         symbol: String, exchange: String, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double,
         mode: String, botName: String, strategyId: String?, now: Long = System.currentTimeMillis(),
-        entrySession: String? = null, strategyVersion: String? = null, holdoutFingerprint: String? = null
+        entrySession: String? = null, strategyVersion: String? = null
     ): BeginResult {
         val ex = exchange.lowercase()
         val clash = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.active }
@@ -112,7 +111,7 @@ object OrderLedger {
         val entry = LedgerEntry(
             UUID.randomUUID().toString(), symbol, ex, side, capitalUsd, leverage, tpPercent, slPercent, mode, "pending", OrderState.PENDING,
             null, null, capitalUsd * leverage, now, now, "", false, botName, strategyId, false,
-            entrySession = entrySession, strategyVersion = strategyVersion, holdoutFingerprint = holdoutFingerprint
+            entrySession = entrySession, strategyVersion = strategyVersion
         )
         entries += entry
         prune(now)
@@ -199,7 +198,7 @@ object OrderLedger {
         .put("notional", e.notionalUsd).put("created", e.createdAt).put("updated", e.updatedAt)
         .put("note", e.note).put("prot", e.protectionVerified).put("bot", e.botName)
         .put("strat", e.strategyId ?: JSONObject.NULL).put("synced", e.synced).put("trailBest", e.trailingBestPrice ?: JSONObject.NULL).put("trailStop", e.trailingStopPrice ?: JSONObject.NULL).put("trailActive", e.trailingActivated).put("trailBe", e.trailingBreakEvenLocked)
-        .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("holdoutFingerprint", e.holdoutFingerprint ?: JSONObject.NULL).put("partial", e.partialState ?: JSONObject.NULL)
+        .put("entrySession", e.entrySession ?: JSONObject.NULL).put("strategyVersion", e.strategyVersion ?: JSONObject.NULL).put("partial", e.partialState ?: JSONObject.NULL)
         .put("tpLevel", e.tpLevel).put("initSize", e.initialSize ?: JSONObject.NULL).put("stopFails", e.stopFailures).put("invalid", e.invalidationPrice ?: JSONObject.NULL)
         .put("wantTp", e.wantedTpPrice ?: JSONObject.NULL).put("wantStop", e.wantedStopPrice ?: JSONObject.NULL).put("tpPx", e.tpPrice ?: JSONObject.NULL)
 
@@ -217,7 +216,6 @@ object OrderLedger {
             o.optBoolean("trailActive"), o.optBoolean("trailBe"),
             if (o.isNull("entrySession")) null else o.optString("entrySession"),
             if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
-            if (o.isNull("holdoutFingerprint")) null else o.optString("holdoutFingerprint"),
             if (o.isNull("partial")) null else o.optString("partial").takeIf { it.isNotEmpty() },
             // Orders saved before the ladder recorded one partial exit without a level.
             o.optInt("tpLevel", if (o.optString("partial") in setOf("stop", "done", "pending")) 1 else 0),
