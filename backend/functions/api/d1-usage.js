@@ -1,4 +1,4 @@
-// GET /api/d1-usage (signed-in users): today's estimated D1 row reads against the budget, which tables use them,
+// GET /api/d1-usage (signed-in users): today's estimated D1 row reads and writes against their budgets, which tables use them,
 // the guard's level (ok / shedding / exhausted), the next 00:00 UTC reset and the last few days of recorded usage.
 import { requireUser } from '../_lib/auth.js';
 import { corsHeaders, json, rateLimit } from '../_lib/http.js';

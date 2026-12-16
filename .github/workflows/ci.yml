@@ -555,7 +555,7 @@ jobs:
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT agent_id, symbol, state_json, last_scan_at, last_candle_at, updated_at FROM strategy_state LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT id, signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status, execution_error, exchange_order_id, client_order_id FROM strategy_signals LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read, rows_written, calls, shed, updated_at FROM d1_usage_daily LIMIT 0;"
-          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, rows_read, updated_at FROM d1_usage_totals LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, rows_read, rows_written, updated_at FROM d1_usage_totals LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json FROM strategy_idea_audit LIMIT 0;"
 
       - name: Verify Bitget read-only authentication from GitHub runner egress

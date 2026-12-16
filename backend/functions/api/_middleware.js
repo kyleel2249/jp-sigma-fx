@@ -51,7 +51,9 @@ function budgetRefusal(e) {
     retryAt: retryAt ? new Date(retryAt).toISOString() : null,
     message: e.reason === 'exhausted'
       ? 'Cloudflare D1 has exhausted the account-wide daily row allowance. D1-backed reads, including risk and position checks, are paused until 00:00 UTC; live orders fail closed when required data cannot be verified.'
-      : 'Research data reads are paused until the daily allowance resets at 00:00 UTC. Essential ledger, risk and position reads remain available.',
+      : e.reason === 'write_shedding'
+        ? 'Research data writes are paused to protect the daily D1 write allowance. Essential order, position, risk and ledger writes remain available.'
+        : 'Research data reads are paused until the daily allowance resets at 00:00 UTC. Essential ledger, risk and position reads remain available.',
   }, 503);
   if (retryAt) res.headers.set('retry-after', String(Math.max(1, Math.ceil((retryAt - Date.now()) / 1000))));
   return res;

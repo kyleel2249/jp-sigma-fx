@@ -57,7 +57,6 @@ object LabReport {
             lines += "Monte Carlo (${it.runs} resamples): ${(it.probProfit * 100).toInt()}% profitable, median net ${String.format(Locale.US, "%+.2f", it.medianNetPct)}%, " +
                 "worst 5% net ${String.format(Locale.US, "%+.2f", it.p5NetPct)}%, 95th percentile drawdown ${f(it.p95DrawdownPct)}%, ruin risk ${(it.ruinProb * 100).toInt()}%"
         }
-        lines += "Cost stress: net ${String.format(Locale.US, "%+.2f", r.stress15Net)}% at 1.5x costs, ${String.format(Locale.US, "%+.2f", r.stress2Net)}% at 2x costs"
         r.optimization?.let { lines += it.lines() }
         r.byRegime.toSortedMap().forEach { (k, v) -> lines += "Market ${k.lowercase(Locale.US).replace('_', ' ')}: ${v.describe()}" }
         r.bySession.toSortedMap().forEach { (k, v) -> lines += "Session $k: ${v.describe()}" }
