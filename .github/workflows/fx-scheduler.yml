@@ -1,4 +1,4 @@
-name: FX scan and phone watchdog
+name: FX strategy scan
 
 on:
   schedule:
@@ -23,16 +23,6 @@ jobs:
         shell: bash
         run: |
           test -n "$BACKEND_BASE_URL" || { echo "::error::Set BACKEND_BASE_URL repository variable."; exit 1; }
-      - name: Check the phone watchdog
-        shell: bash
-        run: |
-          set -euo pipefail
-          response="$(curl --silent --show-error --fail-with-body --max-time 60 \
-            -X POST "${BACKEND_BASE_URL%/}/api/watchdog/check")"
-          echo "$response"
-          if printf '%s' "$response" | grep -q '"telegramConfigured":false'; then
-            echo "::warning::Phone watchdog cannot alert: add the TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID secrets, then run CI on main."
-          fi
       - name: Run FX breakout/retest scan
         shell: bash
         run: |
