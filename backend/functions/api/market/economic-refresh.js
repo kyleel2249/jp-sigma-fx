@@ -32,7 +32,7 @@ export async function onRequestPost({request,env,nowMs}) {
     }
 
     let eventResult=null,fredResult=null,eventNextDue=Number(eventSchedule?.next_due_at)||now+15*60_000;
-    let fredNextDue=Number(fredSchedule?.next_due_at)||now+3*60*60_000;
+    let fredNextDue=Number(fredSchedule?.next_due_at)||now+24*60*60_000;
     const errors={};
 
     if(eventDue) {
@@ -58,7 +58,7 @@ export async function onRequestPost({request,env,nowMs}) {
       try {
         fredResult=await fetchFredVintageHistory(env,new Date(now));
         const good=fredResult.status==='ok'||fredResult.status==='partial';
-        fredNextDue=now+(good||fredResult.status==='not_configured'?3*60*60_000:5*60_000);
+        fredNextDue=now+(good||fredResult.status==='not_configured'?24*60*60_000:5*60_000);
         const last=fredResult.cached?(Number(fredSchedule?.last_success_at)||null):good?now:(Number(fredSchedule?.last_success_at)||null);
         await saveSchedule(env,'fred_vintages',now,last,fredNextDue,fredResult.cached?'cached':fredResult.status);
       } catch(e) {
