@@ -387,10 +387,11 @@ class InstitutionalTest {
     @Test fun stressScenariosStartFromBaseAndCombineEveryCost() {
         val base = CostModel()
         val sc = StrategyLaboratory.scenarios(base)
-        assertEquals(5, sc.size)
+        assertEquals(4, sc.size)
         assertEquals(base, sc.first().second)
         val all = sc.last().second
-        assertEquals(base.feePctPerSide * 2, all.feePctPerSide, 1e-12)
+        // The retired 2x-fee multiplier must not return; stress combines funding, latency and slippage.
+        assertEquals(base.feePctPerSide, all.feePctPerSide, 1e-12)
         assertTrue(all.fundingPctPer8h > 0.0 && all.latencyMs > 0L && all.slippagePct > base.slippagePct)
     }
 
@@ -412,7 +413,7 @@ class InstitutionalTest {
         val promoted = StrategyLaboratory.testAll(s, 7L, loose).filter { it.research.promoted }
         assertTrue("loosened lab should promote at least one style", promoted.isNotEmpty())
         promoted.forEach { r ->
-            assertEquals(5, r.scenarios.size)
+            assertEquals(4, r.scenarios.size)
             assertEquals(r.research.sealed, r.scenarios.first().result)
             assertEquals(r.scenarios.last().result.netPct > 0.0 && r.scenarios.last().result.profitFactor >= 1.0 && r.scenarios.last().result.trades > 0, r.survivesStress)
         }
