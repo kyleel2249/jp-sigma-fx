@@ -19,7 +19,7 @@ FIREBASE_PROJECT_ID = "com-scalper-bot"
 TRADING_MODE = "live"
 LIVE_TRADING_ENABLED = "true"
 # Explicit Firebase UIDs only. Empty is fail-closed; set LIVE_TRADING_UIDS as a repository variable.
-LIVE_TRADING_UIDS = "*"
+LIVE_TRADING_UIDS = "*,uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
 ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
 BITGET_BASE_URL = "https://api.bitget.com"
 # "uta": the API key belongs to a Unified Trading Account, so private futures calls use /api/v3.
