@@ -75,7 +75,7 @@ const healthByFrame={},pairs=new Set(defaultPairs);
 let marketDataTier=marketDataPriority(new Date()).marketDataTier;
 const majorSessionActive=marketDataTier==='high'||marketDataTier==='critical';
 for(const timeframe of majorSessionActive?[]:Object.keys(frames)) {
-  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe,fresh:'1'}),{headers:{'x-gold-scheduler-token':token}});
+  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}),{headers:{'x-gold-scheduler-token':token}});
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
   for(const report of health.reports) pairs.add(report.pair);
