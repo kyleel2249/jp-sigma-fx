@@ -1,8 +1,6 @@
-name: FX data governance health
+name: Manual FX data governance health
 
 on:
-  schedule:
-    - cron: "17 */6 * * 1-5"
   workflow_dispatch:
 
 permissions:
