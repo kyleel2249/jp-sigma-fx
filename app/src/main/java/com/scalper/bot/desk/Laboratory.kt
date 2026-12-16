@@ -31,11 +31,18 @@ object StrategyLaboratory {
     fun scenarios(base: CostModel): List<Pair<String, CostModel>> {
         val funded = base.copy(fundingPctPer8h = max(base.fundingPctPer8h, STRESS_FUNDING_PCT_PER_8H), signedFunding = false)
         val slow = base.copy(latencyMs = max(base.latencyMs, STRESS_LATENCY_MS))
+        // Stress execution quality without reintroducing the retired 2x-fee assumption.
+        val stressedSlippage = max(base.slippagePct * 1.5, base.slippagePct + 0.01)
         return listOf(
             "Base costs" to base,
             "Funding ${STRESS_FUNDING_PCT_PER_8H}% per 8h" to funded,
             "Latency ${STRESS_LATENCY_MS} ms" to slow,
-            "Combined stress" to base.copy(fundingPctPer8h = funded.fundingPctPer8h, signedFunding = false, latencyMs = slow.latencyMs)
+            "Combined stress" to base.copy(
+                fundingPctPer8h = funded.fundingPctPer8h,
+                signedFunding = false,
+                latencyMs = slow.latencyMs,
+                slippagePct = stressedSlippage
+            )
         )
     }
 
