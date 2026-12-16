@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -64,8 +65,8 @@ test('deployment requires explicit Firebase UIDs, masks them before use, and pre
   const ci = read('../../.github/workflows/ci.yml');
   assert.match(toml, /^LIVE_TRADING_UIDS = ""$/m);
   assert.match(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| ''/);
-  assert.match(ci, /uid === '\*'/);
-  assert.ok(ci.includes('actions/variables/LIVE_TRADING_UIDS'));
+  assert.match(ci, /uids\.includes\('\*'\)/);
+  assert.ok(ci.includes('secrets.LIVE_TRADING_UIDS || vars.LIVE_TRADING_UIDS'));
   assert.match(ci, /Read, mask and normalize explicit Live UIDs/);
   assert.doesNotMatch(ci, /LIVE_TRADING_UIDS: \$\{\{ vars\.LIVE_TRADING_UIDS \}\}/);
   assert.ok(ci.indexOf('Read, mask and normalize explicit Live UIDs') < ci.indexOf('Apply GitHub repository variables to Cloudflare Pages'));
@@ -73,4 +74,15 @@ test('deployment requires explicit Firebase UIDs, masks them before use, and pre
   assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
   assert.match(toml, /^DEPT_GUARD_ARM_PCT = "0\.4"$/m);
   assert.match(toml, /^DEPT_GUARD_TRAIL_PCT = "0\.25"$/m);
+});
+
+test('an API error body is never accepted as a Live UID', () => {
+  const body = '{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest","status":"403"}';
+  assert.deepEqual(normalizeLiveUidAllowlist(body), []);
+});
+
+test('the deploy workflow reads the allowlist from the workflow context', () => {
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.match(ci, /secrets\.LIVE_TRADING_UIDS \|\| vars\.LIVE_TRADING_UIDS/);
+  assert.doesNotMatch(ci, /actions\/variables\/LIVE_TRADING_UIDS/);
 });

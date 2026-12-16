@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const UID_PATTERN = /^[A-Za-z0-9_.:@-]{1,128}$/;
+
 /**
  * Keep explicit Firebase UIDs and the `*` wildcard (any signed-in user); malformed and duplicate entries are discarded.
  */
@@ -9,7 +11,7 @@ export function normalizeLiveUidAllowlist(value) {
   const uids = [];
   for (const part of String(value ?? '').split(',')) {
     const uid = part.trim();
-    if (!uid || uid.length > 128 || /\s/.test(uid) || seen.has(uid)) continue;
+    if ((uid !== '*' && !UID_PATTERN.test(uid)) || seen.has(uid)) continue;
     seen.add(uid);
     uids.push(uid);
   }

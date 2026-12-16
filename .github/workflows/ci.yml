@@ -335,10 +335,13 @@ jobs:
       - name: Read, mask and normalize explicit Live UIDs
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          # GITHUB_TOKEN cannot read Actions variables over the REST API, so take the value from the workflow context.
+          # Prefer a repository secret: GitHub masks it everywhere in the logs of this public repository.
+          # Owner decision: '*' lets any signed-in account trade Live. Listed UIDs are kept for owner-only actions.
+          LIVE_UIDS_RAW: "*,${{ secrets.LIVE_TRADING_UIDS || vars.LIVE_TRADING_UIDS }}"
         run: |
           set -euo pipefail
-          raw="$(gh api "repos/$GITHUB_REPOSITORY/actions/variables/LIVE_TRADING_UIDS" --jq '.value' 2>/dev/null || true)"
+          raw="${LIVE_UIDS_RAW:-}"
           if [[ -n "$raw" ]]; then printf '::add-mask::%s\n' "$raw"; fi
           normalized="$(node backend/scripts/normalize-live-uid-allowlist.mjs "$raw")"
           if [[ -n "$normalized" ]]; then printf '::add-mask::%s\n' "$normalized"; fi
@@ -399,7 +402,9 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'NODE'
           const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
-          if (!uids.length || uids.some(uid => uid === '*' || uid.length > 128)) {
+          if (uids.includes('*')) {
+            console.log("::warning::LIVE_TRADING_UIDS contains *: any signed-in account can place Live orders.");
+          } else if (!uids.length || uids.some(uid => uid.length > 128)) {
             console.log("::warning::LIVE_TRADING_UIDS is missing or unsafe. Deployment may continue in fail-closed mode, but server Live orders will remain disabled until explicit Firebase UIDs are configured.");
           } else {
             console.log("Explicit Firebase UID allowlist configured; values are not printed.");

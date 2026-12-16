@@ -114,7 +114,7 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 
 Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 
-- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and an explicit `LIVE_TRADING_UIDS` Firebase UID allowlist. Empty and wildcard (`*`) allowlists authorize nobody; the health endpoint and order route both reject wildcard access. If the allowlist is missing or unsafe, server Live orders stay disabled until explicit UIDs are configured. Automated orders remain limited to the London and New York sessions.
+- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and a `LIVE_TRADING_UIDS` allowlist. The deploy workflow adds `*`, so any signed-in Firebase account can place Live orders. Also list the owner's UID to keep owner-only actions. Automated orders remain limited to the London and New York sessions.
 - Before a backend Live order, the server queries signed exchange positions and checks current exposure.
 - Default backend limits: $250 order notional, five open positions, $1,000 total exposure and $500 per-symbol exposure.
 - Unknown exchange positions or unverified portfolio state block the backend order.
