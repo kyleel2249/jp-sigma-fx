@@ -2,7 +2,7 @@ name: FX data governance health
 
 on:
   schedule:
-    - cron: "*/15 * * * 1-5"
+    - cron: "17 */6 * * 1-5"
   workflow_dispatch:
 
 permissions:

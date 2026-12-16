@@ -6,8 +6,9 @@ const alphaPremium=String(process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM||'').toLo
 const token=String(process.env.DEPT_RUNNER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and DEPT_RUNNER_TOKEN are required');
 const defaultPairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
-const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
-const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
+// 1m history is intentionally not archived; live 1m market data remains available to the scanner.
+const frames={'5m':'5min','15m':'15min','1h':'1h'};
+const ms={'5m':300000,'15m':900000,'1h':3600000};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
 // A spent database allowance resets at 00:00 UTC. That is a deferral to report, not a failed run.
@@ -74,7 +75,7 @@ const healthByFrame={},pairs=new Set(defaultPairs);
 let marketDataTier=marketDataPriority(new Date()).marketDataTier;
 const majorSessionActive=marketDataTier==='high'||marketDataTier==='critical';
 for(const timeframe of majorSessionActive?[]:Object.keys(frames)) {
-  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe,fresh:'1'}),{headers:{'x-gold-scheduler-token':token}});
+  const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}),{headers:{'x-gold-scheduler-token':token}});
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
   for(const report of health.reports) pairs.add(report.pair);

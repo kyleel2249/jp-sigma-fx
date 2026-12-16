@@ -104,7 +104,7 @@ test('research reads are shed once the budget share is spent, essential ones nev
   for (let i = 0; i < 3; i += 1) await essential(); // 3 x 1000 reads
   assert.equal(guardLevel(env, NOON), 'shedding');
   await assert.rejects(research(), (e) => e instanceof D1BudgetError && e.table === 'fx_candle_observations' && e.retryAt === nextResetMs(NOON));
-  await assert.rejects(env.LEDGER_DB.prepare('SELECT idea_id FROM strategy_idea_audit LIMIT 5').all(), (e) => e instanceof D1BudgetError && e.table === 'strategy_idea_audit');
+  await env.LEDGER_DB.prepare('SELECT idea_id FROM strategy_idea_audit LIMIT 5').all(); // permanent decision audit remains readable while shedding
   await assert.rejects(env.LEDGER_DB.prepare('SELECT task FROM market_data_schedule LIMIT 5').all(), (e) => e instanceof D1BudgetError && e.table === 'market_data_schedule');
   await essential(); // still served
   await env.LEDGER_DB.prepare('INSERT INTO fx_provider_holds (provider, reason, until_ms) VALUES (?1, ?2, ?3)').bind('p', 'r', NOON + 1).run();

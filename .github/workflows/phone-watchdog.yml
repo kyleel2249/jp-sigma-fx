@@ -1,0 +1,30 @@
+name: Phone watchdog
+on:
+  schedule:
+    - cron: "11 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watchdog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
+    steps:
+      - name: Check the phone watchdog
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --fail-with-body --max-time 60 \
+            -X POST "${BACKEND_BASE_URL%/}/api/watchdog/check")"
+          echo "$response"
+          if printf '%s' "$response" | grep -q '"telegramConfigured":false'; then
+            echo "::warning::Phone watchdog cannot alert: configure TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID."
+          fi
