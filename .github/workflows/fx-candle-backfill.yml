@@ -1,8 +1,6 @@
-name: FX historical candle backfill
+name: Manual FX historical candle backfill
 
 on:
-  schedule:
-    - cron: "23 22 * * 1-5"
   workflow_dispatch:
 
 permissions:
