@@ -45,10 +45,10 @@ const FRED_VINTAGE_SERIES = [
 
 export async function fetchFredVintageHistory(env, now=new Date()) {
   if(!env?.FRED_API_KEY) return {status:'not_configured',rows:0,stored:0,source:'fred'};
-  const hit=fresh('fred_vintages',3*3_600_000);
+  const hit=fresh('fred_vintages',24*3_600_000);
   if(hit) return {...hit,cached:true};
   const today=now.toISOString().slice(0,10);
-  const observationStart=new Date(now.getTime()-365*DAY).toISOString().slice(0,10);
+  const observationStart=new Date(now.getTime()-90*DAY).toISOString().slice(0,10);
   const results=await Promise.allSettled(FRED_VINTAGE_SERIES.map(async series=>{
     const common={series_id:series.id,api_key:env.FRED_API_KEY,file_type:'json',
       observation_start:observationStart,observation_end:today,realtime_start:'1776-07-04',
