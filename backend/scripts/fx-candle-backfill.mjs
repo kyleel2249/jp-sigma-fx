@@ -6,7 +6,8 @@ const alphaPremium=String(process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM||'').toLo
 const token=String(process.env.DEPT_RUNNER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and DEPT_RUNNER_TOKEN are required');
 const defaultPairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
-const frames={'1m':'1min','5m':'5min','15m':'15min','1h':'1h'};
+// 1m history is intentionally not archived; live 1m market data remains available to the scanner.
+const frames={'5m':'5min','15m':'15min','1h':'1h'};
 const ms={'1m':60000,'5m':300000,'15m':900000,'1h':3600000};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stamp=t=>new Date(t).toISOString().replace('T',' ').slice(0,19);
