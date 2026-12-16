@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeD1 } from './helpers-d1.js';
 import {
-  estimatedWritesToday, guardDatabase, guardLevel, resetD1Guard, d1UsageSnapshot,
+  estimatedWritesToday, guardDatabase, guardLevel, resetD1Guard, d1UsageSnapshot, RESEARCH_TABLES,
 } from '../functions/_lib/d1-guard.js';
 
 const NOW = Date.UTC(2026, 11, 15, 12);
@@ -80,4 +80,9 @@ test('a hard Cloudflare write-quota error stops subsequent reads and writes loca
   await assert.rejects(env.LEDGER_DB.prepare('INSERT INTO user_trading_pairs (uid, symbols_json, updated_at) VALUES (?1, ?2, ?3)')
     .bind('owner2', '[]', NOW).run(), (e) => e.code === 'd1_read_budget' && e.reason === 'exhausted');
   assert.equal(writesAttempted, 1, 'no repeated request reaches D1 after quota exhaustion');
+});
+
+
+test('permanent strategy idea audit records are never classified as shed-able research', () => {
+  assert.equal(RESEARCH_TABLES.has('strategy_idea_audit'), false);
 });
