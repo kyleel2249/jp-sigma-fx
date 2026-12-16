@@ -1,12 +1,6 @@
-name: FX economic release scheduler
+name: FX economic release refresh (on demand)
 
 on:
-  workflow_run:
-    workflows: ["CI"]
-    types: [completed]
-    branches: [main]
-  schedule:
-    - cron: "*/5 * * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -18,7 +12,6 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     env:

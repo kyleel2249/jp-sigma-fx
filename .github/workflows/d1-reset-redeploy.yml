@@ -1,14 +1,9 @@
-name: Redeploy after D1 daily limit reset
+name: Manual D1 quota recovery redeploy
 
 # Cloudflare D1 daily read/write quotas reset at 00:00 UTC. The deployment checks both the live health diagnostics
 # and remote migration verification; recognized error 7500 failures are retried after reset.
 # Retries target only deploy-backend and require a recognized D1 quota error; unrelated failures are never retried.
 on:
-  schedule:
-    - cron: "7 0 * * *"
-    - cron: "37 0 * * *"
-    - cron: "37 1 * * *"
-    - cron: "7 3 * * *"
   workflow_dispatch:
 
 permissions:
