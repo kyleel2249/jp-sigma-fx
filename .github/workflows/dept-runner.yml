@@ -1,8 +1,6 @@
-name: Department runner
+name: Manual department scan
 
 on:
-  schedule:
-    - cron: "1,16,31,46 * * * *"
   workflow_dispatch:
 
 permissions:
