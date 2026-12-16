@@ -1,7 +1,5 @@
-name: Phone watchdog
+name: Manual phone watchdog check
 on:
-  schedule:
-    - cron: "11 * * * *"
   workflow_dispatch:
 
 permissions:
