@@ -1,6 +1,6 @@
-# Weekend lab: automatic backtesting and forward testing
+# Weekend lab: backtesting and forward testing
 
-The schedule is in `.github/workflows/weekend-lab.yml`. It runs every Wednesday, Saturday and Sunday (05:17 UTC), and on demand from the Actions tab.
+The workflow is `.github/workflows/weekend-lab.yml`. It is manual-only (the automatic schedule is disabled): run it from Actions > Weekend backtest and forward test.
 
 **Research only.** It places no orders, uses no exchange credentials (public Bitget candles), and publishes nothing to the backend. It therefore cannot bench, enable, disable or retune any live strategy, and Live trading stays exactly as configured.
 
@@ -13,7 +13,7 @@ The schedule is in `.github/workflows/weekend-lab.yml`. It runs every Wednesday,
    These are models of each mode's fills, not recorded fills.
    - Research sweep of `minRewardRisk` and `retestToleranceAtr` around the live strategy (`LAB_SWEEP_REWARD_RISK`, `LAB_SWEEP_RETEST_TOLERANCE_ATR`; set empty to disable).
    - Walk-forward folds, bootstrap interval (and one adjusted for the number of settings tried), parameter stability, Monte Carlo drawdown, capped fractional-Kelly risk figure.
-3. **Forward test**: rules and expected edge are frozen into a snapshot, and only trades after an entry's first freeze count. Trades are kept in a ledger across weeks, so the sample grows while the rules (strategy code, simulator, costs and settings) are unchanged; a change starts it again. Each entry is `holding`, `degrading`, `failing` or `insufficient` (fewer than `LAB_FORWARD_MIN_TRADES`, default 5). A new snapshot is frozen when the last is at least `LAB_FREEZE_EVERY_DAYS` (default 6) old.
+3. **Forward test**: rules and expected edge are frozen into a snapshot, and only trades after an entry's first freeze count. Trades are kept in a ledger across runs, so the sample grows while the rules (strategy code, simulator, costs and settings) are unchanged; a change starts it again. Each entry is `holding`, `degrading`, `failing` or `insufficient` (fewer than `LAB_FORWARD_MIN_TRADES`, default 5). A new snapshot is frozen when the last is at least `LAB_FREEZE_EVERY_DAYS` (default 6) old, or when the run is started with `force_freeze` ticked.
 
 State is kept between runs by the Actions cache (`backend/lab-state`). If the cache is evicted, the next run freezes a fresh snapshot and the ledger restarts.
 

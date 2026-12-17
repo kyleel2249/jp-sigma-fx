@@ -13,7 +13,7 @@ testing. Live trading runs Monday 00:00 to Friday 23:59 UTC with only the best-r
 | Gold scheduler | Live, only if the strategy is in the latest ranking | isolated Demo: the forward test |
 | Demo / paper orders | allowed | allowed |
 | Open-position protection (stops, guardian) | active | active |
-| Backtest and ranking | | `weekend-research.yml`, Saturday 06:00 and Sunday 12:00 UTC |
+| Backtest and ranking | | `weekend-research.yml`, run manually from Actions (no automatic schedule) |
 
 ## Best strategies only
 `backend/scripts/weekend-research.mjs` replays the strategy on FX contracts (90 days of Bitget history by default), with fees and
@@ -65,15 +65,14 @@ and read the report. A typo in an id is listed at the bottom of the report and i
 Outputs: `report.md` (sections: Results, Sample coverage and robustness, Pooled) and `rankings.json` (adds `research` and
 `pooled`; the published body keeps its original shape).
 
-## Enabling the schedule
-The automation token used to push this change cannot create files under `.github/workflows`. Copy
-`docs/weekend-research.workflow.yml` to `.github/workflows/weekend-research.yml` once. Then run it by hand from
+## Running it
+The workflow is `.github/workflows/weekend-research.yml`. It is manual-only: automatic schedules are disabled. Run it from
 Actions > Weekend research with `publish` off to preview the report without changing live behaviour.
 
-## Scheduled publishing is opt-in
+## Publishing is opt-in
 
-Scheduled runs produce the report only. To let them publish the ranking (which benches any live strategy that did not pass),
-set the repository variable `PUBLISH_RANKINGS_ON_SCHEDULE` to `true`. A manual run publishes only when `publish` is ticked.
-Once a ranking has been published it blocks live trading after 14 days unless a newer one is published, so turning the
-variable off again after publishing needs a manual publish to stay current. Every contract a retest agent can order
+A run publishes the ranking (which benches any live strategy that did not pass) only when `publish` is ticked. The
+repository variable `PUBLISH_RANKINGS_ON_SCHEDULE` applies only if a schedule is added back to the workflow.
+Once a ranking has been published it blocks live trading after 14 days unless a newer one is published, so a manual
+publish is needed to stay current. Every contract a retest agent can order
 (EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT) is published.

@@ -1,7 +1,7 @@
 # Deployment
 
 ## 1. Firebase (Auth + Firestore)
-1. Create a Firebase project; enable **Authentication → Email/Password**.
+1. Create a Firebase project; enable **Authentication → Sign-in method → Anonymous** (the app opens an anonymous account on launch, see the last section) and, if you want email sign-in, **Email/Password**.
 2. Add an Android app with package `com.scalper.bot`; download `google-services.json` to `app/google-services.json` (CI reads the Firebase project for both the APK and the backend from this file). Without it the app still builds, but sign-in is disabled and Live orders cannot be sent.
 3. The project id in that file must equal the backend `FIREBASE_PROJECT_ID`; otherwise the backend rejects the app's ID tokens (`bad_audience`).
 4. Create Firestore, then deploy rules: `firebase deploy --only firestore` (rules in `firebase/`).
@@ -29,7 +29,7 @@ A Live order is placed only when **all** of these are true; anything else is sim
 1. The client explicitly sends `requestedMode: "live"` (a request without a mode is treated as paper, never Live).
 2. `TRADING_MODE=live` **and** `LIVE_TRADING_ENABLED=true`.
 3. The caller is signed in with a valid Firebase ID token for `FIREBASE_PROJECT_ID`.
-4. The order passes server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, reward-to-risk and weekend guard), and a fresh signed exchange-position query confirms current portfolio exposure is within limits.
+4. The order passes server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, reward-to-risk and weekend guard), and a fresh signed exchange-position query confirms current portfolio exposure is within limits.
 5. The exchange contract rules (quantity step, tick size, minimums and leverage cap) accept the order.
 
 **Who may place server Live orders:** by the owner's decision the deploy adds `*` to `LIVE_TRADING_UIDS`, so **any signed-in Firebase account can place Live orders with the server-held exchange keys**, within the server's risk limits. List the owner's UID (Firebase console → Authentication → Users) in the repository secret or variable `LIVE_TRADING_UIDS` to keep owner-only actions. Listed UIDs are masked in workflow logs, and duplicate or malformed entries are discarded.
@@ -50,12 +50,13 @@ The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots
 - Live execution exists for Bitget only and is tested against mocked exchange responses, not a real exchange.
 - Rate limiting is best-effort per isolate; bind Cloudflare rate-limiting rules or a Durable Object for hard limits.
 - Exchange response normalisers are tested against hand-written fixtures, not live responses.
-- `backend/` has no lockfile, so `npm install` resolves `wrangler` at deploy time; commit a `package-lock.json` (and use `npm ci`) for reproducible deploys.
+- `backend/package-lock.json` is committed; use `npm ci` for reproducible installs.
 
 ## Always-open account (anonymous sign-in)
 
 The app opens a Firebase **anonymous** account on launch when nobody is signed in (`AuthRepository.ensureSignedIn`), and reopens one after any sign-out. Firebase keeps the session across restarts, so the app can always obtain an ID token. An existing email session is never replaced.
 
 - Required one-time step: Firebase console > Authentication > Sign-in method > enable **Anonymous**. Until then the app stays signed out and the backend answers 401.
+- The account strip under the backend status, visible on every tab, shows the live state: signed in anonymously (with a short user id), signing in, or the exact reason sign-in is failing. Failed attempts retry automatically with a growing delay (5 s up to 60 s), or immediately with **Retry**.
 - With `LIVE_TRADING_UIDS=*` (owner decision, see `ASSESSMENT.md`), every such account can place Live orders through the server-held Bitget keys. Anyone holding the APK or the Firebase web API key can create one. Limits that still apply: per-user and per-IP rate limits, symbol allow-list, risk limits, weekend and session rules.
 - To restrict later: replace `*` in `LIVE_TRADING_UIDS` with explicit UIDs.
