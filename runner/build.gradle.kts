@@ -59,6 +59,7 @@ sourceSets {
             "com/scalper/bot/trading/SessionCycleStrategy.kt",
             "com/scalper/bot/trading/SessionOrderFlowIntelligence.kt",
             "com/scalper/bot/trading/SessionSchedule.kt",
+            "com/scalper/bot/trading/FxTools.kt",
             "com/scalper/bot/desk/Signals.kt",
             "com/scalper/bot/engine/SpecializedBotEngine.kt",
             "com/scalper/bot/engine/SpecializedBots.kt",
