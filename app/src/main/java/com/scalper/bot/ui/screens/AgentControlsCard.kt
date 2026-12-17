@@ -27,7 +27,7 @@ import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 
-/** Off / Demo / Live per agent, and the Live loss limit that demotes an agent. */
+/** Off / Live per agent, and the Live loss limit that demotes an agent. */
 @Composable
 fun AgentControlsCard() {
     val version = AgentControls.version
@@ -56,14 +56,14 @@ fun AgentControlsCard() {
                 Column(Modifier.fillMaxWidth()) {
                     Text(label, color = TextPrimary, fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AgentSwitch.values().forEach { option ->
+                        AgentSwitch.values().filter { it != AgentSwitch.DEMO }.forEach { option ->
                             TextButton(onClick = { AgentControls.setSwitch(id, option) }) {
                                 Text(option.label, color = if (state.switch == option) BullCyan else TextSecondary)
                             }
                         }
                         if (state.demoted && limit > 0.0) TextButton(onClick = { AgentControls.restore(id) }) { Text("Restore", color = BearRed) }
                     }
-                    if (state.demoted && limit > 0.0) Text("Demoted to Demo. It returns after earning $limit USDT on Demo.", color = BearRed, fontSize = 10.sp)
+                    if (state.demoted && limit > 0.0) Text("Stopped after losing $limit USDT. It stays off until you restore it.", color = BearRed, fontSize = 10.sp)
                 }
             }
         }

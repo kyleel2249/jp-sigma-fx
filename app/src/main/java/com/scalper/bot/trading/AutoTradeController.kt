@@ -228,7 +228,6 @@ object AutoTradeController {
         log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; automated entries only during London and New York with one-hour pre-session study. Sydney and Asia are observation-only. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
         log("[ENTRY POLICY] ${EntryPolicy.mode}: " + if (EntryPolicy.open) "strategy verdicts are recorded and do not refuse entries; money protections still apply." else "every strategy check must pass.")
         log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
-        if (PureStrategyStore.enabled) log("[PURE STRATEGY TEST] ON for Demo: risk gateway and veto layers are deactivated. Live keeps every protection.")
         restore()
     }
 
@@ -257,14 +256,16 @@ object AutoTradeController {
     }
 
     private fun restore() {
+        val cutover = TradingModeStore.consumeDemoCutover()
         val snap = AutoTradeSnapshot.fromJson(prefs?.getString(KEY_SNAPSHOT, null)) ?: return
         config = snap.config
-        openPositions = snap.restoredPositions()
+        // Positions held in the snapshot were paper positions. They are dropped; Live positions come from the exchange.
+        openPositions = emptyList()
         usedSignals.putAll(snap.usedSignals)
-        openPositions.forEach {
-            val p = it.position
-            pickedPair = PickedPair(p.symbol, p.broker, p.entryPrice)
-            log("[RESTORED] Open Demo position ${p.symbol} ${p.side} recovered after the app was restarted.")
+        if (cutover) {
+            log("[LIVE ONLY] Demo has been removed. Auto is OFF; every order from now on uses real money.")
+            persist(running = false)
+            return
         }
         if (!snap.wasRunning) return
         val mode = TradingModeStore.current()

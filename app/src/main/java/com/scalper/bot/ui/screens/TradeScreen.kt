@@ -495,7 +495,6 @@ fun TradeScreen(
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())}" + (if (mirrorLive) " • agent orders also go LIVE" else "") else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
-                        if (executionMode == TradingModeStore.DEMO) DemoRefillLink()
                         if (liveOrderNotice.isNotBlank()) {
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
@@ -506,7 +505,7 @@ fun TradeScreen(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(TradingModeStore.DEMO, TradingModeStore.LIVE).forEach { mode ->
+                        listOf(TradingModeStore.LIVE).forEach { mode ->
                             val selected = executionMode == mode
                             val canSwitch = activePosition == null && !submittingManual && !isAutoRunning
                             Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
@@ -519,17 +518,7 @@ fun TradeScreen(
                 }
             }
         }
-        if (executionMode == TradingModeStore.DEMO) {
-            item {
-                LiveMirrorCard(enabled = mirrorLive, onChange = { on ->
-                    TradingSettings.mirrorDemoToLive = on
-                    mirrorLive = on
-                    AutoTradeController.log(if (on) "[LIVE MIRROR] ON: agent orders opened on Demo are also sent to Live with real money."
-                    else "[LIVE MIRROR] OFF: Demo agent orders stay on Demo. Live positions already open stay open and managed.")
-                })
-            }
-        }
-        item {
+                item {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

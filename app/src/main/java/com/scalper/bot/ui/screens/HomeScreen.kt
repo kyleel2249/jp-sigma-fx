@@ -115,7 +115,6 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                         Spacer(Modifier.width(6.dp))
                         Text("USDT", color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                     }
-                    if (isDemo) DemoRefillLink()
                 }
                 Button(
                     onClick = onConnectClick,

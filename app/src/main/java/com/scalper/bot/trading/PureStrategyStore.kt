@@ -6,11 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Persisted switch and scoreboard for the Demo Pure Strategy Test. On by default. */
+/** Retired with Demo: the switch is permanently off so no order can skip a protection. */
 object PureStrategyStore {
     @Volatile private var prefs: SharedPreferences? = null
 
-    var enabled by mutableStateOf(true)
+    var enabled by mutableStateOf(false)
         private set
     var stats by mutableStateOf(PureStats())
         private set
@@ -20,13 +20,12 @@ object PureStrategyStore {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("jp_sigma_pure_strategy", Context.MODE_PRIVATE)
         prefs = p
-        enabled = p.getBoolean("enabled", true)
+        enabled = false
         stats = PureStats.decode(p.getString("stats", null))
     }
 
     fun updateEnabled(value: Boolean) {
-        enabled = value
-        prefs?.edit()?.putBoolean("enabled", value)?.apply()
+        enabled = false
     }
 
     fun record(bot: String, strategies: List<String>, netUsd: Double, fees: Double, liquidated: Boolean) =

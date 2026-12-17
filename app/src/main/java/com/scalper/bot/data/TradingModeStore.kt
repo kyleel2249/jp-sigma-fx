@@ -10,7 +10,7 @@ import com.scalper.bot.history.ModeTimeline
 import com.scalper.bot.history.TradeHistory
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Per-device execution preference. DEMO is the safe default and never submits an exchange order. */
+/** The app trades Live only. The DEMO constant remains only so saved history can still be read. */
 object TradingModeStore {
     const val DEMO = "demo"
     const val LIVE = "live"
@@ -25,7 +25,19 @@ object TradingModeStore {
         }
     }
 
-    fun current(): String = prefs?.getString("mode", DEMO)?.takeIf { it == DEMO || it == LIVE } ?: DEMO
+    fun current(): String = LIVE
+
+    /**
+     * True once, on the first start of this build, on a phone that was not already on Live. Whatever was running
+     * there was practice, so it must never resume with real money.
+     */
+    @Synchronized
+    fun consumeDemoCutover(): Boolean {
+        val p = prefs ?: return false
+        if (p.getString("mode", null) == LIVE) return false
+        p.edit().putString("mode", LIVE).remove(WALLET_KEY).remove(LEGACY_BALANCE_KEY).commit()
+        return true
+    }
 
     /**
      * Called with (previous, new) whenever the account is switched between Demo and Live, so the trading loop and every
@@ -111,7 +123,7 @@ object TradingModeStore {
      * the previous account.
      */
     fun setByUser(mode: String) {
-        require(mode == DEMO || mode == LIVE) { "Unsupported execution mode" }
+        require(mode == LIVE) { "Unsupported execution mode" }
         val previous = current()
         prefs?.edit()?.putString("mode", mode)?.commit()
         if (previous != mode) {

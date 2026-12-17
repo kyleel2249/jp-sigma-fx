@@ -136,6 +136,11 @@ object AgentControls {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_controls", Context.MODE_PRIVATE)
         prefs = p
         p.getString("book", null)?.let { runCatching { book.decode(it) } }
+        // An agent limited to Demo was never allowed to use real money, so it becomes Off, never Live.
+        book.agents().toList().filter { book.state(it).switch == AgentSwitch.DEMO }.forEach {
+            book.setSwitch(it, AgentSwitch.OFF)
+            prefs?.edit()?.putString("book", book.encode())?.apply()
+        }
         version++
     }
 

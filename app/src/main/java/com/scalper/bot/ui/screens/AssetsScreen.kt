@@ -129,9 +129,7 @@ fun AssetsScreen(
             }
         }
 
-        if (isDemo) {
-            item { DemoAssetsPanel(hide = hideBalances, onToggleHide = { hideBalances = !hideBalances }, onOpenTradeTab = onOpenTradeTab) }
-        }
+        
 
         if (!isDemo && showUpgradeBanner) {
             item {
