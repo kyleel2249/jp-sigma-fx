@@ -60,7 +60,7 @@ test('Live UID normalization keeps the wildcard and explicit UIDs, and drops mal
   assert.deepEqual(normalizeLiveUidAllowlist(' , ,'), []);
 });
 
-test('deployment keeps the owner's open Live allowlist, masks listed UIDs before use, and preserves take-profit-only TPSL values', () => {
+test('deployment keeps the owner-chosen open Live allowlist, masks listed UIDs before use, and preserves take-profit-only TPSL values', () => {
   const toml = read('../wrangler.toml');
   const ci = read('../../.github/workflows/ci.yml');
   // Owner decision: '*' lets any signed-in account trade Live. Listed UIDs are kept for owner-only actions.
