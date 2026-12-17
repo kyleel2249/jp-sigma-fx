@@ -132,9 +132,9 @@ object ForexAgentCycleRunner {
         val pair = ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
         if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
         val session = SessionRuntime.current()?.name
-        if (session !in setOf("LONDON", "NEW_YORK")) {
-            return ForexCycleReport(pair, DeptDecision(null, "Forex execution is outside London/New York sessions"),
-                session, "WAITING", "Outside configured Forex execution sessions", 0, 0)
+        if (session == null) {
+            return ForexCycleReport(pair, DeptDecision(null, "The FX market is closed"),
+                session, "WAITING", "FX market closed", 0, 0)
         }
         val dataNow = System.currentTimeMillis()
         // Filter the currently-forming candle from every timeframe before the strategy or council can inspect it.

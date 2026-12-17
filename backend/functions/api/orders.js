@@ -323,7 +323,7 @@ export async function onRequestPost({ request, env }) {
         strategyId: String(body.strategyId || '').slice(0, 80), reason: autoPolicy.error
       });
       return json({ ok: false, mode, error: autoPolicy.error,
-        message: 'Automated entries are restricted to approved Forex instruments during London and New York sessions. Manual orders are not changed.' }, 403, cors);
+        message: 'Automated entries are restricted to approved Forex instruments while the FX market is open. Manual orders are not changed.' }, 403, cors);
     }
   }
   if (body.strategyId === FOREX_STRATEGY_ID) {
@@ -399,7 +399,7 @@ export async function onRequestPost({ request, env }) {
       : selfApprove
         ? Boolean(body.strategyId)
         : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
-    if (!['NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
+    if (!['ASIA','NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require an active session and a strategy identity; Live also requires its configured approval metadata.' }, 403, cors);
     }
     // Demo remains a genuine market-execution simulator: it may gather incomplete strategy-quality evidence,

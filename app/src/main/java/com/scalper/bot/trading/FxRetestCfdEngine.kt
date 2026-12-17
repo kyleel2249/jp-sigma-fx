@@ -89,12 +89,12 @@ object FxRetestCfdPlan {
  * Every pair the user selected for Forex Day is read on closed 15m candles with the closed 1h EMA 50/200 trend filter. Only
  * selected pairs are scanned or ordered: the selection is re-read before each scan and again before each order, so a pair the
  * user clears is dropped at once. A confirmed break, retest and rejection is sent through
- * [ExecutionRepository.placeForexCfdOrder], the same server route as the Forex day squad: server pair selection, London/New York
+ * [ExecutionRepository.placeForexCfdOrder], the same server route as the Forex day squad: server pair selection, session
  * session evidence, news calendar, quote age, spread, margin, lot rules, exposure limits, one position per instrument and
  * exchange-attached TP/SL all still apply, and Live still needs the Live enablement flags. Demo uses the server's CFD
  * simulation, so no exchange order is sent there.
  *
- * It runs only while [AutoTradeController] is running (the keep-alive service starts it) and only in the London and New York
+ * It runs only while [AutoTradeController] is running (the keep-alive service starts it) and in every session, while the FX market is open
  * sessions. A pair already traded by its perpetual retest agent is left to that agent so one setup is never entered twice.
  */
 object FxRetestCfdEngine {
@@ -155,9 +155,8 @@ object FxRetestCfdEngine {
         if (!RetestStore.enabled) return
         val now = System.currentTimeMillis()
         if (ForexEntryFilters.marketClosed(now)) return
-        // Sydney and Asia are observation-only: nothing new is entered outside London and New York.
-        val session = SessionRuntime.current()?.name ?: return
-        if (session != "LONDON" && session != "NEW_YORK") return
+        // Any session may enter; there is no session only while the FX market is closed.
+        if (SessionRuntime.current() == null) return
         // Keep an explicit user pause, but do not let one calendar event for an unrelated currency
         // suppress every FX pair. The pair-specific currency blackout is checked immediately before entry.
         if (DeptRecords.pausedUntilMs > now) return

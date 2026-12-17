@@ -88,8 +88,8 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Live and Demo run the same continuous loop, but new entries are restricted to London and New York.
- * Sydney and Asia remain research/observation periods; existing positions continue to be managed between sessions. Day Trading uses closed 15m institutional/SMC
+ * Live and Demo run the same continuous loop, but new entries are allowed in every session while the FX market is open.
+ * Entries are allowed in every session; existing positions continue to be managed while the market is closed to new ones. Day Trading uses closed 15m institutional/SMC
  * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
  * fabricated when the feed is down.
  */
@@ -491,7 +491,7 @@ object AutoTradeController {
             study(status, cfg)
         }
         if (!entriesAllowed()) {
-            Audit.note("MARKET", "Session clock", AuditOutcome.REJECTED, "No new entries: no London or New York session is open, or the FX market is closed or rolling over", AuditStage.SYSTEM, mode)
+            Audit.note("MARKET", "Session clock", AuditOutcome.REJECTED, "No new entries: the FX market is closed or rolling over", AuditStage.SYSTEM, mode)
             return
         }
         DeptRecords.refreshCalendar()
@@ -856,15 +856,16 @@ object AutoTradeController {
             com.scalper.bot.agents.TradingSession.LONDON ->
                 strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.MEAN_REVERSION }
             com.scalper.bot.agents.TradingSession.ASIA ->
-                strategies5m.signals.any { it.family == StrategyFamily.MEAN_REVERSION && it.direction == strategies5m.direction }
+                strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT ||
+                    (it.family == StrategyFamily.MEAN_REVERSION && it.direction == strategies5m.direction) }
             null -> false
         }
         val structuralConfirmation = when (cycle.session) {
             com.scalper.bot.agents.TradingSession.ASIA ->
                 strategies5m.signals.any { it.strategyId == "bollinger_rsi_reversion" && it.direction == strategies5m.direction } ||
-                    (cycle.sessionGate?.evidence?.liquidityRejection == true && strategies5m.signals.any {
-                        it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution") && it.direction == strategies5m.direction
-                    })
+                    strategies5m.signals.any {
+                        it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction
+                    }
             else -> strategies5m.signals.any {
                 it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction
             }
@@ -1910,7 +1911,7 @@ object AutoTradeController {
         }
         // Re-check immediately before the non-cancellable order transaction; a scan that crosses the session close cannot enter.
         if (!entriesAllowed()) {
-            log("[SESSION] $symbol: London/New York execution window closed before submission; no order was sent.")
+            log("[SESSION] $symbol: the FX market closed or started rolling over before submission; no order was sent.")
             Audit.refused(symbol, "Session clock", "Execution window closed before submission", mode)
             return
         }

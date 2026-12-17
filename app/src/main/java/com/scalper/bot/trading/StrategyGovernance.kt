@@ -17,16 +17,16 @@ object ApprovalStandard {
     const val CRITIC_LOSS_STREAK = 3
     const val BALLOT_TTL_MS = 2 * 60_000L
 
-    /** Server-matching directional evidence quorum. Only New York/London are executable sessions. */
+    /** Server-matching directional evidence quorum for each session. */
     fun minDirectionalFamilies(session: String?): Int = when (session?.uppercase(Locale.ROOT)) {
         "NEW_YORK" -> 4
-        "LONDON" -> 3
+        "LONDON", "ASIA" -> 3
         else -> 4
     }
 
     fun describe(): String =
         "Every strategy order needs a clean record, Critic review, session-specific independent evidence quorum " +
-            "(4 New York / 3 London), execution and risk gates. Live also needs profitable out-of-sample results, " +
+            "(4 New York / 3 London and Asia), execution and risk gates. Live also needs profitable out-of-sample results, " +
             "promotion and a passing forward test."
 
 }

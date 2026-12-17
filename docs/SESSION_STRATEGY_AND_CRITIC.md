@@ -13,7 +13,7 @@
 
 **London** requires sweep, strong displacement and retest. CVD/tape disagreement is explicitly rejected unless an independent order-flow confirmation exists. Each setup must be labelled trend_continuation or reversal. Spread <= 12 bps and expected slippage <= 8 bps.
 
-**Asia** quarantines weak momentum combinations. The permitted research families are range trading, VWAP mean reversion and liquidity rejection, only when range/rejection regime and market fit are explicit. Asia is hard-coded paper-only; no strategy flag can turn this into live execution. Spread <= 10 bps and expected slippage <= 6 bps.
+**Asia** (all open-market hours outside London and New York) is live-eligible on the same approval terms. Mean reversion needs an explicit range or liquidity-rejection regime with VWAP reversion; trend and momentum need sweep, displacement and retest. Both need CVD and tape confirmation. Spread <= 10 bps and expected slippage <= 6 bps.
 
 All sessions fail closed on missing/stale market data, missing spread/slippage, unapproved risk, or high-impact event block. Policy evaluation is exposed at `/api/intelligence`; authenticated clients can use `evaluateSessionSetup` as a shared policy module. Order routing must call this evaluator before sending an automated strategy order.
 
@@ -53,7 +53,7 @@ Session minima: New York requires all four directional families; London requires
 
 ## Automated execution enforcement
 
-Every bot-originated Live order must obtain a current same-symbol, same-side approval from the central session cycle. The cycle enforces the assigned agent roster, 15-minute structure, session-specific setup family, live order-flow evidence, event-feed availability, and strict spread/slippage limits. If the central cycle or backend is unavailable, automated Live direct fallback is refused; manual Live orders retain their existing configuration and server risk checks. Asia remains paper-only. Provider keys and explicit D1 governance approvals are deployment prerequisites, not defaults.
+Every bot-originated Live order must obtain a current same-symbol, same-side approval from the central session cycle. Every agent and bot may enter in every session. The cycle enforces 15-minute structure, session-specific setup family, live order-flow evidence, event-feed availability, and strict spread/slippage limits. If the central cycle or backend is unavailable, automated Live direct fallback is refused; manual Live orders retain their existing configuration and server risk checks. Provider keys and explicit D1 governance approvals are deployment prerequisites, not defaults.
 
 
 ## External intelligence providers

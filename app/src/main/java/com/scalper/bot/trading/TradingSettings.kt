@@ -45,7 +45,7 @@ object TradingSettings {
 
     /**
      * Owner decision: an order an agent places on the Demo account is also sent to Live. The mirrored Live order goes through
-     * the normal Live gates (the agent's own Live switch, the forex-only and London/New York policy, the risk limits and the
+     * the normal Live gates (the agent's own Live switch, the forex-only and market-hours policy, the risk limits and the
      * backend), so it can be refused while the Demo order still fills. On by default once the settings are loaded; this is
      * the kill switch. Off before [init], so unit tests and early start-up never mirror.
      */

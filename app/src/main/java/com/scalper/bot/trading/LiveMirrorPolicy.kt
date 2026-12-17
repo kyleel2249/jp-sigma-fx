@@ -11,6 +11,6 @@ object LiveMirrorPolicy {
     /** Demo may size above the configured capital for tight stops; a Live order never does. */
     fun capital(demoCapitalUsd: Double, configuredUsd: Double): Double = minOf(demoCapitalUsd, configuredUsd)
 
-    /** A mirrored order always carries a strategy id, so the Forex-only and London/New York policy applies to it. */
+    /** A mirrored order always carries a strategy id, so the Forex-only and market-hours policy applies to it. */
     fun strategyId(strategyId: String?, agent: String): String = strategyId?.takeIf { it.isNotBlank() } ?: "AGENT:$agent"
 }

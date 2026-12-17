@@ -22,7 +22,7 @@ not shown a block, the same order (same client order id) is sent from the phone.
 ## Department bot orders
 Scalping and Day-trading department signals exist only in the app and the server cannot validate them. With Device
 execution on, Bitget keys saved and the server reachable with Live switched on, they are sent from the phone, blocked or
-not. Each needs a signal from the last 30 seconds that matches the bot, side and London or New York session.
+not. Each needs a signal from the last 30 seconds that matches the bot, side and current session.
 
 ## Server preflight for automated orders
 

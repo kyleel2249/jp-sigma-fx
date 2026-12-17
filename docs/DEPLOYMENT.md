@@ -8,14 +8,16 @@
 5. Run rules tests locally with `cd firebase/rules-test && npm install && npm test` (needs Java 21+). The active CI workflow runs the same emulator suite in its `firestore-rules` job.
 
 ## 2. Cloudflare Pages (API)
-The `deploy-backend` CI job deploys from `main` after backend tests and Firestore rules tests pass. Manual setup:
+The `deploy-backend` CI job is manual: GitHub > Actions > CI > Run workflow on `main`. It deploys after backend tests and Firestore rules tests pass; pushes and tags never deploy. Manual setup:
 1. Pages project `jp-bots`, root directory `backend`, build command empty, output directory `public`.
 2. Variables live in `backend/wrangler.toml` (CI rewrites them from GitHub repository variables). Secrets are uploaded with `wrangler pages secret put NAME`.
-3. Verify: `curl https://<domain>/api/health` (reports `tradingMode`, `authConfigured` and `ledger`). CI performs this check after every deploy using `BACKEND_BASE_URL` or the default `https://jp-bots.pages.dev`.
+3. Verify: `curl https://<domain>/api/health` (reports `tradingMode`, `authConfigured` and `ledger`). CI performs this check after every deploy it runs using `BACKEND_BASE_URL` or the default `https://jp-bots.pages.dev`.
 4. `BACKEND_BASE_URL` must be the **deployed API origin** (normally `https://jp-bots.pages.dev`, or your custom domain), never the GitHub repository URL: the Android app and the CI health check call `<BACKEND_BASE_URL>/api/...`, which GitHub does not serve.
 
 ### How GitHub is connected to Cloudflare
-The `jp-bots` project is a **Pages (Direct Upload) project** deployed by GitHub Actions: every push to `main` runs `deploy-backend`, which runs `wrangler pages deploy` with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. That workflow is the GitHub-to-Cloudflare link. (Cloudflare does not convert a Direct Upload project into a dashboard Git-integration project; if you want that instead, create a new Pages project with *Connect to Git* and move the domain over.)
+The `jp-bots` project is a **Pages (Direct Upload) project** deployed by GitHub Actions: a manual run of the CI workflow on `main` runs `deploy-backend`, which runs `wrangler pages deploy` with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. That workflow is the GitHub-to-Cloudflare link. (Cloudflare does not convert a Direct Upload project into a dashboard Git-integration project; if you want that instead, create a new Pages project with *Connect to Git* and move the domain over.)
+
+**Turn off Cloudflare's own auto build.** If commits show a "Cloudflare Pages" check, the project is also connected to Git and Cloudflare builds on each push, independently of this repository. In the Cloudflare dashboard: Workers & Pages > `jp-bots` > Settings > Builds > Branch control: turn off automatic production branch deployments and set Preview branch to None.
 
 The token needs **Account > Cloudflare Pages > Edit** and **Account > D1 > Edit**. The workflow now fails visibly if the token cannot access the account or Pages project; it no longer reports a skipped deployment as a successful deploy. It applies D1 migrations and verifies `/api/health` after deployment.
 

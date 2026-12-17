@@ -14,15 +14,15 @@ object ForexAutoTradePolicy {
         if (!ForexMarketUniverse.isForexCurrencyPair(symbol)) {
             return "Automated trading is restricted to Forex pairs; $symbol is not an eligible Forex instrument."
         }
-        if (session?.uppercase() !in setOf("LONDON", "NEW_YORK")) {
-            return "Automated Forex entries are accepted only during the London and New York sessions."
+        if (session?.uppercase() !in setOf("ASIA", "LONDON", "NEW_YORK")) {
+            return "Automated Forex entries wait while the FX market is closed."
         }
         if (nowMs != null) FxMarketHours.refusal(nowMs)?.let { return it }
         return null
     }
 
     /**
-     * The gate for every bot or agent entry, Demo and Live alike: a forex pair, while London or New York is open and the
+     * The gate for every bot or agent entry, Demo and Live alike: a forex pair, in any session, while the
      * FX market is trading. Open positions are managed regardless.
      */
     fun entryRefusal(symbol: String, nowMs: Long = System.currentTimeMillis()): String? =

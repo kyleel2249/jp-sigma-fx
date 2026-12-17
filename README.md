@@ -2,7 +2,7 @@
 
 JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margined FX perpetuals) and Forex CFDs, in both Live and Demo accounts. It is built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
 
-> **Automated entries are Forex-only and may execute only during the active London or New York session, in both Demo and Live.** Only currency pairs are listed and traded; a position already open on another instrument is still managed and can be closed. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
+> **Automated entries are Forex-only and may execute in any session (Asia-Pacific, London or New York) while the FX market is open, in both Demo and Live.** Only currency pairs are listed and traded; a position already open on another instrument is still managed and can be closed. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
 
 ## Project identity
 
@@ -47,7 +47,7 @@ Skills are advisory knowledge, except `demo-trading` and `live-trading`, which p
 - Several Demo positions can be open together: one per symbol per department, up to 5 scalping and 9 day trades, also limited by Demo equity and exposure ceilings. Capital per position times open positions cannot exceed the Demo balance.
 - Demo owns its own assets: a separate paper wallet with refill, withdraw, optional auto refill and funding history. See [Demo wallet](docs/DEMO_WALLET.md).
 - Strategy validation: costs-included history, unseen-data and market-regime tests, forward Demo results compared with expectation, and promotion only on repeatable profit. See [Strategy validation](docs/STRATEGY_VALIDATION.md).
-- Automated entries are restricted to Forex instruments and the active London or New York session in both Demo and Live. The generic Bitget order endpoint rejects automated non-Forex instrument intents but accepts every agent strategy; the Forex CFD endpoint independently validates its active instrument catalogue, pair selection, session evidence, quote freshness, event calendar and risk plan. The retest scan records signals only. Sydney and Asia are observation-only: the system continues collecting market data, analysing overnight ranges/liquidity and preparing the next session, but cannot open new trades there. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
+- Automated entries are restricted to Forex instruments and open-market hours in both Demo and Live. The generic Bitget order endpoint rejects automated non-Forex instrument intents but accepts every agent strategy; the Forex CFD endpoint independently validates its active instrument catalogue, pair selection, session evidence, quote freshness, event calendar and risk plan. The retest scan records signals only. Agents and bots may open trades in every session, including Sydney and Tokyo hours. Weekends, holidays and the daily rollover still block new entries. Existing positions continue to be managed at all times. One-hour pre-session study ranks candidates and develops the session watchlist. Signals use closed candles only.
 - **Live:** Forex CFD strategies remain subject to their existing promotion and strategy-governance gates. Existing Live order protection, account exposure checks, SafetyGate and backend limits remain mandatory. Live keeps one active order per symbol and every SafetyGate and backend limit (backend default: five open positions). Live orders carry an exchange-side stop-loss and take-profit (see the exit policy below).
 - Aggression, rolling CVD, depth changes and absorption are measured from Bitget trade prints and the live book when they are available, and fall back to candle-derived proxies (labelled as such) otherwise. See [Order flow engine](docs/ORDER_FLOW_ENGINE.md).
 - "Full scanner" may rank the wider Bitget perpetual universe for observation and research; it cannot authorize automated non-Forex entries.
@@ -114,7 +114,7 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 
 Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 
-- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and a `LIVE_TRADING_UIDS` allowlist. The deploy workflow adds `*`, so any signed-in Firebase account can place Live orders. Also list the owner's UID to keep owner-only actions. Automated orders remain limited to the London and New York sessions.
+- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and a `LIVE_TRADING_UIDS` allowlist. The deploy workflow adds `*`, so any signed-in Firebase account can place Live orders. Also list the owner's UID to keep owner-only actions. Automated orders are accepted in any session while the FX market is open.
 - Before a backend Live order, the server queries signed exchange positions and checks current exposure.
 - Default backend limits: $250 order notional, five open positions, $1,000 total exposure and $500 per-symbol exposure.
 - Unknown exchange positions or unverified portfolio state block the backend order.
@@ -219,7 +219,7 @@ Server-side Critic governance (order review, independent OOS and cost-stress aud
 
 ## Forex-only automated execution policy
 
-The server is the final authority for automated entries. The generic Bitget perpetual order route accepts automated entries only when the symbol is a recognized FX currency-pair contract and the request's session matches the server-resolved London/New York session, in Demo and Live. Every agent strategy is accepted, Demo and Live alike. Under the Open entry policy (the default, `ENTRY_POLICY` unset or not `strict`) the strategy's own evidence (H4/H1/M5 break-retest, H1/M1 EMA momentum) and an unreadable economic calendar are advisories and do not refuse an order; with `ENTRY_POLICY=strict` they refuse. Instrument, session, freshness, stop/target geometry, risk, margin and exposure checks always refuse. The dedicated Forex CFD route separately validates the enabled CFD instrument, user pair selection, fresh session evidence, current session, quote/spread, economic calendar, margin and exposure limits. Forex spot remains Demo-only until a production FX spot broker is integrated.
+The server is the final authority for automated entries. The generic Bitget perpetual order route accepts automated entries only when the symbol is a recognized FX currency-pair contract and the request's session matches the server-resolved session (Asia, London or New York), in Demo and Live. Every agent strategy is accepted, Demo and Live alike. Under the Open entry policy (the default, `ENTRY_POLICY` unset or not `strict`) the strategy's own evidence (H4/H1/M5 break-retest, H1/M1 EMA momentum) and an unreadable economic calendar are advisories and do not refuse an order; with `ENTRY_POLICY=strict` they refuse. Instrument, session, freshness, stop/target geometry, risk, margin and exposure checks always refuse. The dedicated Forex CFD route separately validates the enabled CFD instrument, user pair selection, fresh session evidence, current session, quote/spread, economic calendar, margin and exposure limits. Forex spot remains Demo-only until a production FX spot broker is integrated.
 
 Non-Forex scanners may continue collecting data and recording research signals. They cannot create new automated positions. Existing positions remain eligible for normal risk management and exits; this policy is an entry restriction, not a liquidation command. The existing Live enablement flags, UID authorization, strategy governance, exchange protections, ledger and reconciliation controls are unchanged.
 
@@ -228,7 +228,7 @@ Non-Forex scanners may continue collecting data and recording research signals. 
 
 With **Also trade LIVE** on (Trade page, Demo selected; on by default), each order an agent opens on Demo is also sent to Live with real money while Auto is on. Manual orders are never copied, and the selected account does not change.
 
-The copy passes the Live gates: the agent's own Demo/Live switch, Forex-only London/New York weekday entry, capital capped at the configured amount, the Live risk guard, correlation and funding filters, one position per symbol, the safety gate and the server (or Device execution for department bots). A refusal leaves the Demo order in place and is logged as `[LIVE MIRROR]`. Demo and Live positions are then managed independently: closing one does not close the other.
+The copy passes the Live gates: the agent's own Demo/Live switch, Forex-only open-market entry, capital capped at the configured amount, the Live risk guard, correlation and funding filters, one position per symbol, the safety gate and the server (or Device execution for department bots). A refusal leaves the Demo order in place and is logged as `[LIVE MIRROR]`. Demo and Live positions are then managed independently: closing one does not close the other.
 
 ## Closing a trade
 
@@ -247,7 +247,7 @@ by the app while it runs, then held by Bitget. The loss-side stop-loss switch (`
 
 ### Device execution safety boundary
 
-The Android direct-exchange route is a separate execution path and cannot rely on Pages Functions validation. Before any autonomous Live order is routed to the device, `ForexAutoTradePolicy` independently rejects non-Forex symbols and any session other than the active London or New York session. Manual orders (which have no strategy identifier) are not changed by this automated-entry guard. The production health endpoint reports `automatedInstrumentPolicy=forex_only`, `nonForexAutoEntriesEnabled=false`, and `goldAutoExecute=false`; the deployment workflow requires these values before passing runtime verification.
+The Android direct-exchange route is a separate execution path and cannot rely on Pages Functions validation. Before any autonomous Live order is routed to the device, `ForexAutoTradePolicy` independently rejects non-Forex symbols and any order while the FX market is closed. Manual orders (which have no strategy identifier) are not changed by this automated-entry guard. The production health endpoint reports `automatedInstrumentPolicy=forex_only`, `nonForexAutoEntriesEnabled=false`, and `goldAutoExecute=false`; the deployment workflow requires these values before passing runtime verification.
 
 
 ## Strategy evidence and idea audit

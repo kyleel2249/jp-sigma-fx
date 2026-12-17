@@ -38,7 +38,7 @@ test('Bitget FX perpetual classifier accepts fiat bases but excludes crypto cont
   for (const symbol of ['BTCUSDT','XAUTUSDT','SOLUSDT','SOPHUSDT','EURUSD']) assert.equal(isForexBitgetPerpetual(symbol), false, symbol);
 });
 
-test('GBPUSDT Bitget contract path requires fresh London/New York session evidence', () => {
+test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
   const now = Date.now();
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
@@ -46,12 +46,13 @@ test('GBPUSDT Bitget contract path requires fresh London/New York session eviden
   };
   assert.equal(validateForexContractSession(body, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, true);
-  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false);
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);
 });
 
-test('automated generic order policy allows only FX contracts in the matching London/New York session', () => {
+test('automated generic order policy allows only FX contracts in the matching session', () => {
   const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT', session: 'NEW_YORK' }, 'NEW_YORK').ok, true);
@@ -59,7 +60,8 @@ test('automated generic order policy allows only FX contracts in the matching Lo
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').ok, true);
+  assert.equal(validateAutomatedForexOrder(valid, null).error, 'automated_session_mismatch');
   assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
 });
 
@@ -68,7 +70,8 @@ test('every agent strategy is accepted, Demo and Live alike, but the FX instrume
   assert.equal(validateAutomatedForexOrder(body, 'LONDON').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...body, strategyId: undefined, agentId: 'any' }, 'LONDON').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...body, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...body, session: '' }, 'ASIA').error, 'automated_session_not_allowed');
   assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK').error, 'automated_session_mismatch');
 });
 

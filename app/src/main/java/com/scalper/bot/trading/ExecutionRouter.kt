@@ -311,7 +311,7 @@ object ExecutionRouter {
     @Suppress("UNUSED_PARAMETER")
     suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null, callerEvidence: JSONObject? = null): OrderResult {
         // This is the final device-side execution boundary. Device execution bypasses Pages Functions,
-        // so it must independently enforce the same forex-only and London/New York policy as the server.
+        // so it must independently enforce the same forex-only and market-hours policy as the server.
         ForexAutoTradePolicy.refusal(requested.symbol, strategyId, SessionRuntime.current()?.name, System.currentTimeMillis())?.let {
             return fail(it)
         }
@@ -504,7 +504,7 @@ object ExecutionRouter {
             .put("botId", strategyId ?: JSONObject.NULL)
             .put("session", retestApproval?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
             .put("strategyVersion", retestApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
-            .put("strategyApproval", if (retestApproval?.session == com.scalper.bot.agents.TradingSession.ASIA || report?.session == com.scalper.bot.agents.TradingSession.ASIA) "paper_approved" else "live_approved")
+            .put("strategyApproval", "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
             .put("setupType", callerEvidence?.optString("setupType")?.takeIf { it.isNotBlank() }
                 ?: if (report?.chosen?.spec?.family == "meanrev") "reversal" else "trend_continuation")

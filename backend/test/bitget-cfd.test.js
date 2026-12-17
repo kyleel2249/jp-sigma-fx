@@ -98,7 +98,7 @@ test('CFD order write network timeout is ambiguous and sent only once',async()=>
  assert.equal(result.error,'bitget_cfd_write_outcome_unknown');
 });
 
-test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/out-of-session requests',()=>{
+test('Forex CFD entry session gate is shared by Demo and Live accepts Asia and rejects unknown or mismatched sessions',()=>{
  const now=Date.now();
  const day={strategyId:'FOREX:MTF_BREAK_RETEST',symbol:'EURUSD.s',side:'LONG',session:'LONDON',
   sessionEvidence:{observedAtMs:now,h4Bias:'LONG',h1Bias:'LONG',m5Bias:'LONG',h1CloseBreakout:true,m5Retest:true,m5Rejection:true}};
@@ -107,7 +107,8 @@ test('Forex CFD entry session gate is shared by Demo and Live and rejects Asia/o
  for(const requestedMode of ['demo','live']){
   assert.equal(validForexCfdSessionEvidence({...day,requestedMode},'LONG','LONDON',now),true);
   assert.equal(validForexCfdSessionEvidence({...scalp,requestedMode},'SHORT','NEW_YORK',now),true);
-  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'ASIA'},'LONG','ASIA',now),false);
+  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'ASIA'},'LONG','ASIA',now),true);
+  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'SYDNEY'},'LONG','SYDNEY',now),false);
   assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'LONDON'},'LONG','NEW_YORK',now),false);
   const weak={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,m5Rejection:false}};
   assert.equal(validForexCfdSessionEvidence(weak,'LONG','LONDON',now),false);

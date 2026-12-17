@@ -9,12 +9,14 @@ export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(S
 const AGENTS = {
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
-  // Sydney and Asia remain market-observation windows; they are not execution sessions.
+  ASIA: ["bot_shade","bot_wraith","bot_nyx","day_sage"],
 };
 export const SESSION_POLICIES = {
   NEW_YORK: { agents: AGENTS.NEW_YORK, mode: "live_eligible_if_strategy_approved", setup: "15m_structure_sweep_displacement_fvg", requirements: ["15m directional bias","liquidity sweep and reclaim","displacement and FVG","CVD and tape-aggression confirmation","spread/slippage/risk pass"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, allowTrend: true, allowReversal: true },
   LONDON: { agents: AGENTS.LONDON, mode: "live_eligible_if_strategy_approved", setup: "sweep_displacement_retest", requirements: ["liquidity sweep","strong displacement","retest confirmation","separate trend-continuation/reversal label","CVD/tape-aggression diagnostics"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, requireRetest: true, allowTrend: true, allowReversal: true },
- };
+  // Sydney and Tokyo hours. Thinner liquidity, so the spread and slippage limits are tighter.
+  ASIA: { agents: AGENTS.ASIA, mode: "live_eligible_if_strategy_approved", setup: "sweep_displacement_retest", requirements: ["liquidity sweep","strong displacement","retest confirmation","CVD/tape-aggression diagnostics"], maxSpreadBps: 10, maxSlippageBps: 6, minConfirmations: 4, requireRetest: true, allowTrend: true, allowReversal: true },
+};
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
@@ -36,8 +38,8 @@ function activeWindow(date, timeZone, startHour, endHour) {
 export function currentTradingSession(now=new Date()) {
   if(activeWindow(now,"America/New_York",8,17)) return "NEW_YORK";
   if(activeWindow(now,"Europe/London",8,17)) return "LONDON";
-  // Sydney and Asia are observation-only. Never resolve them as executable sessions.
-  return null;
+  // Every other open-market hour is the Asia-Pacific (Sydney/Tokyo) session; null only while the market is closed.
+  return fxClosureAt(now.getTime()) ? null : "ASIA";
 }
 /** Daily FX rollover (16:45-17:15 New York): spreads widen, so automated entries wait. Mirrors Android FxMarketHours. */
 export function isFxRollover(now=new Date()) {
@@ -61,7 +63,7 @@ export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","mome
 const DIRECTIONAL_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow"];
 // Evidence-family metadata supplements, but must not duplicate, the explicit session setup checks below.
 // NY still requires the complete 15m structure/sweep/reclaim/displacement/FVG/CVD/tape trigger.
-const FAMILY_MINIMUMS = { NEW_YORK: 3, LONDON: 3 };
+const FAMILY_MINIMUMS = { NEW_YORK: 3, LONDON: 3, ASIA: 3 };
 export function evaluateEvidenceFamilies(input={}, direction="short", session="NEW_YORK") {
   const normalized = {}, accepted = [], rejected = [], globalGroups = new Set();
   for (const family of EVIDENCE_FAMILIES) {
@@ -86,7 +88,7 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
   }
   const s=String(session).toUpperCase(), directional=accepted.filter(f=>DIRECTIONAL_FAMILIES.includes(f));
   const minimum=FAMILY_MINIMUMS[s]||3;
-  const required=s==="NEW_YORK"||s==="LONDON"?["market_structure","liquidity_behaviour"]:[];
+  const required=s in FAMILY_MINIMUMS?["market_structure","liquidity_behaviour"]:[];
   const missingRequired=required.filter(f=>!normalized[f]?.confirmed);
   const hasMomentumOrFlow=normalized.momentum_volume?.confirmed||normalized.order_flow?.confirmed;
   const gates=["execution_conditions","risk_market_regime"],missingGates=gates.filter(f=>!normalized[f]?.confirmed),reasons=[];
@@ -94,7 +96,7 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
   if(missingRequired.length) reasons.push("missing_required_evidence_families:"+missingRequired.join(","));
   if(!hasMomentumOrFlow) reasons.push("missing_momentum_or_orderflow_family");
   if(missingGates.length) reasons.push("missing_hard_gate_families:"+missingGates.join(","));
-  return {allowed:reasons.length===0,direction,session:s,familyCount:directional.length,minimumRequired:minimum,confirmedFamilies:directional,hardGates:gates.filter(f=>normalized[f]?.confirmed),missingRequired,missingGates,reasons,normalized,rejectedSignals:rejected,voteCount:directional.length,note:"Three independent directional families are sufficient when market structure, liquidity, and momentum or order flow are represented. Explicit London/New York setup confirmations and execution/risk hard gates remain mandatory. Correlated indicators sharing a correlationGroup are deduplicated."};
+  return {allowed:reasons.length===0,direction,session:s,familyCount:directional.length,minimumRequired:minimum,confirmedFamilies:directional,hardGates:gates.filter(f=>normalized[f]?.confirmed),missingRequired,missingGates,reasons,normalized,rejectedSignals:rejected,voteCount:directional.length,note:"Three independent directional families are sufficient when market structure, liquidity, and momentum or order flow are represented. Explicit session setup confirmations and execution/risk hard gates remain mandatory. Correlated indicators sharing a correlationGroup are deduplicated."};
 }
 export function evaluateSessionSetup(session, x={}) {
   const s = String(session||"").toUpperCase(), p = sessionPolicy(s);
@@ -109,7 +111,7 @@ export function evaluateSessionSetup(session, x={}) {
     x.setupType === "reversal" && x.liquiditySweep === true && x.reclaim === true &&
     x.displacement === true && x.fvgConfirmed === true && x.bosConfirmed === true &&
     x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true);
-  if ((s === "NEW_YORK" || s === "LONDON") && x.bias && requestedDirection &&
+  if (x.bias && requestedDirection &&
       String(x.bias).toLowerCase() !== requestedDirection && !counterTrendReversalConfirmed) {
     reasons.push("15m_bias_conflicts_with_entry");
   }
@@ -152,7 +154,7 @@ export function evaluateSessionSetup(session, x={}) {
     if (!x.liquiditySweep || !x.reclaim) reasons.push("sweep_reclaim_not_confirmed");
     if (!x.displacement || !x.fvgConfirmed) reasons.push("displacement_fvg_not_confirmed");
     if (!x.cvdConfirmed || !x.tapeAggressionConfirmed) reasons.push("orderflow_confirmation_missing");
-  } else if (s === "LONDON") {
+  } else if (s === "LONDON" || s === "ASIA") {
     if (!x.liquiditySweep || !x.displacement || !x.retestConfirmed) reasons.push("sweep_displacement_retest_incomplete");
     if (!(x.cvdConfirmed && x.tapeAggressionConfirmed) && !x.independentOrderflowConfirmation) reasons.push("weak_cvd_tape_combination");
     if (!["trend_continuation","reversal"].includes(x.setupType)) reasons.push("setup_type_not_classified");

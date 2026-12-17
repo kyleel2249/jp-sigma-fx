@@ -15,12 +15,12 @@ object CouncilEvidence {
     private val STANCE = Regex("""^(.+?): (SUPPORT|OPPOSE|ABSTAIN)\b""")
     /** The journal records the gross price move; entry and exit fees are taken off so results compare with department records. */
     private const val ROUND_TRIP_COST_PCT = DeptBacktester.FEE_PCT_PER_SIDE * 2
-    private val EXECUTION_SESSIONS = setOf("LONDON", "NEW_YORK")
+    private val EXECUTION_SESSIONS = setOf("ASIA", "LONDON", "NEW_YORK")
 
     fun fromDepartment(t: DeptTrade) = CouncilTrade(
         t.atMs, CouncilSubjects.department(t.dept, t.symbol), t.symbol, t.live, t.netPct, t.session,
         faults = buildList {
-            if (t.live && t.session == "Off-session") add("Live trade recorded outside the London and New York sessions")
+            if (t.live && t.session == "Off-session") add("Live trade recorded while the FX market was closed")
             if (t.tags.isEmpty()) add("no signal inputs recorded")
         }
     )
@@ -32,7 +32,7 @@ object CouncilEvidence {
         val live = r.executionMode.equals("LIVE", ignoreCase = true)
         val faults = buildList {
             if (live && id == null) add("Live trade without an attached strategy")
-            if (live && r.entrySession != "UNKNOWN" && r.entrySession !in EXECUTION_SESSIONS) add("Live entry outside the London and New York sessions")
+            if (live && r.entrySession != "UNKNOWN" && r.entrySession !in EXECUTION_SESSIONS) add("Live entry outside a recognised trading session")
             if (r.dataMode == "SIMULATED") add("traded on simulated data")
         }
         val panel = r.panel.mapNotNull { line -> STANCE.find(line)?.let { it.groupValues[1] to it.groupValues[2] } }.toMap()
