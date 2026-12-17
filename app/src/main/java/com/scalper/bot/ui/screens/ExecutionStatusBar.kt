@@ -79,6 +79,8 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 }
             }
         }
+        // Firebase account: anonymous or email session, signing in, or the exact reason sign-in is failing.
+        AuthStatusRow()
         val blocker = health.liveBlocker
         if (blocker != null && health.state != BackendState.OFFLINE) {
             Text("Live orders via backend are blocked: $blocker", color = amber, fontSize = 11.sp, maxLines = 3)
