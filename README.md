@@ -33,7 +33,7 @@ JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margin
 
 JP Sigma FX includes a versioned library of 128 `SKILL.md` documents covering agent orchestration, trading methods, ICT/SMC, predictive research, market intelligence, execution, risk, backtesting, governance, reporting and engineering. All agent cycles load shared core instructions plus role-specific packs; the cycle report records the registry version and loaded skill IDs. The Android app packages the same skill corpus under `app/src/main/assets/skills/`. See [skills/README.md](skills/README.md), [agent assignments](skills/AGENT_ASSIGNMENTS.md) and [the machine-readable registry](skills/index.json).
 
-Skills are advisory knowledge, except `demo-trading` and `live-trading`, which permit trading agents to place orders. They do not bypass the existing Live server approval, strategy, account, instrument, risk, session, exchange-protection or reconciliation gates.
+Skills are advisory knowledge, except `live-trading`, which permits trading agents to place Live orders. Demo trading is a paper wallet on the phone and needs no skill or server route. They do not bypass the existing Live server approval, strategy, account, instrument, risk, session, exchange-protection or reconciliation gates.
 
 ## Trading departments
 
@@ -107,7 +107,7 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 - **TP1 to TP4** (configurable 1 to 5): equal parts are closed at equal steps of the target distance; the last level is the exchange take-profit. After TP1 the stop moves to net break-even, then to the previous TP. Levels other than the last are managed by the app, so they need it running; the stop-loss and final take-profit rest on the exchange.
 - **The entry stop is a trailing profit stop-loss.** The one stop attached at entry ratchets behind the best price at the initial risk distance from the first favourable move, locks break-even + round-trip cost (0.12%) at 0.5R, then trails by ATR/structure from 1R. It only ever tightens and never loosens; the backend refuses any amendment that would widen it or cross the mark. The same model runs in Live (exchange amendments), Demo and every backtester/shadow book (`ProfitLockExit`).
 - **Other exits:** invalidation (Gold: a closed 15m candle back inside the broken zone) and maximum holding time (Scalping 20 minutes, Day and Gold 24 hours), which closes **only a trade in profit**. A losing trade is left to its stop-loss. Both need the app running.
-- Paper/Demo validation shares the same server-side risk sizing and structural stop validation, but does not submit exchange orders.
+- The server order routes no longer simulate Demo. Demo uses the on-phone wallet; known gap: Demo Forex CFD orders are still sent to the server, which refuses them.
 
 **Risk note:** an exchange-accepted stop is not a guaranteed execution price. Gaps, slippage, trigger-price selection, venue outages and liquidation mechanics can still produce losses beyond the planned stop distance. The risk budget is a sizing target, not a guarantee.
 

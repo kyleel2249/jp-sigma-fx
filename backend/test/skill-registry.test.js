@@ -26,7 +26,8 @@ test('every agent assignment references an existing skill', () => {
   }
 });
 
-const orderAuthority = { 'demo-trading': 'demo_orders', 'live-trading': 'live_orders' };
+// Demo is an on-phone wallet with no backend route, so live-trading is the only order skill in the registry.
+const orderAuthority = { 'live-trading': 'live_orders' };
 const authorityLine = (id) => new RegExp(`execution_authority: ${orderAuthority[id] ?? 'none'}\n`);
 
 test('only reviewers are assigned without order skills', () => {

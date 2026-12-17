@@ -7,7 +7,7 @@ Scope: a read-only review of `README.md`, `.env.example`, `backend/wrangler.toml
 | Requirement | Finding |
 |---|---|
 | Futures, forex and CFD trading | Bitget USDT FX perpetuals and Bitget Forex CFDs are documented as implemented. |
-| Demo and Live for all actions | Documented for agents, the CFD route and the retest agents. Not verified in code. |
+| Demo and Live for all actions | The backend is now Live only. Demo remains in the app; Demo Forex CFD orders are refused by the server. |
 | Live always enabled | On in `wrangler.toml`: `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `LIVE_TRADING_UIDS=*`. |
 
 ## Intended risk configuration (owner decision, to remain as is)

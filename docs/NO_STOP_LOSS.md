@@ -4,7 +4,7 @@ Stop-losses are switched off everywhere orders are placed or managed. Take-profi
 
 ## What is off
 - Backend `/api/orders` (live): `presetStopLossPrice` is no longer sent with the entry (market or post-only).
-- Backend Demo exchange: no stop is stored (`stop_loss = 0`) or simulated; positions close on take-profit only.
+- The backend Demo exchange has been removed.
 - `/api/positions/trailing-stop` and `/tpsl`: place nothing and answer `200 {ok:true, placed:false}`. Older app builds repair a
   missing stop through this route and market-close the position after three refusals, so a refusal would close positions
   until the app is updated. Their log will say a stop was placed; none was.

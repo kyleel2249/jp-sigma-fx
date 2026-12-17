@@ -26,7 +26,7 @@ JP SIGMA FX treats Bitget CFD Forex instruments as a separate market family. CFD
 - `GET /api/market/forex-tickers`: bid, ask, midpoint, spread and quote time.
 - `GET /api/market/forex-candles?pair=EURUSD.s&interval=1m&limit=300`: closed candles. Bitget's 1m feed is aggregated to 5m for the Day strategy because the CFD API does not offer a native 5m interval.
 - `POST /api/settings/forex-pairs`: authenticated Scalp/Day selections, persisted in D1.
-- `POST /api/orders/forex-cfd`: authenticated, strategy-evidence-gated Demo or Live CFD execution.
+- `POST /api/orders/forex-cfd`: authenticated, strategy-evidence-gated Live CFD execution (Demo requests are refused).
 
 Only instruments with Bitget `enable=2` (trading enabled) are selectable. `enable=1` (close-only) and `enable=0` (disabled) are excluded.
 
