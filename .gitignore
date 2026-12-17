@@ -9,8 +9,6 @@ local.properties
 captures/
 .idea/
 *.iml
-# Firebase client config contains project identifiers; supply per environment
-app/google-services.json
 # Secrets
 .env
 .env.*

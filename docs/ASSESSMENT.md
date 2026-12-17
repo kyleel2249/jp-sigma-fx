@@ -16,15 +16,16 @@ The owner has confirmed that the following settings are intended and must remain
 
 - Live trading open to every signed-in account (`LIVE_TRADING_UIDS=*`).
 - Stop-loss off (`STOP_LOSS_ENABLED=false`); Live entries carry a take-profit only.
-- `STRATEGY_GOVERNANCE_MODE=self_approve` and `PORTFOLIO_RISK_MODE=advisory`.
 - Maximum leverage 50, up to 8 open positions, total exposure $2,500.
 - "Also trade LIVE" mirror enabled by default.
+
+Governance modes: `backend/wrangler.toml` currently sets `STRATEGY_GOVERNANCE_MODE=enforce` and `PORTFOLIO_RISK_MODE=enforce`. An earlier version of this document recorded `self_approve` and `advisory` as the intended values; the deployed configuration no longer matches that, so confirm which is intended.
 
 Residual exposure of these settings, recorded for reference: any signed-in account can place orders through the server-held venue keys, losing trades are not stopped, and leveraged instruments can lose more than the amount deposited.
 
 ## Other items (not risk settings)
 
-1. **Leaked key in git history.** `wrangler.toml` comments say an Infura project key was committed in plain text. Rotate it; removing the line does not remove it from history.
+1. **Leaked key in git history.** An Infura project key was committed in plain text in earlier versions of `wrangler.toml` (the setting has since been removed from the file). Rotate it; removing it from the file does not remove it from history.
 2. **Firebase project (resolved).** The app, `google-services.json` and the backend all use `com-scalper-bot`.
 3. **Unvalidated execution.** The README states the forex strategy has not been validated, and the CFD engine has not been exercised against Bitget.
 4. **Workflow hygiene.** Review the signing-key backup/restore/generate workflows for secret exposure, and confirm that `ci.yml` does not print secrets.
