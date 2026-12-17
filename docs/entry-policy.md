@@ -67,3 +67,11 @@ EURUSD is about 1,100 USD of notional, above the default `FX_CFD_MAX_SYMBOL_EXPO
 `FX_CFD_MAX_ORDER_NOTIONAL_USD` (1000), so Live minimum-lot orders also need those two limits raised.
 
 Open does not create a trade by itself. A strategy still has to produce a direction during an allowed session.
+
+## Economic events are advisory (2026-12-17)
+
+Economic-event restrictions no longer stop agents or bots from trading. The calendar, releases and headlines are still fetched, shown and given to the agents as context.
+
+- Backend: `/api/intelligence` and the order routes report `highImpactEventNear` and `blockingEvents`; `highImpactEventBlocked` is true, and an unavailable calendar refuses entries, only under `ENTRY_POLICY=strict`. Default (`degraded`) never blocks on events. This replaces the statements above that a known high-impact event "still blocks".
+- App: `EventPolicy.ENFORCED = false` (`RiskTools.kt`) disables the 30-minute news and calendar blackout in `DeptRecords`. A manual pause still holds entries. Set it to `true` to restore the blackout.
+- Unchanged: market-closed, session, spread, exposure and risk checks.

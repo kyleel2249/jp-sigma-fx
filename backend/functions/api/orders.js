@@ -338,7 +338,7 @@ export async function onRequestPost({ request, env }) {
         message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
     }
     const forexIntelligence = await marketIntelligence(env);
-    if (forexIntelligence.economicEvents?.status !== 'ok' && entryPolicy(env) !== 'open') {
+    if (forexIntelligence.economicEvents?.status !== 'ok' && entryPolicy(env) === 'strict') {
       return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
     }
     if (forexIntelligence.highImpactEventBlocked) {
@@ -465,6 +465,9 @@ export async function onRequestPost({ request, env }) {
     const intelligence = await marketIntelligence(env);
     if (intelligence.oracleMarketContext?.status !== 'ok') {
       log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
+    }
+    if (intelligence.highImpactEventNear && !intelligence.highImpactEventBlocked) {
+      log('order_high_impact_event_advisory', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
     }
     if (intelligence.highImpactEventBlocked) {
       log('order_high_impact_event_rejected', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });

@@ -32,7 +32,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok:false, mode:'demo', error:'forex_market_data_stale_or_unavailable' }, 503, cors);
   }
   const intelligence = await marketIntelligence(env);
-  if (intelligence.economicEvents?.status !== 'ok' && entryPolicy(env) !== 'open') {
+  if (intelligence.economicEvents?.status !== 'ok' && entryPolicy(env) === 'strict') {
     return json({ok:false,mode:'demo',error:'forex_economic_calendar_unavailable',
       message:'Forex Demo entry is paused because the server cannot verify the economic calendar.'},503,cors);
   }

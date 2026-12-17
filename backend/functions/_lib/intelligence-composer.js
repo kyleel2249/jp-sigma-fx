@@ -1,6 +1,6 @@
 // Builds the single intelligence payload the app's Oracle, Meridian and every other agent read from /api/intelligence.
 // Each provider is isolated: one failing feed never removes the others.
-import { marketIntelligence } from './session-intelligence.js';
+import { marketIntelligence, eventBlockEnforcedFor } from './session-intelligence.js';
 import { fetchEventIntelligence } from './event-intelligence.js';
 import { fetchFredMacro, fetchNewsApi } from './macro-news-intelligence.js';
 import { dataSettings, providerStatus } from './provider-config.js';
@@ -58,7 +58,8 @@ export async function composeIntelligence(env, now = new Date(), requested = [])
       configuredProviders: { ...(base.correlatedMarkets?.configuredProviders || {}), fred: providers.fred, newsApi: providers.newsApi },
     },
     macro: { status: macro.status, rows: macro.rows || [], fetchedAt: macro.fetchedAt || null },
-    highImpactEventBlocked: Boolean(blocked),
+    highImpactEventNear: Boolean(blocked) || base.highImpactEventNear === true,
+    highImpactEventBlocked: eventBlockEnforcedFor(env) && Boolean(blocked),
     providers,
     providerHealth: { ...(events?.providerHealth || {}), fred: macro.status, newsApi: news.status },
     settings,

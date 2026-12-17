@@ -183,6 +183,7 @@ export async function economicEvents(env={},now=new Date()) {
   return (await fetchEventIntelligence(env,now)).economicEvents;
 }
 /** Legacy symmetric event-window size; accepts a number or an asymmetric "pre/post" pair. */
+export function eventBlockEnforcedFor(env={}) { return String(env.ENTRY_POLICY||"").trim().toLowerCase()==="strict"; }
 export function eventBlockMinutes(env={}) {
   const raw=String(env.EVENT_BLOCK_MINUTES??"").trim();
   if(raw==="") return 30;
@@ -335,7 +336,9 @@ export async function marketIntelligence(env, now=new Date(), requested=[]) {
   return {ok:true,asOf:now.toISOString(),economicEvents:news.economicEvents,cryptoEvents:news.cryptoEvents,
     financialNews:news.financialNews,providerHealth:{...news.providerHealth,twelveData:snapshot.oracle.status},
     correlatedMarkets:markets,oracleMarketContext:snapshot.oracle,
-    highImpactEventBlocked:blocking.length>0,eventBlockMinutes:minutes,eventBlockWindows:eventWindows,
+    // Advisory by default: highImpactEventNear reports the release, highImpactEventBlocked only stops entries under ENTRY_POLICY=strict.
+    highImpactEventNear:blocking.length>0,eventBlockEnforced:eventBlockEnforcedFor(env),
+    highImpactEventBlocked:eventBlockEnforcedFor(env)&&blocking.length>0,eventBlockMinutes:minutes,eventBlockWindows:eventWindows,
     eventRiskStatus:news.economicEvents.status==="ok"?"current":"unknown",
     blockingEvents:blocking.map(e=>({title:e.title,time:e.time,source:e.source,currency:e.currency,importance:e.importance})),
     dataQuality:{events:news.economicEvents.status,oracleMarket:snapshot.oracle.status,

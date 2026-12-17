@@ -222,7 +222,7 @@ fun DeptDashboard() {
                 }
             }
             val blackout = DeptRecords.blackout(System.currentTimeMillis())
-            Text(blackout ?: "No blackout active", color = if (blackout != null) BearRed else TextSecondary, fontSize = 11.sp)
+            Text(blackout ?: "No blackout active (economic events do not block entries)", color = if (blackout != null) BearRed else TextSecondary, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Pause 30 min") { DeptRecords.pauseFor(30 * 60_000L) }
                 Action("Pause 2 h") { DeptRecords.pauseFor(2 * 60 * 60_000L) }
@@ -233,7 +233,7 @@ fun DeptDashboard() {
                 label = { Text("Scheduled releases (UTC)") }, placeholder = { Text("2026-12-10 13:30 US CPI") },
                 modifier = Modifier.fillMaxWidth(), minLines = 2
             )
-            Text("${NewsBlackout.parse(DeptRecords.newsText).size} event(s) read. Entries pause 30 minutes either side.", color = TextSecondary, fontSize = 10.sp)
+            Text("${NewsBlackout.parse(DeptRecords.newsText).size} event(s) read. Shown as context; they do not block entries.", color = TextSecondary, fontSize = 10.sp)
         }
     }
 }

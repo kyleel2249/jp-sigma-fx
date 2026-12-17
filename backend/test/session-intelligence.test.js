@@ -178,11 +178,17 @@ test("market context is cached and carries the event feeds",async()=>{
    assert.equal(second.cached,true);
    assert.equal(calls,initialCalls);
    assert.equal(first.economicEvents.status,"ok");
-   assert.equal(first.highImpactEventBlocked,true);
+   // Economic events are advisory by default: reported, never blocking.
+   assert.equal(first.highImpactEventNear,true);
+   assert.equal(first.highImpactEventBlocked,false);
    assert.equal(first.blockingEvents[0].title,"Non-Farm Payrolls");
-   assert.equal(second.highImpactEventBlocked,true);
-   assert.equal((await marketIntelligence({...env,EVENT_BLOCK_MINUTES:"0"},now)).highImpactEventBlocked,false);
-   const later=await marketIntelligence(env,new Date(now.getTime()+3*3600000));
+   assert.equal(second.highImpactEventNear,true);
+   assert.equal(second.highImpactEventBlocked,false);
+   // ENTRY_POLICY=strict restores the blackout.
+   const strict={...env,ENTRY_POLICY:"strict"};
+   assert.equal((await marketIntelligence(strict,now)).highImpactEventBlocked,true);
+   assert.equal((await marketIntelligence({...strict,EVENT_BLOCK_MINUTES:"0"},now)).highImpactEventBlocked,false);
+   const later=await marketIntelligence(strict,new Date(now.getTime()+3*3600000));
    assert.equal(later.highImpactEventBlocked,false);
    const extra=await correlatedMarkets(env,["BTCUSDT","1000PEPEUSDT","not a symbol"]);
    assert.deepEqual(extra.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD","NZD/USD"]);

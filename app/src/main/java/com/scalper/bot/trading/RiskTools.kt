@@ -87,6 +87,15 @@ object FundingFilter {
 data class NewsEvent(val atMs: Long, val label: String)
 
 /** Pauses entries around scheduled releases the user lists, and for manual pauses. Pure Kotlin. */
+/**
+ * Economic-event restrictions are off: scheduled releases and the calendar are still read, listed and shown to the
+ * agents as context, but they no longer stop entries. Only a manual pause still holds entries back.
+ * Set ENFORCED to true to restore the 30-minute release blackout.
+ */
+object EventPolicy {
+    const val ENFORCED = false
+}
+
 object NewsBlackout {
     const val BEFORE_MS = 30 * 60_000L
     const val AFTER_MS = 30 * 60_000L
