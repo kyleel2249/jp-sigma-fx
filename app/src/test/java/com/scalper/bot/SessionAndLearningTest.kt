@@ -36,11 +36,11 @@ class SessionAndLearningTest {
 
     @Test fun winterSessionsAndStudyHour() {
         val gap = SessionSchedule.status(ms("2026-12-02T22:30:00Z"))
-        assertFalse(gap.canTrade)
+        assertEquals(listOf(TradingSession.ASIA), gap.open) // Sydney hours trade.
         assertTrue(gap.studying.isEmpty())
         val overnight = SessionSchedule.status(ms("2026-12-02T23:00:00Z"))
-        assertFalse(overnight.canTrade)
-        assertTrue(overnight.studying.isEmpty()) // Tokyo/Sydney observation does not enable execution.
+        assertEquals(listOf(TradingSession.ASIA), overnight.open)
+        assertTrue(overnight.studying.isEmpty())
         val preLondon = SessionSchedule.status(ms("2026-12-03T07:30:00Z"))
         assertEquals(listOf(TradingSession.ASIA), preLondon.open)
         assertEquals(listOf(TradingSession.LONDON), preLondon.studying)
