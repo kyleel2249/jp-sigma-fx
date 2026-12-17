@@ -60,10 +60,12 @@ test('Live UID normalization keeps the wildcard and explicit UIDs, and drops mal
   assert.deepEqual(normalizeLiveUidAllowlist(' , ,'), []);
 });
 
-test('deployment requires explicit Firebase UIDs, masks them before use, and preserves take-profit-only TPSL values', () => {
+test('deployment keeps the owner-chosen open Live allowlist, masks listed UIDs before use, and preserves take-profit-only TPSL values', () => {
   const toml = read('../wrangler.toml');
   const ci = read('../../.github/workflows/ci.yml');
-  assert.match(toml, /^LIVE_TRADING_UIDS = ""$/m);
+  // Owner decision: '*' lets any signed-in account trade Live. Listed UIDs are kept for owner-only actions.
+  assert.match(toml, /^LIVE_TRADING_UIDS = "\*(,[^"]*)?"$/m);
+  assert.match(ci, /LIVE_UIDS_RAW: "\*,/);
   assert.match(ci, /LIVE_TRADING_UIDS: process\.env\.LIVE_TRADING_UIDS \|\| ''/);
   assert.match(ci, /uids\.includes\('\*'\)/);
   assert.ok(ci.includes('secrets.LIVE_TRADING_UIDS || vars.LIVE_TRADING_UIDS'));

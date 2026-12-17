@@ -25,7 +25,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          run_id="$(gh run list --workflow CI --branch main --event push --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          run_id="$(gh run list --workflow CI --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
           if [ -z "$run_id" ]; then echo "No CI run on main found; nothing to do."; exit 0; fi
           status="$(gh run view "$run_id" --json status --jq .status)"
           if [ "$status" != "completed" ]; then echo "CI run $run_id is $status; nothing to do."; exit 0; fi

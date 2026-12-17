@@ -36,22 +36,24 @@ class SessionAndLearningTest {
 
     @Test fun winterSessionsAndStudyHour() {
         val gap = SessionSchedule.status(ms("2026-12-02T22:30:00Z"))
-        assertFalse(gap.canTrade)
+        assertEquals(listOf(TradingSession.ASIA), gap.open) // Sydney hours trade.
         assertTrue(gap.studying.isEmpty())
         val overnight = SessionSchedule.status(ms("2026-12-02T23:00:00Z"))
-        assertFalse(overnight.canTrade)
-        assertTrue(overnight.studying.isEmpty()) // Tokyo/Sydney observation does not enable execution.
+        assertEquals(listOf(TradingSession.ASIA), overnight.open)
+        assertTrue(overnight.studying.isEmpty())
         val preLondon = SessionSchedule.status(ms("2026-12-03T07:30:00Z"))
-        assertTrue(preLondon.open.isEmpty())
+        assertEquals(listOf(TradingSession.ASIA), preLondon.open)
         assertEquals(listOf(TradingSession.LONDON), preLondon.studying)
-        assertFalse(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T07:30:00Z")))
+        assertTrue(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T07:30:00Z")))
         assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), SessionSchedule.status(ms("2026-12-03T14:00:00Z")).open)
-        assertFalse(SessionSchedule.status(ms("2026-12-03T22:00:00Z")).canTrade)
+        assertEquals(listOf(TradingSession.ASIA), SessionSchedule.status(ms("2026-12-03T22:00:00Z")).open)
+        assertFalse(SessionSchedule.status(ms("2026-12-05T12:00:00Z")).canTrade) // Saturday
     }
 
-    @Test fun agentSessionResolverNeverOpensSydneyOrAsia() {
+    @Test fun agentSessionResolverCoversSydneyAndAsia() {
         fun utc(iso: String) = Instant.parse(iso).atZone(ZoneId.of("UTC"))
-        assertNull(SessionRuntime.current(utc("2026-12-03T01:00:00Z"))) // Tokyo morning; observation only.
+        assertEquals("ASIA", SessionRuntime.current(utc("2026-12-03T01:00:00Z"))?.name)
+        assertNull(SessionRuntime.current(utc("2026-12-05T12:00:00Z"))) // Saturday
         assertEquals("LONDON", SessionRuntime.current(utc("2026-12-03T09:00:00Z"))?.name)
         assertEquals("NEW_YORK", SessionRuntime.current(utc("2026-12-03T14:00:00Z"))?.name)
     }

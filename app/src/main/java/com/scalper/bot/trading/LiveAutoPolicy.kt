@@ -25,7 +25,7 @@ object LiveAutoPolicy {
         else if (!SessionSchedule.status(nowMs).canTrade) {
             val (next, at) = SessionSchedule.upcoming(nowMs)
             val minutes = (at - nowMs) / 60_000L
-            out += "No London or New York session is open. ${next.label} opens in ${minutes / 60}h ${minutes % 60}m."
+            out += "The FX market is closed. ${next.label} opens in ${minutes / 60}h ${minutes % 60}m."
         }
         if (!hasKeys) out += "No Bitget keys are saved on this phone (Assets > API vault), so no order can be sent from it."
         if (!phoneExecution) out += "Device execution is off: department orders cannot be sent, and other orders fail whenever Bitget refuses the server."

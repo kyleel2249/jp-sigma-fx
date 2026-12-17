@@ -318,7 +318,7 @@ object LyraAnalyst : DayAnalyst {
     override fun assess(r: DayMarketRead, paused: Set<String>): DayBotView {
         val sc = Scorer(paused)
         val nowMs = r.s.t[r.last] + BAR_MS
-        val active = listOf(TradingSession.LONDON, TradingSession.NEW_YORK).filter { SessionSchedule.isOpen(it, nowMs) }
+        val active = TradingSession.values().filter { SessionSchedule.isOpen(it, nowMs) }
 
         val cycle = SessionCycleStrategy.evaluate(r.s, paused).signal
         if (cycle != null) sc.add(cycle.direction, cycle.score, SessionCycleStrategy.TAG,
@@ -358,8 +358,8 @@ object LyraAnalyst : DayAnalyst {
         val lead = sc.leader()
         if (lead != 0) {
             if (active.isNotEmpty()) sc.add(lead, 8, "session_window", "inside the ${active.joinToString(" + ") { it.label }} execution window")
-            else sc.penalty(25, "outside the London and New York execution sessions: observation only")
-        } else if (active.isEmpty()) sc.note("outside the London and New York execution sessions")
+            else sc.penalty(25, "the FX market is closed: observation only")
+        } else if (active.isEmpty()) sc.note("the FX market is closed")
         val own = cycle?.takeIf { it.direction == lead }
         val geometry = when {
             lead == 0 -> null

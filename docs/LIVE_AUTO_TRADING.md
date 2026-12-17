@@ -19,7 +19,7 @@ Live auto entries are placed only by the Android app while its **Auto** switch i
 ## Before an order can be sent
 Switching Auto on in Live writes `[LIVE CHECK]` lines to the log naming anything in the way.
 
-1. A weekday (UTC) with London or New York open.
+1. A weekday (UTC) with the FX market open, in any session.
 2. Bitget keys saved in the app (Assets > API vault).
 3. Device execution on (offered when Auto is switched on). See [DEVICE_EXECUTION.md](DEVICE_EXECUTION.md).
 4. `TWELVE_DATA_API_KEY` set as a GitHub Actions secret and deployed. Without it, strategy and Gold orders are vetoed

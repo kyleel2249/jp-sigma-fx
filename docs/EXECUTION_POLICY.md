@@ -30,7 +30,7 @@ read-only check, with a classified cause (`api_key_ip_whitelist`, `signature_rej
 
 ## Bot and agent entry gate
 
-Demo and Live bot or agent entries need a forex pair, an open London or New York session, and an open FX market (no
+Demo and Live bot or agent entries need a forex pair and an open FX market in any session (no
 weekend, Christmas or New Year closure, or 16:45-17:15 New York rollover). The phone also limits how many open
 positions may lean one way on a currency (default 2, set on the session card; CFD positions are not counted).
 `GET /api/health` reports the server's window as `autoEntry`.

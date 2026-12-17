@@ -116,7 +116,7 @@ class SessionReportAndCriticTest {
         listOf("nyx", "vega", "cipher", "razor", "pulse", "wraith", "vector", "shade").forEach { assertTrue(it, "bot_$it" in ids) }
         listOf("atlas", "lyra", "kestrel", "oracle", "titan", "solstice", "morpheus", "meridian").forEach { assertTrue(it, "agent_$it" in ids) }
     }
-    @Test fun sessionStrategiesAreIsolatedAndAsiaCannotTradeLive() {
+    @Test fun everySessionCanTradeLive() {
         assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
         assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.LONDON))
         assertEquals(listOf("bot_shade","bot_wraith","bot_nyx","day_sage"), SessionRuntime.agents(AgentTradingSession.ASIA))
@@ -128,10 +128,13 @@ class SessionReportAndCriticTest {
         )
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
-        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).allowed)
+        listOf("trend","momentum","meanrev").forEach { family ->
+            AgentTradingSession.values().forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
+            assertTrue(family, SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
+        }
         assertEquals(3, com.scalper.bot.agents.Critic.MAX_HYPOTHESIS_EXPERIMENTS)
         assertEquals(3, com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS)
-        assertEquals("paper",SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",false,false).executionMode)
+        assertEquals("live",SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).executionMode)
     }
 
 }

@@ -21,7 +21,7 @@ class DeviceOrderGuardsTest {
         assertNotNull(check(approval, now = 1_040_000L))
         assertNotNull(check(approval, session = TradingSession.NEW_YORK))
         assertNotNull(check(approval, session = null))
-        assertNotNull(check(approval.copy(session = TradingSession.ASIA), session = TradingSession.ASIA))
+        assertNull(check(approval.copy(session = TradingSession.ASIA), session = TradingSession.ASIA))
     }
 
     @Test fun departmentOrdersNeedOptInKeysAndALiveServer() {

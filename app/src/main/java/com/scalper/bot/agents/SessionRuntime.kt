@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.trading.EntryPolicy
+import com.scalper.bot.trading.FxMarketHours
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import java.time.DayOfWeek
@@ -62,19 +63,17 @@ object SessionRuntime {
             val t=local.toLocalTime()
             return !t.isBefore(start) && t.isBefore(end)
         }
-        // Only London and New York are execution sessions. Asia/Sydney remain observation-only.
+        // Every session is tradable. Hours outside London and New York are the Asia-Pacific (Sydney/Tokyo) session.
         return when {
             active("America/New_York",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.NEW_YORK
             active("Europe/London",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.LONDON
+            FxMarketHours.isOpen(now.toInstant().toEpochMilli())->TradingSession.ASIA
             else->null
         }
     }
-    fun allowedFamily(session:TradingSession?,family:String)=when(session) {
-        TradingSession.NEW_YORK -> family in setOf("trend","momentum")
-        TradingSession.LONDON -> family in setOf("trend","meanrev")
-        TradingSession.ASIA -> false
-        null -> false
-    }
+    private val FAMILIES = setOf("trend","momentum","meanrev")
+    /** Every strategy family may trade in every session; only a closed market (no session) allows none. */
+    fun allowedFamily(session:TradingSession?,family:String)=session!=null && family in FAMILIES
     /** True when the newest candle opened recently enough to describe the market now; a stalled feed is not fresh. */
     fun candlesCurrent(candles: List<MarketCandle>, intervalMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
         candles.isNotEmpty() && nowMs - candles.last().openTime <= MAX_CANDLE_AGE_INTERVALS * intervalMs
@@ -156,7 +155,6 @@ object SessionRuntime {
         val e=evidence?.forSide(direction)
         val reasons=mutableListOf<String>()
         if(session==null) reasons+="outside_configured_trading_sessions"
-        if(session==TradingSession.ASIA) reasons+="asia_session_observation_only"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
         if(e?.marketIntelligenceAvailable!=true) reasons+="twelve_data_market_context_unavailable"
@@ -165,7 +163,7 @@ object SessionRuntime {
             e.setupDirection?.equals(direction, ignoreCase = true) == true &&
             e.sweep && e.reclaim && e.displacement && e.fvg && e.bosConfirmed && e.retest &&
             e.cvdConfirmed && e.tapeAggressionConfirmed
-        if((session == TradingSession.NEW_YORK || session == TradingSession.LONDON) &&
+        if(session != null &&
             direction != null && e?.bias?.let { !it.equals(direction, ignoreCase = true) } == true &&
             !counterTrendReversalConfirmed) reasons+="15m_bias_conflicts_with_entry"
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
@@ -183,9 +181,12 @@ object SessionRuntime {
                 if(e?.cvdConfirmed!=true||e.tapeAggressionConfirmed!=true) reasons+="verified_cvd_and_tape_required"
             }
             TradingSession.ASIA -> {
-                if(live) reasons+="asia_paper_only"
-                if(e?.rangeRegime!=true&&e?.liquidityRejection!=true) reasons+="range_or_liquidity_rejection_missing"
-                if(e?.vwapMeanReversion!=true&&e?.liquidityRejection!=true) reasons+="vwap_reversion_or_rejection_missing"
+                // Mean reversion is judged on the range; trend and momentum need the same sequence as London.
+                if(family=="meanrev") {
+                    if(e?.rangeRegime!=true&&e?.liquidityRejection!=true) reasons+="range_or_liquidity_rejection_missing"
+                    if(e?.vwapMeanReversion!=true&&e?.liquidityRejection!=true) reasons+="vwap_reversion_or_rejection_missing"
+                } else if(e?.sweep!=true||e.displacement!=true||e.retest!=true) reasons+="sweep_displacement_retest_missing"
+                if(e?.cvdConfirmed!=true||e.tapeAggressionConfirmed!=true) reasons+="verified_cvd_and_tape_required"
             }
             null -> Unit
         }
@@ -195,12 +196,12 @@ object SessionRuntime {
         val advisories = if (EntryPolicy.open) reasons.filter { !isProtection(it, session, e) } else emptyList()
         advisories.forEach { EntryPolicy.bypass("Session: $it") }
         reasons.removeAll(advisories.toSet())
-        return SessionGate(advisories=advisories,allowed=reasons.isEmpty(),session=session,executionMode=if(session==TradingSession.ASIA)"paper" else if(live)"live" else "paper",agents=agents(session),reasons=reasons,evidence=e)
+        return SessionGate(advisories=advisories,allowed=reasons.isEmpty(),session=session,executionMode=if(live)"live" else "paper",agents=agents(session),reasons=reasons,evidence=e)
     }
 
     /** Reasons that block in both entry policies: the trading window, news events and a measured spread or slippage that is too wide. */
     private fun isProtection(reason: String, session: TradingSession?, e: SessionEvidence?): Boolean = when (reason) {
-        "outside_configured_trading_sessions", "asia_session_observation_only", "asia_paper_only", "high_impact_event_window",
+        "outside_configured_trading_sessions", "high_impact_event_window",
         "fresh_15m_context_missing", "15m_bias_missing", "15m_bias_conflicts_with_entry",
         "sweep_setup_points_the_other_way", "spread_slippage_unavailable" -> true
         // Missing measurements are not a pass. OPEN may relax setup-quality checks, never execution observability.

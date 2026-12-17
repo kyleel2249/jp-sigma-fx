@@ -1,7 +1,7 @@
 # Trade-entry governance hardening
 
 ## Invariants
-London and New York remain the only automated entry sessions. Their 15-minute structure/bias, timeframe direction, sweep/reclaim, displacement/FVG, CVD/tape, London retest/classification, freshness, spread/slippage, risk and provider quota requirements are unchanged. Live remains enabled; STOP_LOSS_ENABLED remains false; existing department profit-lock TPSL settings are unchanged.
+Automated entries are accepted in every session (Asia, London, New York). The 15-minute structure/bias, timeframe direction, sweep/reclaim, displacement/FVG, CVD/tape, London retest/classification, freshness, spread/slippage, risk and provider quota requirements are unchanged. Live remains enabled; STOP_LOSS_ENABLED remains false; existing department profit-lock TPSL settings are unchanged.
 
 ## Evidence-family deduplication correction
 A direction-conflicting signal no longer reserves its correlation group. The group is reserved only after direction matches. Correlated indicators still count once; opposing evidence does not vote. This fixes a false negative where an earlier wrong-way indicator suppressed a later valid signal in the same group.

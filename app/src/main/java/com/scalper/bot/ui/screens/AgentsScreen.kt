@@ -211,7 +211,7 @@ private fun CompactAgentRoster() {
             !cfg.dayEnabled -> "OFF"
             !AutoTradeController.isRunning -> "PAUSED"
             mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
-            !sessionOpen -> "OUTSIDE SESSION"
+            !sessionOpen -> "MARKET CLOSED"
             mode == TradingModeStore.LIVE && liveOrders.isNotEmpty() -> "LIVE • ${liveOrders.size} open"
             mode == TradingModeStore.LIVE -> "LIVE SCANNING"
             demoPositions.isNotEmpty() -> "DEMO • ${demoPositions.size} open"

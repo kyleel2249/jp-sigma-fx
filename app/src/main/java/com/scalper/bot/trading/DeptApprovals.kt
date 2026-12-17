@@ -20,7 +20,6 @@ object DeptApprovals {
         approval == null -> "no fresh department signal is attached."
         approval.strategyId != strategyId || approval.side != side -> "the signal does not match this bot and side."
         nowMs - approval.observedAtMs !in 0..MAX_AGE_MS -> "the signal is older than ${MAX_AGE_MS / 1000} seconds."
-        approval.session == TradingSession.ASIA || current == TradingSession.ASIA -> "Asia session is paper-only."
         approval.session != current -> "the session changed after the signal."
         else -> null
     }

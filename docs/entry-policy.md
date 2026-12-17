@@ -38,7 +38,7 @@ high-impact release still blocks in either mode.
 
 ## Enforced in both policies
 
-- Trading sessions (London and New York), Asia observation only
+- Open-market hours (every session may trade)
 - Known high-impact news events
 - Fresh price, spread and slippage limits
 - Entry/target geometry, risk-reference validation and liquidation distance (loss-side stop attachment remains disabled)

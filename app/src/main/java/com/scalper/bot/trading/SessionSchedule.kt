@@ -5,7 +5,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** London and New York are execution sessions. Asia remains an observation-only historical label. */
+/** All sessions are tradable. [ASIA] also covers Sydney: every open-market hour outside London and New York. */
 enum class TradingSession(val label: String, val zone: ZoneId, val openHour: Int, val closeHour: Int) {
     ASIA("Asia", ZoneId.of("Asia/Tokyo"), 9, 18),
     LONDON("London", ZoneId.of("Europe/London"), 8, 17),
@@ -34,7 +34,8 @@ object SessionSchedule {
     private fun weekend(local: ZonedDateTime) = local.dayOfWeek == DayOfWeek.SATURDAY || local.dayOfWeek == DayOfWeek.SUNDAY
 
     fun isOpen(s: TradingSession, nowMs: Long): Boolean {
-        if (s == TradingSession.ASIA) return false
+        if (s == TradingSession.ASIA) return FxMarketHours.isOpen(nowMs) &&
+            !isOpen(TradingSession.LONDON, nowMs) && !isOpen(TradingSession.NEW_YORK, nowMs)
         val local = Instant.ofEpochMilli(nowMs).atZone(s.zone)
         if (weekend(local)) return false
         return nowMs >= at(s, local, s.openHour) && nowMs < at(s, local, s.closeHour)
@@ -51,7 +52,7 @@ object SessionSchedule {
     fun status(nowMs: Long): SessionStatus {
         val all = listOf(TradingSession.LONDON, TradingSession.NEW_YORK)
         return SessionStatus(
-            all.filter { isOpen(it, nowMs) },
+            (all + TradingSession.ASIA).filter { isOpen(it, nowMs) },
             all.filter { !isOpen(it, nowMs) && nextOpen(it, nowMs) - nowMs <= STUDY_LEAD_MS }
         )
     }

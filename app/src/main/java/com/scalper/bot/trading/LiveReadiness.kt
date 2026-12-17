@@ -59,7 +59,7 @@ object LiveReadiness {
             if (phoneExecution) "Department orders go from this phone" else "Turn it on in the status bar")
         // Session and weekend rules come from the same policy the trading loop uses.
         val clock = LiveAutoPolicy.blockers(nowMs, phoneExecution = true, hasKeys = true, marketContextOk = true)
-        checks += ReadinessCheck("Trading window", clock.isEmpty(), clock.firstOrNull() ?: "London or New York is open")
+        checks += ReadinessCheck("Trading window", clock.isEmpty(), clock.firstOrNull() ?: "The FX market is open")
         checks += ReadinessCheck("No safety suspension", suspension == null, suspension ?: "Trading is not suspended")
         return LiveReadinessReport(checks, pairs)
     }

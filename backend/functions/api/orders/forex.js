@@ -24,8 +24,8 @@ export async function onRequestPost({ request, env }) {
   if (body?.requestedMode !== 'demo') return json({ ok:false, mode:'paper', error:'forex_spot_demo_mode_required' }, 403, cors);
 
   const session = currentTradingSession(new Date());
-  if (!['LONDON','NEW_YORK'].includes(session) || String(body.session || '').toUpperCase() !== session) {
-    return json({ ok:false, mode:'demo', error:'forex_session_not_approved', message:'Forex breakout/retest execution is limited to the active London or New York session.' }, 403, cors);
+  if (!session || String(body.session || '').toUpperCase() !== session) {
+    return json({ ok:false, mode:'demo', error:'forex_session_not_approved', message:'Forex breakout/retest orders must name the active session, and the FX market must be open.' }, 403, cors);
   }
   const feed = await getFxCandles(env, symbol, '5m', { limit: 120 });
   if (!isFreshForExecution(feed, '5m')) {

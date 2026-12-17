@@ -138,7 +138,7 @@ export async function onRequestGet({ env, request }) {
     automatedInstrumentPolicy: 'forex_only',
     nonForexAutoEntriesEnabled: false,
     executionPolicy: riskPolicyFromEnv(env),
-    automatedSessions: ['LONDON', 'NEW_YORK'],
+    automatedSessions: ['ASIA', 'LONDON', 'NEW_YORK'],
     autoEntry: autoEntryWindow(),
     stopLossEnabled: stopLossEnabled(env),
     trailingProtection: stopLossEnabled(env) ? 'trailing_profit_stop_loss_only' : 'take_profit_only',

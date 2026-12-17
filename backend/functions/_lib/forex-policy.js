@@ -23,7 +23,7 @@ export function isAutomatedOrderIntent(body) {
 /**
  * Hard server-side boundary for automated entries routed through the generic Bitget order API.
  * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,
- * which independently validates its instrument catalogue and London/New York session evidence.
+ * which independently validates its instrument catalogue and session evidence.
  * Every agent strategy may order, Demo and Live alike: only the instrument and session limits below apply.
  */
 /**
@@ -41,7 +41,7 @@ export function validateAutomatedForexOrder(body, currentSession) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
   if (!isForexCurrencyPairContract(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
-  if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
+  if (!['ASIA', 'LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
   return { ok: true, symbol, session };
 }
@@ -120,7 +120,7 @@ export function validateForexContractSession(body, now = Date.now(), { open = fa
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
   if (!isForexBitgetPerpetual(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
-  if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
+  if (!['ASIA','LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
   if (e.h4Bias !== side) errors.push('h4_bias_mismatch');

@@ -17,7 +17,7 @@ const SCALP_STRATEGY='FOREX:SCALP_EMA_MOMENTUM';
  */
 export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),open=false) {
  const e=body?.sessionEvidence||{},common=String(body?.session||'').toUpperCase()===session&&
-  ['LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(now-Number(e.observedAtMs))<=60000;
+  ['ASIA','LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(now-Number(e.observedAtMs))<=60000;
  if(!common||!['LONG','SHORT'].includes(side))return false;
  if(body?.strategyId!==DAY_STRATEGY&&body?.strategyId!==SCALP_STRATEGY)return false;
  const direction=String(side).toUpperCase();

@@ -5,13 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ForexAutoTradePolicyTest {
-    @Test fun allowsForexPairsOnlyDuringLondonAndNewYork() {
+    @Test fun allowsForexPairsInEverySession() {
         assertNull(ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSD.s", "FOREX:SCALP_EMA_MOMENTUM", "NEW_YORK"))
         assertNull(ForexAutoTradePolicy.refusal("USDJPYUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", "DEPT:FOREX:DAY", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("EURUSDT", "DEPT:FOREX:DAY", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("BRLUSDT", "DEPT:FOREX:DAY", "LONDON"))
+        assertNull(ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "ASIA"))
     }
 
     @Test fun blocksCryptoMetalsIndicesAndOtherNonForexAssets() {
@@ -20,8 +21,8 @@ class ForexAutoTradePolicyTest {
         }
     }
 
-    @Test fun blocksAsiaClosedAndMissingSessions() {
-        assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "ASIA") != null)
+    @Test fun blocksUnknownAndMissingSessions() {
+        assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "UNKNOWN") != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", null) != null)
     }
 

@@ -265,7 +265,8 @@ jobs:
 
   deploy-backend:
     needs: [backend, firestore-rules]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # Manual only: pushes and tags never deploy to Cloudflare. Start it from Actions > CI > Run workflow on main.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       actions: read

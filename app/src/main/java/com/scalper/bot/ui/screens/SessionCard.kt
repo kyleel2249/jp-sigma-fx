@@ -38,7 +38,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Mandatory Asia/London/New York entry windows and what the pre-session study found. */
+/** Asia/London/New York sessions and what the pre-session study found. */
 @Composable
 fun SessionCard() {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -63,7 +63,7 @@ fun SessionCard() {
                 val open = SessionSchedule.isOpen(s, now)
                 Text("${s.label}: ${if (open) "open now" else "opens ${local(next)}, study from ${local(next - SessionSchedule.STUDY_LEAD_MS)}"}", color = TextSecondary, fontSize = 10.sp)
             }
-            Text("Entries are permitted only while at least one named session is open. Existing positions remain managed outside sessions.", color = TextSecondary, fontSize = 10.sp)
+            Text("Bots and agents may enter in any session while the FX market is open. Existing positions stay managed when it is closed.", color = TextSecondary, fontSize = 10.sp)
             val window = remember(now / 60_000L) { ForexAutoTradePolicy.nextWindow(now) }
             Text(
                 when {

@@ -17,7 +17,7 @@
 
 ## Order approval
 - Spot FX intents use `POST /api/orders/forex`.
-- Server rechecks authenticated user, exact strategy ID, spot pair whitelist, fresh H4/H1/M5 evidence, current London/New York session, feed freshness, high-impact event block, capital, leverage and reward/risk.
+- Server rechecks authenticated user, exact strategy ID, spot pair whitelist, fresh H4/H1/M5 evidence, current session, feed freshness, high-impact event block, capital, leverage and reward/risk.
 - Spot FX endpoint is Demo-only. Live spot-FX orders are rejected until an FX-capable broker, instrument metadata, account/position verification and protective-order support are integrated.
 - FX-linked USDT perpetuals are not sent through the spot FX endpoint. They use the Bitget perpetual route, require an active exchange listing and remain subject to the user's Day Trading selection, standard server approvals, contract sizing, account validation and attached protective orders. Forex-specific Live strategy version, sealed holdout fingerprint and explicit approval metadata remain required. The implementation does not auto-enable real-money trading or bypass server-side safety controls.
 - Demo spot-FX positions are marked and exited using fresh validated FX 5m candles; Bitget positions continue to use Bitget tickers.

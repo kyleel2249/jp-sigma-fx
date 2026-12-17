@@ -33,7 +33,7 @@ object ForexValidationRunner {
         .map { if (it == ForexMarketUniverse.GBP_USDT_CONTRACT) ForexMarketUniverse.GBP_PERPETUAL else it }
         .distinct().sorted()
 
-    /** Replays the H4/H1/M5 strategy per pair on long history, London and New York entries only, as it trades. */
+    /** Replays the H4/H1/M5 strategy per pair on long history, open-market entries in every session, as it trades. */
     suspend fun backtestAll(onProgress: (String, List<ForexBacktestReport>) -> Unit = { _, _ -> }): List<ForexBacktestReport> {
         val out = ArrayList<ForexBacktestReport>()
         for (pair in backtestPairs()) {
