@@ -19,6 +19,12 @@ object DepartmentStore {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_departments", Context.MODE_PRIVATE)
         prefs = p
         config = DepartmentConfig.decode(p.getString(KEY, null))
+        // Every department and bot trades Live, with no promotion requirement. Runs once, so later manual choices stick.
+        if (!p.getBoolean("all_live_v1", false)) {
+            config = config.copy(scalpingEnabled = true, dayEnabled = true, liveDepartmentStrategies = true,
+                liveDaySquadEnabled = true, dayRequiresPromotion = false).sanitized()
+            p.edit().putString(KEY, config.encode()).putBoolean("all_live_v1", true).apply()
+        }
     }
 
     fun update(next: DepartmentConfig) {

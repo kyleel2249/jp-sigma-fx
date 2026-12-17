@@ -11,7 +11,7 @@
 import { corsHeaders } from '../_lib/http.js';
 import { normalizeEnv } from '../_lib/provider-config.js';
 import { requireUser } from '../_lib/auth.js';
-import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
+import { limitsFromEnv, riskPolicyFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
@@ -84,7 +84,7 @@ export async function onRequest(context) {
       if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
         return withHeaders(refusal(weekendRejection(now), 423), extra);
       }
-      if (body && typeof body === 'object' && body.requestedMode === 'live' && isRetestAgentOrder(body) && ledgerBound(env)) {
+      if (body && typeof body === 'object' && body.requestedMode === 'live' && isRetestAgentOrder(body) && ledgerBound(env) && riskPolicyFromEnv(env).governance !== 'self_approve') {
         let rankings = null;
         try { rankings = await loadRankings(env.LEDGER_DB); }
         catch (error) {

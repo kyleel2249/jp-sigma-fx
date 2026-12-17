@@ -19,7 +19,7 @@ data class LiveReadinessReport(val checks: List<ReadinessCheck>, val pairs: List
             val open = checks.count { !it.ok }
             return when {
                 ready -> "Ready: $eligiblePairs pair(s) can place real orders on a qualifying signal."
-                open == 0 -> "Switched on, but no pair has passed the promotion gate, so no real order can be placed yet."
+                open == 0 -> "Switched on; no pair is eligible yet (a Live switch or pair rule is off)."
                 else -> "Not trading Live: $open item(s) to fix, $eligiblePairs pair(s) promoted."
             }
         }

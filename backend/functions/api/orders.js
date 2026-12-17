@@ -371,7 +371,7 @@ export async function onRequestPost({ request, env }) {
 
   if (automated) {
     // Live requires the Critic ballot and durable audit write to pass; no owner-mode silent override is permitted.
-    const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
+    const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order, governance: policy.governance });
     if (!review.allowed) {
       log('order_critic_refused', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
       if (mode === 'live') return json({ ok:false, mode, error:review.error || 'critic_refused',
@@ -483,9 +483,16 @@ export async function onRequestPost({ request, env }) {
         marketDataFresh: x.marketDataFresh === true,
         highImpactEventBlocked: intelligence.highImpactEventBlocked
       });
-      if (!gate.allowed) {
-        log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
-        return json({ ok:false, mode, error:'session_setup_not_approved', reasons:gate.reasons,
+      // self_approve: setup-quality reasons are recorded and the order continues; the trading window, fresh data, measured
+      // spread and slippage, the news window and the risk gate always refuse.
+      const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','risk_gate_not_approved','market_data_stale_or_missing','high_impact_event_window']);
+      const blocking = selfApprove ? gate.reasons.filter((r) => protection.has(r)) : gate.reasons;
+      if (selfApprove && gate.reasons.length && !blocking.length) {
+        log('order_session_setup_advisory', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
+      }
+      if (blocking.length) {
+        log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: blocking });
+        return json({ ok:false, mode, error:'session_setup_not_approved', reasons:blocking,
           message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
       }
     }

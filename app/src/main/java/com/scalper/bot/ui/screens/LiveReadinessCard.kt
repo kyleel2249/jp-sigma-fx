@@ -30,6 +30,7 @@ import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.LivePairStatus
 import com.scalper.bot.trading.LiveReadiness
 import com.scalper.bot.trading.LiveReadinessReport
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.PromotionGate
 import com.scalper.bot.trading.SafetyGate
 import com.scalper.bot.trading.TradingDept
@@ -53,7 +54,7 @@ private fun livePairStatuses(): List<LivePairStatus> {
         dept.pairs.map { symbol ->
             val refusal = if (!switchedOn) "${dept.label} Live switch is off"
             else CouncilStore.liveRefusal(DeptTradeCodec.strategyId(dept, "scan", emptyList()), symbol)
-                ?: PromotionGate.liveRefusal(trades, dept, symbol)
+                ?: if (EntryPolicy.open) null else PromotionGate.liveRefusal(trades, dept, symbol)
             LivePairStatus(dept, symbol, refusal)
         }
     }

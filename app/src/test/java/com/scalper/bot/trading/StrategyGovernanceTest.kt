@@ -58,11 +58,15 @@ class StrategyGovernanceTest {
         assertEquals(4, ApprovalStandard.minDirectionalFamilies(TradingSession.NEW_YORK.name))
     }
 
-    @Test fun openPolicyCannotBypassMandatoryLiveGovernance() {
-        assertTrue(mustRefuseGovernance(com.scalper.bot.data.TradingModeStore.LIVE, false, true))
-        assertFalse(mustRefuseGovernance(com.scalper.bot.data.TradingModeStore.DEMO, false, true))
-        assertTrue(mustRefuseGovernance(com.scalper.bot.data.TradingModeStore.DEMO, false, false))
-        assertFalse(mustRefuseGovernance(com.scalper.bot.data.TradingModeStore.LIVE, true, false))
+    @Test fun openPolicyPassesAFailedVerdictInLiveJustAsInDemo() {
+        val live = com.scalper.bot.data.TradingModeStore.LIVE
+        val demo = com.scalper.bot.data.TradingModeStore.DEMO
+        assertFalse(mustRefuseGovernance(live, false, true))
+        assertFalse(mustRefuseGovernance(demo, false, true))
+        // STRICT (nothing passed through) still refuses a failed verdict in either account.
+        assertTrue(mustRefuseGovernance(live, false, false))
+        assertTrue(mustRefuseGovernance(demo, false, false))
+        assertFalse(mustRefuseGovernance(live, true, false))
     }
 
     @Test fun aBallotIsConsumedOnceAndExpires() {

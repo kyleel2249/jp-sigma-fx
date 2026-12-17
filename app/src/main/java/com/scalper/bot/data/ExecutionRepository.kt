@@ -199,7 +199,7 @@ object ExecutionRepository {
             mismatch != null -> OrderResult(false, "none", mismatch, null)
             requestedMode !in setOf(TradingModeStore.DEMO, TradingModeStore.LIVE) -> OrderResult(false, "none", "Unknown execution mode.", null)
             verdict != null && mustRefuseGovernance(requestedMode, verdict.passed,
-                requestedMode != TradingModeStore.LIVE && !verdict.passed && EntryPolicy.bypass("Order governance")) ->
+                !verdict.passed && EntryPolicy.bypass("Order governance")) ->
                 OrderResult(false, "none", "Governance refused the Forex CFD order: ${verdict.reasons.joinToString(" | ")}", null)
             voteRefusal != null -> OrderResult(false, "none", voteRefusal, null)
             switched != null -> OrderResult(false, "none", switched, null)
@@ -314,8 +314,8 @@ object ExecutionRepository {
             // The independent agents judge the same order from fresh market data. Governance above has already taken the ballot,
             // so waiting here cannot hand it to another order.
             val voteRefusal = AgentVoteGate.review(intent, strategyId, requestedMode)
-            // OPEN may record a Demo quality-gate bypass; mandatory Live governance always blocks a failed verdict.
-            val bypassed = !verdict.passed && requestedMode != TradingModeStore.LIVE && EntryPolicy.bypass("Order governance")
+            // OPEN records the failed checks in the audit and lets the order continue, Live included.
+            val bypassed = !verdict.passed && EntryPolicy.bypass("Order governance")
             if (mustRefuseGovernance(requestedMode, verdict.passed, bypassed)) {
                 return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
             }

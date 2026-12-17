@@ -25,11 +25,11 @@ test('every variable the deploy step writes exists in wrangler.toml', () => {
 });
 
 
-test('production config keeps Live enabled, strategy and portfolio gates enforced, and stop-losses disabled', () => {
+test('production config keeps Live enabled, strategies self-approved, portfolio gates enforced, and stop-losses disabled', () => {
   const toml = read('../wrangler.toml');
   assert.match(toml, /^TRADING_MODE = "live"$/m);
   assert.match(toml, /^LIVE_TRADING_ENABLED = "true"$/m);
-  assert.match(toml, /^STRATEGY_GOVERNANCE_MODE = "enforce"$/m);
+  assert.match(toml, /^STRATEGY_GOVERNANCE_MODE = "self_approve"$/m);
   assert.match(toml, /^PORTFOLIO_RISK_MODE = "enforce"$/m);
   assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);
   assert.match(toml, /^STOP_LOSS_ENABLED = "false"$/m);

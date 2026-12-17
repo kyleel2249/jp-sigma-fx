@@ -41,6 +41,7 @@ import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.DeptRecords
 import com.scalper.bot.trading.NewsBlackout
+import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.PromotionGate
 import com.scalper.bot.trading.TagScorecard
 import com.scalper.bot.trading.TradeStats
@@ -137,7 +138,7 @@ fun DeptDashboard() {
                 EquityCurve(mine.filter { !it.live }.map { it.netPct })
                 dept.pairs.forEach { symbol ->
                     val verdict = PromotionGate.judge(trades, dept, symbol)
-                    Text("${symbol.removeSuffix("USDT")}: ${if (PromotionGate.liveRefusal(trades, dept, symbol, dept == TradingDept.SCALPING || DepartmentStore.config.dayRequiresPromotion) == null) "LIVE ELIGIBLE" else "Demo"} • ${verdict.reason}",
+                    Text("${symbol.removeSuffix("USDT")}: ${if (EntryPolicy.open || PromotionGate.liveRefusal(trades, dept, symbol, dept == TradingDept.SCALPING || DepartmentStore.config.dayRequiresPromotion) == null) "LIVE" else "Live (below promotion record)"} • ${verdict.reason}",
                         color = if (verdict.promoted) BullCyan else TextSecondary, fontSize = 10.sp)
                     Text(ValidationRegistry.describe(trades, dept, symbol), color = TextSecondary, fontSize = 9.sp)
                 }

@@ -208,6 +208,11 @@ object AutoTradeController {
         }
         TradingSettings.init(app)
         EntryPolicy.attach(prefs?.getString("entry_policy", null)) { prefs?.edit()?.putString("entry_policy", it)?.apply() }
+        // No more strategy specifications to meet: OPEN is applied once to every install, so a saved STRICT choice from the Demo era does not keep refusing Live entries.
+        if (prefs?.getBoolean("entry_policy_open_v1", false) != true) {
+            EntryPolicy.select(EntryPolicyMode.OPEN)
+            prefs?.edit()?.putBoolean("entry_policy_open_v1", true)?.apply()
+        }
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
         DayStyleStore.init(app)
@@ -517,7 +522,7 @@ object AutoTradeController {
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
         scanForexCfd(cfg, mode, departments)
-        if (mode == TradingModeStore.DEMO) scanDayStyle(cfg)
+        if (mode == TradingModeStore.LIVE) scanDayStyle(cfg)
         // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
         // so every agent and bot trades whichever account is selected (Live never waits on promotion).
         if (mode == TradingModeStore.LIVE || PositionRules.refusal(openPositions, "", null, departments) == null) {
@@ -741,7 +746,7 @@ object AutoTradeController {
         val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName, interval = "15m")
         if (cycle == null) {
             AgentActivityBus.operation(picked.symbol, "DATA BLOCK", "No fresh broker 15m candles; this candidate was skipped and no order was attempted.")
-            log("[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Demo requires live market data.")
+            log("[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Live requires live market data.")
             Audit.broken(picked.symbol, "Market data", "No fresh broker candles; no order was attempted", mode)
             return
         }
@@ -1199,17 +1204,17 @@ object AutoTradeController {
         return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
     }
 
-    // ---- Day versions of the scalping bots (Demo only) --------------------------------------------------------------
+    // ---- Day versions of the scalping bots (Live) -------------------------------------------------------------------
 
     private var dayStyleScanAt = 0L
 
-    /** Every order here is a paper order: the mode is fixed to Demo and the pass ends if another account is selected. */
+    /** Every order here is a Live order, sent through the same department route and Live risk checks as the other bots. */
     private suspend fun scanDayStyle(cfg: AutoConfig) {
         val enabled = DayStyleStore.enabled
         val now = System.currentTimeMillis()
         if (enabled.isEmpty() || now - dayStyleScanAt < TradingDept.DAY.scanEveryMs) return
         dayStyleScanAt = now
-        val mode = TradingModeStore.DEMO
+        val mode = TradingModeStore.LIVE
         for (symbol in TradingDept.DAY.pairs) {
             val checks = try {
                 val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, TradingDept.DAY.interval, TradingDept.DAY.candles)
@@ -1239,48 +1244,55 @@ object AutoTradeController {
     }
 
     private suspend fun enterDayStyle(cfg: AutoConfig, symbol: String, botId: String, signal: DayStyleSignal) {
-        val mode = TradingModeStore.DEMO
+        val mode = TradingModeStore.LIVE
         val agent = "Day style [$botId]"
         val key = "$botId:$symbol"
         if (DayStyleStore.usedBar(key) == signal.barT) return
-        val strategyId = DayStyle.PREFIX + botId
+        // Sent as a Day-department order carrying this bot's id, so the router applies the department signal approval.
+        val strategyId = DeptTradeCodec.strategyId(TradingDept.DAY, botId, signal.tags)
         val side = if (signal.direction > 0) "LONG" else "SHORT"
         val price = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)?.last
         if (price == null || !price.isFinite() || price <= 0.0) {
             Audit.broken(symbol, agent, "No fresh executable price", mode)
             return
         }
-        val open = openPositions.filter { DayStyle.owns(it.strategyId) }
         val capital = cfg.capitalUsd
-        fundDemoEntry(capital)
+        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
+        val ownOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active && DeptTradeCodec.parseStrategyId(it.strategyId)?.first == TradingDept.DAY && it.strategyId?.contains(":$botId:") == true }
         val refusal = when {
-            open.any { it.strategyId == strategyId && it.position.symbol == symbol } -> "This bot already holds a day test on $symbol"
-            open.size >= DayStyle.MAX_OPEN -> "Day-test position limit reached (${open.size}/${DayStyle.MAX_OPEN})"
-            else -> PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
+            ownOpen.any { it.symbol == symbol } -> "This bot already holds a Live day order on $symbol"
+            ownOpen.size >= DayStyle.MAX_OPEN -> "Day-style position limit reached (${ownOpen.size}/${DayStyle.MAX_OPEN}) for this bot"
+            else -> liveMirrorRefusal(intent, botId)
         }
         if (refusal != null) {
             Audit.refused(symbol, "$agent position limits", refusal, mode, null)
             return
         }
         if (!isRunning || TradingModeStore.current() != mode) return
+        if (!entriesAllowed()) {
+            Audit.refused(symbol, "Session clock", "Execution window closed before submission", mode)
+            return
+        }
         Audit.signal(symbol, agent, "$side on closed 15m bars, score ${signal.score}", mode)
-        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         withContext(NonCancellable) {
             DayStyleStore.markBar(key, signal.barT)
+            SessionRuntime.current()?.let { session ->
+                DeptApprovals.put(symbol, DeptApproval(strategyId, side, session, System.currentTimeMillis()))
+            }
             OrderBallots.put(symbol, EvidenceFamilies.fromTags(agent, signal.tags, true, true))
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId, agent = botId)
             if (!exec.accepted) {
                 log("[ORDER REJECTED] $symbol $agent: ${exec.message}")
+                liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 return@withContext
             }
-            val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", exec.entryPrice ?: price, true, true,
-                if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, "Day style")
+            persist()
+            liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
             val name = DayStyle.bots.firstOrNull { it.first == botId }?.second ?: botId
-            val opened = openDemo(cfg, candidate, side, capital, signal.tpPercent, signal.slPercent).copy(botName = "$name (Day test)")
-            add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis()), null)
-            journalEntry(symbol, side, price, "$name day test, Demo", null,
-                listOf("15m day version", "score ${signal.score}", String.format(Locale.US, "TP %.3f%% SL %.3f%%", signal.tpPercent, signal.slPercent)), opened.id)
-            log("[DEMO OPEN] $name day test: $symbol $side @ $price")
+            journalEntry(symbol, side, price, "$name day version, Live", null,
+                listOf("15m day version", "score ${signal.score}", String.format(Locale.US, "TP %.3f%% SL %.3f%%", signal.tpPercent, signal.slPercent)))
+            AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "$name day version $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}", side, CycleDecision.TRADE)
+            log("[LIVE ORDER ACCEPTED] $name day version: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Confirming on the exchange.")
         }
     }
 
@@ -1640,7 +1652,7 @@ object AutoTradeController {
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
                 val regimeRefusal = if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime) else null
-                val regimeBypassed = regimeRefusal != null && !live && EntryPolicy.bypass("Regime gate")
+                val regimeBypassed = regimeRefusal != null && EntryPolicy.bypass("Regime gate")
                 if (regimeRefusal != null && mustBlockLiveRegime(live, regimeBypassed)) {
                     Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
                     continue

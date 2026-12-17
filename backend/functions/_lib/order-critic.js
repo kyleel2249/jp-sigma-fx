@@ -24,8 +24,10 @@ const SESSIONS = ["NEW_YORK", "LONDON", "ASIA"];
  * Live is enforced and fails closed. Paper (non-executing) mode records the vote and the review, and only a
  * rejected strategy version is refused.
  */
-export async function reviewOrderIntent(env, { uid, mode, body, order, now = Date.now() }) {
+export async function reviewOrderIntent(env, { uid, mode, body, order, now = Date.now(), governance = "enforce" }) {
   const live = mode === "live";
+  // self_approve: the review and ballot are still stored for audit, but a failed check no longer refuses the order.
+  const observe = governance === "self_approve";
   const session = SESSIONS.includes(String(body.session || "").toUpperCase()) ? String(body.session).toUpperCase() : "UNKNOWN";
   const direction = String(order?.side || "").toLowerCase();
   const strategyId = String(body.strategyId || "") || null;
@@ -40,18 +42,18 @@ export async function reviewOrderIntent(env, { uid, mode, body, order, now = Dat
   }
   checks.push({ name: "Rejected-strategy registry", passed: !rejection && (storeOk || !live),
     detail: rejection ? `rejected: ${rejection.reason}` : storeOk ? "not rejected" : "registry unavailable" });
-  if (!storeOk && live) { status = 503; error = "critic_store_unavailable"; }
-  if (rejection) error = "strategy_permanently_rejected";
+  if (!storeOk && live && !observe) { status = 503; error = "critic_store_unavailable"; }
+  if (rejection && !observe) error = "strategy_permanently_rejected";
 
   const ballot = evaluateEvidenceFamilies(body.evidenceFamilies && typeof body.evidenceFamilies === "object" ? body.evidenceFamilies : {}, direction, session === "UNKNOWN" ? "ASIA" : session);
   const hasBallot = Boolean(body.evidenceFamilies && typeof body.evidenceFamilies === "object" && Object.keys(body.evidenceFamilies).length);
   checks.push({ name: "Evidence-family ballot", passed: hasBallot && ballot.allowed,
     detail: !hasBallot ? "no evidence-family ballot attached" : ballot.allowed ? `${ballot.familyCount} directional families: ${ballot.confirmedFamilies.join(", ")}` : ballot.reasons.join("; ") });
-  if (live && !error && !(hasBallot && ballot.allowed)) error = "evidence_family_vote_failed";
+  if (live && !observe && !error && !(hasBallot && ballot.allowed)) error = "evidence_family_vote_failed";
 
   const reasons = checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.detail}`);
   // Paper is observational except for rejected versions; Live needs every check.
-  const allowed = live ? reasons.length === 0 : !rejection;
+  const allowed = observe ? true : live ? reasons.length === 0 : !rejection;
   if (!allowed && !error) error = "critic_refused";
   const ballotJson = JSON.stringify(ballot.normalized);
   const ballotHash = await sha256Hex(`${direction}|${session}|${ballotJson}`);
@@ -66,6 +68,6 @@ export async function reviewOrderIntent(env, { uid, mode, body, order, now = Dat
     } catch { persisted = false; }
   }
   // An unaudited Live order is not allowed: the record is part of the approval.
-  if (live && allowed && !persisted) return { allowed: false, enforced: true, checks, reasons: [...reasons, "Audit record: could not be stored"], ballotHash, ballot, status: 503, error: "critic_audit_unavailable" };
-  return { allowed, enforced: live, checks, reasons, ballotHash, ballot, status: allowed ? 200 : status, error: allowed ? undefined : error, persisted };
+  if (live && !observe && allowed && !persisted) return { allowed: false, enforced: true, checks, reasons: [...reasons, "Audit record: could not be stored"], ballotHash, ballot, status: 503, error: "critic_audit_unavailable" };
+  return { allowed, enforced: live && !observe, checks, reasons, ballotHash, ballot, status: allowed ? 200 : status, error: allowed ? undefined : error, persisted };
 }

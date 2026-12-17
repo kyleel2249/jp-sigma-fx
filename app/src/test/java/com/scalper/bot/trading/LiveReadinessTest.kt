@@ -27,7 +27,7 @@ class LiveReadinessTest {
     @Test fun switchedOnWithoutPromotedPairsIsNotReady() {
         val r = evaluate(pairs = listOf(unpromoted))
         assertFalse(r.ready)
-        assertTrue(r.headline.contains("promotion gate"))
+        assertTrue(r.headline.contains("no pair is eligible"))
     }
 
     @Test fun eachMissingRequirementBlocks() {

@@ -19,7 +19,7 @@ The owner has confirmed that the following settings are intended and must remain
 - Maximum leverage 50, up to 8 open positions, total exposure $2,500.
 - "Also trade LIVE" mirror enabled by default.
 
-Governance modes: `backend/wrangler.toml` currently sets `STRATEGY_GOVERNANCE_MODE=enforce` and `PORTFOLIO_RISK_MODE=enforce`. An earlier version of this document recorded `self_approve` and `advisory` as the intended values; the deployed configuration no longer matches that, so confirm which is intended.
+Governance modes (17 Dec 2026, owner decision after Demo was removed): `backend/wrangler.toml` sets `STRATEGY_GOVERNANCE_MODE=self_approve` and `PORTFOLIO_RISK_MODE=enforce`. Automated Live orders need no per-strategy validation, approval row, promotion, ranking or evidence quorum; the Critic review is still stored for audit. Trading window, fresh data, measured spread and slippage, the news window, exposure limits and exchange-side order checks still refuse an order. On the phone the entry policy is OPEN (applied once on first start), every agent, department and Day-style bot is switched to Live, and a failed governance verdict is recorded in the decision audit and passed through.
 
 Residual exposure of these settings, recorded for reference: any signed-in account can place orders through the server-held venue keys, losing trades are not stopped, and leveraged instruments can lose more than the amount deposited.
 

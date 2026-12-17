@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Which bots also run their day version (none by default), what they have traded, and the last bar each acted on. */
+/** Which bots also run their day version (every bot, from the first start of this build), what they have traded, and the last bar each acted on. */
 object DayStyleStore {
     private var prefs: SharedPreferences? = null
 
@@ -20,6 +20,11 @@ object DayStyleStore {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_day_style", Context.MODE_PRIVATE)
         prefs = p
         enabled = p.getStringSet("enabled", emptySet()).orEmpty().toSet()
+        // Every bot and agent trades Live, including its day version. Runs once, so a bot switched off later by hand stays off.
+        if (!p.getBoolean("all_live_v1", false)) {
+            enabled = DayStyle.bots.map { it.first }.toSet()
+            p.edit().putStringSet("enabled", enabled).putBoolean("all_live_v1", true).apply()
+        }
         results = DayStyle.bots.map { it.first }.associateWith { id ->
             p.getString("results:$id", "").orEmpty().split(',').mapNotNull { it.toDoubleOrNull() }
         }

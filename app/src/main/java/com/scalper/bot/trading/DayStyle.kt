@@ -21,7 +21,7 @@ data class DayStyleCheck(
 
 /**
  * The same persona vote the scalper casts, read on closed 15m candles and held to day-trading rules: a 1h trend that
- * agrees, a 4h trend that does not oppose, a stop sized from 15m volatility and a 2R target. Demo only. Pure Kotlin.
+ * agrees, a 4h trend that does not oppose, a stop sized from 15m volatility and a 2R target. Trades Live like every other bot. Pure Kotlin.
  */
 object DayStyle {
     const val PREFIX = "DAYSTYLE:"

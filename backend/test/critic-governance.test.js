@@ -156,3 +156,22 @@ test("30 independent out-of-sample trades can qualify for paper approval", () =>
   assert.equal(candidate.decision, "approve_paper");
   assert.equal(candidate.recomputed.oosTrades, 30);
 });
+
+test("self_approve records the Critic review for audit but never refuses a Live order", async () => {
+  const db = fakeDb();
+  db.st.rejections.push({ uid: "u", session: "LONDON", sid: "S1", ver: "v1", at: 10 });
+  const thin = body({ evidenceFamilies: { market_structure: fam("structure", "s") } });
+  const r = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: thin, order, governance: "self_approve" });
+  assert.equal(r.allowed, true);
+  assert.equal(r.enforced, false);
+  assert.ok(r.reasons.length >= 1, "failed checks stay visible in the record");
+  assert.equal(db.st.reviews.length, 1);
+  // The default is unchanged: without the owner override Live still fails closed.
+  const strict = await reviewOrderIntent({ LEDGER_DB: fakeDb() }, { uid: "u", mode: "live", body: thin, order });
+  assert.equal(strict.allowed, false);
+});
+
+test("self_approve does not need the Critic store to place a Live order", async () => {
+  const r = await reviewOrderIntent({}, { uid: "u", mode: "live", body: body(), order, governance: "self_approve" });
+  assert.equal(r.allowed, true);
+});

@@ -123,6 +123,7 @@ class AgentControlBook {
 
 /** Process-wide, persisted switches. Every automated order is checked against this before it is sent. */
 object AgentControls {
+    private const val ALL_LIVE_KEY = "all_live_v1"
     private val book = AgentControlBook()
     private var prefs: SharedPreferences? = null
 
@@ -136,10 +137,14 @@ object AgentControls {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_controls", Context.MODE_PRIVATE)
         prefs = p
         p.getString("book", null)?.let { runCatching { book.decode(it) } }
-        // An agent limited to Demo was never allowed to use real money, so it becomes Off, never Live.
-        book.agents().toList().filter { book.state(it).switch == AgentSwitch.DEMO }.forEach {
-            book.setSwitch(it, AgentSwitch.OFF)
-            prefs?.edit()?.putString("book", book.encode())?.apply()
+        // Demo no longer exists and every agent and bot must trade Live. Runs once, so an Off set later by hand stays Off.
+        if (!p.getBoolean(ALL_LIVE_KEY, false)) {
+            (book.agents() + roster().map { it.first }).toSet().forEach { id ->
+                book.setSwitch(id, AgentSwitch.LIVE)
+                book.restore(id)
+            }
+            book.setLossLimit(0.0)
+            p.edit().putString("book", book.encode()).putBoolean(ALL_LIVE_KEY, true).apply()
         }
         version++
     }
