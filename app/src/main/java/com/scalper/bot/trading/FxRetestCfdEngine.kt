@@ -158,7 +158,9 @@ object FxRetestCfdEngine {
         // Sydney and Asia are observation-only: nothing new is entered outside London and New York.
         val session = SessionRuntime.current()?.name ?: return
         if (session != "LONDON" && session != "NEW_YORK") return
-        if (DeptRecords.blackout(now) != null) return
+        // Keep an explicit user pause, but do not let one calendar event for an unrelated currency
+        // suppress every FX pair. The pair-specific currency blackout is checked immediately before entry.
+        if (DeptRecords.pausedUntilMs > now) return
         val mode = TradingModeStore.current()
 
         refreshCatalog(now)
