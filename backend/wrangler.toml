@@ -18,7 +18,7 @@ migrations_dir = "migrations"
 FIREBASE_PROJECT_ID = "com-scalper-bot"
 TRADING_MODE = "live"
 LIVE_TRADING_ENABLED = "true"
-# Explicit Firebase UIDs only. Empty is fail-closed; set LIVE_TRADING_UIDS as a repository variable.
+# '*' lets any signed-in account trade Live (owner decision). Listed UIDs keep owner-only actions. Empty is fail-closed.
 LIVE_TRADING_UIDS = "*,uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
 ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
 BITGET_BASE_URL = "https://api.bitget.com"

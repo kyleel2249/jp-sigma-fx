@@ -32,7 +32,7 @@ A Live order is placed only when **all** of these are true; anything else is sim
 4. The order passes server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, reward-to-risk and weekend guard), and a fresh signed exchange-position query confirms current portfolio exposure is within limits.
 5. The exchange contract rules (quantity step, tick size, minimums and leverage cap) accept the order.
 
-**Who may place server Live orders:** `LIVE_TRADING_UIDS` must contain only the explicit Firebase UID(s) authorized to use the server-held exchange keys. The deployment reads this repository variable, masks it in workflow logs, and discards wildcard, duplicate and malformed entries before applying it to Cloudflare. Empty values and `*` are rejected by both health readiness and order authorization. If the setting is missing or contains a wildcard, deployment can still proceed in fail-closed mode, but server Live orders remain disabled until explicit UIDs are configured. Find a UID in Firebase console → Authentication → Users; everyone not listed receives `live_not_authorized_for_user`.
+**Who may place server Live orders:** by the owner's decision the deploy adds `*` to `LIVE_TRADING_UIDS`, so **any signed-in Firebase account can place Live orders with the server-held exchange keys**, within the server's risk limits. List the owner's UID (Firebase console → Authentication → Users) in the repository secret or variable `LIVE_TRADING_UIDS` to keep owner-only actions. Listed UIDs are masked in workflow logs, and duplicate or malformed entries are discarded.
 
 Use exchange keys with **position/account read + futures trade permission, no withdrawals**, and an IP allow-list where supported. The backend must read open positions before a Live order; keys without read permission will be refused.
 
@@ -40,7 +40,7 @@ Use exchange keys with **position/account read + futures trade permission, no wi
 | Kind | Names |
 |---|---|
 | Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit and Account → D1 → Edit), `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, `FIREBASE_ANDROID_GOOGLE_SERVICES_JSON` |
-| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (required to authorize any Live user), `BITGET_EGRESS_REGIONS` (optional, see BITGET_CONNECTIVITY.md), `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
+| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `FIREBASE_PROJECT_ID`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (owner UIDs; the deploy adds `*`), `BITGET_EGRESS_REGIONS` (optional, see BITGET_CONNECTIVITY.md), `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
 
 ## 5. Android
 The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots` Pages project that CI deploys). A blank `BACKEND_BASE_URL` repository variable no longer produces a backend-less build. `https://*.workers.dev` hosts are not produced by anything in this repository (it deploys Pages Functions, not a Worker script), so do not point the app at one unless you have separately deployed an API that serves the same `/api/*` routes.
