@@ -44,12 +44,13 @@ class SessionAndLearningTest {
         val preLondon = SessionSchedule.status(ms("2026-12-03T07:30:00Z"))
         assertEquals(listOf(TradingSession.ASIA), preLondon.open)
         assertEquals(listOf(TradingSession.LONDON), preLondon.studying)
-        assertFalse(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T07:30:00Z")))
+        assertTrue(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T07:30:00Z")))
         assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), SessionSchedule.status(ms("2026-12-03T14:00:00Z")).open)
-        assertFalse(SessionSchedule.status(ms("2026-12-03T22:00:00Z")).canTrade)
+        assertEquals(listOf(TradingSession.ASIA), SessionSchedule.status(ms("2026-12-03T22:00:00Z")).open)
+        assertFalse(SessionSchedule.status(ms("2026-12-05T12:00:00Z")).canTrade) // Saturday
     }
 
-    @Test fun agentSessionResolverNeverOpensSydneyOrAsia() {
+    @Test fun agentSessionResolverCoversSydneyAndAsia() {
         fun utc(iso: String) = Instant.parse(iso).atZone(ZoneId.of("UTC"))
         assertEquals("ASIA", SessionRuntime.current(utc("2026-12-03T01:00:00Z"))?.name)
         assertNull(SessionRuntime.current(utc("2026-12-05T12:00:00Z"))) // Saturday
