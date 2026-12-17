@@ -16,9 +16,12 @@ migrations_dir = "migrations"
 
 [vars]
 FIREBASE_PROJECT_ID = "com-scalper-bot"
+# Open access: no sign-in is needed. Every request without a recognised token runs as this identity, which is also the owner,
+# so existing pair selections, ledger rows and owner-only actions keep working.
+DEFAULT_USER_ID = "uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
 TRADING_MODE = "live"
 LIVE_TRADING_ENABLED = "true"
-# '*' lets any signed-in account trade Live (owner decision). Listed UIDs keep owner-only actions. Empty is fail-closed.
+# Must keep '*' now that there is no sign-in: it lets the open-access identity trade Live. An empty value would block Live.
 LIVE_TRADING_UIDS = "*,uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
 ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
 BITGET_BASE_URL = "https://api.bitget.com"

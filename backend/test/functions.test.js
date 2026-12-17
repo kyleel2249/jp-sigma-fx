@@ -7,6 +7,7 @@ import {
   resolveExecution, liveTradingUids, floorToStep, roundToTick, reconcileBitgetOrder, normalizeBitgetClientOid,
 } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
+import { requireUser, defaultUserId } from '../functions/_lib/auth.js';
 
 const req = (url, init) => new Request(url, init);
 
@@ -86,9 +87,22 @@ test('klines validates input before any upstream call', async () => {
   assert.equal(bad2.status, 400);
 });
 
-test('orders require a bearer token and valid JSON', async () => {
+test('open access: no bearer token is needed, requests run as the operator identity', async () => {
+  const none = await requireUser(req('https://x/api/orders', { method: 'POST' }), { FIREBASE_PROJECT_ID: 'p' });
+  assert.equal(none.error, undefined);
+  assert.equal(none.uid, 'operator');
+  const junk = await requireUser(req('https://x/api/orders', { method: 'POST', headers: { authorization: 'Bearer open-access' } }), { FIREBASE_PROJECT_ID: 'p' });
+  assert.equal(junk.error, undefined);
+  assert.equal(junk.uid, 'operator');
+  assert.equal(defaultUserId({ DEFAULT_USER_ID: ' owner-1 ' }), 'owner-1');
+  const configured = await requireUser(req('https://x/api/orders', { method: 'POST' }), { DEFAULT_USER_ID: 'owner-1' });
+  assert.equal(configured.uid, 'owner-1');
+});
+
+test('orders are no longer refused for a missing token; they are validated instead', async () => {
   const r = await orders({ request: req('https://x/api/orders', { method: 'POST', body: '{}' }), env: { FIREBASE_PROJECT_ID: 'p' } });
-  assert.equal(r.status, 401);
+  assert.notEqual(r.status, 401);
+  assert.equal(r.status, 400);
 });
 
 test('step and tick helpers round safely', () => {

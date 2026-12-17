@@ -1,6 +1,6 @@
 package com.scalper.bot.data
 
-/** Where the Firebase account stands right now. Pure data so it can be unit tested and observed from Compose. */
+/** Where the account stands right now. Pure data so it can be unit tested and observed from Compose. */
 enum class AuthPhase { NOT_CONFIGURED, SIGNING_IN, SIGNED_IN, FAILED }
 
 data class AuthStatus(
@@ -9,20 +9,25 @@ data class AuthStatus(
     val anonymous: Boolean = false,
     val email: String? = null,
     val message: String? = null,
-    val retryInSeconds: Int? = null
+    val retryInSeconds: Int? = null,
+    /** True for the open-access session: no sign-in exists or is needed. */
+    val local: Boolean = false
 ) {
     val isSignedIn: Boolean get() = phase == AuthPhase.SIGNED_IN
 
     /** One line for the always-visible account strip. */
-    fun summary(): String = when (phase) {
-        AuthPhase.NOT_CONFIGURED -> "Account: Firebase is not configured (add google-services.json)"
-        AuthPhase.SIGNING_IN -> "Account: signing in…"
-        AuthPhase.SIGNED_IN ->
-            if (anonymous) "Account: signed in anonymously · ${shortUid(uid)}"
-            else "Account: ${email ?: "signed in"} · ${shortUid(uid)}"
-        AuthPhase.FAILED ->
-            "Account: sign-in failed · ${message ?: "unknown error"}" +
-                (retryInSeconds?.let { " · retrying automatically" } ?: "")
+    fun summary(): String = when {
+        phase == AuthPhase.SIGNED_IN && local -> "Access: open · no sign-in required"
+        else -> when (phase) {
+            AuthPhase.NOT_CONFIGURED -> "Account: Firebase is not configured (add google-services.json)"
+            AuthPhase.SIGNING_IN -> "Account: signing in…"
+            AuthPhase.SIGNED_IN ->
+                if (anonymous) "Account: signed in anonymously · ${shortUid(uid)}"
+                else "Account: ${email ?: "signed in"} · ${shortUid(uid)}"
+            AuthPhase.FAILED ->
+                "Account: sign-in failed · ${message ?: "unknown error"}" +
+                    (retryInSeconds?.let { " · retrying automatically" } ?: "")
+        }
     }
 
     companion object {

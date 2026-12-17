@@ -1,4 +1,7 @@
-// Firebase ID token verification (RS256) using WebCrypto only; no Firebase Admin SDK needed.
+// Open access: no sign-in is required anywhere in the API.
+// Every request is attributed to one operator identity (DEFAULT_USER_ID, default "operator"). A valid Firebase ID token is
+// still honoured when an older app build sends one, so data saved under that account stays reachable, but a missing,
+// expired or unrecognised token never blocks a request.
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
 let jwksCache = { keys: null, exp: 0, fetchedAt: 0 };
@@ -76,13 +79,21 @@ export async function verifyFirebaseIdToken(token, { projectId, getKeys = fetchG
   return { uid: claims.sub, claims };
 }
 
+/** The identity every request without a recognised token runs as. Set DEFAULT_USER_ID to keep data saved under an existing UID. */
+export function defaultUserId(env) {
+  return String(env?.DEFAULT_USER_ID || '').trim() || 'operator';
+}
+
+/** Never returns an error: callers' `if (auth.error)` branches stay in place but are no longer reachable. */
 export async function requireUser(request, env) {
-  const h = request.headers.get('authorization') || '';
+  const h = request?.headers?.get('authorization') || '';
   const m = /^Bearer (.+)$/.exec(h);
-  if (!m) return { error: 'missing_bearer_token' };
-  try {
-    return await verifyFirebaseIdToken(m[1], { projectId: env.FIREBASE_PROJECT_ID });
-  } catch (e) {
-    return { error: e.message };
+  if (m && env?.FIREBASE_PROJECT_ID) {
+    try {
+      return await verifyFirebaseIdToken(m[1], { projectId: env.FIREBASE_PROJECT_ID });
+    } catch {
+      // An unrecognised token (including the app's local session token) simply means open access.
+    }
   }
+  return { uid: defaultUserId(env), claims: {}, open: true };
 }
