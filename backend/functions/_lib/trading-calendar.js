@@ -1,5 +1,5 @@
 // Trading calendar. Weekdays are for live trading; weekends (Saturday and Sunday, UTC) are for strategy and trade review,
-// repositioning, backtesting and forward testing (Demo) ahead of Monday. UTC equals Ghana time.
+// repositioning, backtesting and forward testing ahead of Monday. UTC equals Ghana time.
 const DAY_MS = 86_400_000;
 
 export function weekendResearchWindow(now = new Date()) {
@@ -21,7 +21,7 @@ export function tradingPhase(now = new Date()) {
     phase: 'weekend_research',
     liveTradingAllowed: false,
     nextLiveOpenAt: nextLiveOpen(now).toISOString(),
-    activities: ['strategy review', 'trade review', 'repositioning', 'backtesting', 'forward testing (Demo)'],
+    activities: ['strategy review', 'trade review', 'repositioning', 'backtesting', 'forward testing'],
   };
 }
 
@@ -31,6 +31,6 @@ export function weekendRejection(now = new Date()) {
     ok: false,
     error: 'weekend_research_window',
     nextLiveOpenAt: phase.nextLiveOpenAt,
-    message: 'Live entries are closed at weekends. Saturday and Sunday (UTC) are for reviews, backtesting and Demo forward testing; live trading resumes Monday 00:00 UTC.',
+    message: 'Live entries are closed at weekends. Saturday and Sunday (UTC) are for reviews, backtesting and forward testing; live trading resumes Monday 00:00 UTC.',
   };
 }

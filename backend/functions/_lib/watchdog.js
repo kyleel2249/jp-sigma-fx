@@ -3,7 +3,7 @@ export const SILENT_AFTER_MS = 10 * 60_000;
 
 export function parseHeartbeat(body) {
   if (!body || typeof body.running !== 'boolean') return null;
-  if (body.mode !== 'demo' && body.mode !== 'live') return null;
+  if (body.mode !== 'live') return null;
   const live = Number(body.livePositions);
   if (!Number.isInteger(live) || live < 0 || live > 1000) return null;
   return { running: body.running, mode: body.mode, livePositions: live };

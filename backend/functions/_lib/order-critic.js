@@ -21,7 +21,7 @@ const SESSIONS = ["NEW_YORK", "LONDON", "ASIA"];
 
 /**
  * @returns {{allowed:boolean, enforced:boolean, checks:{name:string,passed:boolean,detail:string}[], reasons:string[], ballotHash:string, ballot:object, status:number, error?:string}}
- * Live is enforced and fails closed. Demo is where evidence is gathered: the vote and the review are recorded, and only a
+ * Live is enforced and fails closed. Paper (non-executing) mode records the vote and the review, and only a
  * rejected strategy version is refused.
  */
 export async function reviewOrderIntent(env, { uid, mode, body, order, now = Date.now() }) {
@@ -50,7 +50,7 @@ export async function reviewOrderIntent(env, { uid, mode, body, order, now = Dat
   if (live && !error && !(hasBallot && ballot.allowed)) error = "evidence_family_vote_failed";
 
   const reasons = checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.detail}`);
-  // Demo is observational except for rejected versions; Live needs every check.
+  // Paper is observational except for rejected versions; Live needs every check.
   const allowed = live ? reasons.length === 0 : !rejection;
   if (!allowed && !error) error = "critic_refused";
   const ballotJson = JSON.stringify(ballot.normalized);

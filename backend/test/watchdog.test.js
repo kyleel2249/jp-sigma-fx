@@ -15,8 +15,8 @@ test('only a trading phone or one holding Live positions can be silent', () => {
 });
 
 test('malformed heartbeats are refused', () => {
-  assert.ok(parseHeartbeat({ running: true, mode: 'demo', livePositions: 0 }));
-  for (const bad of [null, {}, { running: 'yes', mode: 'demo', livePositions: 0 }, { running: true, mode: 'x', livePositions: 0 },
+  assert.ok(parseHeartbeat({ running: true, mode: 'live', livePositions: 0 }));
+  for (const bad of [null, {}, { running: 'yes', mode: 'live', livePositions: 0 }, { running: true, mode: 'x', livePositions: 0 }, { running: true, mode: 'demo', livePositions: 0 },
     { running: true, mode: 'live', livePositions: -1 }]) assert.equal(parseHeartbeat(bad), null);
 });
 

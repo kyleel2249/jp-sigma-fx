@@ -453,12 +453,6 @@
       "version": "1.0.0"
     },
     {
-      "id": "demo-trading",
-      "path": "skills/execution/demo-trading.SKILL.md",
-      "category": "execution",
-      "version": "1.1.0"
-    },
-    {
       "id": "live-trading",
       "path": "skills/execution/live-trading.SKILL.md",
       "category": "execution",
@@ -802,7 +796,6 @@
       "ict-concepts",
       "liquidity-analysis",
       "predictive-market-analysis",
-      "demo-trading",
       "live-trading"
     ],
     "day_vega": [
@@ -812,7 +805,6 @@
       "volume-profile-analysis",
       "volatility-forecasting",
       "spread-and-slippage-analysis",
-      "demo-trading",
       "live-trading"
     ],
     "day_vector": [
@@ -822,7 +814,6 @@
       "fair-value-gaps",
       "price-direction-prediction",
       "strategy-backtesting",
-      "demo-trading",
       "live-trading"
     ],
     "day_lyra": [
@@ -831,7 +822,6 @@
       "market-regime-detection",
       "pattern-recognition",
       "session-performance",
-      "demo-trading",
       "live-trading"
     ],
     "day_sage": [
@@ -840,7 +830,6 @@
       "economic-calendar-analysis",
       "predictive-model-validation",
       "strategy-qualification",
-      "demo-trading",
       "live-trading"
     ],
     "bot_atlas": [
@@ -848,7 +837,6 @@
       "ict-concepts",
       "liquidity-analysis",
       "multi-timeframe-analysis",
-      "demo-trading",
       "live-trading"
     ],
     "bot_vega": [
@@ -856,28 +844,24 @@
       "order-flow-analysis",
       "cvd-analysis",
       "tape-reading",
-      "demo-trading",
       "live-trading"
     ],
     "bot_vector": [
       "breakout-and-retest",
       "trend-following",
       "multi-timeframe-analysis",
-      "demo-trading",
       "live-trading"
     ],
     "bot_lyra": [
       "session-management",
       "pattern-recognition",
       "range-trading",
-      "demo-trading",
       "live-trading"
     ],
     "bot_sage": [
       "market-regime-detection",
       "mean-reversion",
       "strategy-qualification",
-      "demo-trading",
       "live-trading"
     ],
     "Oracle": [
@@ -885,7 +869,6 @@
       "economic-calendar-analysis",
       "central-bank-analysis",
       "correlated-market-analysis",
-      "demo-trading",
       "live-trading"
     ],
     "Meridian": [
@@ -893,7 +876,6 @@
       "portfolio-intelligence",
       "exposure-management",
       "market-liquidity-conditions",
-      "demo-trading",
       "live-trading"
     ],
     "Critic": [
@@ -910,14 +892,12 @@
       "drawdown-control",
       "execution-risk",
       "risk-approval",
-      "demo-trading",
       "live-trading"
     ],
     "Titan": [
       "market-regime-detection",
       "volatility-forecasting",
       "risk-management",
-      "demo-trading",
       "live-trading"
     ],
     "ExecutionAgent": [
@@ -925,8 +905,7 @@
       "bitget-integration",
       "execution-quality",
       "trade-reconciliation",
-      "live-trading",
-      "demo-trading"
+      "live-trading"
     ],
     "InternalAudit": [
       "internal-audit",
@@ -939,7 +918,6 @@
       "tape-reading",
       "cvd-analysis",
       "execution-quality",
-      "demo-trading",
       "live-trading"
     ],
     "DayTradingSquad": [
@@ -947,7 +925,6 @@
       "market-structure",
       "predictive-market-analysis",
       "strategy-qualification",
-      "demo-trading",
       "live-trading"
     ],
     "bot_cipher": [
@@ -955,84 +932,72 @@
       "cvd-analysis",
       "tape-reading",
       "anomaly-detection",
-      "demo-trading",
       "live-trading"
     ],
     "bot_nyx": [
       "liquidity-sweeps",
       "market-structure",
       "smart-money-concepts",
-      "demo-trading",
       "live-trading"
     ],
     "bot_pulse": [
       "momentum-trading",
       "volatility-forecasting",
       "order-flow-analysis",
-      "demo-trading",
       "live-trading"
     ],
     "bot_wraith": [
       "liquidity-analysis",
       "liquidity-intelligence",
       "range-trading",
-      "demo-trading",
       "live-trading"
     ],
     "bot_shade": [
       "mean-reversion",
       "range-trading",
       "market-regime-detection",
-      "demo-trading",
       "live-trading"
     ],
     "bot_morpheus": [
       "pattern-recognition",
       "predictive-market-analysis",
       "anomaly-detection",
-      "demo-trading",
       "live-trading"
     ],
     "bot_razor": [
       "execution-quality",
       "spread-and-slippage-analysis",
       "execution-risk",
-      "demo-trading",
       "live-trading"
     ],
     "bot_titan": [
       "market-regime-detection",
       "volatility-forecasting",
       "risk-management",
-      "demo-trading",
       "live-trading"
     ],
     "bot_solstice": [
       "risk-management",
       "capital-preservation",
       "risk-approval",
-      "demo-trading",
       "live-trading"
     ],
     "agent_atlas": [
       "market-structure",
       "multi-timeframe-analysis",
       "ict-concepts",
-      "demo-trading",
       "live-trading"
     ],
     "agent_kestrel": [
       "trend-following",
       "multi-timeframe-analysis",
       "market-regime-detection",
-      "demo-trading",
       "live-trading"
     ],
     "agent_lyra": [
       "killzones-and-sessions",
       "session-management",
       "pattern-recognition",
-      "demo-trading",
       "live-trading"
     ]
   }

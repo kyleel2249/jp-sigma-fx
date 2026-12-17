@@ -157,13 +157,13 @@ test('every retest agent is audited: only FX contracts are requested from Bitget
   assert.ok(ALL_RETEST_AGENTS.filter((a) => a.source.type === 'cross').every((a) => a.orders === false));
 });
 
-const demoScan = async (env, fetchImpl, nowMs) => {
+const fxScan = async (env, fetchImpl, nowMs) => {
   const token = 'scheduler-token-'.padEnd(40, 'x');
   const original = globalThis.fetch;
   globalThis.fetch = fetchImpl;
   try {
     const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}), all: async () => ({ results: [] }) }), all: async () => ({ results: [] }) }) };
-    const request = new Request('https://x/api/strategy/fx-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token, 'x-jp-execution-mode': 'demo' } });
+    const request = new Request('https://x/api/strategy/fx-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
     return await (await goldScan({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db, ...env }, nowMs })).json();
   } finally { globalThis.fetch = original; }
 };
@@ -174,7 +174,7 @@ test('the scan reports a dead feed as unavailable data, never as no opportunity,
     assert.notEqual(init?.method, 'POST');
     return new Response(JSON.stringify({ code: '40404', msg: 'not found', data: [] }), { status: 200 });
   };
-  const out = await demoScan({}, dead, NOW);
+  const out = await fxScan({}, dead, NOW);
   assert.equal(out.results.length, 6);
   assert.ok(out.results.every((r) => r.dataStatus === 'data_unavailable'));
   assert.equal(out.dataHealth.agentsWithData, 0);

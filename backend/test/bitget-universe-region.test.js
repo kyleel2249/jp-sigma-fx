@@ -48,7 +48,7 @@ test('only the Forex default passes server risk validation, and only on Bitget',
 });
 
 test('the order endpoint refuses other symbols and exchanges in every mode without calling Bitget', async () => {
-  for (const requestedMode of ['live', 'demo', undefined]) {
+  for (const requestedMode of ['live', undefined]) {
     const symbol = await send({ ...order, symbol: 'XRPUSDT', requestedMode });
     assert.equal(symbol.body.error, 'symbol_not_in_trading_universe');
     assert.equal(symbol.calls.length, 0);

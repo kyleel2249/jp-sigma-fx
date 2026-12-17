@@ -35,9 +35,8 @@ test('the margin ceiling still applies to a raised order', () => {
   assert.deepEqual(plan.errors, ['required_margin_exceeds_cfd_allocation']);
 });
 
-test('the fallback is Demo only by default', () => {
-  assert.equal(minLotAllowed({}, 'demo'), true);
-  assert.equal(minLotAllowed({}, 'live'), false);
-  assert.equal(minLotAllowed({ FX_CFD_ALLOW_MIN_LOT: 'all' }, 'live'), true);
-  assert.equal(minLotAllowed({ FX_CFD_ALLOW_MIN_LOT: 'off' }, 'demo'), false);
+test('the smallest-lot fallback is off by default and only enabled by FX_CFD_ALLOW_MIN_LOT=all', () => {
+  assert.equal(minLotAllowed({}), false);
+  assert.equal(minLotAllowed({ FX_CFD_ALLOW_MIN_LOT: 'all' }), true);
+  assert.equal(minLotAllowed({ FX_CFD_ALLOW_MIN_LOT: 'off' }), false);
 });

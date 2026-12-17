@@ -2,15 +2,13 @@
 // No network, no files, no clock: everything here is deterministic and unit-tested. It places no orders and does not
 // change any live setting. Results are research output only.
 //
-// Demo and Live are modelled as two fill profiles of the same strategy rules:
-//  - demo: paper fills at the signal price with the base costs (how the app's Demo mode fills).
-//  - live: the entry is the next bar's open and slippage is scaled up, a more cautious model of exchange fills.
+// Live fills are modelled as a profile of the strategy rules: the entry is the next bar's open and slippage is
+// scaled up, a cautious model of exchange fills.
 import { mulberry32, stats } from './backtest-engine.js';
 
 const DAY = 86_400_000;
 
 export const PROFILES = Object.freeze({
-  demo: Object.freeze({ id: 'demo', label: 'Demo (paper fills)', entryModel: 'signal', slippageMultiple: 1 }),
   live: Object.freeze({ id: 'live', label: 'Live (exchange fills)', entryModel: 'next_open', slippageMultiple: 1.5 }),
 });
 

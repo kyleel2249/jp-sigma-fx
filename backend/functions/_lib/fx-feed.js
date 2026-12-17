@@ -151,7 +151,7 @@ const answer = (pair, interval, entry, limit, attempts, extra = {}) => {
 };
 
 /**
- * True when the newest closed bar is recent enough to price a new Demo order: the market is open and the bar closed no
+ * True when the newest closed bar is recent enough to price a new order: the market is open and the bar closed no
  * longer ago than one bar plus a minute of publication delay.
  */
 export function isFreshForExecution(feed, interval, now = Date.now()) {

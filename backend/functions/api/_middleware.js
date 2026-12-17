@@ -3,7 +3,7 @@
 //     so browser callers could not read them).
 //  2. For POST /api/orders only: refuse any symbol the user has not selected (default GBP/USD) before anything else runs.
 //  3. For POST /api/orders only: refuse live entries at weekends (Saturday/Sunday UTC are for review, backtesting and
-//     Demo forward testing). Demo and paper orders are unaffected.
+//     forward testing). Paper orders are unaffected.
 //  4. For POST /api/orders only: refuse live retest-agent orders unless the strategy is in the latest weekend ranking
 //     (best strategies only). No ranking yet = not blocked; a ranking older than 14 days blocks.
 //  5. For POST /api/orders only: write the intent to the D1 ledger before the order is processed and the outcome
@@ -121,7 +121,7 @@ export async function onRequest(context) {
     if (!auth.error && v.ok) {
       uid = auth.uid;
       order = v.order;
-      requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : 'paper';
+      requestedMode = body.requestedMode === 'live' ? 'live' : 'paper';
       await recordIntent(env, uid, order, requestedMode);
     }
   } catch {

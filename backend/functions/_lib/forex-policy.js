@@ -27,11 +27,11 @@ export function isAutomatedOrderIntent(body) {
  * Hard server-side boundary for automated entries routed through the generic Bitget order API.
  * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,
  * which independently validates its instrument catalogue and session evidence.
- * Every agent strategy may order, Demo and Live alike: only the instrument and session limits below apply.
+ * Every agent strategy may order: only the instrument and session limits below apply.
  */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is
- * case-sensitive) is an optional pair, selected or cleared per department like every other CFD pair, Demo and Live.
+ * case-sensitive) is an optional pair, selected or cleared per department like every other CFD pair.
  * The constant and helper are kept so existing callers keep working; a non-empty list would force those pairs back on.
  */
 export const REQUIRED_FOREX_CFD_PAIRS = Object.freeze([]);

@@ -28,7 +28,7 @@ const run = (body, nowMs) => {
 };
 
 test('legacy non-Forex contracts are blocked before weekend/session routing', async () => {
-  for (const requestedMode of ['live', 'demo', undefined]) {
+  for (const requestedMode of ['live', undefined]) {
     const result = await run({ symbol: 'SOLUSDT', requestedMode }, SAT);
     assert.equal(result.response.status, 422);
     assert.equal(result.reached, false);

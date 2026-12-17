@@ -40,8 +40,8 @@ test('live readiness fails closed for rejected Bitget credentials and exchange-e
   assert.equal(blocked.bitgetApiErrorCode, 'http_403');
 });
 
-test('Demo remains independent while Live requires BOTH server flags', () => {
-  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'demo'), 'demo');
+test('Live requires BOTH server flags', () => {
+  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'demo'), 'live');
   assert.equal(tradingMode({ TRADING_MODE: 'paper', LIVE_TRADING_ENABLED: 'false' }, 'live'), 'paper');
   assert.equal(tradingMode({ TRADING_MODE: 'live' }), 'paper');
   assert.equal(tradingMode({ LIVE_TRADING_ENABLED: 'true' }), 'paper');
@@ -51,7 +51,7 @@ test('Demo remains independent while Live requires BOTH server flags', () => {
 test('Live is never inferred: it needs an explicit request and both server flags', () => {
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
   assert.deepEqual(resolveExecution(base, undefined, 'anyone'), { mode: 'paper' });
-  assert.deepEqual(resolveExecution(base, 'demo', 'anyone'), { mode: 'demo' });
+  assert.deepEqual(resolveExecution(base, 'demo', 'anyone'), { mode: 'paper' });
   const off = resolveExecution({ TRADING_MODE: 'paper' }, 'live', 'anyone');
   assert.equal(off.denied, 'live_execution_not_enabled');
   assert.equal(off.status, 403);

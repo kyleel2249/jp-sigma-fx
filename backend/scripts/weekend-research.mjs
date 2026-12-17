@@ -117,7 +117,7 @@ async function main() {
       dataNotes.push(`${symbol}: insufficient history (${m15.length} x 15m, ${h1.length} x 1H); not ranked`);
       for (const s of STRATEGIES) runs.push({ strategy: s, symbol, insufficient: true, evidence: {
         classification: 'insufficient_evidence', eligibleForControlledForwardTest: true, eligibleForLivePromotion: false,
-        explanation: 'Insufficient historical coverage to evaluate this strategy. Repair or extend the data window, then continue controlled Demo forward testing; this is not a strategy failure.',
+        explanation: 'Insufficient historical coverage to evaluate this strategy. Repair or extend the data window, then continue controlled forward testing; this is not a strategy failure.',
         reasons: [{ code: 'insufficient_history', category: 'sample', measured: { m15: m15.length, h1: h1.length }, required: { m15: 3000, h1: 400 } }],
       } });
       continue;
@@ -196,7 +196,7 @@ async function main() {
         e.explanation,
         ...reasons.map((reason) => `- ${reason}`),
         `- Observed sample: ${r.insufficient ? `${r.evidence.reasons[0].measured.m15} 15m candles / ${r.evidence.reasons[0].measured.h1} 1h candles` : `${r.all.trades} total trades / ${r.oos.trades} out-of-sample trades`}.`,
-        `- Controlled Demo forward-test eligible: ${e.eligibleForControlledForwardTest ? 'yes' : 'no'}; Live promotion eligible from this report: no.`,
+        `- Controlled forward-test eligible: ${e.eligibleForControlledForwardTest ? 'yes' : 'no'}; Live promotion eligible from this report: no.`,
         '',
       ];
     }),
@@ -216,7 +216,7 @@ async function main() {
     candidates.length ? candidates.map((c) => `- ${c.symbol}: ${c.strategyId} (score ${c.score})`).join('\n') : '- None.', '',
     '## Limits', '- Backtests use completed candles with no order-book or latency model; treat results as a filter, not a forecast.',
     '- Few trades means wide uncertainty: read the interval and the warnings, not only the verdict.',
-    '- The server scheduler only journals retest signals; Demo orders are placed by the app.',
+    '- The server scheduler only journals retest signals; orders are placed by the app.',
     ...(UNKNOWN_ENFORCE.length ? ['', `Warning: unknown RESEARCH_ENFORCE_CHECKS ignored: ${UNKNOWN_ENFORCE.join(', ')}. Known ids: ${CHECK_IDS.join(', ')}.`] : []), '',
   ];
   fs.writeFileSync(path.join(OUT, 'report.md'), lines.join('\n'));

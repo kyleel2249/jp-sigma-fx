@@ -156,7 +156,7 @@ export function bandForecast(closes, { horizons = [1, 5], levels = [0.8, 0.95], 
 export function directionVerdict(d1, d5) {
   const passes = (d) => d?.available && d.pValueVs50 < 0.01 && d.pValueVsMajority < 0.05 && d.beatsBaseRateBrier && d.firstHalfAccuracy > 0.5 && d.secondHalfAccuracy > 0.5;
   const net = d1?.economics?.netMeanDailyBp;
-  if (passes(d1) && Number(net) > 0) return { verdict: 'candidate_edge_requires_forward_test', detail: '1-day direction beat every baseline out of sample, in both halves and net of the assumed cost. Treat as a hypothesis for a forward Demo test only.' };
+  if (passes(d1) && Number(net) > 0) return { verdict: 'candidate_edge_requires_forward_test', detail: '1-day direction beat every baseline out of sample, in both halves and net of the assumed cost. Treat as a hypothesis for a forward test only.' };
   if (passes(d1) || passes(d5)) return { verdict: 'statistical_signal_not_tradable', detail: 'A direction model beat the baselines but did not survive the cost or horizon checks, so it is not a trading edge.' };
   return { verdict: 'no_statistically_reliable_directional_edge', detail: 'Out-of-sample direction accuracy is not distinguishable from the baselines under walk-forward testing. Prefer the volatility and band forecasts, which are measurable.' };
 }

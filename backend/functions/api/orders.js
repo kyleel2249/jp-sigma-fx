@@ -7,7 +7,6 @@ import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession, fxEntryClosed } from '../_lib/session-intelligence.js';
 import { reviewOrderIntent, activeRejection } from '../_lib/order-critic.js';
-import { executeDemoOrder } from '../_lib/demo-execution.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { FX_RETEST_AGENTS } from '../_lib/fx-break-retest.js';
@@ -32,7 +31,6 @@ export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_st
 
 /** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
 export function tradingMode(env, requestedMode) {
-  if (requestedMode === 'demo') return 'demo';
   if (requestedMode === 'live') return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
@@ -47,10 +45,9 @@ export function liveTradingUids(env) {
  * flags must be set. Live access requires the caller's UID in LIVE_TRADING_UIDS, or a `*` entry (any signed-in user); an empty list authorizes nobody.
  */
 export function resolveExecution(env, requestedMode, uid) {
-  if (requestedMode === 'demo') return { mode: 'demo' };
   if (requestedMode !== 'live') return { mode: 'paper' };
   if (tradingMode(env, 'live') !== 'live') {
-    return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server. Demo remains available.' };
+    return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server.' };
   }
   const allowed = liveTradingUids(env);
   if (!uid || !(allowed.includes('*') || allowed.includes(uid))) {
@@ -301,7 +298,7 @@ export async function onRequestPost({ request, env }) {
   // JSON `null`, arrays and primitives parse fine but would crash every property read below.
   if (!body || typeof body !== 'object' || Array.isArray(body)) return error(400, 'invalid_body');
 
-  const requestedMode = body.requestedMode === 'demo' || body.requestedMode === 'live' ? body.requestedMode : undefined;
+  const requestedMode = body.requestedMode === 'live' ? 'live' : undefined;
   const decision = resolveExecution(env, requestedMode, auth.uid);
   if (decision.denied) {
     log('order_live_denied', { uid: auth.uid, reason: decision.denied });
@@ -309,13 +306,13 @@ export async function onRequestPost({ request, env }) {
   }
   const mode = decision.mode;
   const automated = isAutomatedOrderIntent(body);
-  // This check applies equally to Demo and Live, before either execution path can be reached.
+  // This check applies before any execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
   if (automated) {
     if (fxEntryClosed(new Date())) {
       return json({ ok: false, mode, error: 'automated_fx_market_closed', message: 'The FX market is closed or rolling over: automated entries wait.' }, 403, cors);
     }
-    // Every agent strategy may trade, Demo and Live alike; the instrument and session limits are the only boundary here.
+    // Every agent strategy may trade; the instrument and session limits are the only boundary here.
     const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
     if (!autoPolicy.ok) {
       log('automated_non_forex_or_out_of_session_rejected', {
@@ -358,13 +355,7 @@ export async function onRequestPost({ request, env }) {
   }
   const limits = limitsFromEnv(env);
   const policy = riskPolicyFromEnv(env);
-  // Demo removes strategy-quality and aggregate portfolio caps as hard blockers. Basic finite values,
-  // valid direction, positive size and protective stop/target geometry remain mandatory.
-  const validationLimits = mode === 'demo' ? {
-    ...limits, maxCapitalUsd: 1e9, maxLeverage: 125, maxSlPercent: 100,
-    maxOrderNotionalUsd: 1e9, minRewardToRisk: 0,
-  } : limits;
-  const v = validateOrder(body, { ...validationLimits, allowedSymbols });
+  const v = validateOrder(body, { ...limits, allowedSymbols });
   if (!v.ok) {
     log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
     return json({ ok: false, mode, error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
@@ -379,7 +370,6 @@ export async function onRequestPost({ request, env }) {
   }
 
   if (automated) {
-    // The Critic is advisory while Demo gathers evidence, but its exact-version rejection is always respected.
     // Live requires the Critic ballot and durable audit write to pass; no owner-mode silent override is permitted.
     const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order });
     if (!review.allowed) {
@@ -394,16 +384,13 @@ export async function onRequestPost({ request, env }) {
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     const selfApprove = policy.governance === 'self_approve';
     const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
-    const metadataComplete = mode === 'demo'
+    const metadataComplete = selfApprove
       ? Boolean(body.strategyId)
-      : selfApprove
-        ? Boolean(body.strategyId)
-        : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
+      : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
     if (!['ASIA','NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require an active session and a strategy identity; Live also requires its configured approval metadata.' }, 403, cors);
     }
-    // Demo remains a genuine market-execution simulator: it may gather incomplete strategy-quality evidence,
-    // but it must never simulate a stale or directionally contradictory setup.
+    // A stale or directionally contradictory setup must never reach execution.
     const observedAt = Number(x.observedAtMs);
     if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
       log('order_session_evidence_stale_rejected', { uid: auth.uid, mode, session });
@@ -501,27 +488,6 @@ export async function onRequestPost({ request, env }) {
         return json({ ok:false, mode, error:'session_setup_not_approved', reasons:gate.reasons,
           message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
       }
-    }
-  }  if (mode === 'demo') {
-    try {
-      const tickerUrl = `https://api.bitget.com/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
-      const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
-      const tickerData = await tickerResponse.json().catch(() => null);
-      const price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
-      if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
-        return json({ok:false,mode,error:'bitget_ticker_unavailable',message:'Live market price unavailable; Demo order was not simulated.'},502,cors);
-      }
-      const simulation = await executeDemoOrder(env,v.order,price,{
-        uid:auth.uid,source:automated?'app-agent':'app',agentId:body.agentId,
-        session:body.session,strategyApproval:body.strategyApproval,strategyId:body.strategyId,
-        strategyValidation:body.strategyValidation || 'observational_only',
-      });
-      if (!simulation.ok) return json({ok:false,mode,error:simulation.error,message:simulation.error},simulation.status||503,cors);
-      log('order_demo_simulated',{uid:auth.uid,symbol:v.order.symbol,side:v.order.side,duplicate:simulation.duplicate===true});
-      return json({...simulation,mode,exchangeOrderId:null,simulatedOrderId:simulation.orderId,
-        message:simulation.message || 'Existing Demo order returned by idempotency key.'},200,cors);
-    } catch {
-      return json({ok:false,mode,error:'demo_simulation_failed',message:'Demo simulation failed; no exchange order was sent.'},502,cors);
     }
   }
   if (mode === 'paper') {

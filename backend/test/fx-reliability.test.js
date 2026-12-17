@@ -5,7 +5,6 @@ import { resetBreakers } from '../functions/_lib/feed-breaker.js';
 import { getFxCandles, resetFxFeed, isFreshForExecution, fxFeedHealthShared } from '../functions/_lib/fx-feed.js';
 import { isFxMarketOpen, fxOpenMsBetween } from '../functions/_lib/fx-market-hours.js';
 import { classifyFailure, redact } from '../functions/_lib/fx-provider-policy.js';
-import { markAllDemoPositions, executeDemoOrder } from '../functions/_lib/demo-execution.js';
 import { onRequestGet as fxEndpoint } from '../functions/api/market/fx.js';
 import { makeD1 } from './helpers-d1.js';
 
@@ -185,13 +184,4 @@ test('Bitget CFD prices never silently replace spot FX references', async () => 
   assert.equal(optedIn.provider, 'bitget_cfd');
   assert.equal(optedIn.priceBasis, 'venue_cfd');
   assert.ok(optedIn.candles.length >= 201);
-});
-
-test('open spot FX Demo positions are priced and closed by the scheduled mark pass', async () => {
-  reset();
-  const env = { ...key, LEDGER_DB: makeD1() };
-  const order = { clientOrderId: 'reliability-0001', symbol: 'EURUSD', exchange: 'fx', side: 'LONG', capitalUsd: 100, leverage: 1, tpPercent: 0.5, slPercent: 0.2, positionNotionalUsd: 100 };
-  assert.equal((await executeDemoOrder(env, order, 1.1, { uid: 'u1', now: NOW })).ok, true);
-  const result = await markAllDemoPositions(env, undefined, NOW, twelveServer({ price: 1.2 }));
-  assert.deepEqual([result.ok, result.closed], [true, 1]);
 });

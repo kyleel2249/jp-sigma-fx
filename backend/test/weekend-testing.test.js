@@ -33,7 +33,7 @@ test('unchanged rules keep their sample across a new freeze; changed rules resta
 });
 
 test('a snapshot written before the ledger still loads', () => {
-  const state = validateState(makeSnapshot({ now: 50, entries: [{ profile: 'demo', symbol: 'EURUSDUSDT', strategyId: 'fx-break-retest', config: {} }] }));
+  const state = validateState(makeSnapshot({ now: 50, entries: [{ profile: 'live', symbol: 'EURUSDUSDT', strategyId: 'fx-break-retest', config: {} }] }));
   assert.equal(state.entries[0].since, 50);
   assert.deepEqual(state.entries[0].trades, []);
 });

@@ -98,13 +98,13 @@ test('CFD order write network timeout is ambiguous and sent only once',async()=>
  assert.equal(result.error,'bitget_cfd_write_outcome_unknown');
 });
 
-test('Forex CFD entry session gate is shared by Demo and Live accepts Asia and rejects unknown or mismatched sessions',()=>{
+test('Forex CFD entry session gate is accepts Asia and rejects unknown or mismatched sessions',()=>{
  const now=Date.now();
  const day={strategyId:'FOREX:MTF_BREAK_RETEST',symbol:'EURUSD.s',side:'LONG',session:'LONDON',
   sessionEvidence:{observedAtMs:now,h4Bias:'LONG',h1Bias:'LONG',m5Bias:'LONG',h1CloseBreakout:true,m5Retest:true,m5Rejection:true}};
  const scalp={strategyId:'FOREX:SCALP_EMA_MOMENTUM',symbol:'EURUSD.s',side:'SHORT',session:'NEW_YORK',
   sessionEvidence:{observedAtMs:now,h1Bias:'SHORT',m1Pullback:true,m1Momentum:true,rsiConfirmed:true}};
- for(const requestedMode of ['demo','live']){
+ for(const requestedMode of ['live']){
   assert.equal(validForexCfdSessionEvidence({...day,requestedMode},'LONG','LONDON',now),true);
   assert.equal(validForexCfdSessionEvidence({...scalp,requestedMode},'SHORT','NEW_YORK',now),true);
   assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'ASIA'},'LONG','ASIA',now),true);

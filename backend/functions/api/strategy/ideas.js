@@ -60,7 +60,7 @@ export async function onRequestGet({ request, env }) {
   const mode = url.searchParams.get('mode');
   const classification = url.searchParams.get('classification');
   const symbol = String(url.searchParams.get('symbol') || '').slice(0, 32).toUpperCase();
-  if (!Number.isFinite(before) || (mode && !['demo', 'live'].includes(mode)) ||
+  if (!Number.isFinite(before) || (mode && mode !== 'live') ||
       (classification && !['discarded', 'technical_failure', 'insufficient_evidence', 'genuine_failure', 'promising'].includes(classification))) {
     return json({ ok: false, error: 'invalid_filter' }, 400);
   }

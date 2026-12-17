@@ -151,7 +151,7 @@ export async function onRequestPost({ request, env }) {
         await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_idea_audit
           (idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json)
           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`)
-          .bind(ideaKey, now, env.TRADING_MODE === "live" ? "live" : "demo", symbol, botId,
+          .bind(ideaKey, now, "live", symbol, botId,
             String(candidate.side || "").slice(0, 8), classification, failedChecks.map((c) => c.filter).join(","),
             validation.reason, JSON.stringify(validation.checks), payloadJson).run();
         continue;

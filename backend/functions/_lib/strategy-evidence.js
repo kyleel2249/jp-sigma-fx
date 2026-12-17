@@ -29,7 +29,7 @@ export function classifyStrategyEvidence({ reasons = [], base = {}, walkForward 
     return { code, category: technical ? "technical" : hasSampleDeficit ? "sample_or_provisional" : "validation", explanation: code.replaceAll("_", " ") };
   });
   const explanation = {
-    insufficient_evidence: "Insufficient observations. Keep the strategy in controlled Demo forward testing; do not permanently reject it or promote it to Live.",
+    insufficient_evidence: "Insufficient observations. Keep the strategy in controlled forward testing; do not permanently reject it or promote it to Live.",
     technical_inconclusive: "Market-data quality or technical validation is incomplete. Repair the input/measurement problem and rerun; do not label this a strategy failure.",
     genuine_failure: "One or more performance or risk requirements failed on the available evidence. Reject this strategy version, preserve the evidence, and do not infer that related versions also failed.",
     promising: "Configured ordinary-cost in-sample/out-of-sample gates passed. This is a promising candidate, not automatic Live approval; forward evidence and execution approvals remain mandatory."

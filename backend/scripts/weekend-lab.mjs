@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Weekend lab: automatic backtesting and forward-testing for the Demo and Live fill profiles.
+// Weekend lab: automatic backtesting and forward-testing for the Live fill profile.
 // It places no orders, needs no exchange credentials (public Bitget market data only) and changes no live setting.
 //
 // What it does each run:
 //  1. Backtests the live breakout/retest strategy and a small research sweep (reward:risk and retest tolerance) on every
-//     research symbol, once per profile (demo = paper fills, live = next-bar-open fills with extra slippage).
+//     research symbol, once per profile (live = next-bar-open fills with extra slippage).
 //  2. Reports walk-forward folds, a bootstrap interval (also adjusted for the number of settings tried), parameter
 //     stability, Monte Carlo drawdown, and a capped fractional-Kelly risk figure.
 //  3. Forward-tests the rules frozen at the previous weekend: only trades after the freeze time count, compared with what
@@ -212,7 +212,7 @@ async function main() {
   const lines = [
     `# Weekend lab ${new Date(now).toISOString().slice(0, 10)}`, '',
     `Research only: no orders are placed, no credentials are used and no live setting is changed. ${DAYS} days of Bitget USDT-futures history, ${SYMBOLS.length} contract${SYMBOLS.length === 1 ? '' : 's'} requested, ${grid.length} setting${grid.length === 1 ? '' : 's'} per profile.`,
-    `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. **Demo profile**: paper fills at the signal price. **Live profile**: next bar open and slippage x${PROFILES.live.slippageMultiple}. These are models of each mode's fills, not recorded fills.`, '',
+    `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. **Live profile**: next bar open and slippage x${PROFILES.live.slippageMultiple}. These are models of each mode's fills, not recorded fills.`, '',
     '## Data', ...notes.map((n) => `- ${n}`), '',
     '## Backtest by profile (R = multiples of the trade risk; OOS = out-of-sample)', '',
     '| Profile | Symbol | Setting | Trades | OOS trades | OOS PF | OOS exp R | Interval low (adjusted) | Param stability | MC drawdown p95 R | Capped Kelly risk | Verdict |',
@@ -246,7 +246,7 @@ async function main() {
   }, null, 2));
   const summary = [
     `JP SIGMA FX weekend lab ${new Date(now).toISOString().slice(0, 10)} (research only, no orders)`,
-    `Backtest gates passed: demo ${passedBy('demo')}, live ${passedBy('live')}.`,
+    `Backtest gates passed: live ${passedBy('live')}.`,
     previous ? `Forward test (since ${day(Math.min(...previous.entries.map((e) => e.since), previous.frozenAt))}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}.` : 'Forward test: first snapshot frozen, results next weekend.',
     `Promotion candidates: ${candidates.length}.`,
   ].join('\n');

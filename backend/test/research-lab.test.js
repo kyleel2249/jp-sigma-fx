@@ -8,9 +8,9 @@ import {
 const DAY = 86_400_000;
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) < eps;
 
-test('demo costs are unchanged and live costs scale with the slippage multiple', () => {
+test('a unit slippage multiple leaves costs unchanged and live costs scale with the slippage multiple', () => {
   const costs = { feePctPerSide: 0.06, slippagePctPerSide: 0.02 };
-  assert.equal(costFactor(PROFILES.demo, costs), 1);
+  assert.equal(costFactor({ slippageMultiple: 1 }, costs), 1);
   assert.ok(near(costFactor(PROFILES.live, costs), 1.125));
   const trades = [{ gross: 1, costR: 0.1 }];
   assert.equal(scaleCosts(trades, 1), trades);

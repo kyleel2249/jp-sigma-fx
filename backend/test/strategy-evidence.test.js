@@ -10,7 +10,7 @@ test('thin samples are insufficient evidence, not genuine strategy failure', () 
   assert.equal(result.classification, 'insufficient_evidence');
   assert.equal(result.eligibleForControlledForwardTest, true);
   assert.equal(result.eligibleForLivePromotion, false);
-  assert.match(result.explanation, /controlled Demo forward testing/);
+  assert.match(result.explanation, /controlled forward testing/);
   assert.ok(result.reasons.every((r) => r.category === 'sample'));
 });
 
@@ -53,7 +53,7 @@ import { summarizeIdeaAudit } from '../functions/api/strategy/ideas.js';
 
 test('audit summary groups blockers and flags only repeated co-failures for human review', () => {
   const items = Array.from({ length: 6 }, (_, i) => ({
-    classification: 'discarded', mode: i % 2 ? 'live' : 'demo',
+    classification: 'discarded', mode: 'live',
     filters: ['signal_freshness', 'signal_score'],
   }));
   const summary = summarizeIdeaAudit(items);
