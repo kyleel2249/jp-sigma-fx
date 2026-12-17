@@ -49,3 +49,11 @@ The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots
 - Rate limiting is best-effort per isolate; bind Cloudflare rate-limiting rules or a Durable Object for hard limits.
 - Exchange response normalisers are tested against hand-written fixtures, not live responses.
 - `backend/` has no lockfile, so `npm install` resolves `wrangler` at deploy time; commit a `package-lock.json` (and use `npm ci`) for reproducible deploys.
+
+## Always-open account (anonymous sign-in)
+
+The app opens a Firebase **anonymous** account on launch when nobody is signed in (`AuthRepository.ensureSignedIn`), and reopens one after any sign-out. Firebase keeps the session across restarts, so the app can always obtain an ID token. An existing email session is never replaced.
+
+- Required one-time step: Firebase console > Authentication > Sign-in method > enable **Anonymous**. Until then the app stays signed out and the backend answers 401.
+- With `LIVE_TRADING_UIDS=*` (owner decision, see `ASSESSMENT.md`), every such account can place Live orders through the server-held Bitget keys. Anyone holding the APK or the Firebase web API key can create one. Limits that still apply: per-user and per-IP rate limits, symbol allow-list, risk limits, weekend and session rules.
+- To restrict later: replace `*` in `LIVE_TRADING_UIDS` with explicit UIDs.
