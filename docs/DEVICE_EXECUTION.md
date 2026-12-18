@@ -33,12 +33,19 @@ may send the order directly only when that approved backend request explicitly r
 If the backend itself is offline or the request is refused by governance, the automated order remains blocked.
 Department signals remain app-owned and use the separate local governance path while the backend is reachable and Live.
 
-## Account check
-Before an automated order leaves the phone, open positions are read from Bitget. The order is dropped if they cannot be read, if your open-position, total or per-symbol limits would be exceeded, or if the Forex pair already has a position.
+## Account and position policy
+
+The app does not impose minimum account capital, fixed order-notional ceilings, total/per-symbol exposure ceilings,
+maximum open-position counts, duplicate-position blocks, or an application margin-level buffer. Multiple entries on
+the same instrument are permitted when the strategy issues distinct valid orders. Order-ledger idempotency and
+reconciliation still prevent accidental resubmission of the same client order.
+
+Bitget remains authoritative for actual available margin, contract leverage, minimum/maximum quantity, quantity step,
+minimum notional, contract trading status, and any exchange-side account restrictions.
 
 ## What still applies, and what does not
 Applies: the selected forex pair universe, session and strategy or department-signal approval, execution-integrity checks,
-exchange contract quantity/notional rules, available margin, account exposure and duplicate-position checks, order ledger,
+exchange contract quantity/notional rules, actual available margin, order ledger,
 exchange-attached take-profit, and reconciliation. Position size is based on requested notional and valid exchange lot increments;
 there is no per-trade risk budget or stop-distance sizing.
 Does not: the backend's order endpoint, D1 approval journal or server-side Critic checks for app-owned department signals. Direct-device execution remains a separate fallback with a narrower set of server-side checks, but it does not bypass Live UID authorization. Department orders and health-detected egress fallback require `liveUserAuthorized=true` from the `/api/health` probe. If an order response itself reports `bitget_egress_blocked`, the backend has already passed that request's UID authorization before returning the refusal, so that same order may use the direct fallback. Keep the Bitget API key trade-only (withdrawals off). The server-side scheduler does not submit the direct-device order.
