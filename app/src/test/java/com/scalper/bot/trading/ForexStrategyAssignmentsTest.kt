@@ -23,6 +23,12 @@ class ForexStrategyAssignmentsTest {
         assertFalse(ForexStrategyAssignments.supports("XAUTUSDT"))
     }
 
+    @Test fun onlyTheDedicatedMtfStrategyIsEligibleForThePerpetual() {
+        assertEquals("FOREX:MTF_BREAK_RETEST", ForexMultiTimeframeBreakRetest.STRATEGY_ID)
+        assertEquals("forex_mtf_break_retest", ForexMultiTimeframeBreakRetest.TAG)
+        assertEquals(setOf("GBPUSDUSDT"), ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS)
+    }
+
     @Test fun gbpUsdFamilyIsDedicatedToTheMtfStrategy() {
         for (s in listOf("GBPUSD", "GBPUSDT", "GBPUSD.s", "gbpusd.pro")) assertFalse(s, ForexStrategyAssignments.isDedicatedPair(s))
         assertTrue(ForexStrategyAssignments.isDedicatedPair("GBPUSDUSDT"))
