@@ -25,7 +25,7 @@ export async function saveRankings(db, rankings, now = Date.now()) {
     .bind(RANKINGS_AGENT_ID, JSON.stringify(rankings), now).run();
 }
 
-const ID = /^[a-z0-9-]{3,60}$/;
+const ID = /^[A-Z0-9:_-]{3,60}$/i;
 const reasons = (v) => (Array.isArray(v) ? v.map((x) => String(x).slice(0, 80)).slice(0, 8) : []);
 
 /** Validates a posted ranking. The generation time is the server's, never the caller's. Returns null when unusable. */
