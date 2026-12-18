@@ -8,7 +8,7 @@ import org.junit.Test
 class SafetyGateTest {
     private fun context(intent: OrderIntent) = SafetyContext(
         intent = intent,
-        mode = "demo",
+        mode = com.scalper.bot.data.TradingModeStore.LIVE,
         config = RiskConfig(),
         openPositions = 0,
         openNotionalUsd = 0.0,
