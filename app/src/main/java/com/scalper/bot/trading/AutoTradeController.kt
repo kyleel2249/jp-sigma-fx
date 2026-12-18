@@ -791,10 +791,11 @@ object AutoTradeController {
     }
 
     /**
-     * Day squad read of a Bitget USDT forex perpetual (GBPUSDUSDT, EURUSDUSDT, ...): the H4 / H1 / M5 break-and-retest council
-     * on closed candles only. The forming candle is dropped, then the usual entry, risk and governance path takes over.
+     * Dedicated GBPUSDUSDT perpetual scan: closed H4/H1/M5 candles are evaluated only by the GBPUSD MTF strategy.
+     * H4 candles are reconstructed from complete UTC H1 groups to preserve the strategy's existing data architecture.
      */
     private suspend fun evaluateForexPerpetual(symbol: String, paused: Set<String>): Evaluated {
+        if (!TradingUniverse.allows(symbol)) return Evaluated(symbol, DeptDecision(null, TradingUniverse.rejection(symbol)))
         val h1 = MarketRepository.forexKlines(symbol, "1h", 420)
         val m5 = MarketRepository.forexKlines(symbol, "5m", 300)
         if (h1.size < 4 || m5.size < 4) {
@@ -810,7 +811,9 @@ object AutoTradeController {
         val closedH1 = Series.from(h1).let { it.slice(0, it.size - 1) }
         val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
         returns[symbol] = CorrelationGuard.returns(closedH1.c.copyOfRange(maxOf(0, closedH1.size - 120), closedH1.size))
-        val decision = withContext(Dispatchers.Default) { DayTradingSquad.evaluateForex(symbol, closedH1, closedM5, paused) }
+        val decision = withContext(Dispatchers.Default) {
+            ForexMultiTimeframeBreakRetest.evaluateFromH1(symbol, closedH1, closedM5, paused)
+        }
         val ictFib = decision.signal?.let { signal ->
             withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closedM5, signal.direction) }
         }
@@ -918,11 +921,14 @@ object AutoTradeController {
         }
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
+            val orderStrategyId = if (ForexMultiTimeframeBreakRetest.TAG in signal.tags)
+                ForexMultiTimeframeBreakRetest.STRATEGY_ID
+            else DeptTradeCodec.strategyId(dept, signal.botId, signal.tags)
             if (live) SessionRuntime.current()?.let { session ->
-                DeptApprovals.put(symbol, DeptApproval(DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), side, session, System.currentTimeMillis()))
+                DeptApprovals.put(symbol, DeptApproval(orderStrategyId, side, session, System.currentTimeMillis()))
             }
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), agent = signal.botId)
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = orderStrategyId, agent = signal.botId)
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
