@@ -187,7 +187,7 @@ fun TradeScreen(
             onDismissRequest = { confirmClose = null },
             title = { Text("Close ${entry.symbol} ${entry.side} on Live?") },
             text = { Text("This sends a real market order that closes the whole ${entry.symbol} ${entry.side} position on Bitget at the current price. " +
-                "A Demo copy of the trade stays open until you close it too. If Auto is on, agents may open a new trade later.") },
+                "The position is managed on Bitget. If Auto is on, agents may open another position when a new setup qualifies.") },
             confirmButton = { TextButton(onClick = {
                 confirmClose = null
                 runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
@@ -315,9 +315,8 @@ fun TradeScreen(
     if (confirmLiveStart) {
         AlertDialog(
             onDismissRequest = { confirmLiveStart = false },
-            title = { Text(if (executionMode == TradingModeStore.DEMO) "Start Demo + Live auto-trading?" else "Start Live auto-trading?") },
+            title = { Text("Start Live auto-trading?") },
             text = { Text(
-                (if (executionMode == TradingModeStore.DEMO) "Demo-to-Live mirroring is on: orders the agents open on Demo are also sent to Live with real money. " else "") +
                 "Allow Live orders to go from this phone to Bitget with your saved keys when Bitget blocks the server, and for department bots always. " +
                     "The server does not validate orders sent this way. ${EntryStopPolicy.entryProtection} Without phone orders, " +
                     "department orders are not sent and other orders fail while the server is blocked."
@@ -376,7 +375,7 @@ fun TradeScreen(
 
                 if (activePosition != null) {
                     Text(
-                        text = "Close all Demo",
+                        text = "Close local positions",
                         color = BearRed,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -494,7 +493,7 @@ fun TradeScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())}" + (if (mirrorLive) " • agent orders also go LIVE" else "") else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        Text("Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
                         if (liveOrderNotice.isNotBlank()) {
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
