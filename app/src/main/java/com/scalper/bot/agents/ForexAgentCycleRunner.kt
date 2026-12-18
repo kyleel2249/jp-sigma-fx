@@ -44,6 +44,8 @@ data class ForexCycleReport(
  */
 object ForexAgentCycleRunner {
     private const val H1_MS = 60L * 60L * 1000L
+    /** The last M5 confirmation sent per GBP/USD market, so a setup that stays in the confirmation window is not ordered twice. */
+    private val handledSignals = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val M15_MS = 15L * 60L * 1000L
     private const val M5_MS = 5L * 60L * 1000L
     private const val H4_MS = 4L * H1_MS
@@ -129,7 +131,8 @@ object ForexAgentCycleRunner {
         }
 
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
-        val pair = ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
+        // "GBPUSDT" is the legacy name of the GBPUSDUSDT perpetual: the exchange has no GBPUSDT contract, so name it correctly.
+        val pair = com.scalper.bot.trading.GbpUsdStrategyLock.canonicalSymbol(ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol))
         if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
         val session = SessionRuntime.current()?.name
         if (session == null) {
@@ -153,6 +156,15 @@ object ForexAgentCycleRunner {
         }
         var decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         var signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
+        // GBP/USD only: one order per confirming M5 candle, and none while a position or order already holds the symbol.
+        // The rejection may stay inside the confirmation window for a few scans, so without this the same setup could be re-sent.
+        val gbpUsd = com.scalper.bot.trading.GbpUsdStrategyLock.isGbpUsd(pair)
+        if (gbpUsd) {
+            if (handledSignals[pair] == signal.barT)
+                return ForexCycleReport(pair, decision, session, "ALREADY_HANDLED", "This M5 confirmation was already sent; waiting for a new setup.", h1.size, m5.size)
+            if (com.scalper.bot.trading.OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && ForexMarketUniverse.canonicalForexPair(it.symbol) == ForexMarketUniverse.canonicalForexPair(pair) })
+                return ForexCycleReport(pair, decision, session, "POSITION_OPEN", "$pair already has an open or pending Live order; no second entry.", h1.size, m5.size)
+        }
         // ICT/Fibonacci uses completed M5 candles for each selected Bitget FX CFD/perpetual.
         // It enriches the existing signal and audit; it does not replace setup confirmations.
         val ictFib = IctFibonacciConfluence.evaluate(Series.from(m5), signal.direction)
@@ -238,11 +250,13 @@ object ForexAgentCycleRunner {
                 "Directional H1 close plus M5 rejection confirms momentum")
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val mode = TradingModeStore.current()
+            if (gbpUsd) handledSignals[pair] = signal.barT
             val result = ExecutionRepository.placeForexCfdOrder(
                 intent, requestedMode = mode, botName = signal.botName, botId = signal.botId,
                 strategyId = "FOREX:MTF_BREAK_RETEST", session = session ?: "CLOSED",
                 sessionEvidence = evidence, agent = "forex"
             )
+            if (gbpUsd && !result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handledSignals.remove(pair, signal.barT)
             val status = when {
                 result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
                 result.accepted -> "DEMO_OPENED"
@@ -283,9 +297,11 @@ object ForexAgentCycleRunner {
                 "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
                 "M5 retest and rejection of the broken H4 structural zone",
                 "Directional H1 close plus M5 rejection confirms momentum")
+            if (gbpUsd) handledSignals[pair] = signal.barT
             val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "forex",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
                 session = session, sessionEvidence = evidence)
+            if (gbpUsd && !result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handledSignals.remove(pair, signal.barT)
             val status = when {
                 !result.accepted -> "SERVER_REJECTED"
                 mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"

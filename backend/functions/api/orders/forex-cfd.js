@@ -2,7 +2,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
 import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
-import { withRequiredForexCfdPairs, entryPolicy } from '../../_lib/forex-policy.js';
+import { withRequiredForexCfdPairs, entryPolicy, gbpUsdStrategyRefusal } from '../../_lib/forex-policy.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { unresolvedCfdOrder } from '../../_lib/cfd-reconcile.js';
@@ -68,6 +68,9 @@ export async function onRequestPost({request,env}) {
  catch{return json({ok:false,mode,error:'forex_pair_selection_migration_required'},503,cors);}
  const scalpPairs=withRequiredForexCfdPairs(JSON.parse(selected?.scalp_json||'[]')),dayPairs=withRequiredForexCfdPairs(JSON.parse(selected?.day_json||'[]'));
  const strategyId=String(body?.strategyId||'');
+ // GBP/USD runs only the GBPUSD Multi-Timeframe Strategy; the Forex scalp strategy and any other id are disabled for it.
+ const gbpLock=gbpUsdStrategyRefusal({symbol,strategyId,agentExecution:true});
+ if(gbpLock)return json({ok:false,mode,error:gbpLock.error,message:gbpLock.message},403,cors);
  const selectedPairs=strategyId===SCALP_STRATEGY?scalpPairs:strategyId===DAY_STRATEGY?dayPairs:[];
  if(!selectedPairs.includes(symbol))return json({ok:false,mode,error:'forex_pair_not_selected_for_strategy'},403,cors);
  if(fxEntryClosed(new Date()))return json({ok:false,mode,error:'automated_fx_market_closed'},403,cors);

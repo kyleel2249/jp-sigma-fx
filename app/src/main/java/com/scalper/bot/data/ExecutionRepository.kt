@@ -11,6 +11,7 @@ import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.ExchangePolicy
+import com.scalper.bot.trading.GbpUsdStrategyLock
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.CurrencyExposure
@@ -86,7 +87,7 @@ object ExecutionRepository {
         // A bot or agent order (Demo or Live) passes the forex, session and currency-exposure gates here, before any route.
         val automated = agent != null || strategyId != null
         val blocked = agent?.let { AgentControls.refusal(it, requestedMode) }
-            ?: if (automated) automatedRefusal(intent, requestedMode) else null
+            ?: if (automated) automatedRefusal(intent, requestedMode, strategyId, true) else null
         // Read before the Demo gate consumes it, so the Live copy carries the same evidence.
         val ballot = OrderBallots.peek(intent.symbol)
         val result = if (blocked != null) OrderResult(false, "none", blocked, null)
@@ -99,7 +100,9 @@ object ExecutionRepository {
         return result
     }
 
-    private fun automatedRefusal(intent: OrderIntent, mode: String): String? {
+    private fun automatedRefusal(intent: OrderIntent, mode: String, strategyId: String?, automated: Boolean): String? {
+        // GBP/USD trades only the GBPUSD Multi-Timeframe Strategy; every other automated strategy is refused here.
+        GbpUsdStrategyLock.automatedRefusal(intent.symbol, strategyId, automated)?.let { return it }
         ForexAutoTradePolicy.entryRefusal(intent.symbol)?.let { return it }
         LiquidationRisk.entryRefusal(intent.slPercent, intent.leverage)?.let { return it }
         val open = if (mode == TradingModeStore.LIVE) {
@@ -185,7 +188,7 @@ object ExecutionRepository {
             "Forex CFD order requested: ${intent.side}, capital ${intent.capitalUsd}, TP ${intent.tpPercent}% SL ${intent.slPercent}%",
             AuditStage.ORDER, requestedMode, flowId = flow)
         val blocked = AgentControls.refusal(agent, requestedMode)
-            ?: automatedRefusal(intent, requestedMode)
+            ?: automatedRefusal(intent, requestedMode, strategyId, true)
         val mismatch = if (mirrored) null else accountMismatch(requestedMode, TradingModeStore.current())
         val ballot = OrderBallots.peek(intent.symbol)
         val verdict = if (blocked == null && mismatch == null && ExchangePolicy.allowed(intent.broker))
