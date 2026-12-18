@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Entry policy: Open and Strict
 
 The entry policy has two related but separate controls: the phone's setup-quality policy and the server's economic-calendar policy.
