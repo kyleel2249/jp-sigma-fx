@@ -156,9 +156,8 @@ class AgentVotingTest {
     @Test
     fun enforcementFollowsTheChosenAccounts() {
         assertFalse(VoteEnforcement.ADVISORY.blocks(false))
-        assertTrue(VoteEnforcement.DEMO.blocks(false))
-        assertFalse(VoteEnforcement.DEMO.blocks(true))
-        assertTrue(VoteEnforcement.DEMO_AND_LIVE.blocks(true))
+        assertFalse(VoteEnforcement.LIVE_ONLY.blocks(false))
+        assertTrue(VoteEnforcement.LIVE_ONLY.blocks(true))
     }
 
     private fun record(s: Series, at: Int, direction: Int) = VoteRecord(
