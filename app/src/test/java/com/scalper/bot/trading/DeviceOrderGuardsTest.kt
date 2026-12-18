@@ -39,15 +39,11 @@ class DeviceOrderGuardsTest {
         assertFalse((other as BackendAttempt.Done).egressBlocked)
     }
 
-    @Test fun accountExposureIsCheckedBeforeAnAutomatedDeviceOrder() {
+    @Test fun applicationExposureAndDuplicatePositionLimitsNeverBlockAnOrder() {
         val config = RiskConfig()
-        val held = listOf(ExchangePosition("XAUTUSDT", "LONG", 1.0, 100.0, 99.0, null, 100.0))
-        assertNull(DeviceExposure.refusal(emptyList(), "SOLUSDT", 50.0, config, false))
-        assertNotNull(DeviceExposure.refusal(null, "SOLUSDT", 50.0, config, false))
-        assertNotNull(DeviceExposure.refusal(held, "XAUTUSDT", 50.0, config, true))
-        assertNull(DeviceExposure.refusal(held, "XAUTUSDT", 50.0, config, false))
-        assertNotNull(DeviceExposure.refusal(held, "SOLUSDT", 3000.0, config, false))
-        assertNotNull(DeviceExposure.refusal(held, "XAUTUSDT", 950.0, config, false))
-        assertNotNull(DeviceExposure.refusal(held, "SOLUSDT", 50.0, config.copy(maxOpenPositions = 1), false))
+        val held = listOf(ExchangePosition("GBPUSDUSDT", "LONG", 1.0, 1.2, null, 1.3, 1000000.0))
+        assertNull(DeviceExposure.refusal(null, "GBPUSDUSDT", 500000.0, config, true))
+        assertNull(DeviceExposure.refusal(held, "GBPUSDUSDT", 500000.0, config, true))
+        assertNull(DeviceExposure.refusal(held, "EURUSDUSDT", 500000.0, config, false))
     }
 }
