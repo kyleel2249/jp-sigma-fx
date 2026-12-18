@@ -119,23 +119,22 @@ fun DeptDashboard() {
             Text("DEPARTMENT DASHBOARD", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Action(if (open) "Hide" else "Show results, live execution, alerts and backtests") { open = !open }
             if (!open) return@Column
-            val trades = DeptRecords.trades
-            val positions = AutoTradeController.openPositions
-            val longs = positions.filter { it.position.side == "LONG" }.sumOf { it.notionalUsd }
-            val shorts = positions.filter { it.position.side == "SHORT" }.sumOf { it.notionalUsd }
-            Text(String.format(Locale.US, "Open Demo risk: long %.0f USDT • short %.0f USDT", longs, shorts), color = TextPrimary, fontSize = 11.sp)
+            val trades = DeptRecords.trades.filter { it.live }
+            val positions = OrderLedger.openLive()
+            val longs = positions.filter { it.side == "LONG" }.sumOf { it.notionalUsd }
+            val shorts = positions.filter { it.side == "SHORT" }.sumOf { it.notionalUsd }
+            Text(String.format(Locale.US, "Open Live notional: long %.0f USDT • short %.0f USDT", longs, shorts), color = TextPrimary, fontSize = 11.sp)
 
             val settings = DepartmentStore.config
-            Action(if (settings.dayRequiresPromotion) "Day squad Live: promotion required (tap to relax)" else "Day squad Live: trades now, demoted if losing (tap to require promotion)") {
+            Action(if (settings.dayRequiresPromotion) "Day squad Live: promotion required (tap to relax)" else "Day squad Live: trades now, disabled if losing (tap to require promotion)") {
                 DepartmentStore.update(settings.copy(dayRequiresPromotion = !settings.dayRequiresPromotion))
             }
 
             TradingDept.values().forEach { dept ->
-                val mine = DeptRecords.journal(dept)
+                val mine = DeptRecords.journal(dept).filter { it.live }
                 Heading(dept.label.uppercase(Locale.US))
-                Text("Demo: " + TradeStats.of(mine.filter { !it.live }.map { it.netPct }).describe(), color = TextPrimary, fontSize = 11.sp)
                 Text("Live: " + TradeStats.of(mine.filter { it.live }.map { it.netPct }).describe(), color = TextPrimary, fontSize = 11.sp)
-                EquityCurve(mine.filter { !it.live }.map { it.netPct })
+                EquityCurve(mine.map { it.netPct })
                 dept.pairs.forEach { symbol ->
                     val verdict = PromotionGate.judge(trades, dept, symbol)
                     Text("${symbol.removeSuffix("USDT")}: ${if (EntryPolicy.open || PromotionGate.liveRefusal(trades, dept, symbol, dept == TradingDept.SCALPING || DepartmentStore.config.dayRequiresPromotion) == null) "LIVE" else "Live (below promotion record)"} • ${verdict.reason}",
