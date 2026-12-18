@@ -611,6 +611,7 @@ object AutoTradeController {
 
     private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
         val live = mode == TradingModeStore.LIVE
+        if (!live) return
         if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
         // Refresh the complete cached Bitget USDT perpetual universe. The scanner returns ranked
         // candidates from the exchange catalogues; entries are then limited to the trading universe.
@@ -620,10 +621,6 @@ object AutoTradeController {
         val busy = if (live) OrderLedger.all()
             .filter { it.mode == TradingModeStore.LIVE && it.active }
             .map { it.exchange.lowercase(Locale.US) to it.symbol }.toSet() else emptySet()
-        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
-            scanAndEnterPure(cfg, scanned)
-            return
-        }
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ExchangePolicy.allowed(ex) && (ex to candidate.symbol) !in busy &&
@@ -1023,81 +1020,6 @@ object AutoTradeController {
         val target = watch[Math.floorMod(briefCursor / 2, watch.size)]
         val match = ranked.firstOrNull { it.symbol == target.symbol && it.broker == target.broker } ?: return ranked
         return listOf(match) + (ranked - match)
-    }
-
-    /** Opens a Demo trade from a studied or Critic-rewritten strategy that is signalling now. */
-    private suspend fun enterLearned(cfg: AutoConfig, scanned: List<TradableCandidate>, capital: Double): Boolean {
-        for (o in SessionStore.opportunities) {
-            val id = o.strategyId ?: continue
-            val entry = AppGraph.strategyBook.get(id) ?: continue
-            if (AppGraph.strategyBook.isDemoted(id)) continue
-            val candidate = scanned.firstOrNull { it.symbol == o.symbol && it.broker == o.broker } ?: continue
-            val klines = MarketRepository.klines(o.symbol, o.broker, "5m", 600)
-            if (klines.size < 200) continue
-            val signal = withContext(Dispatchers.Default) { Series.from(klines).let { CompiledStrategy(entry.spec, it).signalAt(it.size - 2) } }
-            if (signal == 0) continue
-            if (openPositions.any { it.dept == null && it.position.symbol == o.symbol }) continue
-            val price = MarketRepository.lastPrice(o.symbol, o.broker)
-            if (price == null || !price.isFinite() || price <= 0.0) continue
-            if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current()) || !entriesAllowed()) return true
-            val side = if (signal > 0) "LONG" else "SHORT"
-            val opened = openPure(cfg, candidate.copy(price = price), side, capital, PureStrategy.ID_PREFIX + id, entry.spec.tpPct, entry.spec.slPct) ?: continue
-            journalEntry(o.symbol, side, price, "learned strategy, Demo", entry.spec, listOf("study note: ${o.note}"), opened.id)
-            return true
-        }
-        return false
-    }
-
-    /** Opens a pure-test position; null (with a log line) when the position rules refuse it. */
-    private fun openPure(
-        cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, strategyId: String, tp: Double, sl: Double,
-        dept: TradingDept? = null, agent: String = cfg.bot.botName
-    ): ActiveScalpPosition? {
-        (AgentControls.refusal(agent, TradingModeStore.DISABLED) ?: ForexAutoTradePolicy.entryRefusal(candidate.symbol))?.let {
-            log("[PURE SKIP] ${candidate.symbol}: $it")
-            Audit.refused(candidate.symbol, "Agent permission", it, TradingModeStore.DISABLED)
-            return null
-        }
-        val refusal = PositionRules.refusal(openPositions, candidate.symbol, dept, DepartmentStore.config)
-            ?: PositionRules.exposureRefusal(openPositions, candidate.symbol, capital, cfg.leverage, 0.0, null)
-        if (refusal != null) {
-            log("[PURE SKIP] ${candidate.symbol}: $refusal.")
-            Audit.refused(candidate.symbol, "Position rules (Pure Test)", refusal, TradingModeStore.DISABLED)
-            return null
-        }
-        val opened = openDemo(cfg, candidate.copy(price = candidate.price), side, capital, tp, sl)
-        val flow = Audit.signal(opened.symbol, "Pure Test $strategyId", "$side opened on the paper account with veto layers off", TradingModeStore.DISABLED)
-        DecisionAudit.bind(opened.id, flow)
-        Audit.order(opened.symbol, TradingModeStore.DISABLED, side, strategyId, true, "Pure Test paper position.", null, flow)
-        add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
-        AgentControls.opened(agent, TradingModeStore.DISABLED, opened.symbol, side)
-        // Pure Test entries do not pass through the order repository, so their Live copy is requested here. Live keeps its gates.
-        ExecutionRepository.mirrorToLive(
-            OrderIntent(candidate.symbol, candidate.broker, side, capital, cfg.leverage, tp, sl), agent,
-            strategyId, agent
-        )
-        log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
-        return opened
-    }
-
-    private fun openDemo(cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, tp: Double, sl: Double): ActiveScalpPosition =
-        newDemoPosition(cfg, candidate, side, capital, tp, sl).also { p -> DecisionAudit.flowFor(p.symbol)?.let { DecisionAudit.bind(p.id, it) } }
-
-    private fun newDemoPosition(cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, tp: Double, sl: Double): ActiveScalpPosition {
-        val state = AutonomousTradeState(
-            isAutoExecutionEnabled = true,
-            selectedCapitalUsd = capital,
-            leverage = cfg.leverage,
-            marginMode = cfg.marginMode,
-            orderType = cfg.orderType,
-            tpPercent = tp,
-            slPercent = sl,
-            activeBot = cfg.bot,
-            activeAlphaAgent = cfg.alphaAgent,
-            currentlySelectedPair = candidate.symbol,
-            currentlySelectedBroker = candidate.broker
-        )
-        return AutonomousTradeEngine.openScalpPosition(state, candidate, side)
     }
 
     // ---- Departments -------------------------------------------------------------------------------------------------
@@ -1815,27 +1737,6 @@ object AutoTradeController {
         val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
             if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
 
-        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
-            val capital = PureStrategy.capital(cfg.capitalUsd, 0.0 - openPositions.sumOf { it.position.allocatedCapitalUsd })
-            if (capital == null) {
-                if (openPositions.isEmpty()) halt("[PURE TEST OVER] Simulated strategy execution is disabled; no simulated order was created.")
-                return
-            }
-            val pureDailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
-            if (pureDailyBlock != null) {
-                AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $pureDailyBlock", side, CycleDecision.BLOCKED)
-                log("[BOT DAILY LOSS BLOCK] ${dayBot?.displayName}: $pureDailyBlock")
-                Audit.refused(symbol, "${dayBot?.displayName} daily loss limit", pureDailyBlock, mode)
-                return
-            }
-            val id = PureStrategy.ID_PREFIX + "${dept.name.lowercase(Locale.US)}_${signal.botId}_" + signal.tags.joinToString("+")
-            val opened = openPure(cfg, candidate, side, capital, id, signal.tpPercent, signal.slPercent, dept, signal.botId) ?: return
-            usedSignals[key] = signal.barT
-            persist()
-            journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
-            return
-        }
-
         // Live never exceeds the configured capital; Demo may use up to twice it for very tight stops.
         val sizedCapital = VolatilitySizing.capital(ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score), signal.slPercent, if (live) 1.0 else 2.0)
         // The desk may resize within x0.60..x1.15, never above the cap that already applied to this order (Live: configured capital).
@@ -1915,47 +1816,6 @@ object AutoTradeController {
             return "realised PnL today is ${String.format(Locale.US, "%.4f", realized)} USDT; daily limit is -${String.format(Locale.US, "%.4f", cap)} USDT (${bot.maxDailyLossR}R)"
         }
         return null
-    }
-
-    /**
-     * Demo Pure Strategy Test entry: the shared strategy/indicator library alone decides. No risk gateway, agent
-     * gates, session/order-flow vetoes, multi-timeframe gate or target planner. Never reachable in Live.
-     */
-    private suspend fun scanAndEnterPure(cfg: AutoConfig, scanned: List<TradableCandidate>) {
-        val capital = PureStrategy.capital(cfg.capitalUsd, 0.0 - openPositions.sumOf { it.position.allocatedCapitalUsd })
-        if (capital == null) {
-            if (openPositions.isNotEmpty()) return
-            halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Refill the Demo wallet (Assets tab) and start again.")
-            return
-        }
-        if (enterLearned(cfg, scanned, capital)) return
-        val batch = PureStrategy.window(scanned, pureCursor, PURE_BATCH)
-        pureCursor += batch.size
-        for (candidate in batch) {
-            val candles = MarketRepository.klines(candidate.symbol, candidate.broker, "5m", 250)
-                .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-            if (candles.size < 55) continue
-            val book = MarketRepository.orderBook(candidate.symbol, candidate.broker, 20)
-            val intel = AppGraph.hub.marketContext(candidate.symbol, candidate.broker).toContextInputs()
-            val result = withContext(Dispatchers.Default) {
-                val regime = InstitutionalCandleIntelligence.analyze(candles).regime
-                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close), intel)
-            }
-            val side = PureStrategy.side(result) ?: continue
-            val price = MarketRepository.lastPrice(candidate.symbol, candidate.broker)
-            if (price == null || !price.isFinite() || price <= 0.0) continue
-            // The user may have changed account or switched the test off while market data was loading.
-            if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current())) return
-            if (!entriesAllowed()) return
-            val id = PureStrategy.strategyId(result, side)
-            val opened = openPure(cfg, candidate.copy(price = price), side, capital, id, cfg.tpPercent, cfg.slPercent) ?: continue
-            AgentActivityBus.operation(candidate.symbol, "PURE ENTRY", "$side from strategies: ${result.eligibleStrategies.joinToString(", ")}; confidence=${result.confidence}.", side, CycleDecision.TRADE)
-            journalEntry(candidate.symbol, side, price, "indicator library, Demo", null,
-                listOf("strategies voting: ${PureStrategy.strategiesOf(id).joinToString(", ")}", "long score ${result.longScore}, short score ${result.shortScore}", "TP ${cfg.tpPercent}% SL ${cfg.slPercent}%") +
-                    result.signals.filter { it.direction.name == side && it.score >= 55 }.map { "${it.strategyId}: ${it.explanation}" }, opened.id)
-            return
-        }
-        log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
     }
 
     private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): ClosedPositionCosts =
