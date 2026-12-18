@@ -65,7 +65,6 @@ object SessionReport {
             "    responsible bots/agents: ${r.responsibleAgents.ifEmpty { listOf("not attributed") }.joinToString(", ")}",
             "    strategies/tactics: ${r.tactics.ifEmpty { listOf(r.strategyId ?: "not recorded") }.joinToString("; ")}"
         ) + r.analysis.map { "    analysis: $it" } + r.recommendations.map { "    recommendation: $it" } + r.panel.map { "    panel: $it" } + r.notes.map { "    note: $it" } + ""
-        ) + r.panel.map { "    panel: $it" } + r.notes.map { "    note: $it" } + ""
         return sequence {
             yield("${window.session.label.uppercase(Locale.US)} SESSION REPORT")
             yield("Window: ${ReportFormat.time(window.startMs, zone)} to ${ReportFormat.time(window.endMs, zone)}")
