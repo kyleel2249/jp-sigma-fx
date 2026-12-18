@@ -557,24 +557,17 @@ object ExecutionRouter {
         val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
         if (!verdict.allowed) return reject("Direct route blocked by the risk guard: ${verdict.reasons.joinToString(" ")}")
 
-        // Automated device orders are checked against the real account, not only against this phone's ledger.
-        if (device && entry.strategyId != null) {
-            val held = try { direct.positions(ex, creds) } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
-            val notional = OrderMath.riskCappedNotional(intent.capitalUsd, intent.leverage, intent.slPercent, TradingSettings.risk.maxSingleOrderNotionalUsd)
-            DeviceExposure.refusal(held, intent.symbol, notional, TradingSettings.risk, entry.strategyId.startsWith("FXBR:"))
-                ?.let { return reject("$backendNote $it") }
-        }
+        // Application exposure ceilings and duplicate-position blocks are disabled.
+        // Bitget enforces available margin and its live contract quantity/notional/leverage rules.
 
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "direct-$ex") }
-        // On the device route the server's per-trade risk sizing is applied here instead.
-        val cap = if (device) OrderMath.riskCappedNotional(intent.capitalUsd, intent.leverage, intent.slPercent, TradingSettings.risk.maxSingleOrderNotionalUsd) else null
-        val order = DirectOrder(entry.clientOrderId, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent, cap)
+        // No application per-order notional cap or stop-distance risk sizing.
+        val order = DirectOrder(entry.clientOrderId, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent, null)
         val out = direct.place(ex, creds, order, inst, price)
         return when (out.status) {
             DirectStatus.ACCEPTED -> {
                 orderFailures = 0
                 resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price)
-                if (cap != null) OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) }
                 note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($backendNote)")
                 scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                 OrderResult(true, "live", if (device) "$venue order accepted from this device." else "$venue order accepted through the direct route because the backend was unavailable.", out.exchangeOrderId)
