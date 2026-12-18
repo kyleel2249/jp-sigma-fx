@@ -2,7 +2,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
 import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
-import { withRequiredForexCfdPairs, entryPolicy } from '../../_lib/forex-policy.js';
+import { withRequiredForexCfdPairs, entryPolicy, isDedicatedGbpPair } from '../../_lib/forex-policy.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { unresolvedCfdOrder } from '../../_lib/cfd-reconcile.js';
@@ -18,7 +18,7 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
  const e=body?.sessionEvidence||{},common=String(body?.session||'').toUpperCase()===session&&
   ['ASIA','LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(now-Number(e.observedAtMs))<=60000;
  if(!common||!['LONG','SHORT'].includes(side))return false;
- if(body?.strategyId!==DAY_STRATEGY&&body?.strategyId!==SCALP_STRATEGY)return false;
+ if(body?.strategyId!==DAY_STRATEGY&&body?.strategyId!==SCALP_STRATEGY)return false;\n if(isDedicatedGbpPair(body?.symbol)&&body?.strategyId!==DAY_STRATEGY)return false;
  const direction=String(side).toUpperCase();
  const isMtf=e.setupType==='forex_mtf_break_retest';
  if(e.h1Bias&&String(e.h1Bias).toUpperCase()!==direction)return false;
