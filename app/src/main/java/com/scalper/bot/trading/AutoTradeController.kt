@@ -214,8 +214,6 @@ object AutoTradeController {
         RetestStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
-        // Every agent and bot follows the selected account the moment it is switched (registered once: init is idempotent).
-        TradingModeStore.addModeListener { from, to -> scope.launch { onModeSwitched(from, to) } }
         // Bring saved history back on screen; the full record stays on disk.
         logs.addAll(TradeHistory.recent(MAX_LOG_LINES - logs.size).map { it.message }.filterNot { it.startsWith("[FLOOR]") })
         // Older builds paused Live trading until the user acknowledged an order. That gate is gone, so a leftover flag must not block anything.
@@ -228,23 +226,6 @@ object AutoTradeController {
         log("[ENTRY POLICY] ${EntryPolicy.mode}: " + if (EntryPolicy.open) "strategy verdicts are recorded and do not refuse entries; money protections still apply." else "every strategy check must pass.")
         log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
         restore()
-    }
-
-    /**
-     * Moves every agent and bot to the newly selected account at once. Entries follow the account that is selected when the
-     * order is sent; only Live orders are submitted to the exchange.
-     */
-    private fun onModeSwitched(from: String, to: String) {
-        liveCooldownUntilMs = 0L
-        deptScanAt.clear()
-        dayBotActivity.clear()
-        retestScanAt = 0L
-        if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
-            stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Exchange positions are managed from Bitget when Auto is on.")
-        }
-        val text = "Live is the only supported execution mode. Auto-trading must be explicitly started by the user."
-        log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
-        AgentActivityBus.operation(stage = "ACCOUNT SWITCH", detail = text)
     }
 
     private fun restore() {
