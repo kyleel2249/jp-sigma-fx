@@ -153,7 +153,7 @@ object AlphaAgentEngine {
             AlphaAgentPersona.TITAN -> {
                 // Risk and market-regime classification: classifies the regime, then confirms the risk budget allows trading.
                 val suitable = regime == MarketRegime.TRENDING_EXPANSION || regime == MarketRegime.RANGE_COMPRESSION
-                val slots = "Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions}"
+                val slots = "Open ${riskContext.currentOpenPositions}"
                 AlphaAgentDecision(
                     agent,
                     if (suitable && regime == MarketRegime.TRENDING_EXPANSION) TradeSignalType.BUY else TradeSignalType.NONE,
@@ -175,13 +175,13 @@ object AlphaAgentEngine {
                     AlphaAgentDecision(
                         agent, TradeSignalType.NONE, 15, regime,
                         "Emergency veto: ${if (extremeVolatility) "extreme volatility (ATR ${last.atr} vs average $avgAtr)" else "risk limits breached"} | " +
-                            "Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions} | Daily PnL $pnlStr (cap ${riskContext.maxDailyLossLimitPct}%)",
+                            "Open ${riskContext.currentOpenPositions} | Daily PnL $pnlStr",
                         false
                     )
                 } else {
                     AlphaAgentDecision(
                         agent, TradeSignalType.BUY, 91, regime,
-                        "Risk monitor clear: Slots ${riskContext.currentOpenPositions}/${riskContext.maxOpenPositions} | Daily PnL $pnlStr (cap ${riskContext.maxDailyLossLimitPct}%)",
+                        "Risk monitor clear: Open ${riskContext.currentOpenPositions} | Daily PnL $pnlStr",
                         eventOk
                     )
                 }

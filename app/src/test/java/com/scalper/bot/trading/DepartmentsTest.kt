@@ -91,23 +91,18 @@ class DepartmentsTest {
         bots.forEach {
             assertTrue(it.maxStopPct > 0.0 && it.maxStopPct <= DayTradingStrategy.MAX_SL)
             assertTrue(it.minRewardRisk >= DayTradingStrategy.MIN_RR)
-            assertTrue(it.maxConcurrentPositions in 1..2)
-            assertTrue(it.maxDailyLossR in 2.0..3.0)
             assertTrue(it.requiredTags.isNotEmpty())
             assertTrue(it.triggerTags.isNotEmpty())
         }
     }
 
     @Test
-    fun eachDayBotHasAnIndependentDailyLossCircuitBreaker() {
+    fun dayBotsHaveNoDailyLossCircuitBreaker() {
         val cap = DayBotRiskPolicy.dailyLossCapUsd(10.0, 20, 1.5, 2.0)
         assertEquals(6.0, cap, 1e-9)
-        assertTrue(DayBotRiskPolicy.blocks(-6.0, cap))
-        assertTrue(!DayBotRiskPolicy.blocks(-5.99, cap))
-        assertTrue(!DayBotRiskPolicy.blocks(4.0, cap))
-        assertEquals(0.0, DayBotRiskPolicy.dailyLossCapUsd(Double.NaN, 20, 1.0, 2.0), 0.0)
-        assertTrue(DayBotRiskPolicy.blocks(0.0, 0.0))
-        assertTrue(DayBotRiskPolicy.blocks(Double.NaN, cap))
+        assertTrue(!DayBotRiskPolicy.blocks(-600.0, cap))
+        assertTrue(!DayBotRiskPolicy.blocks(Double.NaN, cap))
+        assertTrue(!DayBotRiskPolicy.blocks(0.0, 0.0))
     }
 
     @Test
@@ -147,15 +142,12 @@ class DepartmentsTest {
     }
 
     @Test
-    fun severalPositionsMayBeOpenButOnePerSymbolPerDepartment() {
-        val cfg = DepartmentConfig(maxScalping = 2)
-        val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING))
-        assertNull(PositionRules.refusal(open, "ETHUSDT", TradingDept.SCALPING, cfg))
-        assertNull(PositionRules.refusal(open, "BTCUSDT", TradingDept.DAY, cfg))
-        assertNotNull(PositionRules.refusal(open, "BTCUSDT", TradingDept.SCALPING, cfg))
-        val full = open + managed("2", "ETHUSDT", TradingDept.SCALPING)
-        assertNotNull(PositionRules.refusal(full, "SOLUSDT", TradingDept.SCALPING, cfg))
-        assertNull(PositionRules.refusal(full, "SOLUSDT", TradingDept.DAY, cfg))
+    fun positionsAreNeverLimitedByCountSymbolOrDepartment() {
+        val cfg = DepartmentConfig(maxScalping = 1)
+        val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING), managed("2", "ETHUSDT", TradingDept.SCALPING))
+        assertNull(PositionRules.refusal(open, "BTCUSDT", TradingDept.SCALPING, cfg))
+        assertNull(PositionRules.refusal(open, "SOLUSDT", TradingDept.SCALPING, cfg))
+        assertNull(PositionRules.refusal(open, "SOLUSDT", TradingDept.DAY, cfg))
     }
 
     @Test

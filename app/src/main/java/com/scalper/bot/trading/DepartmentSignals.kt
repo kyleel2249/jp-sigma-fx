@@ -321,15 +321,13 @@ enum class DayTradingBotPersona(
     val triggerTags: Set<String>,
     val minScore: Int,
     val maxStopPct: Double,
-    val minRewardRisk: Double,
-    val maxConcurrentPositions: Int,
-    val maxDailyLossR: Double
+    val minRewardRisk: Double
 ) {
-    ATLAS("day_atlas", "Atlas", "Higher-timeframe market structure and directional bias", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80, 2, 3.0),
-    VEGA("day_vega", "Vega", "Liquidity sweeps, inducement and liquidity targets", setOf("htf_liquidity_sweep"), setOf("htf_liquidity_sweep", "magic_lines"), 65, 1.80, 1.80, 1, 2.5),
-    VECTOR("day_vector", "Vector", "Breakouts, displacement and retest confirmation", setOf("displacement"), setOf("break_retest", "fvg_retest", "order_block"), 68, 1.50, 2.00, 2, 3.0),
-    LYRA("day_lyra", "Lyra", "Session timing, opening ranges and institutional cycles", setOf("session_window"), setOf("session_cycle", "session_sweep", "opening_range", "opening_range_sweep"), 65, 1.70, 1.80, 1, 2.0),
-    SAGE("day_sage", "Sage", "Fundamental context, regime assessment and independent validation", setOf("institutional_15m"), setOf("vwap", "regime_trending", "macro_context"), 68, 1.40, 2.00, 2, 2.5)
+    ATLAS("day_atlas", "Atlas", "Higher-timeframe market structure and directional bias", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80),
+    VEGA("day_vega", "Vega", "Liquidity sweeps, inducement and liquidity targets", setOf("htf_liquidity_sweep"), setOf("htf_liquidity_sweep", "magic_lines"), 65, 1.80, 1.80),
+    VECTOR("day_vector", "Vector", "Breakouts, displacement and retest confirmation", setOf("displacement"), setOf("break_retest", "fvg_retest", "order_block"), 68, 1.50, 2.00),
+    LYRA("day_lyra", "Lyra", "Session timing, opening ranges and institutional cycles", setOf("session_window"), setOf("session_cycle", "session_sweep", "opening_range", "opening_range_sweep"), 65, 1.70, 1.80),
+    SAGE("day_sage", "Sage", "Fundamental context, regime assessment and independent validation", setOf("institutional_15m"), setOf("vwap", "regime_trending", "macro_context"), 68, 1.40, 2.00)
 }
 
 
@@ -342,9 +340,8 @@ object DayBotRiskPolicy {
         return capitalUsd * leverage * stopPercent / 100.0 * maxDailyLossR
     }
 
-    fun blocks(realizedPnlUsd: Double, dailyLossCapUsd: Double): Boolean =
-        !realizedPnlUsd.isFinite() || !dailyLossCapUsd.isFinite() || dailyLossCapUsd <= 0.0 ||
-            realizedPnlUsd <= -dailyLossCapUsd
+    /** Day bots have no daily loss cap: realised loss never blocks an entry. */
+    fun blocks(realizedPnlUsd: Double, dailyLossCapUsd: Double): Boolean = false
 }
 
 /**

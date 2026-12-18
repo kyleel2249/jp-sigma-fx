@@ -221,7 +221,6 @@ jobs:
       MAX_LEVERAGE: ${{ vars.MAX_LEVERAGE }}
       MAX_SL_PERCENT: ${{ vars.MAX_SL_PERCENT }}
       MAX_ORDER_NOTIONAL_USD: ${{ vars.MAX_ORDER_NOTIONAL_USD }}
-      MAX_OPEN_POSITIONS: ${{ vars.MAX_OPEN_POSITIONS }}
       MAX_TOTAL_EXPOSURE_USD: ${{ vars.MAX_TOTAL_EXPOSURE_USD }}
       MAX_SYMBOL_EXPOSURE_USD: ${{ vars.MAX_SYMBOL_EXPOSURE_USD }}
       ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS }}
@@ -314,7 +313,6 @@ jobs:
             MAX_LEVERAGE: process.env.MAX_LEVERAGE || '50',
             MAX_SL_PERCENT: process.env.MAX_SL_PERCENT || '2.5',
             MAX_ORDER_NOTIONAL_USD: process.env.MAX_ORDER_NOTIONAL_USD || '500',
-            MAX_OPEN_POSITIONS: process.env.MAX_OPEN_POSITIONS || '8',
             MAX_TOTAL_EXPOSURE_USD: process.env.MAX_TOTAL_EXPOSURE_USD || '2500',
             MAX_SYMBOL_EXPOSURE_USD: process.env.MAX_SYMBOL_EXPOSURE_USD || '1000',
             ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || '',

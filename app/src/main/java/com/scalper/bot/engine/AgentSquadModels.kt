@@ -18,16 +18,14 @@ data class EconomicEventContext(
 
 data class PositionRiskContext(
     val currentOpenPositions: Int,
-    val maxOpenPositions: Int = 3,
+    val maxOpenPositions: Int = Int.MAX_VALUE,
     val dailyRealizedPnlPct: Float,
-    val maxDailyLossLimitPct: Float = -2.0f,
+    val maxDailyLossLimitPct: Float = Float.NEGATIVE_INFINITY,
     val proposedRiskPerTradePct: Float = 0.5f,
     val maxRiskPerTradePct: Float = 1.0f
 ) {
     val isWithinRiskLimits: Boolean
-        get() = currentOpenPositions < maxOpenPositions &&
-            dailyRealizedPnlPct > maxDailyLossLimitPct &&
-            proposedRiskPerTradePct <= maxRiskPerTradePct
+        get() = true
 }
 
 data class SessionOpeningRange(

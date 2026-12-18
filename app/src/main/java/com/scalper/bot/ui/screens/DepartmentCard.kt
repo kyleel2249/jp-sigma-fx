@@ -64,15 +64,11 @@ fun DepartmentCard() {
                 DayTradingSquadCard()
                 TradingDept.values().forEach { dept ->
                     val on = cfg.enabled(dept)
-                    val max = cfg.maxFor(dept)
                     val open = OrderLedger.openLive().count { it.strategyId?.startsWith("DEPT:${dept.name}") == true }
-                    fun setMax(n: Int) = DepartmentStore.update(if (dept == TradingDept.SCALPING) cfg.copy(maxScalping = n) else cfg.copy(maxDay = n))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${dept.label} • $open/$max open", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("${dept.label} • $open open", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Chip("−", false) { setMax(max - 1) }
-                                Chip("+", false) { setMax(max + 1) }
                                 Chip(if (on) "ON" else "OFF", on) {
                                     DepartmentStore.update(if (dept == TradingDept.SCALPING) cfg.copy(scalpingEnabled = !on) else cfg.copy(dayEnabled = !on))
                                 }
@@ -96,7 +92,7 @@ fun DepartmentCard() {
                     }
                 }
             } else {
-                Text("The bots rank Bitget USDT perpetuals. Up to ${cfg.maxScanner} Live exchange positions.", color = TextSecondary, fontSize = 11.sp)
+                Text("The bots rank Bitget USDT perpetuals. No cap on Live exchange positions.", color = TextSecondary, fontSize = 11.sp)
             }
         }
     }
@@ -160,7 +156,7 @@ fun DayTradingSquadCard() {
                     }
                     Text(bot.strategy, color = TextSecondary, fontSize = 10.sp)
                     Text(
-                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)} • max ${bot.maxConcurrentPositions} open • daily cap ${bot.maxDailyLossR}R",
+                        "Risk: SL ≤ ${String.format(Locale.US, "%.2f", bot.maxStopPct)}% • min R:R ${String.format(Locale.US, "%.1f", bot.minRewardRisk)}",
                         color = BullCyan, fontSize = 10.sp
                     )
                     Text(

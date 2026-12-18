@@ -109,8 +109,8 @@ object AutoTradeController {
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
 
     /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
-    private const val LIVE_ENTRY_COOLDOWN_MS = 10_000L
-    private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 60_000L
+    private const val LIVE_ENTRY_COOLDOWN_MS = 0L
+    private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 0L
 
 
 
@@ -669,7 +669,7 @@ object AutoTradeController {
         if (departments.enabled(TradingDept.SCALPING) &&
             (mode != TradingModeStore.LIVE || departments.liveDepartmentStrategies)) {
             // Every selected pair gets a turn: the least recently scanned go first when more are selected than the scan cap.
-            for (symbol in selected.scalping.filter { !GbpUsdStrategyLock.disabledFor(it) }.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }.take(departments.maxFor(TradingDept.SCALPING))) {
+            for (symbol in selected.scalping.filter { !GbpUsdStrategyLock.disabledFor(it) }.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }) {
                 val key = "SCALP:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 60_000L) continue
                 forexCfdScanAt[key] = now
@@ -690,7 +690,7 @@ object AutoTradeController {
             val gbpUsd = (selected.day + TradingUniverse.selection.day).filter { GbpUsdStrategyLock.isGbpUsd(it) }
                 .map { GbpUsdStrategyLock.canonicalSymbol(it) }.distinct()
             val others = selected.day.filter { !GbpUsdStrategyLock.isGbpUsd(it) }
-                .sortedBy { forexCfdScanAt["DAY:$it"] ?: 0L }.take(departments.maxFor(TradingDept.DAY))
+                .sortedBy { forexCfdScanAt["DAY:$it"] ?: 0L }
             for (symbol in gbpUsd + others) {
                 val key = "DAY:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 5 * 60_000L) continue
