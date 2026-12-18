@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.accounting.LiveAccounting
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.Ticker
-import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.ui.theme.*
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -34,7 +33,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
     var feedFailing by remember { mutableStateOf(false) }
     var live by remember { mutableStateOf(LiveAccounting.snapshot()) }
 
-    // Live market data: both Demo and Live read the same public feeds (backend first, direct exchange fallback).
+    // Live market data comes from public feeds (backend first, direct exchange fallback).
     LaunchedEffect(Unit) {
         while (true) {
             val latest = MarketRepository.tickers("Bitget")
@@ -45,7 +44,6 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             delay(4000)
         }
     }
-    val isDemo = TradingModeStore.current() == TradingModeStore.DEMO
 
     LazyColumn(
         modifier = Modifier
@@ -95,7 +93,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             ) {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (isDemo) "Demo equity" else "Live equity", color = TextSecondary, fontSize = 13.sp)
+                        Text("Live equity", color = TextSecondary, fontSize = 13.sp)
                         IconButton(onClick = { hideBalance = !hideBalance }, modifier = Modifier.size(24.dp)) {
                             Icon(
                                 if (hideBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
@@ -107,7 +105,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = if (hideBalance) "****" else if (isDemo) String.format(Locale.US, "%,.2f", TradingModeStore.demoBalanceUsd()) else live.equity?.equityUsd?.let { String.format(Locale.US, "%,.2f", it) } ?: "—",
+                            text = if (hideBalance) "****" else live.equity?.equityUsd?.let { String.format(Locale.US, "%,.2f", it) } ?: "—",
                             color = TextPrimary,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold
@@ -126,7 +124,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             }
         }
 
-        if (!isDemo) item { LiveAccountCard() }
+        item { LiveAccountCard() }
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
