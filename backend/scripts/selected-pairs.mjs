@@ -6,8 +6,8 @@
 //   - Otherwise the selected union is read from the backend runner endpoint (GET /api/strategy/dept-run), which needs
 //     BACKEND_BASE_URL and DEPT_RUNNER_TOKEN.
 //
-// Exit 0 with has_pairs=false when nothing is selected (the job then has nothing to analyse). Exit 1 when the selection
-// cannot be read at all, so an unreadable selection never turns into a broad run.
+// The instrument is fixed regardless of stale or empty preferences. Exit 1 only when the authenticated backend selection
+// cannot be read at all; an unreadable selection never turns into a broad run.
 // In GitHub Actions it writes RESEARCH_SYMBOLS to $GITHUB_ENV and has_pairs / symbols to $GITHUB_OUTPUT.
 import fs from 'node:fs';
 
@@ -35,13 +35,13 @@ export async function resolveSelectedSymbols(env = process.env, fetchImpl = fetc
   const symbols = parseSymbols(body.symbols.join(','));
   if (symbols.some((s) => !CONTRACT.test(s))) throw new Error('The backend returned an invalid contract in the selection; refusing to run.');
   if (symbols.some((s) => s !== 'GBPUSDUSDT')) throw new Error('Backend selection violated the GBPUSDUSDT-only research policy.');
-  return { symbols: ['GBPUSDUSDT'], source: 'backend selection' };
+  return { symbols: ['GBPUSDUSDT'], source: 'dedicated instrument policy' };
 }
 
 async function main() {
   const { symbols, source } = await resolveSelectedSymbols();
-  const hasPairs = symbols.length > 0;
-  console.log(hasPairs ? `Selected pairs (${source}): ${symbols.join(', ')}` : `No pairs are selected (${source}). Nothing will be analysed, backtested or forward-tested.`);
+  const hasPairs = symbols.length === 1 && symbols[0] === 'GBPUSDUSDT';
+  console.log(`Dedicated trading instrument (${source}): GBPUSDUSDT`);
   if (process.env.GITHUB_ENV && hasPairs) fs.appendFileSync(process.env.GITHUB_ENV, `RESEARCH_SYMBOLS=${symbols.join(',')}\n`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_pairs=${hasPairs}\nsymbols=${symbols.join(',')}\n`);
 }
