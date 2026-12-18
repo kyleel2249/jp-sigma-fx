@@ -89,7 +89,7 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Live and Demo run the same continuous loop, but new entries are allowed in every session while the FX market is open.
+ * Live execution uses the same continuous agent loop, with new entries only when the FX market is open.
  * Entries are allowed in every session; existing positions continue to be managed while the market is closed to new ones. Day Trading uses closed 15m institutional/SMC
  * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
  * fabricated when the feed is down.
@@ -108,7 +108,7 @@ object AutoTradeController {
     private const val MAX_OPEN_SPREAD_BPS = 25.0
     private const val OPEN_RETEST_MAX_DRIFT_ATR = 0.75
 
-    /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
+    /** After a process restart, Live positions remain exchange-managed and are reconciled from Bitget. */
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
 
     /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
@@ -153,7 +153,7 @@ object AutoTradeController {
     private const val STUDY_INTERVAL_MS = 20_000L
     private const val CRITIC_INTERVAL_MS = 60_000L
     private const val STUDY_PAIRS = 30
-    private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
+    private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
     private val VETO_TAGS = listOf("[AMD VETO", "[ORDER FLOW BLOCK", "[ORDER REJECTED", "[STRATEGY CONFLICT", "[STRATEGY LIBRARY BLOCK",
         "[INTELLIGENCE BLOCK", "[INTELLIGENCE VETO", "[TARGET PLAN BLOCK", "[RISK BLOCKED")
@@ -205,7 +205,7 @@ object AutoTradeController {
         }
         TradingSettings.init(app)
         EntryPolicy.attach(prefs?.getString("entry_policy", null)) { prefs?.edit()?.putString("entry_policy", it)?.apply() }
-        // No more strategy specifications to meet: OPEN is applied once to every install, so a saved STRICT choice from the Demo era does not keep refusing Live entries.
+        // No more strategy specifications to meet: OPEN is applied once to every install, so a saved STRICT choice from an earlier configuration does not keep refusing Live entries.
         if (prefs?.getBoolean("entry_policy_open_v1", false) != true) {
             EntryPolicy.select(EntryPolicyMode.OPEN)
             prefs?.edit()?.putBoolean("entry_policy_open_v1", true)?.apply()
@@ -251,14 +251,14 @@ object AutoTradeController {
     }
 
     private fun restore() {
-        val cutover = TradingModeStore.consumeDemoCutover()
+        val cutover = TradingModeStore.purgeLegacySimulationState()
         val snap = AutoTradeSnapshot.fromJson(prefs?.getString(KEY_SNAPSHOT, null)) ?: return
         config = snap.config
         usedSignals.putAll(snap.usedSignals)
         // Persist the empty local-position set even when the old snapshot was already marked Live.
         persist(running = false)
         if (cutover) {
-            log("[LIVE ONLY] Demo has been removed. Auto is OFF; every order from now on uses real money.")
+            log("[LIVE ONLY] Legacy simulated state has been purged. Auto is OFF; exchange execution requires explicit start.")
             persist(running = false)
             return
         }
