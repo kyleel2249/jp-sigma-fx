@@ -20,14 +20,4 @@ object ProfitFirstScalpingPolicy {
         val regimeBonus = if (candidate.regimeFavorable) 10.0 else 0.0
         return candidate.confidence.coerceIn(0, 100) + signalBonus + spreadBonus + regimeBonus
     }
-
-    /**
-     * Confidence-based sizing uses the selected capital as a hard ceiling.
-     * The bot may scale down on weaker setups but never silently exceeds the user's configured amount.
-     */
-    fun positionCapital(configuredCapitalUsd: Double, confidence: Int): Double {
-        if (!configuredCapitalUsd.isFinite() || configuredCapitalUsd <= 0.0) return 0.0
-        val confidenceFactor = 0.70 + confidence.coerceIn(0, 100) / 100.0 * 0.30
-        return (configuredCapitalUsd * confidenceFactor).coerceAtMost(configuredCapitalUsd)
-    }
 }

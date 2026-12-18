@@ -22,7 +22,7 @@ These are integrity checks, not capital-protection policy. Removing them would n
 - Per-order, per-symbol, total-exposure and open-position ceilings (`RiskConfig`, backend `MAX_*` variables). These are the user's own dials: raise them in settings or environment variables for a larger risk appetite.
 - Fresh market data, a reachable execution route, order reconciliation and exchange-side protection verification.
 - The manual kill switch.
-- Configured capital remains the ceiling per position (`ProfitFirstScalpingPolicy.positionCapital`).
+- Every order uses the configured capital as is; there is no position-size scaling.
 
 ## Risk disclosure
 

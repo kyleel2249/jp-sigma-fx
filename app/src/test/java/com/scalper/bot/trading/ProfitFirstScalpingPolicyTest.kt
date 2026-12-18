@@ -26,16 +26,6 @@ class ProfitFirstScalpingPolicyTest {
         )
     }
 
-    @Test fun sizingNeverExceedsUserConfiguredCapital() {
-        val configured = 10.0
-        val low = ProfitFirstScalpingPolicy.positionCapital(configured, 50)
-        val high = ProfitFirstScalpingPolicy.positionCapital(configured, 100)
-        assertTrue(low > 0.0)
-        assertTrue(low < high)
-        assertTrue(high <= configured)
-        assertEquals(configured, high, 0.0)
-    }
-
     @Test fun policyUsesAggressiveScalpingThresholds() {
         assertEquals(50, ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE)
         assertEquals(50, ProfitFirstScalpingPolicy.MIN_MTF_SCORE)

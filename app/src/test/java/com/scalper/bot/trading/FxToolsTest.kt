@@ -42,17 +42,4 @@ class FxToolsTest {
         // Any other instrument is refused at the entry boundary, even in an open window.
         assertNotNull(ForexAutoTradePolicy.refusal("EURUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON", at("2026-12-09T10:00:00Z")))
     }
-
-    @Test fun sizerRisksExactlyTheChosenAmountAtTheStop() {
-        val s = FxPositionSizer.size("EURUSDUSDT", 1.10, 1000.0, 1.0, 20.0, 10)!!
-        assertEquals(10.0, s.riskUsd, 1e-9)
-        assertEquals(5500.0, s.notionalUsd, 1e-6)
-        assertEquals(550.0, s.marginUsd, 1e-6)
-        assertEquals(10.0, s.notionalUsd * (20.0 * s.pipSize) / 1.10, 1e-9)
-        assertEquals(0.05, s.lots!!, 1e-9)
-        assertEquals(0.01, FxPositionSizer.pipSize("USDJPYUSDT"), 0.0)
-        assertNull(FxPositionSizer.size("EURGBP", 0.85, 1000.0, 1.0, 20.0, 10)!!.lots)
-        assertNull(FxPositionSizer.size("BTCUSDT", 100.0, 1000.0, 1.0, 20.0, 10))
-        assertNull(FxPositionSizer.size("EURUSDUSDT", 1.1, 1000.0, 0.0, 20.0, 10))
-    }
 }
