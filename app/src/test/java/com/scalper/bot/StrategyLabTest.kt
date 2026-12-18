@@ -124,7 +124,7 @@ class StrategyLabTest {
         val provisional = entry.copy(expectationProvisional = true)
         val thinView = ForwardView(provisional, ForwardComparison(ForwardState.ON_TRACK, 0.1, 0.1, 30, "ok"))
         assertFalse(thinView.established)
-        assertTrue(LabReport.forwardLine(thinView).contains("PROVISIONAL DEMO"))
+        assertTrue(LabReport.forwardLine(thinView).contains("PROVISIONAL"))
     }
 
     @Test fun csvHasOneRowPerTrade() {
@@ -135,8 +135,8 @@ class StrategyLabTest {
     @Test fun theSessionPackageCarriesTheLab() {
         val window = SessionReport.ended(Instant.parse("2026-12-03T08:00:00Z").toEpochMilli(), Instant.parse("2026-12-03T09:00:00Z").toEpochMilli()).single()
         val sources = BundleSources(
-            journal = emptyList(), events = emptyList(), modeSwitches = emptyList(), orders = emptyList(), desk = emptyList(),
-            departments = emptyList(), openPositions = emptyList(), logs = { emptySequence() }, modeNow = "demo", lab = listOf("LAB LINE ONE")
+            journal = emptyList(), events = emptyList(), orders = emptyList(), desk = emptyList(),
+            departments = emptyList(), openPositions = emptyList(), logs = { emptySequence() }, lab = listOf("LAB LINE ONE")
         )
         val text = SessionBundle.lines(window, window.startMs, ZoneOffset.UTC, sources).joinToString("\n")
         assertTrue(text.contains("PART 11"))
