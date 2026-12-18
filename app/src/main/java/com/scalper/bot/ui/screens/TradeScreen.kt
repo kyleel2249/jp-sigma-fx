@@ -53,7 +53,6 @@ import kotlin.math.max
 
 private data class BookLevel(val price: String, val qty: String, val isAsk: Boolean)
 
-private const val CLOSE_ALL_DEMO = "close-all-demo"
 
 @Composable
 fun TradeScreen(
@@ -159,18 +158,7 @@ fun TradeScreen(
             }
         }
     }
-    var editDemo by remember { mutableStateOf<String?>(null) }
     var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
-    openPositions.firstOrNull { it.position.id == editDemo }?.let { managed ->
-        val pos = managed.position
-        TpslDialog(
-            "TP/SL ${pos.symbol} ${pos.side} (Demo)", pos.side, pos.entryPrice, marks[pos.symbol],
-            NetProfitTpsl.price(pos.side, pos.entryPrice, NetProfitTpsl.takeProfitPct(managed.tpPercent)), managed.wantedStopPrice,
-            "Save",
-            onSave = { tp, stop -> editDemo = null; runClose(pos.id) { AutoTradeController.setDemoTpsl(pos.id, tp, stop) } },
-            onDismiss = { editDemo = null }
-        )
-    }
     editLive?.let { entry ->
         val held = livePositions[entry.clientOrderId]
         val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
@@ -244,10 +232,6 @@ fun TradeScreen(
             AutoTradeController.log("[ORDER BLOCKED] Only Forex currency-pair contracts are eligible. No order was submitted.")
             return
         }
-        if (executionMode == TradingModeStore.DEMO) {
-            val refusal = AutoTradeController.manualRefusal(activePair, selectedCapital, leverage)
-            if (refusal != null) { AutoTradeController.log("[ORDER BLOCKED] $refusal."); return }
-        }
         if (submittingManual) return
         orderScope.launch {
             submittingManual = true
@@ -260,25 +244,13 @@ fun TradeScreen(
                 val tp = tpPct.toDoubleOrNull() ?: 0.45
                 val sl = slPct.toDoubleOrNull() ?: 0.20
                 val intent = OrderIntent(activePair, activeBroker, side, selectedCapital, leverage, tp, sl)
-                if (executionMode == TradingModeStore.DEMO) AutoTradeController.fundDemoEntry(selectedCapital)
-                if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoWallet().availableUsd(AutoTradeController.demoLockedUsd)) {
-                    AutoTradeController.log("[DEMO RISK BLOCKED] Capital exceeds free Demo funds. Refill the Demo wallet.")
-                    return@launch
-                }
                 val verdict = AppGraph.riskGuardFor(executionMode).evaluate(intent)
                 if (!verdict.allowed) { AutoTradeController.log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
                 val result = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
                 if (!result.accepted) { AutoTradeController.log("[ORDER REJECTED] ${result.message}"); return@launch }
-                if (executionMode == TradingModeStore.DEMO) {
-                    val candidate = TradableCandidate(activePair, activeBroker, "Perp", price, true, true, if (side == "LONG") TradeSignalType.BUY else TradeSignalType.SELL, 88, "Live broker quote")
-                    val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = false, activeBot = selectedBot)
-                    AutoTradeController.registerManualDemoPosition(AutonomousTradeEngine.openScalpPosition(state, candidate, side), tp, sl, leverage)
-                    AutoTradeController.log("[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
-                } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
                     // A manual Live order no longer stops auto-trading or waits for an acknowledgement; the order ledger tracks it.
                     AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. ${EntryStopPolicy.entryProtection} Confirming on the exchange; no local simulated position or synthetic close will be reported.")
-                }
             } catch (e: Exception) { AutoTradeController.log("[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
             finally { submittingManual = false }
         }
@@ -400,12 +372,9 @@ fun TradeScreen(
                         }
                     }
                 }
-                closeNotes[CLOSE_ALL_DEMO]?.let { note ->
-                    item { Text(note, color = BearRed, fontSize = 11.sp) }
-                }
-                items(openPositions, key = { it.position.id }) { managed ->
+                                items(openPositions, key = { it.position.id }) { managed ->
                     val id = managed.position.id
-                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id], { editDemo = id }) {
+                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id], {}) {
                         runClose(id) { AutoTradeController.closePositionManually(id) }
                     }
                 }
@@ -554,7 +523,7 @@ fun TradeScreen(
                                 ) {
                                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                                if ((TradingModeStore.current() == TradingModeStore.LIVE || mirrorLive) && !TradingSettings.deviceExecution) confirmLiveStart = true
+                                if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
                                 else AutoTradeController.start()
                             } else {
                                 AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
@@ -591,8 +560,6 @@ fun TradeScreen(
 
 
 
-        if (executionMode == TradingModeStore.DEMO) {
-        }
 
         item {
             Row(
