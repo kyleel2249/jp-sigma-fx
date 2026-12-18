@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const UID_PATTERN = /^[A-Za-z0-9_.:@-]{1,128}$/;
 
 /**
- * Keep explicit Firebase UIDs and the `*` wildcard (any signed-in user); malformed and duplicate entries are discarded.
+ * Keep explicit owner IDs and the `*` wildcard (any caller); malformed and duplicate entries are discarded.
  */
 export function normalizeLiveUidAllowlist(value) {
   const seen = new Set();

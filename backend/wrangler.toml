@@ -15,7 +15,6 @@ database_id = "d7dd1a0e-5344-4ed9-afde-6652e9336305"
 migrations_dir = "migrations"
 
 [vars]
-FIREBASE_PROJECT_ID = "com-scalper-bot"
 # Open access: no sign-in is needed. Every request without a recognised token runs as this identity, which is also the owner,
 # so existing pair selections, ledger rows and owner-only actions keep working.
 DEFAULT_USER_ID = "uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
