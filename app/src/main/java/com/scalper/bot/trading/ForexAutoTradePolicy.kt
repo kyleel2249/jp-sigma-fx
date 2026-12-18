@@ -17,11 +17,14 @@ object ForexAutoTradePolicy {
         return null
     }
 
+    private fun activeAllowedSession(nowMs: Long): String? =
+        SessionSchedule.status(nowMs).open.firstOrNull { it.name.uppercase() in setOf("LONDON", "NEW_YORK") }?.name
+
     fun entryRefusal(symbol: String, nowMs: Long = System.currentTimeMillis()): String? {
         if (TradingUniverse.canonical(symbol) != TradingUniverse.ONLY_SYMBOL) return "Only GBPUSDUSDT Bitget perpetual is enabled."
-        return instrumentAndSessionRefusal(TradingUniverse.ONLY_SYMBOL, SessionSchedule.status(nowMs).open.firstOrNull()?.name, nowMs)
+        return instrumentAndSessionRefusal(TradingUniverse.ONLY_SYMBOL, activeAllowedSession(nowMs), nowMs)
     }
-    fun windowOpen(nowMs: Long): Boolean = SessionSchedule.status(nowMs).canTrade && FxMarketHours.refusal(nowMs) == null
+    fun windowOpen(nowMs: Long): Boolean = activeAllowedSession(nowMs) != null && FxMarketHours.refusal(nowMs) == null
     fun nextWindow(nowMs: Long): Long? {
         if (windowOpen(nowMs)) return nowMs
         var t = (nowMs / 60_000L + 1) * 60_000L
