@@ -13,6 +13,9 @@ import kotlinx.coroutines.sync.withLock
  * The candles every backtest runs on, so the Department backtest, Strategy Lab, Trade Council and validation all judge a
  * strategy on the same coverage. One download runs at a time and requests are spaced to leave room for live trading.
  * An empty answer means current candles could not be read: nothing is tested on an out-of-date copy alone.
+ *
+ * Selected pairs only: history is never downloaded for a pair the user has not selected ([SelectedPairs]); that request
+ * is answered with an empty list, which every caller already treats as "no data, skip".
  */
 object BacktestData {
     const val SCALPING_BARS = 10_000
@@ -33,18 +36,21 @@ object BacktestData {
 
     suspend fun department(dept: TradingDept, symbol: String): List<Kline> = perpetual(symbol, dept.interval, target(dept))
 
-    /** Bitget USDT perpetual history. */
-    suspend fun perpetual(symbol: String, interval: String, target: Int): List<Kline> =
-        load("perp_${symbol}_$interval", interval, target, PERPETUAL_GAP_MS) { end ->
+    /** Bitget USDT perpetual history, for a selected pair only. */
+    suspend fun perpetual(symbol: String, interval: String, target: Int): List<Kline> {
+        if (!SelectedPairs.allows(symbol)) return emptyList()
+        return load("perp_${symbol}_$interval", interval, target, PERPETUAL_GAP_MS) { end ->
             if (end == null) MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, minOf(target, 1000))
             else MarketRepository.klinesBefore(symbol, ExchangePolicy.LABEL, interval, end)
         }
+    }
 
     /**
-     * Forex history for a perpetual, or for any currency pair however it is written (spot code or suffixed Bitget CFD):
-     * the Twelve Data provider chain first, then the Bitget CFD pages.
+     * Forex history for a selected perpetual, or for any selected currency pair however it is written (spot code or suffixed
+     * Bitget CFD): the Twelve Data provider chain first, then the Bitget CFD pages.
      */
     suspend fun forex(symbol: String, interval: String, target: Int): List<Kline> {
+        if (!SelectedPairs.allows(symbol)) return emptyList()
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return perpetual(symbol, interval, target)
         val spotPair = ForexMarketUniverse.canonicalForexPair(symbol)
         if (ForexMarketUniverse.legs(spotPair) != null) {
