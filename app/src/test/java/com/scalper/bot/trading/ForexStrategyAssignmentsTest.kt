@@ -15,11 +15,11 @@ class ForexStrategyAssignmentsTest {
         assertTrue(ForexStrategyAssignments.supports("GBPUSD"))
         assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))
         assertTrue(ForexStrategyAssignments.supports("GBPUSDUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("EURUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("AUDUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("JPYUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("EURUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("AUDUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("JPYUSDT"))
         assertFalse(ForexStrategyAssignments.supports("BTCUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("EURUSD"))
+        assertFalse(ForexStrategyAssignments.supports("EURUSD"))
         assertFalse(ForexStrategyAssignments.supports("XAUTUSDT"))
     }
 
