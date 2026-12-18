@@ -21,6 +21,8 @@ const order = {
   strategyId: 'FOREX:MTF_BREAK_RETEST', session: currentTradingSession(new Date()),
   sessionEvidence: {
     observedAtMs: Date.now(), setupType: 'forex_mtf_break_retest',
+    marketCondition: 'TRENDING', sessionGateAllowed: true,
+    marketDataFresh: true, spreadBps: 2, expectedSlippageBps: 1, orderBookImbalancePct: 10,
     h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true,
     m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG',
     intelligenceDirection: 'LONG'
