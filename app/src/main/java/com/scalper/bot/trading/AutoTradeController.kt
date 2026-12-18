@@ -259,9 +259,11 @@ object AutoTradeController {
         val cutover = TradingModeStore.consumeDemoCutover()
         val snap = AutoTradeSnapshot.fromJson(prefs?.getString(KEY_SNAPSHOT, null)) ?: return
         config = snap.config
-        // Positions held in the snapshot were paper positions. They are dropped; Live positions come from the exchange.
+        // Local simulated positions are retired. Exchange positions are reloaded from Bitget's order ledger.
         openPositions = emptyList()
         usedSignals.putAll(snap.usedSignals)
+        // Persist the empty local-position set even when the old snapshot was already marked Live.
+        persist(running = false)
         if (cutover) {
             log("[LIVE ONLY] Demo has been removed. Auto is OFF; every order from now on uses real money.")
             persist(running = false)
