@@ -219,53 +219,6 @@ object ForexAgentCycleRunner {
         com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return ForexCycleReport(pair, decision, session, "NEWS_BLACKOUT", "Oracle: $it", h1.size, m5.size)
         }
-        if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
-            if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
-                "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
-            val book = MarketRepository.orderBook(pair, "Bitget", 20)
-            val measuredExecution = executionEvidence(book, signal.side, capitalUsd * leverage)
-            val evidence = JSONObject().apply {
-                put("observedAtMs", System.currentTimeMillis())
-                put("setupType", "forex_mtf_break_retest")
-                put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
-                put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
-                put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
-                put("h1CloseBreakout", h1CloseBreakoutConfirmed)
-                put("m5Retest", m5RetestConfirmed)
-                put("m5Rejection", m5RejectionConfirmed)
-                put("m5RejectionDirection", signal.side)
-                put("intelligenceDirection", intelligenceDirection)
-                put("intelligenceScore", intelligenceScore)
-                put("intelligenceApproved", h4h1Aligned)
-                put("m15ContextDirection", intelligence15m.direction.name)
-                put("m15ContextScore", intelligence15m.score)
-                put("m5TriggerContextDirection", intelligence5m.direction.name)
-                put("m5TriggerContextScore", intelligence5m.score)
-                put("trendAnalysis", trendEvidence(trend))
-                put("ictFibonacci", ictFib.toJson())
-                measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
-            }
-            ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
-                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
-                "M5 retest and rejection of the broken H4 structural zone",
-                "Directional H1 close plus M5 rejection confirms momentum")
-            val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
-            val mode = TradingModeStore.current()
-            if (gbpUsd) handledSignals[pair] = signal.barT
-            val result = ExecutionRepository.placeForexCfdOrder(
-                intent, requestedMode = mode, botName = signal.botName, botId = signal.botId,
-                strategyId = "FOREX:MTF_BREAK_RETEST", session = session ?: "CLOSED",
-                sessionEvidence = evidence, agent = "forex"
-            )
-            if (gbpUsd && !result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handledSignals.remove(pair, signal.barT)
-            val status = when {
-                result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
-                result.accepted -> "LIVE_ACCEPTED"
-                result.message.contains("uncertain", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
-                else -> "SERVER_REJECTED"
-            }
-            return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
-        }
         if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
