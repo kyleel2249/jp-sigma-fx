@@ -84,6 +84,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // AndroidX pulls guava's listenablefuture:1.0, which has no jar. This empty stub replaces it (Firebase used to supply it).
+    implementation("com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
