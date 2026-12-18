@@ -23,6 +23,7 @@ import com.scalper.bot.trading.Expectation
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.ForwardCheck
 import com.scalper.bot.trading.RetestAgent
+import com.scalper.bot.trading.SelectedPairs
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.StrategyValidation
 import com.scalper.bot.trading.TradingDept
@@ -45,6 +46,11 @@ import java.io.File
 
 /**
  * Backtesting and forward testing, available only through explicit manual actions. Forex pairs only.
+ *
+ * SELECTED PAIRS ONLY. Every step here (backtest, forward-test enrolment, forward-test refresh, candle download) works only
+ * on the pairs the user has selected ([SelectedPairs]). A pair that is not selected is never downloaded, tested or followed.
+ * A forward test whose pair is later deselected is PAUSED, not deleted: its recorded trades are kept, it is not updated,
+ * and it resumes if the pair is selected again.
  *
  * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
  * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
@@ -115,6 +121,9 @@ object StrategyLab {
     /** Agents and bots backtest and forward-test forex pairs only (USDT forex perpetuals, Bitget forex CFDs, spot FX). */
     internal fun forexOnly(symbol: String): Boolean = ForexMarketUniverse.isForexStrategyPair(symbol)
 
+    /** A forex pair the user has selected: the only kind this lab downloads, tests or follows. */
+    internal fun selectedForex(symbol: String): Boolean = forexOnly(symbol) && SelectedPairs.allows(symbol)
+
     @Synchronized
     fun init(context: Context) {
         if (prefs != null) return
@@ -137,16 +146,16 @@ object StrategyLab {
             .putBoolean(KEY_AUTO_BACKTEST, false)
             .putBoolean(KEY_AUTO_WINNERS, false)
             .apply()
-        // Bring back the last backtest without blocking start-up.
+        // Bring back the last backtest without blocking start-up. Only selected pairs are shown; the saved file is untouched.
         scope.launch {
             val saved = withContext(Dispatchers.Default) {
                 try { if (file.isFile) LabStore.decode(file.readText()) else null } catch (_: Exception) { null }
             }
             if (saved != null && results.isEmpty() && !running) {
-                results = saved.results.filter { forexOnly(it.target.symbol) }
-                markets = saved.markets.filter { forexOnly(it.symbol) }
+                results = saved.results.filter { selectedForex(it.target.symbol) }
+                markets = saved.markets.filter { selectedForex(it.symbol) }
                 lastRunMs = saved.atMs
-                status = "Showing the saved backtest from ${LabReport.time(saved.atMs)}. Run a new one to refresh it."
+                status = "Showing the saved backtest from ${LabReport.time(saved.atMs)} for the selected pairs. Run a new one to refresh it."
             }
         }
     }
@@ -187,18 +196,16 @@ object StrategyLab {
     }
 
     /** Every selected forex pair: USDT forex perpetuals first, then the selected Bitget forex CFD pairs. */
-    private fun labSymbols(): List<String> {
-        val cfds = try { ForexPairStore.selection.all } catch (_: Exception) { emptyList() }
-        return (TradingUniverse.symbols + cfds).filter(::forexOnly).distinct()
-    }
+    private fun labSymbols(): List<String> = SelectedPairs.all().filter(::forexOnly)
 
     /** History for a backtest: Bitget perpetual candles for a USDT forex perpetual, the CFD / spot FX chain otherwise. */
     private suspend fun labHistory(symbol: String, interval: String, bars: Int): List<Kline> =
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) BacktestData.perpetual(symbol, interval, bars)
         else BacktestData.forex(symbol, interval, bars)
 
-    /** The newest candles for a forward test, from the same source the backtest used. */
+    /** The newest candles for a forward test, from the same source the backtest used. Nothing is fetched for an unselected pair. */
     private suspend fun latestCandles(symbol: String, interval: String, limit: Int): List<Kline> {
+        if (!selectedForex(symbol)) return emptyList()
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, limit)
         val cfd = if (ForexMarketUniverse.isBitgetForexCfd(symbol)) MarketRepository.cfdKlines(symbol, interval, null) else emptyList()
         return cfd.ifEmpty { MarketRepository.spotFxKlines(symbol, interval, limit) }
@@ -209,9 +216,15 @@ object StrategyLab {
     private suspend fun execute() {
         val chosen = depth
         val symbols = labSymbols()
+        if (symbols.isEmpty()) {
+            status = "No pairs are selected, so nothing was analysed or backtested. Select the pairs to trade, then run the backtest."
+            progress = 1f
+            return
+        }
         val config = DepartmentStore.config
         val departments = TradingDept.values().filter { config.enabled(it) }
-        val retestAgents = RetestAgent.values().filter { !it.isCross }
+        // Retest agents are tested only when their own pair is selected.
+        val retestAgents = RetestAgent.values().filter { !it.isCross && selectedForex(it.contract) }
         val specs = AppGraph.strategyBook.reusable().map { it.spec }
         val total = (symbols.size * chosen.intervals.size + departments.sumOf { it.pairs.size } + retestAgents.size).coerceAtLeast(1)
         var done = 0
@@ -282,7 +295,7 @@ object StrategyLab {
         }
 
         for (dept in departments) {
-            for (symbol in dept.pairs.filter(::forexOnly)) {
+            for (symbol in dept.pairs.filter(::selectedForex)) {
                 status = "Testing ${dept.label} on $symbol..."
                 val klines = BacktestData.department(dept, symbol)
                 if (klines.size < 500) { step("${dept.label} $symbol: only ${klines.size} candles, skipped"); continue }
@@ -301,7 +314,7 @@ object StrategyLab {
             }
         }
 
-        for (agent in retestAgents.filter { forexOnly(it.contract) }) {
+        for (agent in retestAgents) {
             status = "Testing FX retest agent ${agent.symbol}..."
             val m15 = BacktestData.perpetual(agent.contract, "15m", BacktestData.DAY_BARS)
             val h1 = BacktestData.perpetual(agent.contract, "1h", BacktestData.RETEST_H1_BARS)
@@ -317,7 +330,7 @@ object StrategyLab {
             step("Retest ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
         }
 
-        val sorted = out.filter { forexOnly(it.target.symbol) }.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
+        val sorted = out.filter { selectedForex(it.target.symbol) }.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
         val withBest = views.map { v ->
             val best = sorted.filter { it.target.symbol == v.symbol }.mapNotNull { r ->
                 val m = r.byRegime[v.regime]
@@ -378,20 +391,23 @@ object StrategyLab {
     }
 
     fun startForward(includePromising: Boolean) {
-        val winners = results.filter {
-            forexOnly(it.target.symbol) &&
-                (it.assessment.verdict == LabVerdict.PROFITABLE ||
-                    (includePromising && it.assessment.verdict in setOf(LabVerdict.PROMISING, LabVerdict.INSUFFICIENT)))
+        // Only results on currently selected pairs can start a forward test.
+        val eligible = results.filter { selectedForex(it.target.symbol) }
+        val winners = eligible.filter {
+            it.assessment.verdict == LabVerdict.PROFITABLE ||
+                (includePromising && it.assessment.verdict in setOf(LabVerdict.PROMISING, LabVerdict.INSUFFICIENT))
         }
         // Under-sampled ideas that have not lost money are followed too, so evidence can build. Forward tests place no orders.
         val running = forwardEntries.keys.toSet()
-        val gathering = results.filter {
-            forexOnly(it.target.symbol) && it.assessment.verdict == LabVerdict.INSUFFICIENT && it.metrics.netPct > 0.0 && it.target.key !in running
+        val gathering = eligible.filter {
+            it.assessment.verdict == LabVerdict.INSUFFICIENT && it.metrics.netPct > 0.0 && it.target.key !in running
         }.sortedByDescending { it.metrics.netPct }
-            .take((MAX_EVIDENCE_FORWARD - results.count { it.assessment.verdict == LabVerdict.INSUFFICIENT && it.target.key in running }).coerceAtLeast(0))
+            .take((MAX_EVIDENCE_FORWARD - eligible.count { it.assessment.verdict == LabVerdict.INSUFFICIENT && it.target.key in running }).coerceAtLeast(0))
         val wanted = winners + gathering
         if (wanted.isEmpty()) {
-            forwardStatus = "Nothing to forward-test yet: run a backtest first. A strategy must be profitable or promising, or under-sampled without a loss; thin-sample candidates are also available through the promising/insufficient experiment action."
+            forwardStatus = if (SelectedPairs.all().isEmpty())
+                "No pairs are selected, so nothing can be forward-tested. Select the pairs to trade first."
+            else "Nothing to forward-test yet: run a backtest on the selected pairs first. A strategy must be profitable or promising, or under-sampled without a loss; thin-sample candidates are also available through the promising/insufficient experiment action."
             return
         }
         val now = System.currentTimeMillis()
@@ -445,8 +461,13 @@ object StrategyLab {
     }
 
     private suspend fun refreshForwardNow() {
-        val entries = forwardEntries.values.toList()
-        if (entries.isEmpty()) { forwardStatus = "No forward tests are running."; return }
+        val all = forwardEntries.values.toList()
+        if (all.isEmpty()) { forwardStatus = "No forward tests are running."; return }
+        // A forward test on a pair that is no longer selected is paused: kept as it is, not updated, resumed on reselection.
+        val entries = all.filter { selectedForex(it.target.symbol) }
+        val pausedCount = all.size - entries.size
+        val pausedNote = if (pausedCount == 0) "" else " $pausedCount paused (pair not selected; trades kept)."
+        if (entries.isEmpty()) { forwardStatus = "No forward test is on a selected pair, so nothing was updated.$pausedNote"; return }
         forwardStatus = "Updating ${entries.size} forward test(s) with the newest candles..."
         var newTrades = 0
         val problems = ArrayList<String>()
@@ -496,7 +517,7 @@ object StrategyLab {
         val tail = if (problems.isEmpty()) "" else
             " Problems: " + problems.take(MAX_PROBLEMS_SHOWN).joinToString("; ") +
                 (if (problems.size > MAX_PROBLEMS_SHOWN) " (+${problems.size - MAX_PROBLEMS_SHOWN} more)" else "") + "."
-        forwardStatus = "Updated ${entries.size} forward test(s) at ${LabReport.time(System.currentTimeMillis())}: $newTrades new closed trade(s).$tail"
+        forwardStatus = "Updated ${entries.size} forward test(s) at ${LabReport.time(System.currentTimeMillis())}: $newTrades new closed trade(s).$pausedNote$tail"
     }
 
     /** Trades each forward strategy would have made, recomputed from the newest candles. */
@@ -543,7 +564,8 @@ object StrategyLab {
     }
 
     /** The lab as text lines for the end-of-session PDF. */
-    fun reportLines(): List<String> = listOfNotNull(coverage?.summary()) + LabReport.full(results, markets, forward)
+    fun reportLines(): List<String> =
+        listOf("Pairs analysed (selected only): ${SelectedPairs.describe()}") + listOfNotNull(coverage?.summary()) + LabReport.full(results, markets, forward)
 
     // ---- Persistence of forward tests --------------------------------------------------------------------------------
 
