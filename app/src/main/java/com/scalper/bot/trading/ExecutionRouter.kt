@@ -312,7 +312,9 @@ object ExecutionRouter {
     suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null, callerEvidence: JSONObject? = null): OrderResult {
         // This is the final device-side execution boundary. Device execution bypasses Pages Functions,
         // so it must independently enforce the same forex-only and market-hours policy as the server.
-        ForexAutoTradePolicy.refusal(requested.symbol, strategyId, SessionRuntime.current()?.name, System.currentTimeMillis())?.let {
+        val callerSession = callerEvidence?.optString("session")?.takeIf { it.isNotBlank() }
+            ?: SessionRuntime.current()?.name
+        ForexAutoTradePolicy.refusal(requested.symbol, strategyId, callerSession, System.currentTimeMillis())?.let {
             return fail(it)
         }
         if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
@@ -501,7 +503,8 @@ object ExecutionRouter {
             .put("slPercent", intent.slPercent).put("agentExecution", strategyId != null)
             .put("strategyId", report?.strategyVersion ?: strategyId ?: JSONObject.NULL)
             .put("botId", strategyId ?: JSONObject.NULL)
-            .put("session", retestApproval?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
+            .put("session", callerEvidence?.optString("session")?.takeIf { it.isNotBlank() }
+                ?: retestApproval?.session?.name ?: SessionRuntime.current()?.name ?: JSONObject.NULL)
             .put("strategyVersion", retestApproval?.strategyVersion ?: report?.strategyVersion ?: JSONObject.NULL)
             .put("strategyApproval", "live_approved")
             .put("sessionEvidence", sessionEvidence).put("evidenceFamilies", evidenceFamilies)
