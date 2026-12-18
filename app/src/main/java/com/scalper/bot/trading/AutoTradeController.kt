@@ -447,15 +447,12 @@ object AutoTradeController {
         }
         scanForexCfd(cfg, mode, departments)
         if (mode == TradingModeStore.LIVE) scanDayStyle(cfg)
-        // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
-        // so every agent and bot trades whichever account is selected (Live never waits on promotion).
-        if (mode == TradingModeStore.LIVE || PositionRules.refusal(openPositions, "", null, departments) == null) {
-            scanAndEnter(cfg, mode)
-        }
+        // Live-only pipeline: all entries go through the exchange order repository.
+        scanAndEnter(cfg, mode)
     }
 
     private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
-        d.universe == PairUniverse.DEPARTMENTS && (mode != TradingModeStore.LIVE || d.liveDepartmentStrategies || (d.dayEnabled && d.liveDaySquadEnabled))
+        d.universe == PairUniverse.DEPARTMENTS && (d.liveDepartmentStrategies || (d.dayEnabled && d.liveDaySquadEnabled))
 
     private fun universeLine(): String {
         val d = DepartmentStore.config
@@ -616,7 +613,7 @@ object AutoTradeController {
         // Refresh the complete cached Bitget USDT perpetual universe. The scanner returns ranked
         // candidates from the exchange catalogues; entries are then limited to the trading universe.
         AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bitget USDT perpetual universe; mode=$mode.")
-        val scanned = inUniverse(PerpetualUniverseScanner.scan()).filter { c -> live || openPositions.none { it.dept == null && it.position.symbol == c.symbol } }
+        val scanned = inUniverse(PerpetualUniverseScanner.scan())
         AgentActivityBus.operation(stage = "UNIVERSE", detail = "${PerpetualUniverseScanner.status.instruments} instruments, ${PerpetualUniverseScanner.status.tickers} tickers, ${PerpetualUniverseScanner.status.eligible} eligible; source=${PerpetualUniverseScanner.status.source}.")
         val busy = if (live) OrderLedger.all()
             .filter { it.mode == TradingModeStore.LIVE && it.active }
@@ -1010,11 +1007,7 @@ object AutoTradeController {
     }
 
     private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
-        val open = if (mode == TradingModeStore.LIVE) {
-            OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { Exposure(it.symbol, it.side, it.notionalUsd) }
-        } else {
-            openPositions.map { Exposure(it.position.symbol, it.position.side, it.notionalUsd) }
-        }
+        val open = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { Exposure(it.symbol, it.side, it.notionalUsd) }
         return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
     }
 
@@ -1344,10 +1337,6 @@ object AutoTradeController {
         val invalidation = read.contractClose * (1.0 - dir * abs(signal.entry - edge) / signal.entry)
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl, invalidation)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && !live && mode != TradingModeStore.DISABLED) {
-            PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, 0.0, TradingSettings.risk)
-                ?.let { reasons = listOf(it) }
-        }
         if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
         if (reasons.isNotEmpty()) return skip(reasons.joinToString(" "))
 
@@ -1714,11 +1703,6 @@ object AutoTradeController {
         }
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && !live) {
-            val refusal = PositionRules.refusal(openPositions, symbol, dept, departments)
-                ?: if (mode == TradingModeStore.DISABLED) null else PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, 0.0, TradingSettings.risk)
-            if (refusal != null) reasons = listOf(refusal)
-        }
         if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
         if (reasons.isNotEmpty()) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
