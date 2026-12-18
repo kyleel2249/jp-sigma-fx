@@ -9,7 +9,7 @@ test('calendar outage defaults to degraded mode; strict remains an explicit owne
   assert.equal(entryPolicy({ENTRY_POLICY:'strict'}), 'strict');
 });
 
-test('Forex spot whitelist includes GBPUSD and excludes crypto, gold and synthetic GBPUSDT', () => {
+test('GBPUSD is the only spot pair enabled for the dedicated MTF strategy', () => {
   assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
   assert.ok(FOREX_SPOT_PAIRS.includes('EURUSD'));
   for (const pair of ['AUDCAD','EURGBP','EURJPY']) assert.ok(FOREX_SPOT_PAIRS.includes(pair), pair);
@@ -29,6 +29,7 @@ test('Forex order intent requires fresh H4/H1/M5 confirmations and valid risk ge
   assert.equal(validateForexSpotIntent({ ...valid, sessionEvidence: { ...valid.sessionEvidence, m5Rejection: false } }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, sessionEvidence: { ...valid.sessionEvidence, observedAtMs: now - 61_000 } }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, symbol: 'BTCUSDT' }, now).ok, false);
+  assert.equal(validateForexSpotIntent({ ...valid, symbol: 'EURUSD' }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, tpPercent: 0.3 }, now).ok, false);
 });
 
@@ -45,7 +46,7 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
     sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'SHORT' }
   };
   assert.equal(validateForexContractSession(body, now).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
@@ -55,6 +56,7 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
 test('automated generic order policy allows only FX contracts in the matching session', () => {
   const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT', session: 'NEW_YORK' }, 'NEW_YORK').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
