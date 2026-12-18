@@ -44,7 +44,7 @@ object DirectMarketData {
                     val item = rows.optJSONObject(i) ?: continue
                     val symbol = item.optString("symbol")
                     if (item.optString("symbolStatus") == "normal" &&
-                        item.optString("quoteCoin") == "USDT" && symbol.endsWith("USDT") &&
+                        item.optString("quoteCoin") == "USDT" && symbol == "GBPUSDUSDT" &&
                         isValidSymbol(symbol)) symbols += symbol
                 }
             }
