@@ -907,15 +907,8 @@ object AutoTradeController {
             tpPercent = tp,
             slPercent = sl
         )
-        // Demo deliberately observes balance/exposure breaches instead of using them as entry blockers.
-        if (mode == TradingModeStore.DISABLED) {
-            val projected = openPositions.sumOf { it.notionalUsd } + tradeCapitalUsd * cfg.leverage
-            if (projected > 0.0) {
-                log("[DEMO AUDIT] Projected exposure exceeds Demo equity; recorded for observation, not used to veto the simulation.")
-            }
-        }
         val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
-        if (mode != TradingModeStore.DISABLED && !verdict.allowed) {
+        if (!verdict.allowed) {
             pickedPair = null
             Audit.refused(picked.symbol, "Risk guard", verdict.reasons.joinToString(" "), mode)
             if (live) {
@@ -929,7 +922,7 @@ object AutoTradeController {
             return
         }
 
-        val blocked = if (mode == TradingModeStore.DISABLED) null else correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
+        val blocked = correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
             ?: FundingFilter.refusal(side, MarketRepository.ticker(picked.symbol, picked.broker)?.fundingRate)
         if (blocked != null) {
             pickedPair = null
@@ -969,30 +962,6 @@ object AutoTradeController {
                     log("[ORDER REJECTED] ${exec.message}")
                     pickedPair = null
                     if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-                }
-                mode == TradingModeStore.DISABLED -> {
-                    log("[ORDER DEMO] ${exec.message}")
-                    val state = AutonomousTradeState(
-                        isAutoExecutionEnabled = true,
-                        isWeekendBlocked = false,
-                        selectedCapitalUsd = tradeCapitalUsd,
-                        leverage = cfg.leverage,
-                        marginMode = cfg.marginMode,
-                        orderType = cfg.orderType,
-                        tpSlEnabled = cfg.tpSlEnabled,
-                        tpPercent = tp,
-                        slPercent = sl,
-                        protectCapitalMode = cfg.protectCapital,
-                        activeBot = cfg.bot,
-                        activeAlphaAgent = cfg.alphaAgent,
-                        currentlySelectedPair = picked.symbol,
-                        currentlySelectedBroker = picked.broker
-                    )
-                    val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate.copy(price = exec.entryPrice ?: plannedCandidate.price), side)
-                    add(ManagedPosition(opened, tp, sl, cycle.chosen?.spec?.id, cfg.leverage, openedAtMs = System.currentTimeMillis()), cycle)
-                    AgentActivityBus.operation(picked.symbol, "LEGACY SIMULATION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
-                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"), opened.id)
-                    log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
                 }
                 else -> {
                     val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
