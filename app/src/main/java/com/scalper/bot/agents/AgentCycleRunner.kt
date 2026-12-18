@@ -15,6 +15,8 @@ object AgentCycleRunner {
     suspend fun backtestAllForexPairs() = ForexValidationRunner.backtestAll()
     suspend fun forwardTestAllForexPairs() = ForexValidationRunner.forwardTestAll()
 
+    /** Legacy generic multi-strategy cycle is disabled; new entries use runForex() and the GBPUSD MTF strategy only. */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun run(
         symbol: String,
         broker: String,
@@ -22,8 +24,5 @@ object AgentCycleRunner {
         leverage: Int,
         leadAgent: String,
         interval: String = "5m"
-    ): CycleReport? {
-        if (!TradingUniverse.allows(symbol)) return null
-        return AppGraph.hub.runCycle(symbol, broker, capitalUsd, leverage, leadAgent, interval)
-    }
+    ): CycleReport? = null
 }
