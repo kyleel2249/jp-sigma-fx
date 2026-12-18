@@ -72,8 +72,8 @@ export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpP
  const target=price*(1+(long?1:-1)*tp/100);
  const desiredNotional=capital*lev;
  const raw=desiredNotional/(contract*price*conversion);
- const stepped=floorCfdVolume(raw,step);
- const qty=Math.max(min,stepped);
+ const required=Math.max(raw,min);
+ const qty=Number((Math.ceil(required/step-1e-10)*step).toFixed(Math.max(0,(String(i?.stepVolume||'').split('.')[1]||'').length)));
  if(!(qty>=min&&qty<=max))return {ok:false,errors:['exchange_volume_limits_exceeded']};
  const notionalUsd=qty*contract*price*conversion,marginRequired=qty*contract*marginConversion*rate;
  if(!(marginRequired>0&&marginRequired<=free))return {ok:false,errors:['insufficient_available_margin_for_exchange_minimum_or_requested_size'],marginRequired,freeMargin:free};
