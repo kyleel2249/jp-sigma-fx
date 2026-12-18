@@ -58,8 +58,11 @@ class GbpUsdStrategyLockTest {
         assertEquals("EURUSDT", GbpUsdStrategyLock.canonicalSymbol("EURUSDT"))
     }
 
-    @Test fun theMultiTimeframeEvaluatorSupportsEveryGbpUsdName() {
-        listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT").forEach { assertTrue(it, ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains(it)) }
-        listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "GBPUSD.s").forEach { assertTrue(it, com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(it)) }
+    @Test fun theMultiTimeframeEvaluatorSupportsOnlyTheCanonicalPerpetual() {
+        assertEquals(setOf("GBPUSDUSDT"), ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS)
+        assertTrue(ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains("GBPUSDUSDT"))
+        listOf("GBPUSD", "GBPUSDT", "GBPUSD.s").forEach { assertFalse(it, ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains(it)) }
+        assertTrue(com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
+        assertFalse(com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair("EURUSDUSDT"))
     }
 }
