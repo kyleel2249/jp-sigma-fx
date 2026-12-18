@@ -1,6 +1,7 @@
 // Single-instrument boundary. No environment variable or persisted selection may widen it.
 export const TRADING_SYMBOLS = Object.freeze(['GBPUSDUSDT']);
 export const ONLY_TRADING_SYMBOL = 'GBPUSDUSDT';
+const FORMAT = /^[A-Z]{3,12}USDT$/;
 const LEGACY_CONTRACT_ALIASES = Object.freeze({ GBPUSDT: ONLY_TRADING_SYMBOL });
 export function canonicalSymbol(symbol) {
   const text = String(symbol ?? '').trim().toUpperCase();
