@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Forex MTF break/retest: retest window and late-scan tolerance
 
 Why this exists: the H4/H1/M5 evaluator is a rare, sequential pattern. It also lost qualifying setups when a scan arrived a little late
