@@ -8,7 +8,7 @@ package com.scalper.bot.trading
  * out-of-sample validation, promotion, cost stress and forward-test approval remain blocking for Live orders.
  *
  * Money and integrity protections never go through this object: session hours, news blackout, fresh price, stop and
- * target geometry, liquidation distance, position and exposure limits, duplicate orders, agent Off/Demo/Live switches,
+ * target geometry, liquidation distance, position and exposure limits, duplicate orders, agent Off/Live switches,
  * the risk guard and the safety gate apply in both modes.
  */
 enum class EntryPolicyMode { OPEN, STRICT }

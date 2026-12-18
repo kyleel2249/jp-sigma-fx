@@ -108,7 +108,7 @@ fun StrategyIdeaAuditCard() {
     Surface(color = CardDark, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("STRATEGY IDEA AUDIT", color = TextPrimary, fontSize = 12.sp)
-            Text("Persisted Demo/Live scheduler discard reasons and observed validation filters.", color = TextSecondary, fontSize = 10.sp)
+            Text("Persisted Live scheduler discard reasons and observed validation filters.", color = TextSecondary, fontSize = 10.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { scope.launch { refresh() } }, enabled = !loading) { Text("Refresh", fontSize = 11.sp) }
                 if (loading) CircularProgressIndicator()

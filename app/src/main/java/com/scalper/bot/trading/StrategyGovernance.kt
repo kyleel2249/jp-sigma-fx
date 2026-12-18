@@ -5,8 +5,8 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * One approval standard for every bot, agent and strategy, in Demo and Live. Pure Kotlin.
- * Demo is where evidence is gathered, so it needs a clean record and a valid evidence ballot. Live additionally needs independent out-of-sample evidence and a passing forward test.
+ * One approval standard for every bot, agent and strategy, in Live. Pure Kotlin.
+ * Every strategy needs a clean record and a valid evidence ballot. Live additionally needs independent out-of-sample evidence and a passing forward test.
  */
 object ApprovalStandard {
     /** Independent directional evidence families that must agree before any order. */
@@ -121,7 +121,7 @@ object OrderBallots {
 /**
  * Strategies that were rejected and must not return by themselves. Spec rejections (failed the Breaker or was demoted on
  * real results) block the strategy everywhere, whatever the symbol or market regime. Pair rejections (failed validation)
- * block Live only, so Demo can keep collecting evidence. Only [release] ends a rejection, on the user's request.
+ * block Live only. Only [release] ends a rejection, on the user's request.
  */
 data class Rejection(val key: String, val reason: String, val source: String, val atMs: Long, val liveOnly: Boolean)
 

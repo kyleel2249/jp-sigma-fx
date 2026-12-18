@@ -7,7 +7,7 @@ import com.scalper.bot.strategy.BacktestResult
 import com.scalper.bot.strategy.StrategySpec
 import java.util.concurrent.ConcurrentHashMap
 
-/** PROBATION: too little data to pass, nothing measured against it. Demo only, reduced size, until it passes the gates. */
+/** PROBATION: too little data to pass, nothing measured against it. until it passes the gates. */
 enum class StrategyStatus { PAPER_APPROVED, PROVEN, DEMOTED, PROBATION }
 
 class BookEntry(val spec: StrategySpec, var status: StrategyStatus, val backtestMaxDd: Double) {

@@ -51,7 +51,7 @@ data class MonthlyStudy(
  * is not a price anyone can trade at. A position for the change from month i to i+1 therefore uses data only up to
  * month i-[SIGNAL_LAG]. Without that gap a one-month momentum rule looks profitable on random data.
  *
- * Results are context only. Nothing here places, approves or blocks a Demo or Live order.
+ * Results are context only. Nothing here places, approves or blocks a Live order.
  */
 object MonthlyResearch {
     const val SIGNAL_LAG = 1

@@ -1,8 +1,6 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # FX data reliability
 
-Used by `/api/market/fx`, the FX retest crosses, spot FX Demo orders and Demo position pricing.
 Code: `backend/functions/_lib/fx-feed.js`.
 
 ## Providers, in order
@@ -20,7 +18,6 @@ Code: `backend/functions/_lib/fx-feed.js`.
   5 or more results, a spot provider succeeding less than half the time is tried after a healthier one until it recovers.
   Quota and key problems are excluded (they hold the provider anyway). Bitget CFD never moves ahead of a spot source.
   `FX_ADAPTIVE_PROVIDER_ORDER=false` keeps the configured order.
-- A new Demo order or exit needs an open market and a newest bar that closed within one bar plus one minute.
 - One upstream request per pair and timeframe per bar, shared between instances through D1 (migration `0015`).
 - Rate limit: provider held 1 minute. Daily quota: until 00:00 UTC. Rejected key: 10 minutes. Other errors: that pair backs
   off from 30 seconds up to 10 minutes. A dropped connection or HTTP 502/503/504 is retried once.

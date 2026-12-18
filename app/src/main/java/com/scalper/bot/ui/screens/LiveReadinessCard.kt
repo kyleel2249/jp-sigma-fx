@@ -102,7 +102,7 @@ fun LiveReadinessCard(accountMode: String, autoRunning: Boolean) {
                     Text("${if (check.ok) "✓" else "✗"} ${check.label}: ${check.detail}",
                         color = if (check.ok) TextSecondary else TextPrimary, fontSize = 11.sp)
                 }
-                Text("Pairs (promotion is earned from Demo trades)", color = TextPrimary, fontSize = 12.sp)
+                Text("Pairs (promotion is earned from trades)", color = TextPrimary, fontSize = 12.sp)
                 current.pairs.forEach { pair ->
                     Text("${pair.dept.label} ${pair.symbol.removeSuffix("USDT")}: ${pair.refusal ?: "eligible for Live"}",
                         color = if (pair.eligible) BullCyan else TextSecondary, fontSize = 10.sp)

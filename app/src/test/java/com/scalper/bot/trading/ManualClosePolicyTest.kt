@@ -20,7 +20,7 @@ class ManualClosePolicyTest {
         assertNotNull(ManualClosePolicy.refusal(null, null, 0L))
         assertNotNull(ManualClosePolicy.refusal(entry(state = OrderState.CLOSED), null, 0L))
         assertNotNull(ManualClosePolicy.refusal(entry(state = OrderState.AMBIGUOUS), null, 0L))
-        assertNotNull(ManualClosePolicy.refusal(entry(mode = "demo"), null, 0L))
+        assertNotNull(ManualClosePolicy.refusal(entry(mode = "paper"), null, 0L))
         assertNotNull(ManualClosePolicy.refusal(entry(exchange = "other"), null, 0L))
     }
 

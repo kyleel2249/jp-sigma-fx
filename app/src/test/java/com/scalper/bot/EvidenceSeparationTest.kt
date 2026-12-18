@@ -104,7 +104,7 @@ class EvidenceSeparationTest {
         assertNotNull(RejectedRegistry.get("PAIR:DAY:B"))
     }
 
-    @Test fun probationIsDemoOnlyCappedAndEndsWhenTheStrategyPasses() {
+    @Test fun probationIsCappedAndEndsWhenTheStrategyPasses() {
         EntryPolicy.attach("STRICT") {}
         val book = StrategyBook()
         val result = BacktestResult.of(listOf(0.4, 0.4))

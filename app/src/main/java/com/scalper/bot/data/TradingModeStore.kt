@@ -6,9 +6,6 @@ import android.content.Context
 object TradingModeStore {
     const val LIVE = "live"
     private const val LEGACY_MODE_KEY = "mode"
-    private const val LEGACY_SIM_WALLET_KEY = "demo_wallet_v2"
-    private const val LEGACY_SIM_BALANCE_KEY = "demo_balance_usd"
-    private const val LEGACY_MIRROR_KEY = "mirror_demo_to_live"
 
     @Volatile private var prefs: android.content.SharedPreferences? = null
 
@@ -24,12 +21,9 @@ object TradingModeStore {
     @Synchronized
     fun purgeLegacySimulationState(): Boolean {
         val p = prefs ?: return false
-        val hadLegacyState = p.contains(LEGACY_SIM_WALLET_KEY) || p.contains(LEGACY_SIM_BALANCE_KEY) || p.getString(LEGACY_MODE_KEY, null) != LIVE
+        val hadLegacyState = p.getString(LEGACY_MODE_KEY, null) != LIVE
         p.edit()
             .putString(LEGACY_MODE_KEY, LIVE)
-            .remove(LEGACY_SIM_WALLET_KEY)
-            .remove(LEGACY_SIM_BALANCE_KEY)
-            .remove(LEGACY_MIRROR_KEY)
             .commit()
         return hadLegacyState
     }

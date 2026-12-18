@@ -58,7 +58,7 @@ fun EntryPolicyCard() {
                 })
             }
             Text(
-                if (open) "Strategy verdicts are recorded but do not refuse trades, in Demo and Live. Unproven strategies can use real money in Live. Session, news, position and exposure limits still apply."
+                if (open) "Strategy verdicts are recorded but do not refuse trades, in Live. Unproven strategies can use real money in Live. Session, news, position and exposure limits still apply."
                 else "Every strategy check must pass before a trade is sent.",
                 color = TextSecondary, fontSize = 11.sp
             )

@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Weekday trading, weekend research
 
@@ -12,8 +11,6 @@ testing. Live trading runs Monday 00:00 to Friday 23:59 UTC with only the best-r
 | | Weekdays | Weekends |
 |---|---|---|
 | Live entries (server `/api/orders`, app/device orders) | allowed | refused (`weekend_research_window`) |
-| Gold scheduler | Live, only if the strategy is in the latest ranking | isolated Demo: the forward test |
-| Demo / paper orders | allowed | allowed |
 | Open-position protection (stops, guardian) | active | active |
 | Backtest and ranking | | `weekend-research.yml`, run manually from Actions (no automatic schedule) |
 

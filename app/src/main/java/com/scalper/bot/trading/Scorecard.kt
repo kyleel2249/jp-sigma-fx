@@ -42,7 +42,7 @@ data class GateVerdict(val promoted: Boolean, val reason: String)
 
 /** Decides whether a pair has earned real-money trading in a department. Pure Kotlin. */
 object PromotionGate {
-    const val MIN_DEMO_TRADES = 20
+    const val MIN_FORWARD_TRADES = 20
     const val MIN_PROFIT_FACTOR = 1.2
     const val MAX_DRAWDOWN_PCT = 8.0
     const val RECENT = 10
@@ -52,13 +52,13 @@ object PromotionGate {
         val mine = trades.filter { it.dept == dept && it.symbol == symbol }.sortedBy { it.atMs }
         val liveTrades = mine.filter { it.live }
         if (liveTrades.size >= LIVE_RECENT && liveTrades.takeLast(LIVE_RECENT).sumOf { it.netPct } < 0.0) {
-            // Demotion lasts until enough new Demo trades prove the pair again.
+            // Demotion lasts until enough new trades prove the pair again.
             val since = liveTrades.last().atMs
-            val fresh = mine.filter { !it.live && it.atMs > since }
-            if (fresh.size < MIN_DEMO_TRADES) return GateVerdict(false, "demoted: last $LIVE_RECENT Live trades lost money (${fresh.size}/$MIN_DEMO_TRADES new Demo trades)")
-            return judgeDemo(fresh)
+            val fresh = mine.filter { it.atMs > since }
+            if (fresh.size < MIN_FORWARD_TRADES) return GateVerdict(false, "demoted: last $LIVE_RECENT Live trades lost money (${fresh.size}/$MIN_FORWARD_TRADES new trades)")
+            return judgeForward(fresh)
         }
-        return judgeDemo(mine.filter { !it.live })
+        return judgeForward(mine)
     }
 
     /** Why [symbol] may not place Live orders in [dept], or null when it may. */
@@ -68,19 +68,19 @@ object PromotionGate {
         RejectedRegistry.blocked(RejectedRegistry.pairKey(dept, symbol), live = true)?.let { return "rejected: ${it.reason}; release it on the Trade screen to re-review" }
         val verdict = judge(trades, dept, symbol)
         if (!verdict.promoted) return verdict.reason
-        // Repeatable profit means more than Demo luck: history, unseen data, ordinary modeled costs, market regimes and forward results must agree.
+        // Repeatable profit means more than luck: history, unseen data, ordinary modeled costs, market regimes and forward results must agree.
         return ValidationRegistry.refusal(trades, dept, symbol, System.currentTimeMillis())
     }
 
-    private fun judgeDemo(demo: List<DeptTrade>): GateVerdict {
-        if (demo.size < MIN_DEMO_TRADES) return GateVerdict(false, "${demo.size}/$MIN_DEMO_TRADES Demo trades")
-        val window = demo.takeLast(60)
+    private fun judgeForward(trades: List<DeptTrade>): GateVerdict {
+        if (trades.size < MIN_FORWARD_TRADES) return GateVerdict(false, "${trades.size}/$MIN_FORWARD_TRADES trades")
+        val window = trades.takeLast(60)
         val s = TradeStats.of(window.map { it.netPct })
-        if (s.netPct <= 0.0) return GateVerdict(false, "Demo results are not profitable")
+        if (s.netPct <= 0.0) return GateVerdict(false, "results are not profitable")
         val pf = s.profitFactor
         if (pf != null && pf < MIN_PROFIT_FACTOR) return GateVerdict(false, "profit factor ${String.format(Locale.US, "%.2f", pf)} is below $MIN_PROFIT_FACTOR")
-        if (s.maxDrawdownPct > MAX_DRAWDOWN_PCT) return GateVerdict(false, "Demo drawdown ${String.format(Locale.US, "%.1f", s.maxDrawdownPct)}% is too deep")
-        if (window.takeLast(RECENT).sumOf { it.netPct } <= 0.0) return GateVerdict(false, "the last $RECENT Demo trades are not profitable")
+        if (s.maxDrawdownPct > MAX_DRAWDOWN_PCT) return GateVerdict(false, "drawdown ${String.format(Locale.US, "%.1f", s.maxDrawdownPct)}% is too deep")
+        if (window.takeLast(RECENT).sumOf { it.netPct } <= 0.0) return GateVerdict(false, "the last $RECENT trades are not profitable")
         return GateVerdict(true, "promoted: ${s.describe()}")
     }
 }

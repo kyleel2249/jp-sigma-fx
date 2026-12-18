@@ -107,7 +107,7 @@ object AutonomousTradeEngine {
             unrealizedPnlUsd = 0.0,
             capitalProtected = state.protectCapitalMode
         )
-        // Tell the Live Floor a real Demo position just opened.
+        // Tell the Live Floor a real position just opened.
         AgentActivityBus.positionOpened(
             id = opened.id,
             symbol = opened.symbol,

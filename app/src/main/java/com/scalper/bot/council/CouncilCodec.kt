@@ -15,7 +15,7 @@ object CouncilCodec {
                 .put("votes", JSONArray(r.votes.map { JSONObject().put("member", it.member.name).put("vote", it.vote.name).put("evidence", it.evidence) }))
         }))
         .put("actions", JSONArray(s.actions.map { JSONObject().put("key", it.key).put("owner", it.owner.name).put("text", it.text).put("open", it.sessionsOpen) }))
-        .put("scores", JSONArray(s.scores.map { JSONObject().put("end", it.endMs).put("demo", it.demoNetPct).put("live", it.liveNetPct).put("demoN", it.demoTrades).put("liveN", it.liveTrades) }))
+        .put("scores", JSONArray(s.scores.map { JSONObject().put("end", it.endMs).put("live", it.liveNetPct).put("liveN", it.liveTrades) }))
         .toString()
 
     private inline fun <T> safe(read: () -> T): T? = try { read() } catch (_: Exception) { null }
@@ -38,7 +38,7 @@ object CouncilCodec {
             safe { ActionItem(a.getString("key"), CouncilMember.valueOf(a.getString("owner")), a.getString("text"), a.getInt("open")) }
         }
         val scores = j.optJSONArray("scores")?.objects().orEmpty().mapNotNull { c ->
-            safe { SessionScore(c.getLong("end"), c.getDouble("demo"), c.getDouble("live"), c.getInt("demoN"), c.getInt("liveN")) }
+            safe { SessionScore(c.getLong("end"), c.getDouble("live"), c.getInt("liveN")) }
         }
         return CouncilState(rulings.associateBy { it.subject }, actions, scores, j.optLong("reviewedTo"))
     }

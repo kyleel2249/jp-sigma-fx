@@ -49,7 +49,7 @@ object ForexScalpCycleRunner {
         val last=close.lastIndex;val hLast=hClose.lastIndex
         val valid=listOf(h20[hLast],h50[hLast],e9[last],e21[last],rsi[last],atr[last]).all{it.isFinite()}
         if(!valid||atr[last]<=0||close[last]<=0)return ForexScalpCycleReport(pair,DeptDecision(null,"Forex scalp indicators are not ready"),session,"WAITING","Indicator warm-up required",h1.size,m1.size)
-        // Trend intelligence is attached to every eligible Live/Demo signal as auditable context.
+        // Trend intelligence is attached to every eligible Live signal as auditable context.
         // It remains advisory until independently calibrated; existing session, risk and server execution gates stay authoritative.
         val h1Trend = TrendAnalysisEngine.evaluate(h1.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) })
         val m1Trend = TrendAnalysisEngine.evaluate(m1.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) })
@@ -109,7 +109,7 @@ object ForexScalpCycleRunner {
         )
         val status=when{
             result.accepted&&mode==TradingModeStore.LIVE->"LIVE_ACCEPTED"
-            result.accepted->"DEMO_OPENED"
+            result.accepted->"LIVE_OPENED"
             result.message.contains("uncertain",ignoreCase=true)->"AMBIGUOUS_RECONCILIATION_REQUIRED"
             else->"SERVER_REJECTED"
         }

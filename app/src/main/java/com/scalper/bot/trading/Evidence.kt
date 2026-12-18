@@ -108,7 +108,7 @@ object IdeaExplainer {
         v == EvidenceClass.PASSED -> "it continues to the next stage."
         v == EvidenceClass.INSUFFICIENT_EVIDENCE ->
             "it is never permanently rejected for this. It is tested again on newer candles; under the Strict policy it can " +
-                "be forward tested in Demo at reduced size while evidence builds, and Live stays closed to it until it passes."
+                "be forward tested while evidence builds, and Live stays closed to it until it passes."
         stage == "BREAKER" || stage == "DEMOTED" ->
             "under the Strict policy it is kept out until you release it in the rejected list; under the Open policy it is " +
                 "recorded here but not blocked."

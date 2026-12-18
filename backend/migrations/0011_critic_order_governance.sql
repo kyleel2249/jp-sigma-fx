@@ -1,4 +1,4 @@
--- Order-level Critic review (one row per automated order, Demo and Live) with the evidence-family ballot kept for audit,
+-- Order-level Critic review (one row per automated order) with the evidence-family ballot kept for audit,
 -- and explicit owner reinstatements, the only way a rejected strategy version can be used or evolved again.
 CREATE TABLE IF NOT EXISTS critic_order_reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

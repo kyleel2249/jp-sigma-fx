@@ -393,8 +393,8 @@ class LiveAccountingTest {
 
     // ---- journal ------------------------------------------------------------------------------------------------
 
-    @Test fun journalTotalsSplitDemoAndLiveAndMatchingUsesTimeAndPrice() {
-        val totals = JournalTotals.of(listOf(JournalLine("LIVE", 3.0), JournalLine("LIVE", -1.0), JournalLine("DEMO", 7.0)))
+    @Test fun journalTotalsSplitPaperAndLiveAndMatchingUsesTimeAndPrice() {
+        val totals = JournalTotals.of(listOf(JournalLine("LIVE", 3.0), JournalLine("LIVE", -1.0), JournalLine("PAPER", 7.0)))
         val live = totals.first { it.mode == "LIVE" }
         assertEquals(2, live.trades); assertEquals(1, live.wins); assertTrue(near(2.0, live.net)); assertTrue(near(3.0, live.profitFactor!!))
         val trade = TradeAssembler.assemble(sampleRows(), t0 + 3_600_000).trades.single()

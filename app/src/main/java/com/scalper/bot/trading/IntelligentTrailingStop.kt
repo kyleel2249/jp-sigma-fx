@@ -48,7 +48,7 @@ object EntryStopPolicy {
         get() = if (ATTACH_STOP_LOSS_AT_ENTRY) "Open Live positions keep their exchange-side stop-loss and take-profit."
         else "Open Live positions keep their exchange-side take-profit, and any net-profit stop already placed. Without the app running, no new stop is added or moved."
 
-    // Shared trailing parameters: the live/Demo engine and the strategy Backtester (Critic, gates, Breaker) use the same ones.
+    // Shared trailing parameters: the Live engine and the strategy Backtester (Critic, gates, Breaker) use the same ones.
     const val FEE_BUFFER_PCT = TakeProfitLadder.BREAKEVEN_PCT
     const val BREAK_EVEN_AT_R = 0.5
     const val TRAIL_AT_R = 1.0

@@ -12,7 +12,7 @@ data class ClosedCost(
     val provisional: Boolean = false
 )
 
-/** Totals for one pair in one account ledger (Demo and Live are never mixed). */
+/** Totals for one pair in one account ledger (Live are never mixed). */
 data class PairNet(
     val symbol: String,
     val mode: String,

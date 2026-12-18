@@ -2,7 +2,7 @@ package com.scalper.bot.agents
 
 import java.util.Locale
 
-/** The Critic's view of the actual trade history: every closed trade, Demo and Live. */
+/** The Critic's view of the actual trade history: every closed trade, Live. */
 object CriticDesk {
     data class Brief(val lines: List<String>, val losingEntryTimes: List<Long>, val session: String? = null)
 

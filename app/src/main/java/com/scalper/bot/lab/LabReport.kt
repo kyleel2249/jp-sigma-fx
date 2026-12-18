@@ -13,7 +13,7 @@ data class ForwardEntry(
     val startMs: Long,
     val expectation: com.scalper.bot.trading.Expectation?,
     val trades: List<LabTrade>,
-    /** True when the baseline comes from a thin historical sample; it can guide Demo only, never establish Live readiness. */
+    /** True when the baseline comes from a thin historical sample; it can guide only, never establish Live readiness. */
     val expectationProvisional: Boolean = false
 )
 
@@ -35,7 +35,7 @@ object LabReport {
         when (r.assessment.verdict) {
             LabVerdict.INSUFFICIENT -> {
                 lines += "DISPOSITION: INSUFFICIENT EVIDENCE — NOT A STRATEGY FAILURE."
-                lines += "This strategy must remain eligible for controlled Demo forward testing. It is not eligible for Live promotion from this result."
+                lines += "This strategy must remain eligible for controlled forward testing. It is not eligible for Live promotion from this result."
             }
             LabVerdict.REJECTED -> {
                 lines += "DISPOSITION: GENUINE STRATEGY FAILURE — the minimum total and out-of-sample samples were met, but one or more performance/risk tests failed."

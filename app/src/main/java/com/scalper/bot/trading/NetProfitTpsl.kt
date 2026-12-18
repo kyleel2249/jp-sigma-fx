@@ -5,7 +5,7 @@ import kotlin.math.max
 
 /**
  * Take-profit and stop prices that are both on the net-profit side: beyond the entry by more than the round-trip cost,
- * above it for a long and below it for a short. Shared by Demo and Live. Pure Kotlin.
+ * above it for a long and below it for a short. Shared by Live. Pure Kotlin.
  *
  * A stop on that side can only exist once the price has moved past it, so until then a position has no stop and can
  * still lose. This is separate from the loss-side stop-loss switch ([EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY]).

@@ -32,7 +32,7 @@ data class FloorEvent(
         }
 }
 
-/** The currently open Demo position, as the Trade loop actually opened it. */
+/** The currently open position, as the Trade loop actually opened it. */
 data class FloorPosition(
     val id: String,
     val symbol: String,
@@ -123,7 +123,7 @@ object AgentActivityBus {
     }
 
     /**
-     * Called when a Demo position is opened. If it follows a TRADE decision for the same symbol and side, the
+     * Called when a position is opened. If it follows a TRADE decision for the same symbol and side, the
      * strategy's own TP/SL percentages are used for the levels, because those are what the exit logic enforces.
      */
     fun positionOpened(
@@ -152,7 +152,7 @@ object AgentActivityBus {
         }
         emit(
             FloorEventKind.POSITION_OPENED, AgentRole.TRADER, symbol,
-            "$side $symbol opened at ${price(entry)} \u2022 TP ${price(tp)} \u2022 SL ${price(sl)} \u2022 DEMO fill (simulated)",
+            "$side $symbol opened at ${price(entry)} \u2022 TP ${price(tp)} \u2022 SL ${price(sl)}",
             side
         )
     }

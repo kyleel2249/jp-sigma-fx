@@ -42,7 +42,7 @@ jobs:
         env:
           RESEARCH_OUT: weekend-research
         run: node scripts/weekend-research.mjs
-      - name: Backtest sweep and forward test, Demo and Live profiles
+      - name: Backtest sweep and forward test
         env:
           LAB_OUT: weekend-lab
           LAB_STATE_FILE: lab-state/forward-state.json

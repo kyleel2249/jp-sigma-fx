@@ -46,12 +46,12 @@ test('Live is the only supported execution mode and requires BOTH server flags',
   assert.equal(tradingMode({ TRADING_MODE: 'paper', LIVE_TRADING_ENABLED: 'false' }, 'live'), 'disabled');
   assert.equal(tradingMode({ TRADING_MODE: 'live' }, 'live'), 'disabled');
   assert.equal(tradingMode({ LIVE_TRADING_ENABLED: 'true' }, 'live'), 'disabled');
-  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'demo'), 'disabled');
+  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'simulated'), 'disabled');
 });
 
-test('Demo, paper and missing execution modes are rejected instead of simulated', () => {
+test('Simulated, paper and missing execution modes are rejected instead of simulated', () => {
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
-  for (const requested of [undefined, 'demo', 'paper', '']) {
+  for (const requested of [undefined, 'simulated', 'paper', '']) {
     const result = resolveExecution(base, requested, 'anyone');
     assert.equal(result.denied, 'live_mode_required');
     assert.equal(result.status, 400);

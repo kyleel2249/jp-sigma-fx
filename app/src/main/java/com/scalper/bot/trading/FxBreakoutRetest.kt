@@ -31,12 +31,12 @@ enum class RetestAgent(
 }
 
 /**
- * Owner decision: the retest agents order on Live as well as Demo. The strategy has not been validated on forex; each agent's
- * own Demo/Live switch limits it, and setting [LIVE_ORDERS] to false returns all of them to Demo-only.
+ * Owner decision: the retest agents order on Live. The strategy has not been validated on forex; each agent's
+ * own Live switch limits it, and setting [LIVE_ORDERS] to false disables all of them.
  */
 object RetestPolicy {
     const val LIVE_ORDERS = true
-    const val LIVE_REFUSAL = "FX retest agents are switched to Demo-only; no Live order was sent."
+    const val LIVE_REFUSAL = "FX retest agents are switched off; no Live order was sent."
 }
 
 data class RetestParams(

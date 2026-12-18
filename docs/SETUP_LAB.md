@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Setup lab: each Day setup tested on its own
 
@@ -17,4 +16,3 @@ setup's raw signal (`lab/LabSetups.kt`) with no council and no other bot, throug
 
 A setup verdict of PROFITABLE or ESTABLISHED is evidence about the setup alone. It does not change any Live gate by itself:
 orders still pass the council, the Day-squad Live switch, the promotion/validation gates, the risk guard and exchange-side
-protection. Use the verdicts to decide what to keep on Demo, what to forward-test and what to leave off Live.

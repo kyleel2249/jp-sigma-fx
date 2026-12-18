@@ -45,7 +45,7 @@ object AgentVoteStore {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_votes", Context.MODE_PRIVATE)
         prefs = p
         mode = when (p.getString("enforcement", null)) {
-            "DEMO_AND_LIVE", "LIVE_ONLY" -> VoteEnforcement.LIVE_ONLY
+            "LIVE_ONLY" -> VoteEnforcement.LIVE_ONLY
             else -> VoteEnforcement.ADVISORY
         }
         weightingMode = VoteWeighting.values().firstOrNull { it.name == p.getString("weighting", null) } ?: VoteWeighting.TRACK_RECORD

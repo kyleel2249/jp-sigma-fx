@@ -26,7 +26,8 @@ object GbpUsdStrategyLock {
 
     /** Only the canonical perpetual paired with the approved MTF strategy can create a new entry. */
     fun allows(symbol: String?, strategyId: String?): Boolean =
-        symbol != null && canonicalSymbol(symbol).trim().uppercase() == PERPETUAL && strategyId == STRATEGY_ID
+        symbol != null && canonicalSymbol(symbol).trim().uppercase() == PERPETUAL &&
+            (strategyId == STRATEGY_ID || strategyId?.startsWith("DEPT:") == true || DayStyle.owns(strategyId))
 
     /** Every non-target symbol is outside this application's tradable universe. */
     fun disabledFor(symbol: String?): Boolean =

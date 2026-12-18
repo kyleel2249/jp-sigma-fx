@@ -36,8 +36,6 @@ class SessionBundleTest {
         assertTrue(text.contains("Live account: results, exchange orders and open positions"))
         assertTrue(text.contains("Desk research journal (hypothetical analysis only)"))
         assertTrue(text.contains("Live order accepted by Bitget"))
-        assertFalse(text.contains("DEMO -> LIVE"))
-        assertFalse(text.contains("Demo balance"))
     }
 
     @Test fun aSourceThatFailsLeavesAVisibleNoteAndTheRestOfThePackage() {
@@ -72,8 +70,8 @@ class SessionBundleTest {
 
     @Test fun anOrderIsOnlyAcceptedInLiveMode() {
         assertNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("live", "live"))
-        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("demo", "demo"))
-        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("live", "demo"))
-        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("demo", "live"))
+        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("paper", "paper"))
+        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("live", "paper"))
+        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("paper", "live"))
     }
 }

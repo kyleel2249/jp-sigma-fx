@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Trading Desk
 
@@ -29,13 +28,11 @@ History is split 60% design / 20% validation / 20% sealed. Selection uses design
 the single chosen finalist is tested once on the sealed slice. Promotion needs sealed PF >= 1.15, 8+ trades, positive net and
 50% retention of the design PF. Costs: 0.06% fee per side plus 0.02% slippage (the app's `BacktestConfig`).
 
-A promoted agent goes to **PROBATION** (Demo only), never straight to live.
 
 ## Performance intelligence
 
 Per agent: trades, win rate, profit factor, net %, max drawdown, expectancy, t-statistic, losing streak.
 Per department: pooled results, active and suspended counts, best agent.
-Only DEMO and LIVE outcomes are verified and ranked; sealed backtest results are shown but never ranked.
 An agent needs 20 verified trades to be ranked (ordered by t-statistic).
 
 ## Retirement and recovery
@@ -56,7 +53,6 @@ department and overall (needs 2+ ACTIVE voters and 60% of the weight on one side
 conventions and costs: entry at the open of the candle after the signal, stop assumed first when one bar touches both
 stop and target, exit on stop, target or the agent's holding limit. One trade per agent per symbol; a signal candle is acted on once.
 Signals use only closed candles (the forming candle supplies only the entry open), which a test enforces.
-These results are recorded as DEMO outcomes: they are what probation, activation, suspension and the leaderboard are judged on.
 
 ## Runtime and storage
 
@@ -95,7 +91,6 @@ Promotions, activations, re-qualifications and suspensions are also posted to th
 
 **Capital allocation** (`Allocation`). ACTIVE agents carry a 0 to 1 weight from verified t-statistic and drawdown. Other statuses carry 0.
 
-**Live trading integration** (`DeskAdvisor`, `DeskRuntime.advise`, `AutoTradeController`). Before sizing a live or Demo order (agent-loop and department entries), the bot asks the desk for a vote on that symbol and side. The desk can only resize: x1.15 at most when verified agents agree, x0.60 at least when they disagree, never above the configured capital, and x1.00 when there is no consensus, no verified weight, bad data or any error. It never vetoes or delays an order. The risk gate, SafetyGate, order ledger and exchange-side TP/SL still evaluate the final size. Pure-strategy test mode is untouched. Desk agents' own paper results remain the only verified outcomes; real bot trades are not attributed to agents.
 
 **Data-quality gating** (`DataQuality`). Candles that are stale, gapped, out of order, malformed or without volume make the desk skip that symbol for the pass (and abstain from advice), and the reason is shown on the Desk tab.
 

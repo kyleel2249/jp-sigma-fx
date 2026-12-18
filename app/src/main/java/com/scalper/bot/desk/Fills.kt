@@ -167,7 +167,7 @@ object DeskSync {
         text.lineSequence().forEach { line ->
             val f = line.split('\t')
             when {
-                f.size >= 7 && f[0] == "O" && (f[6] == "DEMO" || f[6] == "LIVE") -> verified++
+                f.size >= 7 && f[0] == "O" && (f[6] == "SHADOW" || f[6] == "LIVE") -> verified++
                 f.size >= 5 && f[0] == "A" && f[3] != "-" -> promoted++
             }
         }

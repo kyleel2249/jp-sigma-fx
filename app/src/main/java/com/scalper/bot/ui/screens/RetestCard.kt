@@ -50,15 +50,15 @@ fun RetestCard() {
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("FX BREAK & RETEST AGENTS", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            SwitchRow("Retest agents (Demo orders, Live signals)", "15m impulse → zone → close outside → retest → rejection, filtered by the 1h trend.", RetestStore.enabled) {
+            SwitchRow("Retest agents (Live orders)", "15m impulse → zone → close outside → retest → rejection, filtered by the 1h trend.", RetestStore.enabled) {
                 RetestStore.setEnabledAll(!RetestStore.enabled)
             }
             if (!RetestStore.enabled) return@Column
-            Text("Demo orders need the pair ticked in Pairs to trade. Press Start on Auto.", color = TextSecondary, fontSize = 10.sp)
+            Text("Orders need the pair ticked in Pairs to trade. Press Start on Auto.", color = TextSecondary, fontSize = 10.sp)
             RetestAgent.values().forEach { a ->
                 val target = when {
                     a.isCross -> "synthetic cross, signal only"
-                    com.scalper.bot.trading.TradingUniverse.allows(a.contract) -> "Demo orders on ${a.contract}"
+                    com.scalper.bot.trading.TradingUniverse.allows(a.contract) -> "Orders on ${a.contract}"
                     else -> "signal only until ${a.contract} is ticked"
                 }
                 SwitchRow("${a.symbol} • $target", RetestStore.status[a] ?: "Waiting for Auto to run.", RetestStore.agentOn(a)) { RetestStore.toggle(a) }

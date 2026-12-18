@@ -27,21 +27,20 @@ import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 import java.util.Locale
 
-/** Per-bot style: Scalp only (default), or Scalp plus a Demo test of its day version. */
+/** Per-bot style: Scalp only (default), or Scalp plus its day version. */
 @Composable
 fun DayStyleCard() {
     var open by remember { mutableStateOf(false) }
     Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Bot style: Scalp or Day test", color = TextPrimary, fontSize = 14.sp)
+            Text("Bot style: Scalp or Day", color = TextPrimary, fontSize = 14.sp)
             Text(
                 "Switching a bot on adds a 15m day version (1h/4h trend filter, 2R target, up to 24h) beside its " +
-                    "scalping behaviour, which does not change. Day tests share the Demo balance. With \"Also trade LIVE\" on, their orders go to Live too; " +
-                    "set a bot to Demo in agent permissions to keep it paper-only. " +
-                    "Auto-trading must be running with Demo selected.",
+                    "scalping behaviour, which does not change. Their orders go to Live. " +
+                    "Auto-trading must be running.",
                 color = TextSecondary, fontSize = 10.sp
             )
-            TextButton(onClick = { open = !open }) { Text(if (open) "Hide bots" else "Choose bots (${DayStyleStore.enabled.size} on Day test)") }
+            TextButton(onClick = { open = !open }) { Text(if (open) "Hide bots" else "Choose bots (${DayStyleStore.enabled.size} on Day)") }
             if (open) DayStyle.bots.forEach { (id, name) ->
                 val on = id in DayStyleStore.enabled
                 val s = DayStyleStats.of(DayStyleStore.results[id].orEmpty())

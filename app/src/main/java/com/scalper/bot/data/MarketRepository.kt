@@ -7,7 +7,7 @@ import org.json.JSONObject
 
 /**
  * Read-only market data. The backend (Cloudflare Pages market endpoints under /api/market/) is tried first; if it is not configured, offline,
- * unreachable or returns something unusable, the same public Bitget endpoints are read directly. Either way Demo and Live both see
+ * unreachable or returns something unusable, the same public Bitget endpoints are read directly. Either way Live both see
  * live market data; nothing here is simulated. Returns null/empty only when no source answered.
  *
  * While [BackendHealthMonitor] says the backend is OFFLINE the backend attempt is skipped entirely, so a dead backend does not add

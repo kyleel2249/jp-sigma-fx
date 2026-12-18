@@ -6,7 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-/** Retired with Demo: the switch is permanently off so no order can skip a protection. */
+/** The switch is permanently off so no order can skip a protection. */
 object PureStrategyStore {
     @Volatile private var prefs: SharedPreferences? = null
 

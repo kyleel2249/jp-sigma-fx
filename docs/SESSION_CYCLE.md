@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Session cycle: Asia range → London sweep → New York distribution
 
@@ -39,7 +38,6 @@ If London takes **both** Asia extremes, there is no clean bias and the setup doe
 - **Exit management:** the stop attached at entry is the **trailing profit stop-loss** ([INTELLIGENT_TRAILING_STOP.md](INTELLIGENT_TRAILING_STOP.md)). It ratchets from the first favourable move, locks break-even plus costs at 0.5R and trails from 1R.
 
 ## Where it runs
-- **Live and Demo:** through `DayTradingSquad` and the normal approvals, exposure, execution and protection gates.
 - **Research and the Critic:** `DeptBacktester` runs the same squad, so the setup is backtested with the same `ProfitLockExit` model.
 - **Server runner:** `runner/build.gradle.kts` compiles the same source, so server signals cannot drift.
 - **Pausing:** add the tag `session_cycle` to the paused set.

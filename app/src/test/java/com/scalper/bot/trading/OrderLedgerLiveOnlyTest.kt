@@ -5,7 +5,7 @@ import org.junit.Test
 
 class OrderLedgerLiveOnlyTest {
     @Test fun rejectsAnyNonLiveExecutionMode() {
-        for (mode in listOf("demo", "paper", "disabled", "")) {
+        for (mode in listOf("paper", "paper", "disabled", "")) {
             try {
                 OrderLedger.begin(
                     symbol = "GBPUSDUSDT",

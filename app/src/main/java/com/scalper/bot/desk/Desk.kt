@@ -59,7 +59,7 @@ fun defaultAgents(): List<DeskAgent> = AgentStyle.values().map { DeskAgent("${it
 
 /**
  * The desk. Research is independent per agent; intelligence (regime readings and signals) is shared on a board; agents compete
- * on verified Demo/Live results; deteriorating agents are suspended, investigated, and must re-qualify before trading live again.
+ * on verified Live results; deteriorating agents are suspended, investigated, and must re-qualify before trading live again.
  * Thread-safe. Not yet connected to order execution: it produces signals, scores and lifecycle events for the caller to act on.
  */
 class TradingDesk(
@@ -193,7 +193,7 @@ class TradingDesk(
     }
 
     /**
-     * Walk-forward re-validation: ACTIVE agents whose frozen rules lose money on fresh folds go back to PROBATION (Demo only, no
+     * Walk-forward re-validation: ACTIVE agents whose frozen rules lose money on fresh folds go back to PROBATION (no
      * live weight) until they re-earn ACTIVE on verified trades. Returns the events raised.
      */
     fun revalidate(s: Series, nowMs: Long): List<DeskEvent> = synchronized(lock) {
@@ -378,7 +378,7 @@ object DeskCodec {
                         f.getOrNull(10)?.takeIf { it != "-" }?.let { StyleParams.decode(it) },
                         f.getOrNull(11)?.toIntOrNull() ?: 0
                     )
-                    "O" -> outcomes += Outcome(f[1], f[2].toLong(), f[3].toDouble(), f[4], MarketRegime.valueOf(f[5]), OutcomeSource.valueOf(f[6]))
+                    "O" -> outcomes += Outcome(f[1], f[2].toLong(), f[3].toDouble(), f[4], MarketRegime.valueOf(f[5]), (OutcomeSource.values().firstOrNull { it.name == f[6] } ?: OutcomeSource.SHADOW))
                     "E" -> events += DeskEvent(f[1].toLong(), f[2], f[3], f[4])
                 }
             } catch (_: RuntimeException) {

@@ -21,7 +21,7 @@ internal object TradeReportJson {
         o.getString("id"), o.getLong("at"), o.getString("sym"), o.getString("brk"), o.getString("side"),
         if (o.isNull("sid")) null else o.getString("sid"), o.getDouble("entry"), o.getDouble("exit"),
         o.getDouble("pct"), o.getDouble("usd"), o.getString("why"), o.getString("mode"),
-        strings(o.getJSONArray("panel")), if (o.isNull("pf")) null else o.getDouble("pf"), strings(o.getJSONArray("notes")), o.optString("executionMode", "DEMO"), o.optLong("openedAt", 0L), o.optString("entrySession", "UNKNOWN"), o.optString("exitSession", "UNKNOWN"), if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
+        strings(o.getJSONArray("panel")), if (o.isNull("pf")) null else o.getDouble("pf"), strings(o.getJSONArray("notes")), o.optString("executionMode", "LIVE"), o.optLong("openedAt", 0L), o.optString("entrySession", "UNKNOWN"), o.optString("exitSession", "UNKNOWN"), if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
         if (o.isNull("grossPnlUsd")) null else o.optDouble("grossPnlUsd"),
         if (o.isNull("feesUsd")) null else o.optDouble("feesUsd"),
         if (o.isNull("fundingUsd")) null else o.optDouble("fundingUsd"),

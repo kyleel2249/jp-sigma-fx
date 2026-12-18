@@ -20,7 +20,7 @@ class BlockedSignalsTest {
             record("Scanner", "nothing", AuditOutcome.NO_OPPORTUNITY, repeats = 50),
             record("Risk guard", "too large", repeats = 3),
             record("Risk guard", "too large"),
-            record("Risk guard", "demo only", mode = "DEMO"),
+            record("Risk guard", "paper only", mode = "PAPER"),
             record("Bitget exchange", "filled", AuditOutcome.EXECUTED)
         ), "live")
         assertEquals(listOf("Risk guard", "Scanner"), groups.map { it.check })

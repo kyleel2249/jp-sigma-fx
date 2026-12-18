@@ -19,7 +19,7 @@ class DecisionAuditTest {
 
     private fun record(outcome: AuditOutcome, reason: String, agent: String = "Risk guard", flow: String? = null,
                        stage: AuditStage = AuditStage.GATE, at: Long = System.currentTimeMillis()) =
-        AuditRecord(at, "DEMO", "BTCUSDT", agent, stage, outcome, reason, listOf(AuditCondition("limit", false, "too big")), flow)
+        AuditRecord(at, "PAPER", "BTCUSDT", agent, stage, outcome, reason, listOf(AuditCondition("limit", false, "too big")), flow)
 
     @Test fun everyRepeatIsCountedAndSurvivesStorage() {
         DecisionAudit.reset(Files.createTempDirectory("audit").toFile())
@@ -42,7 +42,7 @@ class DecisionAuditTest {
         assertTrue(text.contains("Genuine absence of opportunity: 1"))
         assertTrue(text.contains("Risk guard: 1"))
         assertTrue(text.contains("Backend execution route: 1"))
-        assertTrue(text.contains("f1  DEMO BTCUSDT: execution confirmed"))
+        assertTrue(text.contains("f1  PAPER BTCUSDT: execution confirmed"))
         assertTrue(text.contains("FAIL limit: too big"))
     }
 

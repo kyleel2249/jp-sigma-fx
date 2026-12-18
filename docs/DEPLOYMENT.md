@@ -19,7 +19,6 @@ See `docs/D1_LEDGER.md`. Binding `LEDGER_DB` -> database `jp-sigma-fx-ledger`; s
 
 ## 2. Live-trading gate
 The backend supports **Live execution only**. It never simulates a successful order:
-1. The client explicitly sends `requestedMode: "live"`. Missing, Demo or paper modes are rejected with `live_mode_required`.
 2. `TRADING_MODE=live` **and** `LIVE_TRADING_ENABLED=true`.
 3. The caller's UID must be authorized by `LIVE_TRADING_UIDS`. An empty allowlist authorizes nobody.
 4. Bitget credentials must be valid and the account must be able to read its current state and submit the requested order.

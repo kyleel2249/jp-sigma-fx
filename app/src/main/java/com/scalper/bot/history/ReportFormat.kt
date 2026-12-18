@@ -40,7 +40,7 @@ object ReportFormat {
         }
     }
 
-    /** [reports] in any order; printed oldest first, Demo and Live totalled separately. */
+    /** [reports] in any order; printed oldest first, Live totalled separately. */
     fun journal(reports: List<TradeReport>, orders: List<String>, zone: ZoneId): Sequence<String> = sequence {
         yield("JP SIGMA FX - TRADE JOURNAL")
         yield("Closed trades recorded: ${reports.size}")

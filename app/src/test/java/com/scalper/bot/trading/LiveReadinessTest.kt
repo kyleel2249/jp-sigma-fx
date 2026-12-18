@@ -10,7 +10,7 @@ class LiveReadinessTest {
     private val londonWednesday = Instant.parse("2026-12-09T09:30:00Z").toEpochMilli()
     private val saturday = Instant.parse("2026-12-12T09:30:00Z").toEpochMilli()
     private val promoted = LivePairStatus(TradingDept.DAY, "SOLUSDT", null)
-    private val unpromoted = LivePairStatus(TradingDept.SCALPING, "SOLUSDT", "3/20 Demo trades")
+    private val unpromoted = LivePairStatus(TradingDept.SCALPING, "SOLUSDT", "3/20 trades")
 
     private fun evaluate(
         nowMs: Long = londonWednesday, accountLive: Boolean = true, serverMode: String? = "live",

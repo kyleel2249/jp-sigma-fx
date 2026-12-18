@@ -4,17 +4,14 @@ JP SIGMA FX is a dedicated **GBPUSDUSDT Bitget perpetual** trading system. The A
 
 ## Live-only execution
 
-**Live is the only supported execution mode. There is no Demo account, paper wallet, simulated fill path, or Demo-to-Live mirroring.**
+**Live is the only execution mode.**
 
 - The app always resolves its execution mode to Live. Account-mode switching is disabled.
 - Home and Assets read balances from the connected Bitget account.
 - Trade positions and order status come from the exchange order ledger; local simulated positions are not created or restored.
-- Startup removes the legacy local Demo wallet, balance, mirroring preferences, and simulated-position snapshot data.
-- The backend rejects requests with a missing, Demo, or paper execution mode. It never returns a successful simulated order.
+- The backend rejects requests without an explicit Live execution mode.
 - Live orders require `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, an explicitly authorized UID in `LIVE_TRADING_UIDS`, valid Bitget credentials, and the exchange's actual account, instrument, margin, quantity and contract rules.
 - A missing or invalid Live configuration fails closed. It does not fall back to simulation.
-
-The historical migration `0009_demo_exchange.sql` is retained so existing migration history remains valid. Migration `0020_remove_demo.sql` drops the retired simulated-exchange table.
 
 ## Trading instrument and strategy
 

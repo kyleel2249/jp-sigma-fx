@@ -43,7 +43,7 @@ class DeskTest {
         return series(n, { 800.0 + r.nextDouble() * 400.0 }) { p *= 1.0 + (r.nextDouble() - 0.5) * 0.01; p }
     }
 
-    private fun outcome(id: String, at: Long, pct: Double, exit: String = "SL", regime: MarketRegime = MarketRegime.TRENDING, source: OutcomeSource = OutcomeSource.DEMO) =
+    private fun outcome(id: String, at: Long, pct: Double, exit: String = "SL", regime: MarketRegime = MarketRegime.TRENDING, source: OutcomeSource = OutcomeSource.SHADOW) =
         Outcome(id, at, pct, exit, regime, source)
 
     // ---- regime ----

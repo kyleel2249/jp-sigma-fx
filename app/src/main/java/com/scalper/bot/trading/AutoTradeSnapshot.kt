@@ -63,7 +63,7 @@ data class AutoConfig(
 }
 
 /**
- * Durable copy of the auto-trader's state so a process kill (low memory, OEM task killer) does not lose an open Demo
+ * Durable copy of the auto-trader's state so a process kill (low memory, OEM task killer) does not lose an open
  * position or the running flag. Pure data + JSON, no Android dependencies, unit-tested.
  */
 internal data class AutoTradeSnapshot(

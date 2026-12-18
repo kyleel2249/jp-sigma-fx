@@ -37,7 +37,7 @@ fun GovernanceCard() {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Strategy approval standard", color = TextPrimary, fontSize = 14.sp)
             Text(ApprovalStandard.describe(), color = TextSecondary, fontSize = 10.sp)
-            Text("Rejected strategies: ${rejected.size}. They never return on their own; a Live-only rejection still lets Demo gather evidence.", color = TextSecondary, fontSize = 10.sp)
+            Text("Rejected strategies: ${rejected.size}. They never return on their own.", color = TextSecondary, fontSize = 10.sp)
             rejected.take(20).forEach { r ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

@@ -23,34 +23,6 @@ import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 import java.util.Locale
 
-/** Closed Demo trade. Costs are estimates from the paper-execution model, never broker-confirmed charges. */
-@Composable
-internal fun DemoClosedTradeCard(report: TradeReport) {
-    val pnl = report.pnlUsd
-    val color = if (pnl >= 0.0) BullCyan else BearRed
-    val hasBreakdown = report.grossPnlUsd != null && report.feesUsd != null && report.fundingUsd != null
-    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${report.symbol} ${report.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(String.format(Locale.US, "%+.4f USD", pnl), color = color, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            }
-            Text("DEMO • CLOSED • ${report.broker} • ${report.exitReason}", color = TextSecondary, fontSize = 9.sp)
-            if (hasBreakdown) {
-                CostLine("Gross P&L", report.grossPnlUsd!!)
-                CostLine("Estimated fees + execution charges", -report.feesUsd!!)
-                CostLine("Estimated funding", report.fundingUsd!!)
-                CostLine("NET PROFIT AFTER COSTS", pnl, strong = true)
-                Text("Paper estimate: commissions, spread, slippage and funding buffer are deducted. Actual broker charges can differ.",
-                    color = TextSecondary, fontSize = 9.sp)
-            } else {
-                Text("Historical P&L: this report predates the detailed cost breakdown, so its net-after-costs figure cannot be verified.",
-                    color = TextSecondary, fontSize = 9.sp)
-            }
-        }
-    }
-}
-
 /** Closed Live trade. Values are assembled from Bitget fills and funding bills. */
 @Composable
 internal fun LiveClosedTradeCard(trade: LedgerTrade, syncProblem: String) {

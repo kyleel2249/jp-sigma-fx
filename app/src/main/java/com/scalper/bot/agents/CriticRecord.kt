@@ -73,7 +73,7 @@ data class CriticDossier(
     val outOfSample: Comparison,
     val sealed: SealedEvidence?,
     val sealedNote: String,
-    /** What the original had actually realised (Demo and Live, per the Strategy Book) when it was changed. */
+    /** What the original had actually realised (Live, per the Strategy Book) when it was changed. */
     val originalRealised: PerfSnapshot?,
     val decision: RecordDecision
 )
@@ -86,12 +86,12 @@ data class StatusChange(val atMs: Long, val strategyId: String, val role: Strate
 
 /** A dossier together with everything that happened to its strategies afterwards. */
 data class DossierView(val dossier: CriticDossier, val trades: List<PaperTrade>, val statusChanges: List<StatusChange>) {
-    /** Performance of one strategy over closed trades in one account mode ("DEMO" is paper trading); null when it has not traded. */
+    /** Performance of one strategy over closed trades in one account mode ; null when it has not traded. */
     fun perf(role: StrategyRole, mode: String): PerfSnapshot? =
         trades.filter { it.role == role && it.mode.equals(mode, ignoreCase = true) }.map { it.pnlPct }.takeIf { it.isNotEmpty() }?.let(PerfSnapshot::ofPcts)
 
-    val paperModified: PerfSnapshot? get() = perf(StrategyRole.MODIFIED, "DEMO")
-    val paperOriginal: PerfSnapshot? get() = perf(StrategyRole.ORIGINAL, "DEMO")
+    val liveModified: PerfSnapshot? get() = perf(StrategyRole.MODIFIED, "LIVE")
+    val liveOriginal: PerfSnapshot? get() = perf(StrategyRole.ORIGINAL, "LIVE")
     val currentStatus: String get() = statusChanges.lastOrNull { it.role == StrategyRole.MODIFIED }?.to
         ?: if (dossier.decision.approved) "APPROVED" else "REJECTED"
 }
@@ -286,7 +286,7 @@ object CriticRecord {
         open(CriticEvidence.dossier(series, designSize, isEnd, original, bookId, change, cfg, approved, stage, verdict, book, symbol, session, regime, nowMs))
     }
 
-    /** Every closed trade of a strategy that a dossier is about, on either side of the comparison. Demo is paper trading. */
+    /** Every closed trade of a strategy that a dossier is about, on either side of the comparison. */
     @Synchronized
     fun tradeClosed(strategyId: String?, executionMode: String, symbol: String, pnlPct: Double, pnlUsd: Double, atMs: Long) = safe {
         val a = archive ?: return@safe
@@ -352,10 +352,9 @@ object CriticRecordReport {
             it.worstDrawdownWindow?.let { w -> out += "     steepest drawdown window (modified): ${p(w)}" }
             if (it.breakerReasons.isNotEmpty()) out += "     Breaker: ${it.breakerReasons.joinToString("; ")}"
         }
-        out += "7. Paper-trading results (Demo account):"
-        out += "     modified: ${p(v.paperModified)}"
-        out += "     original: ${p(v.paperOriginal)}"
-        v.perf(StrategyRole.MODIFIED, "LIVE")?.let { out += "     modified, Live (not paper): ${p(it)}" }
+        out += "7. Live trading results:"
+        out += "     modified: ${p(v.liveModified)}"
+        out += "     original: ${p(v.liveOriginal)}"
         v.statusChanges.forEach { out += "     status: ${it.role.name.lowercase()} ${it.from} -> ${it.to} (${it.reason})" }
         out += "8. Decision: ${if (d.decision.approved) "APPROVED" else "REJECTED"} at ${d.decision.stage}. ${d.decision.verdict}. Current status: ${v.currentStatus}"
         return out

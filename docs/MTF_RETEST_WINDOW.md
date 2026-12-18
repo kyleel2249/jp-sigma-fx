@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Forex MTF break/retest: retest window and late-scan tolerance
 
@@ -22,4 +21,3 @@ Open bypass), session limits, news blackout, spread and exposure limits, and eve
 
 ## Not verified here
 The Android Gradle build and unit tests (CI). No backtest of the wider window has been run, so its effect on signal quality is unmeasured;
-forward-test it in Demo before relying on it in Live.

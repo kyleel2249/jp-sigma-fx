@@ -342,10 +342,10 @@ class DeskLiveTest {
     @Test fun cloudCopyWinsOnlyWhenItHoldsMoreVerifiedEvidence() {
         val small = "A\ta\tTREND_FOLLOWING\t-\tUNPROVEN\t0\t0\tn\n"
         val mid = DeskCodec.encode(TradingDesk(listOf(agent)).also { d ->
-            repeat(5) { d.record(Outcome(agent.id, it.toLong(), 0.2, "TP", MarketRegime.TRENDING, OutcomeSource.DEMO), it.toLong()) }
+            repeat(5) { d.record(Outcome(agent.id, it.toLong(), 0.2, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW), it.toLong()) }
         })
         val big = DeskCodec.encode(TradingDesk(listOf(agent)).also { d ->
-            repeat(30) { d.record(Outcome(agent.id, it.toLong(), 0.2, "TP", MarketRegime.TRENDING, OutcomeSource.DEMO), it.toLong()) }
+            repeat(30) { d.record(Outcome(agent.id, it.toLong(), 0.2, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW), it.toLong()) }
         })
         assertTrue(DeskSync.adoptCloud(small, mid))
         assertTrue(DeskSync.adoptCloud(mid, big))
@@ -362,8 +362,8 @@ class DeskLiveTest {
 
     @Test fun curvesAreCumulativeVerifiedOnlyAndTrimmed() {
         val o = listOf(
-            Outcome("a", 1L, 1.0, "TP", MarketRegime.TRENDING, OutcomeSource.DEMO),
-            Outcome("a", 2L, -0.5, "SL", MarketRegime.TRENDING, OutcomeSource.DEMO),
+            Outcome("a", 1L, 1.0, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW),
+            Outcome("a", 2L, -0.5, "SL", MarketRegime.TRENDING, OutcomeSource.SHADOW),
             Outcome("a", 3L, 9.0, "TP", MarketRegime.TRENDING, OutcomeSource.SEALED_TEST),
             Outcome("b", 4L, 2.0, "TP", MarketRegime.TRENDING, OutcomeSource.LIVE)
         )
@@ -375,8 +375,8 @@ class DeskLiveTest {
     @Test fun dailyReportSummarisesTheLastDayAndNamesLifecycleChanges() {
         val now = 10 * DeskReport.DAY_MS
         val desk = TradingDesk(listOf(agent))
-        desk.record(Outcome(agent.id, now - 1000, 0.8, "TP", MarketRegime.TRENDING, OutcomeSource.DEMO), now)
-        desk.record(Outcome(agent.id, now - 5 * DeskReport.DAY_MS, 5.0, "TP", MarketRegime.TRENDING, OutcomeSource.DEMO), now)
+        desk.record(Outcome(agent.id, now - 1000, 0.8, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW), now)
+        desk.record(Outcome(agent.id, now - 5 * DeskReport.DAY_MS, 5.0, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW), now)
         val ev = listOf(com.scalper.bot.desk.DeskEvent(now - 10, "day_trend", "SUSPENDED", "x"), com.scalper.bot.desk.DeskEvent(now - 3 * DeskReport.DAY_MS, "old", "PROMOTED", "x"))
         val text = DeskReport.daily(now, desk.leaderboard(), desk.departments(), ev, desk.outcomes())
         assertTrue(text, text.contains("1 paper trades closed"))

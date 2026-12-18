@@ -19,7 +19,7 @@ data class TradeReport(
     val panel: List<String>,       // what each independent analyst said at entry
     val expectedPf: Double?,       // in-sample/out-of-sample profit factor the strategy was approved with
     val notes: List<String>,
-    val executionMode: String = "DEMO", // DEMO and LIVE are separate account ledgers
+    val executionMode: String = "LIVE",
     val openedAtMs: Long = 0L,
     val entrySession: String = "UNKNOWN",
     val exitSession: String = "UNKNOWN",
@@ -56,7 +56,7 @@ object TradeReporter {
         cycle: CycleReport?,
         strategyId: String?,
         book: StrategyBook,
-        executionMode: String = "DEMO"
+        executionMode: String = "LIVE"
     ): TradeReport {
         val notes = mutableListOf<String>()
         val won = pnlUsd > 0.0

@@ -3,10 +3,10 @@ package com.scalper.bot.desk
 import kotlin.math.max
 import kotlin.math.sqrt
 
-/** Where an outcome came from. Only DEMO and LIVE trades are verified results; a sealed backtest is shown but never ranked. */
+/** Where an outcome came from. Only SHADOW and LIVE trades are verified results; a sealed backtest is shown but never ranked. */
 enum class OutcomeSource(val verified: Boolean) {
     SEALED_TEST(false),
-    DEMO(true),
+    SHADOW(true),
     LIVE(true)
 }
 

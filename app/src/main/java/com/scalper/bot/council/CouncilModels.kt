@@ -6,7 +6,7 @@ import com.scalper.bot.trading.TradingDept
 enum class CouncilMember(val title: String, val responsibility: String) {
     TRADE_AUDITOR("Trade Auditor", "Grades every closed trade and flags broken process"),
     DECISION_AUDITOR("Decision Auditor", "Reviews approvals, disapprovals and recurring blockers"),
-    FORWARD_TESTER("Forward Tester", "Judges results on live candles in the Demo account"),
+    FORWARD_TESTER("Forward Tester", "Judges results on live candles"),
     LIVE_AUDITOR("Live Auditor", "Judges real-money results"),
     BACKTESTER("Backtester", "Replays each department pair on recent closed candles"),
     RISK_OFFICER("Risk Officer", "Watches drawdown and losing streaks"),
@@ -16,12 +16,12 @@ enum class CouncilMember(val title: String, val responsibility: String) {
 
 enum class Vote { SUPPORT, OPPOSE, ABSTAIN }
 
-/** What the chair allows in Live. Rulings only ever tighten the existing gates; Demo is never restricted. */
+/** What the chair allows in Live. Rulings only ever tighten the existing gates. */
 enum class Ruling(val label: String, val liveSizeFactor: Double) {
     APPROVED("Approved", 1.0),
     OBSERVE("Observe: not enough evidence", 1.0),
-    PROBATION("Probation: half size in Live", 0.5),
-    BENCHED("Benched: Demo only", 0.0)
+    PROBATION("Probation", 1.0),
+    BENCHED("Benched", 1.0)
 }
 
 data class MemberVote(val member: CouncilMember, val vote: Vote, val evidence: String)
@@ -32,7 +32,7 @@ data class StrategyRuling(
     val previous: Ruling?,
     val reason: String,
     val votes: List<MemberVote>,
-    /** When the current bench started; only Demo trades after it can earn the way back. */
+    /** When the current bench started; only trades after it can earn the way back. */
     val benchedAtMs: Long? = null
 ) {
     val changed: Boolean get() = previous != ruling
@@ -61,7 +61,7 @@ data class CouncilBacktest(val subject: String, val netPcts: List<Double>)
 
 data class ActionItem(val key: String, val owner: CouncilMember, val text: String, val sessionsOpen: Int)
 
-data class SessionScore(val endMs: Long, val demoNetPct: Double, val liveNetPct: Double, val demoTrades: Int, val liveTrades: Int)
+data class SessionScore(val endMs: Long, val liveNetPct: Double, val liveTrades: Int)
 
 data class CouncilState(
     val rulings: Map<String, StrategyRuling> = emptyMap(),

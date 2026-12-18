@@ -65,7 +65,7 @@ object Correlation {
 }
 
 /**
- * Capital weight of an agent for live sizing, 0 to 1. Only ACTIVE agents (verified on Demo trades) carry any. The weight rises with
+ * Capital weight of an agent for live sizing, 0 to 1. Only ACTIVE agents (verified on shadow trades) carry any. The weight rises with
  * the t-statistic of verified trades and falls with drawdown; it is a share of the configured size, never an increase over it.
  */
 object Allocation {

@@ -55,7 +55,7 @@ object CouncilStore {
         private set
     private var enforceFlag by mutableStateOf(true)
 
-    /** When on, Live orders follow the rulings. Demo is never restricted. */
+    /** When on, Live orders follow the rulings. */
     var enforce: Boolean
         get() = enforceFlag
         set(v) { enforceFlag = v; prefs?.edit()?.putBoolean("enforce", v)?.apply() }

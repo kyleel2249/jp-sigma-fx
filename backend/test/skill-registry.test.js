@@ -26,7 +26,7 @@ test('every agent assignment references an existing skill', () => {
   }
 });
 
-// Demo is an on-phone wallet with no backend route, so live-trading is the only order skill in the registry.
+// live-trading is the only order skill in the registry.
 const orderAuthority = { 'live-trading': 'live_orders' };
 const authorityLine = (id) => new RegExp(`execution_authority: ${orderAuthority[id] ?? 'none'}\n`);
 

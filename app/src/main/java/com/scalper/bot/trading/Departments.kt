@@ -42,7 +42,7 @@ data class DepartmentConfig(
     val dayEnabled: Boolean = true,
     val maxScalping: Int = 3,
     val maxDay: Int = 9,
-    /** Open-position ceiling for the full-universe scanner and manual Demo orders. */
+    /** Open-position ceiling for the full-universe scanner. */
     val maxScanner: Int = 5,
     /** Scalping department on Live. Each pair must also pass the [PromotionGate] before it places real orders. */
     val liveDepartmentStrategies: Boolean = true,

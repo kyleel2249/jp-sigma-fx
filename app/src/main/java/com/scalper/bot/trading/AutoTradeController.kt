@@ -410,7 +410,7 @@ object AutoTradeController {
     }
 
     private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
-        d.universe == PairUniverse.DEPARTMENTS && (d.liveDepartmentStrategies || (d.dayEnabled && d.liveDaySquadEnabled))
+        d.universe == PairUniverse.DEPARTMENTS && (d.scalpingEnabled || d.dayEnabled)
 
     private fun universeLine(): String {
         val d = DepartmentStore.config
@@ -578,9 +578,6 @@ object AutoTradeController {
             .toSet()
         for (dept in TradingDept.values()) {
             if (!departments.enabled(dept)) continue
-            // This application is MTF Day-only. The legacy Scalping department has no trading instruments or entry strategy.
-            if (dept != TradingDept.DAY) continue
-            if (mode == TradingModeStore.LIVE && dept == TradingDept.DAY && !departments.liveDaySquadEnabled) continue
             val now = System.currentTimeMillis()
             if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
             deptScanAt[dept] = now
@@ -666,8 +663,7 @@ object AutoTradeController {
     private suspend fun scanForexCfd(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         val selected = ForexPairStore.selection
         val now = System.currentTimeMillis()
-        if (departments.enabled(TradingDept.SCALPING) &&
-            (mode != TradingModeStore.LIVE || departments.liveDepartmentStrategies)) {
+        if (departments.enabled(TradingDept.SCALPING)) {
             // Every selected pair gets a turn: the least recently scanned go first when more are selected than the scan cap.
             for (symbol in selected.scalping.filter { !GbpUsdStrategyLock.disabledFor(it) }.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }) {
                 val key = "SCALP:$symbol"
@@ -684,8 +680,7 @@ object AutoTradeController {
                 }
             }
         }
-        if (departments.enabled(TradingDept.DAY) &&
-            (mode != TradingModeStore.LIVE || departments.liveDaySquadEnabled)) {
+        if (departments.enabled(TradingDept.DAY)) {
             // Only GBPUSDUSDT perpetual is eligible; the legacy GBPUSDT alias is normalized before execution.
             val gbpUsd = (selected.day + TradingUniverse.selection.day).filter { GbpUsdStrategyLock.isGbpUsd(it) }
                 .map { GbpUsdStrategyLock.canonicalSymbol(it) }.distinct()
@@ -864,12 +859,8 @@ object AutoTradeController {
         val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
             if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
 
-        // Live order sizing uses the configured capital.
-        val sizedCapital = VolatilitySizing.capital(ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score), signal.slPercent, if (live) 1.0 else 2.0)
-        // The desk may resize within x0.60..x1.15, never above the cap that already applied to this order (Live: configured capital).
-        val deskVote = DeskRuntime.advise(symbol, signal.direction > 0)
-        val capital = minOf(cfg.capitalUsd * (if (live) 1.0 else 2.0), sizedCapital * deskVote.sizeFactor)
-        AgentActivityBus.operation(symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
+        // No position-size scaling: every order uses the configured capital as it is.
+        val capital = cfg.capitalUsd
         // No per-bot position limit or per-bot daily loss cap: neither is evaluated before an order.
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()

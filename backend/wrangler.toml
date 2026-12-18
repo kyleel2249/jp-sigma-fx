@@ -47,7 +47,7 @@ DEPT_GUARD_TRAIL_PCT = "0.25"
 # Live auto-trading is commanded from the phone: the app's Auto switch places live Gold orders and the server
 # scheduler only records signals. "server" would let the scheduler trade without the phone.
 GOLD_EXECUTION_OWNER = "app"
-# Owner decision (Demo removed, no strategy specifications to meet): the Live UID allow-list is the approval, so automated Live
+# Owner decision (no strategy specifications to meet): the Live UID allow-list is the approval, so automated Live
 # orders need no per-strategy validation, approval row, promotion or ranking. Fresh data, spread/slippage, news window and
 # portfolio-risk checks still apply.
 STRATEGY_GOVERNANCE_MODE = "self_approve"

@@ -52,7 +52,7 @@ class ShadowBookTest {
         assertEquals(1, out.size)
         assertEquals("TP", out[0].exitReason)
         assertTrue(out[0].pct > 1.5 && out[0].pct < 2.0) // 2% less costs
-        assertEquals(OutcomeSource.DEMO, out[0].source)
+        assertEquals(OutcomeSource.SHADOW, out[0].source)
         assertEquals(0, book.openCount())
     }
 
@@ -183,7 +183,7 @@ class ShadowBookTest {
             val r = DeskCycle.step(desk, book, "BTCUSDT", prefix(s, n), n * 300_000L) ?: continue
             opened += r.opened.size
             closed += r.closed.size
-            r.closed.forEach { assertEquals(OutcomeSource.DEMO, it.source); assertTrue(it.pct.isFinite()) }
+            r.closed.forEach { assertEquals(OutcomeSource.SHADOW, it.source); assertTrue(it.pct.isFinite()) }
             val perAgent = book.openPositions().groupBy { it.agentId }
             perAgent.values.forEach { assertEquals(1, it.size) }
         }
@@ -228,7 +228,7 @@ class ShadowBookTest {
 
     @Test fun outcomeHistoryIsCapped() {
         val desk = TradingDesk(listOf(agent))
-        repeat(3100) { desk.record(com.scalper.bot.desk.Outcome(agent.id, it.toLong(), 0.1, "TP", MarketRegime.TRENDING, OutcomeSource.DEMO), it.toLong()) }
+        repeat(3100) { desk.record(com.scalper.bot.desk.Outcome(agent.id, it.toLong(), 0.1, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW), it.toLong()) }
         assertEquals(3000, desk.outcomes().size)
     }
 }

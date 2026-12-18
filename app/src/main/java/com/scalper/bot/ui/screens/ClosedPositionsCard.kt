@@ -32,13 +32,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private class ClosedView(
-    val demo: List<TradeReport> = emptyList(),
     val live: List<LedgerTrade> = emptyList(),
     val pairs: List<PairNet> = emptyList(),
     val liveProblem: String = ""
 )
 
-/** Closed positions and net profit by pair for both accounts, after costs. Collapsed until asked for. */
+/** Closed positions and net profit by pair after costs. Collapsed until asked for. */
 @Composable
 internal fun ClosedPositionsCard() {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -46,18 +45,13 @@ internal fun ClosedPositionsCard() {
     LaunchedEffect(open) {
         while (open) {
             view = withContext(Dispatchers.IO) {
-                val demo = AppGraph.hub.fullJournal().filter { it.executionMode.equals("DEMO", true) }.sortedByDescending { it.atMs }
                 val snapshot = LiveAccounting.snapshot()
                 val live = snapshot.closedTradeDetails.sortedByDescending { it.closedAtMs }
                 // Totals per pair cover every closed trade, not only the 30 listed below.
                 val pairs = PairNetSummary.summarize(
-                    demo.map { r ->
-                        val itemised = r.grossPnlUsd != null && r.feesUsd != null && r.fundingUsd != null
-                        ClosedCost(r.symbol, "DEMO", if (itemised) r.grossPnlUsd else null, if (itemised) r.feesUsd else null,
-                            if (itemised) r.fundingUsd else null, r.pnlUsd)
-                    } + live.map { ClosedCost(it.symbol, "LIVE", it.grossPnl, it.fees, it.funding, it.net, !it.feesKnown) }
+                    live.map { ClosedCost(it.symbol, "LIVE", it.grossPnl, it.fees, it.funding, it.net, !it.feesKnown) }
                 )
-                ClosedView(demo.take(30), live.take(30), pairs, snapshot.problem)
+                ClosedView(live.take(30), pairs, snapshot.problem)
             }
             delay(5000)
         }
@@ -67,13 +61,11 @@ internal fun ClosedPositionsCard() {
             color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp))
         if (!open) return@Column
-        if (view.demo.isEmpty() && view.live.isEmpty()) {
+        if (view.live.isEmpty()) {
             Text("No closed trades yet. Live results are populated from Bitget fills, fees and funding.", color = TextSecondary, fontSize = 10.sp)
         }
         if (view.pairs.isNotEmpty()) Text("Net profit by pair", color = BullCyan, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
         view.pairs.forEach { PairNetSummaryCard(it) }
-        if (view.demo.isNotEmpty()) Text("Demo trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
-        view.demo.forEach { DemoClosedTradeCard(it) }
         if (view.live.isNotEmpty()) Text("Live trade history", color = TextSecondary, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
         view.live.forEach { LiveClosedTradeCard(it, view.liveProblem) }
     }

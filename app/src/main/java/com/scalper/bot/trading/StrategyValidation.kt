@@ -220,7 +220,7 @@ object ForwardCheck {
     }
 }
 
-/** The OPEN entry policy passes a regime refusal through in Live and Demo alike; STRICT blocks it. */
+/** The OPEN entry policy passes a regime refusal through in Live alike; STRICT blocks it. */
 internal fun mustBlockLiveRegime(@Suppress("UNUSED_PARAMETER") live: Boolean, openPolicyBypassed: Boolean): Boolean =
     !openPolicyBypassed
 

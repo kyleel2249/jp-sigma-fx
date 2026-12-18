@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Bitget CFD Forex integration
 
@@ -28,7 +27,6 @@ JP SIGMA FX treats Bitget CFD Forex instruments as a separate market family. CFD
 - `GET /api/market/forex-tickers`: bid, ask, midpoint, spread and quote time.
 - `GET /api/market/forex-candles?pair=EURUSD.s&interval=1m&limit=300`: closed candles. Bitget's 1m feed is aggregated to 5m for the Day strategy because the CFD API does not offer a native 5m interval.
 - `POST /api/settings/forex-pairs`: authenticated Scalp/Day selections, persisted in D1.
-- `POST /api/orders/forex-cfd`: authenticated, strategy-evidence-gated Live CFD execution (Demo requests are refused).
 
 Only instruments with Bitget `enable=2` (trading enabled) are selectable. `enable=1` (close-only) and `enable=0` (disabled) are excluded.
 
@@ -61,9 +59,7 @@ Default caps can be overridden with Cloudflare Pages variables:
 
 The route does not enable Live mode or change the existing UID allowlist. A CFD order is only eligible when the existing server Live controls authorize it and Bitget accepts the CFD trade permission.
 
-## Demo reconciliation
 
-Demo CFDs preserve the Bitget lot quantity, contract size and quote-to-USD conversion in the simulated position record. CFD stops are enforced even when the legacy global crypto stop-loss switch is off. Demo CFD positions preserve their lot quantity, contract size and quote-to-USD conversion. The shared Demo mark helper supports Bitget CFD ticker reconciliation and contract-aware PnL, fees and overnight carry assumptions; the Live route independently attaches exchange-side TP/SL.
 
 
 ## Deployment troubleshooting: Bitget error 40084

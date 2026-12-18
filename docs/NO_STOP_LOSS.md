@@ -4,14 +4,12 @@ Stop-losses are switched off everywhere orders are placed or managed. Take-profi
 
 ## What is off
 - Backend `/api/orders` (live): `presetStopLossPrice` is no longer sent with the entry (market or post-only).
-- The legacy simulated-exchange table and on-device Demo wallet have been removed.
 - `/api/positions/trailing-stop` and `/tpsl`: place nothing and answer `200 {ok:true, placed:false}`. Older app builds repair a
   missing stop through this route and market-close the position after three refusals, so a refusal would close positions
   until the app is updated. Their log will say a stop was placed; none was.
 - Server guardian (`dept-run`): places nothing.
 - `/api/health`: reports `stopLossEnabled:false`, `trailingProtection:"take_profit_only"`, `tpslGuardianEnabled:false`. CI's deploy verification expects exactly this.
 - Android: device execution omits the stop; the live position manager no longer places, repairs or trails stops and no
-  longer closes a position for lacking one or for a setup invalidation; the on-phone Demo manager no longer stops out.
 
 ## What stays
 - `slPercent` is still sent and validated. It is the risk distance used to size the order (risk budget / stop distance),

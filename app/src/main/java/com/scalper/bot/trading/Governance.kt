@@ -13,7 +13,7 @@ import com.scalper.bot.strategy.StrategyCodec
 /**
  * The single approval gate in front of every strategy order, whichever bot or agent sent it and in either account.
  * Manual orders placed by hand are not strategy orders and are not judged here.
- * A failed verdict refuses the order only when the OPEN entry policy did not pass it through; Live and Demo follow the same rule.
+ * A failed verdict refuses the order only when the OPEN entry policy did not pass it through; Live follow the same rule.
  */
 internal fun mustRefuseGovernance(@Suppress("UNUSED_PARAMETER") mode: String, passed: Boolean, openPolicyBypassed: Boolean): Boolean =
     !passed && !openPolicyBypassed

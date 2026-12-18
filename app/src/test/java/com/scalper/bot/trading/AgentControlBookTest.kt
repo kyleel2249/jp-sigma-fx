@@ -29,7 +29,7 @@ class AgentControlBookTest {
         assertNull(book.trade("live", -6.0))
         assertNotNull(book.trade("live", -4.0))
         assertNotNull(book.refusal("Cipher", live = true))
-        assertNull(book.trade("demo", 100.0))
+        assertNull(book.trade("paper", 100.0))
         assertNotNull(book.refusal("Cipher", live = true))
         book.restore("Cipher")
         assertNull(book.refusal("Cipher", live = true))
@@ -51,9 +51,9 @@ class AgentControlBookTest {
         assertEquals(AgentSwitch.OFF, copy.state("day_atlas").switch)
         assertTrue(copy.closed("live", "SOLUSDT", "LONG", -5.0, 2_000_000L)!!.contains("disabled"))
     }
-    @Test fun legacyDemoPermissionMigratesToOffNotLive() {
+    @Test fun legacyPaperPermissionMigratesToOffNotLive() {
         val book = AgentControlBook()
-        book.decode("""{"agents":{"cipher":{"switch":"DEMO","dd":5.0,"demoted":false,"rec":0.0}}}""")
+        book.decode("""{"agents":{"cipher":{"switch":"PAPER","dd":5.0,"demoted":false,"rec":0.0}}}""")
         assertEquals(AgentSwitch.OFF, book.state("cipher").switch)
         assertNotNull(book.refusal("cipher", live = true))
     }

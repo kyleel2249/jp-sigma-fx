@@ -35,7 +35,7 @@ data class ShadowPosition(
 
 /**
  * Forward paper trading on live candles. Agents that passed the lab (PROBATION and ACTIVE) trade a simulated book with the same
- * conventions and costs as the backtester, so they earn verified Demo results without any order reaching an exchange.
+ * conventions and costs as the backtester, so they earn verified shadow results without any order reaching an exchange.
  * Entry is at the open of the candle after the signal candle. Exits follow live execution ([ProfitLockExit]): structural stop-loss
  * at entry; a trade ends on its profit-lock trailing stop, target, holding limit or a simulated liquidation. Pure Kotlin; single-threaded use by the desk loop.
  */
@@ -82,7 +82,7 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
                 val funding = pos.side * pos.fundingPctPerBar * held
                 val pct = pos.side * (exitAdj / pos.entry - 1.0) * 100.0 - 2 * feePctPerSide - funding
                 positions.remove(k)
-                done += Outcome(pos.agentId, exitT, pct, reason, pos.regime, OutcomeSource.DEMO)
+                done += Outcome(pos.agentId, exitT, pct, reason, pos.regime, OutcomeSource.SHADOW)
             }
         }
         return done

@@ -3,7 +3,7 @@ package com.scalper.bot.desk
 import java.util.Locale
 
 /**
- * UNPROVEN: never passed the lab. PROBATION: passed the lab, trades on Demo only until it proves itself.
+ * UNPROVEN: never passed the lab. PROBATION: passed the lab, trades only as a shadow until it proves itself.
  * ACTIVE: verified and eligible for live consensus. SUSPENDED: deteriorated; investigated, then must re-qualify.
  */
 enum class AgentStatus { UNPROVEN, PROBATION, ACTIVE, SUSPENDED }

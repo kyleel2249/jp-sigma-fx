@@ -2,7 +2,7 @@ package com.scalper.bot.trading
 
 import com.scalper.bot.engine.ActiveScalpPosition
 
-/** One open Demo position together with the exit rules it was opened with. */
+/** One open position together with the exit rules it was opened with. */
 data class ManagedPosition(
     val position: ActiveScalpPosition,
     val tpPercent: Double,
@@ -36,12 +36,11 @@ object PositionRules {
         return null
     }
 
-    /** Demo money check and portfolio exposure ceilings. [limits] is null while the risk gateway is switched off. */
+    /** Portfolio exposure ceilings. [limits] is null while the risk gateway is switched off. */
     fun exposureRefusal(
         open: List<ManagedPosition>, symbol: String, capitalUsd: Double, leverage: Int, balanceUsd: Double, limits: RiskConfig?
     ): String? {
         val used = open.sumOf { it.position.allocatedCapitalUsd }
-        if (used + capitalUsd > balanceUsd + 1e-9) return "Demo equity is fully allocated (${"%.2f".format(used)} of ${"%.2f".format(balanceUsd)} USDT in use)"
         if (limits == null) return null
         val notional = capitalUsd * leverage
         if (open.sumOf { it.notionalUsd } + notional > limits.maxTotalExposureUsd) return "total exposure would exceed ${limits.maxTotalExposureUsd} USDT"

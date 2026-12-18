@@ -5,8 +5,8 @@ import java.util.Locale
 /**
  * Liquidation price, distance and warnings for an open position. Pure Kotlin.
  *
- * Live positions use the price Bitget reports. The Demo account (and a Live position Bitget has not priced yet) uses the
- * same rule the Demo engine closes on: an isolated position is liquidated once the adverse move has consumed the margin,
+ * Live positions use the price Bitget reports. A Live position Bitget has not priced yet uses the
+ * rule that: an isolated position is liquidated once the adverse move has consumed the margin,
  * a move of 100 / leverage percent. Maintenance margin makes the real exchange level a little closer, which is why the
  * Live figure is always preferred when it is known.
  */
@@ -20,7 +20,7 @@ object LiquidationRisk {
 
     data class View(val price: Double, val reported: Boolean, val distancePct: Double, val usedShare: Double, val level: Level)
 
-    /** Demo estimate. Null at 1x (the price would have to reach zero) or for an unusable entry. */
+    /** Estimate. Null at 1x (the price would have to reach zero) or for an unusable entry. */
     fun estimate(side: String, entry: Double, leverage: Int): Double? {
         if (leverage <= 1 || !entry.isFinite() || entry <= 0.0) return null
         val move = 1.0 / leverage

@@ -4,7 +4,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * Exit plan shared by Demo, Live and the backtesters. Pure Kotlin.
+ * Exit plan shared by Live and the backtesters. Pure Kotlin.
  *
  *  - TP1..TPn sit at equal steps of the signal's target distance and close equal shares; the last level is the full
  *    target (Live: the exchange-side take-profit closes whatever is left).

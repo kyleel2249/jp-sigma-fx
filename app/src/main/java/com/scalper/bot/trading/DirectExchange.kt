@@ -79,7 +79,7 @@ object BitgetErrors {
             "40012" -> "The API key or passphrase is wrong. The passphrase is the one you typed when creating the key."
             "40014" -> "The key lacks permission. Enable read and trade for futures (Unified Account: UTA management and UTA trade)."
             "40018" -> "This phone's IP is not on the key's allowlist. Remove the IP restriction or add this IP."
-            "40099" -> "This is a demo-trading key. Live needs a key from the live account."
+            "40099" -> "This key is not valid for the live account. Use a key from the live account."
             else -> null
         }
         val reason = root?.optString("msg").orEmpty().take(120)

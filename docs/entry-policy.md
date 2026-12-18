@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Entry policy: Open and Strict
 
@@ -45,12 +44,10 @@ high-impact release still blocks in either mode.
 - Fresh price, spread and slippage limits
 - Entry/target geometry, risk-reference validation and liquidation distance (loss-side stop attachment remains disabled)
 - Position, exposure and currency limits, duplicate orders
-- Agent Off / Demo / Live switches, risk guard, safety gate
 
 ## Before using the explicit Open override with Live
 
 - Open may relax selected non-mandatory setup-quality checks; mandatory Live Critic, holdout, promotion, cost-stress and forward-test requirements still block unapproved strategies.
-- **Demo to Live mirroring is on by default.** Turn it off on the Trade screen to keep agent Demo orders in Demo.
 - Loss-side stop attachment remains disabled; the existing take-profit / profit-lock TPSL configuration is unchanged.
 - When the economic calendar cannot be read, the server does not block Forex entries in Open.
 
@@ -60,8 +57,6 @@ Risk sizing on a small capital can give a volume below Bitget's minimum lot.
 
 | `FX_CFD_ALLOW_MIN_LOT` | Result |
 | --- | --- |
-| `demo` (default) | Demo orders are raised to the minimum lot; Live orders are refused |
-| `all` | Demo and Live orders are raised to the minimum lot |
 | `off` | the order is refused |
 
 A raised order risks more than `FX_CFD_RISK_PERCENT`. Margin and exposure limits still apply. A 0.01 lot of

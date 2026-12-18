@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Intelligent trailing stop-loss
 
@@ -14,10 +13,7 @@ There is one stop per trade: the stop-loss attached to the entry order **is** th
 - Stop movement is monotonic: long stops can only rise; short stops can only fall.
 - Stops are not moved through the current quote. Live stops are rounded to venue tick size in the protective direction.
 
-## Demo and simulators
-Demo exits label `TRAILING PROFIT SL HIT` (stop in profit), `TRAILING SL HIT (reduced loss)` (ratcheted but still behind entry) or `STOP LOSS HIT` (untouched initial stop). Backtesters, the desk lab and the shadow book use `ProfitLockExit`, whose `trailingEntryStop` follows the best close the same way.
 
-The app-scope position manager refreshes 5m candles and market price on its three-second management cycle. It updates the active position's stop, emits a bot activity event, persists high-water/stop state, and closes the Demo position when the trailing stop is crossed.
 
 ## Live Bitget
 The background execution router reconciles open positions every ten seconds. It uses the position's original risk basis and persisted favorable-price high-water mark, then requests a tighter stop through the same account route that opened the position:

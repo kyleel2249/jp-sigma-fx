@@ -90,7 +90,7 @@ class AgentControlBook {
                 val o = all.getJSONObject(k)
                 // An unreadable switch is treated as Off: a damaged file must never widen what an agent may do.
                 val storedSwitch = o.optString("switch")
-                // Old Demo permissions are migrated to Off; never grant real-money permission from a retired mode.
+                // Old retired-mode permissions are migrated to Off; never grant real-money permission from them.
                 val switch = when (storedSwitch) { "LIVE" -> AgentSwitch.LIVE; else -> AgentSwitch.OFF }
                 val disabled = o.optBoolean("disabledAfterLoss", o.optBoolean("demoted"))
                 states[k] = AgentState(switch, o.optDouble("dd", 0.0), disabled)
@@ -132,7 +132,7 @@ object AgentControls {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_controls", Context.MODE_PRIVATE)
         prefs = p
         p.getString("book", null)?.let { runCatching { book.decode(it) } }
-        // Initialize only newly discovered agents as Live. Existing Off or retired Demo permissions are preserved safely.
+        // Initialize only newly discovered agents as Live. Existing Off or retired-mode permissions are preserved safely.
         if (!p.getBoolean(ALL_LIVE_KEY, false)) {
             val known = book.agents()
             roster().forEach { (id, _) ->

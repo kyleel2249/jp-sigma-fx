@@ -56,7 +56,7 @@ object Backtester {
     /**
      * Next-bar-open entries (no look-ahead), one position at a time, costs on both sides.
      *
-     * Exit model mirrors live/Demo execution ([com.scalper.bot.trading.EntryStopPolicy]): structural stop-loss at entry, profit-only trailing.
+     * Exit model mirrors Live execution ([com.scalper.bot.trading.EntryStopPolicy]): structural stop-loss at entry, profit-only trailing.
      * spec.slPct is only the R reference. A profit-lock stop arms at break-even + fee buffer once the close has reached
      * 0.5R, trails by max(1.5 ATR, 0.15%) from 1R, and only tightens. Adverse exits are otherwise only TIME or a
      * simulated liquidation at 100/leverage %. Within a bar, the armed stop and liquidation are checked before the

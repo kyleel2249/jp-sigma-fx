@@ -35,11 +35,11 @@ class TradeCouncilTest {
     @Test fun backtestAloneOnlyCausesProbation() {
         val (state, _) = sit(emptyList(), backtest = List(12) { -0.3 })
         assertEquals(Ruling.PROBATION, ruling(state))
-        assertEquals(5.0, TradeCouncil.liveCapital(state, sol, 10.0), 1e-9)
-        assertEquals(1.0, TradeCouncil.liveCapital(state, sol, 1.2), 1e-9)
+        assertEquals(10.0, TradeCouncil.liveCapital(state, sol, 10.0), 1e-9)
+        assertEquals(1.2, TradeCouncil.liveCapital(state, sol, 1.2), 1e-9)
     }
 
-    @Test fun losingForwardAndBacktestBenchTheStrategyAndNewDemoEvidenceEarnsItBack() {
+    @Test fun losingForwardAndBacktestBenchTheStrategyAndNewEvidenceEarnsItBack() {
         val losing = trades(15, -0.3)
         val (benched, minutes) = sit(losing, backtest = List(12) { -0.3 })
         assertEquals(Ruling.BENCHED, ruling(benched))
@@ -63,7 +63,7 @@ class TradeCouncilTest {
         val decisions = (1..6).map { CouncilDecision(it.toLong(), "SOLUSDT", DecisionKind.REJECTED, "[RISK BLOCKED] spread $it bps", false) } +
             CouncilDecision(9, "SOLUSDT", DecisionKind.UNRESOLVED, "timeout", true)
         val (state, minutes) = sit(trades(2, 0.1), decisions = decisions)
-        assertEquals(2, minutes.lines.count { it.startsWith("DEMO $sol") })
+        assertEquals(2, minutes.lines.count { it.startsWith("LIVE $sol") })
         assertTrue(state.actions.any { it.key.startsWith("blocker:") })
         assertTrue(state.actions.any { it.key == "unresolved" })
         assertEquals(1, state.scores.size)

@@ -109,7 +109,7 @@ object DecisionAudit {
     @Synchronized fun flowFor(symbol: String): String? =
         symbolFlows[symbol]?.takeIf { System.currentTimeMillis() - it.second < 5 * 60_000L }?.first
 
-    /** Remembers which lifecycle an order id or Demo position id belongs to. */
+    /** Remembers which lifecycle an order id or position id belongs to. */
     @Synchronized
     fun bind(key: String, flowId: String) {
         keyFlows[key] = flowId

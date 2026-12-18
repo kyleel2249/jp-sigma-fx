@@ -183,7 +183,7 @@ object LabJudge {
         }
         if (oos.trades < MIN_OOS_TRADES) {
             return LabAssessment(LabVerdict.INSUFFICIENT, emptyList(), listOf(
-                "insufficient out-of-sample sample: ${oos.trades}/$MIN_OOS_TRADES trades; continue controlled Demo forward testing, not Live promotion"
+                "insufficient out-of-sample sample: ${oos.trades}/$MIN_OOS_TRADES trades; continue controlled forward testing, not Live promotion"
             ))
         }
         val passed = ArrayList<String>()

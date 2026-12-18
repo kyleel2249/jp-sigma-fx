@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Weekend lab: backtesting and forward testing
 
@@ -10,7 +9,6 @@ The workflow is `.github/workflows/weekend-lab.yml`. It is manual-only (the auto
 
 1. `backend/scripts/weekend-research.mjs` (existing): backtest and walk-forward of the live breakout/retest strategy. Ranking publish stays off in this workflow.
 2. `backend/scripts/weekend-lab.mjs` (new), once per fill profile:
-   - **Demo profile**: paper fills at the signal price with the base costs.
    - **Live profile**: fills at the next bar open with slippage x1.5.
    These are models of each mode's fills, not recorded fills.
    - Research sweep of `minRewardRisk` and `retestToleranceAtr` around the live strategy (`LAB_SWEEP_REWARD_RISK`, `LAB_SWEEP_RETEST_TOLERANCE_ATR`; set empty to disable).

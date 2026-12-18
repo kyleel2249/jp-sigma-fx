@@ -1,9 +1,7 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Independent evidence-based agent vote
 
 Every strategy order that goes through the order repository (agent loop, departments, day-style tests, FX retest agents,
-Forex CFD and perpetual agents, spot FX Demo) is also judged by six agents from fresh closed candles.
 
 ## The agents
 
@@ -25,8 +23,6 @@ Forex CFD and perpetual agents, spot FX Demo) is also judged by six agents from 
 
 ## Effect
 
-Set on the Agents tab: **Record only**, **Stop Demo orders** (default, the same rule as the other strategy checks) or
-**Stop Demo and Live**. With the default, a failed vote never stops a Live order sent directly, but a stopped Demo order is
 not mirrored to Live. When candles cannot be read the result is `NO_DATA`, audited as a technical failure, and it is treated
 like a failed vote.
 

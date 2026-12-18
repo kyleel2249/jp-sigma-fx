@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Magic Lines (Vega)
 
@@ -33,5 +32,4 @@ and the exchange-side stop-loss and take-profit on Live orders.
 | target the upper line | opposite inner line; needs at least 1.8R and is capped at 5R |
 
 ## Not proven
-The video shows examples, not statistics. Nothing here is backtested. Run it on Demo first and let the Day squad's
 forward records and the promotion gate decide when it may go Live.

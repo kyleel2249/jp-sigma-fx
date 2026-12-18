@@ -23,7 +23,7 @@ data class BacktestReport(
 /**
  * Replays a department strategy over closed candles. Entry is the next bar's open with slippage; exits follow the live
  * model ([ProfitLockExit]): a structural stop-loss, a profit-lock trailing stop, target, max hold or simulated liquidation;
- * fees apply to both sides and half the spread is paid with slippage on every fill; profit is taken at TP1..TP4 like the Demo book. History holds no order
+ * fees apply to both sides and half the spread is paid with slippage on every fill; profit is taken at TP1..TP4 like the live book. History holds no order
  * book or tape, so scalping is replayed with a neutral book and candle-derived flow: treat its figures as indicative.
  */
 object DeptBacktester {

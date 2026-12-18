@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LiquidationRiskTest {
-    @Test fun demoEstimateFollowsTheDemoEngineRule() {
+    @Test fun estimateFollowsTheIsolatedMarginRule() {
         assertEquals(90.0, LiquidationRisk.estimate("LONG", 100.0, 10)!!, 1e-9)
         assertEquals(110.0, LiquidationRisk.estimate("SHORT", 100.0, 10)!!, 1e-9)
         assertNull(LiquidationRisk.estimate("LONG", 100.0, 1))

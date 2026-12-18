@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Order ledger (Cloudflare D1)
 
@@ -15,7 +14,6 @@ An audit trail of every order request made through `POST /api/orders`. Ledger wr
 | Reader | `GET /api/ledger?limit=50&before=<id>`: the signed-in user's own orders, newest first |
 | Health | `GET /api/health` -> `ledger`: `ready`, `not_bound`, `migration_missing`, `quota_exhausted` or `unreachable` |
 
-Status values: `pending` (intent stored), `simulated` (demo/paper), `accepted` (exchange accepted a live order), `rejected` (4xx), `failed` (5xx). Retrying the same `clientOrderId` increments `attempts` on the existing row; another user can never overwrite or read it.
 
 ## Apply the schema
 ```bash

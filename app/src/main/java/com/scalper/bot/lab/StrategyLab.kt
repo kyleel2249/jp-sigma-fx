@@ -381,7 +381,7 @@ object StrategyLab {
     // ---- Forward testing ---------------------------------------------------------------------------------------------
 
     /** Starts forward tests for the strategies that passed (or, with [includePromising], also the promising ones). */
-    /** A preliminary baseline is for Demo observation only; it never satisfies Live promotion. */
+    /** A preliminary baseline is for observation only; it never satisfies Live promotion. */
     private fun provisionalExpectation(r: LabResult): Expectation? {
         val values = r.trades.map { it.netPct }
         if (values.isEmpty()) return null
@@ -423,7 +423,7 @@ object StrategyLab {
         }
         save()
         publishForward()
-        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; $provisional use provisional baselines and are Demo-only, ${forwardEntries.size} in total. " +
+        forwardStatus = "Forward testing $added new strateg${if (added == 1) "y" else "ies"} from now; $provisional use provisional baselines and are observation-only, ${forwardEntries.size} in total. " +
             "Only candles that arrive after this moment count, and a trade is counted once it has closed. Provisional tests can never establish Live approval."
         refreshForward()
     }

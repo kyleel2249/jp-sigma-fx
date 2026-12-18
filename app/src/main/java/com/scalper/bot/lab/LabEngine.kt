@@ -24,7 +24,7 @@ class SignalPlan(val side: Int, val tpPct: Double, val slPct: Double, val maxBar
 
 /**
  * The replay shared by every strategy kind. A signal on a closed bar opens a trade at the NEXT bar's open (no look-ahead),
- * costs are paid on both sides, and exits follow the same [ProfitLockExit] model as live and Demo trading: a structural
+ * costs are paid on both sides, and exits follow the same [ProfitLockExit] model as Live trading: a structural
  * stop-loss, a profit-lock trailing stop, the take-profit ladder, a time exit only in profit and simulated liquidation.
  * A trade still open when the data ends is not counted, because its result is not known yet.
  */

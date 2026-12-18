@@ -30,7 +30,7 @@ data class CriticChange(
     val avoidedLosers: Int,
     val pfBefore: Double,
     val pfAfter: Double,
-    /** Actual losing trades (Demo or Live) the original rules signalled that the rewrite would not have taken. */
+    /** Actual losing trades (Live) the original rules signalled that the rewrite would not have taken. */
     val realLossesAvoided: Int = 0
 )
 

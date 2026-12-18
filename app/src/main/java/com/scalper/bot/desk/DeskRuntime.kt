@@ -54,8 +54,8 @@ data class DeskView(
 
 /**
  * Runs the trading desk in the background on real Bitget candles: reads the regime, collects agent signals, forward paper trades
- * them (see [ShadowBook]), judges the agents on those verified Demo results, and re-researches agents that are unproven or
- * suspended. Read-only market data; it never places an order, so it cannot affect Live or Demo execution or their risk limits.
+ * them (see [ShadowBook]), judges the agents on those verified results, and re-researches agents that are unproven or
+ * suspended. Read-only market data; it never places an order, so it cannot affect Live execution or their risk limits.
  * State survives restarts in the app's private files directory.
  */
 object DeskRuntime {

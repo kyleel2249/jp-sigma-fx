@@ -35,7 +35,7 @@ import kotlin.math.abs
  * The rules of the FX retest CFD engine that need no Android, so they are unit tested.
  *
  * The engine runs the same closed-candle break-and-retest rules ([FxBreakoutRetest]) on every Bitget Forex CFD in the Forex Day
- * selection, in Demo and Live. EUR/GBP and EUR/JPY are ordinary CFDs there, so the "cross" agents trade the CFD itself.
+ * selection, in Live. EUR/GBP and EUR/JPY are ordinary CFDs there, so the "cross" agents trade the CFD itself.
  */
 object FxRetestCfdPlan {
     /** The strategy id the Bitget CFD route validates; the retest agents order under it with their own agent id. */
@@ -85,14 +85,14 @@ object FxRetestCfdPlan {
 }
 
 /**
- * FX break-and-retest agents on Bitget Forex CFDs, Demo and Live.
+ * FX break-and-retest agents on Bitget Forex CFDs, Live.
  *
  * Every pair the user selected for Forex Day is read on closed 15m candles with the closed 1h EMA 50/200 trend filter. Only
  * selected pairs are scanned or ordered: the selection is re-read before each scan and again before each order, so a pair the
  * user clears is dropped at once. A confirmed break, retest and rejection is sent through
  * [ExecutionRepository.placeForexCfdOrder], the same server route as the Forex day squad: server pair selection,
  * session evidence, news calendar, quote age, spread, margin, lot rules, exposure limits, one position per instrument and
- * exchange-attached TP/SL all still apply, and Live still needs the Live enablement flags. Demo uses the server's CFD
+ * exchange-attached TP/SL all still apply, and Live still needs the Live enablement flags. The server's CFD
  * simulation, so no exchange order is sent there.
  *
  * It runs only while [AutoTradeController] is running (the keep-alive service starts it) and in every session, while the FX market is open
@@ -337,7 +337,7 @@ object FxRetestCfdEngine {
                 prefs?.edit()?.putLong("ord:$symbol", System.currentTimeMillis())?.apply()
             }
             if (result.accepted) {
-                val tag = if (live) "LIVE ORDER ACCEPTED" else "DEMO OPEN"
+                val tag = "LIVE ORDER ACCEPTED"
                 status(symbol, "$side order accepted on ${mode.uppercase(Locale.US)}")
                 AgentActivityBus.operation(pair, "RETEST CFD ORDER", "$mode $side on $symbol: ${result.message}", side, CycleDecision.TRADE)
                 AutoTradeController.log("[$tag] $pair FX retest agent ($agentId): CFD $symbol $side " +

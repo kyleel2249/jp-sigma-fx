@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Execution policy switches
 
@@ -21,7 +20,6 @@ Caps remain tunable: `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_O
 
 - `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, `LIVE_TRADING_UIDS`.
 - Secrets: `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, and `DEPT_RUNNER_TOKEN` (32+ chars, also a GitHub secret; only for the weekend ranking publish and FX-history upload, not the scheduler).
-- GitHub variable `GOLD_SCHEDULER_MODE=live` (the workflow defaults to `demo`).
 - Bitget key: Futures read + trade, **no IP whitelist** (Cloudflare egress IPs rotate), withdrawals off.
 
 ## Cloudflare -> Bitget connectivity
@@ -32,7 +30,6 @@ read-only check, with a classified cause (`api_key_ip_whitelist`, `signature_rej
 
 ## Bot and agent entry gate
 
-Demo and Live bot or agent entries need a forex pair and an open FX market in any session (no
 weekend, Christmas or New Year closure, or 16:45-17:15 New York rollover). The phone also limits how many open
 positions may lean one way on a currency (default 2, set on the session card; CFD positions are not counted).
 `GET /api/health` reports the server's window as `autoEntry`.

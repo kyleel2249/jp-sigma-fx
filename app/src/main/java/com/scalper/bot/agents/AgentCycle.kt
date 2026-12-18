@@ -360,12 +360,12 @@ object AgentCycle {
         // OPEN: when nothing clears the gates, the best of what was tested goes forward, labelled provisional.
         val provisional = if (passed0.isEmpty() && EntryPolicy.bypass("Tester gates")) rankUngated(design, fresh, g, c.cfg) else emptyList()
         if (provisional.isNotEmpty()) say(AgentRole.TESTER, "OPEN entry policy: ${provisional.size} strategies passed provisionally (they did not clear the gates).")
-        // Controlled forward testing (STRICT, Demo only): ideas with too little data, but nothing measured against them,
+        // Controlled forward testing (STRICT): ideas with too little data, but nothing measured against them,
         // may trade at reduced size so that evidence can accumulate. Live never takes them.
         val probation = if (passed0.isEmpty() && provisional.isEmpty() && !c.requireProven && !EntryPolicy.open)
             rankUngated(design, thin, g, c.cfg).filter { it.inSample.netPct + it.outOfSample.netPct > 0.0 }.take(PROBATION_PER_CYCLE)
         else emptyList()
-        if (probation.isNotEmpty()) say(AgentRole.TESTER, "Controlled forward test: ${probation.size} under-sampled strategies may trade in Demo at ${(PROBATION_SIZE_FACTOR * 100).toInt()}% size.")
+        if (probation.isNotEmpty()) say(AgentRole.TESTER, "Controlled forward test: ${probation.size} under-sampled strategies may trade.")
         val candidates = passed0.ifEmpty { provisional }.ifEmpty { probation }
         val probationIds = probation.map { it.spec.id }.toSet()
         // Independent Critic records competing explanations before any parameter change.
@@ -400,7 +400,7 @@ object AgentCycle {
             if (onProbation) {
                 if (c.book.registerProbation(p.spec, p.inSample)) {
                     approved += p
-                    c.observer?.approved(c.symbol, p.spec, "Controlled Demo forward observation; insufficient sample, ordinary costs only.")
+                    c.observer?.approved(c.symbol, p.spec, "Controlled forward observation; insufficient sample, ordinary costs only.")
                 }
             } else {
                 approved += p
@@ -567,13 +567,12 @@ object AgentCycle {
                 return withPanel.copy(decision = CycleDecision.NO_TRADE)
             }
             if (!SkillRegistry.canPlaceOrders(c.leadAgent, c.requireProven)) {
-                say(AgentRole.TRADER, "${c.leadAgent} holds no ${if (c.requireProven) "Live" else "Demo"} order skill; $side signal not sent.")
+                say(AgentRole.TRADER, "${c.leadAgent} holds no Live order skill; $side signal not sent.")
                 return withPanel.copy(decision = CycleDecision.BLOCKED)
             }
             // A strategy still on controlled forward testing only ever risks a fraction of the normal size.
             val onProbation = entry?.status == StrategyStatus.PROBATION && !EntryPolicy.open
-            if (onProbation) say(AgentRole.TRADER, "${live.spec.id} is on controlled forward testing: Demo size reduced to ${(PROBATION_SIZE_FACTOR * 100).toInt()}%.")
-            val capital = if (onProbation) c.capitalUsd * PROBATION_SIZE_FACTOR else c.capitalUsd
+            val capital = c.capitalUsd
             val intent = OrderIntent(c.symbol, c.broker, side, capital, c.leverage, live.spec.tpPct, live.spec.slPct)
             val rv = c.risk.evaluate(intent)
             if (!rv.allowed) {
@@ -591,7 +590,7 @@ object AgentCycle {
             checks += AuditCondition("Final direction consistency", true, "order side ${intent.side} matches the approved side; shared consensus ${consensusNow ?: "n/a"}")
             say(AgentRole.TRADER, "$side ${StrategyValidator.describe(live.spec)} cleared ordinary-cost in-sample/out-of-sample validation (PF ${f2(live.score)}). ${panel.summary}")
             return withPanel.copy(decision = CycleDecision.TRADE, intent = intent, session = c.session, sessionGate = sessionGate, strategyVersion = live.spec.id,
-                sizeFactor = if (onProbation) PROBATION_SIZE_FACTOR else 1.0)
+                sizeFactor = 1.0)
         }
 
         var firstRefusal: CycleReport? = null

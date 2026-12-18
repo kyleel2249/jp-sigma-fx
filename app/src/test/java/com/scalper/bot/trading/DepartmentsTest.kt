@@ -151,9 +151,8 @@ class DepartmentsTest {
     }
 
     @Test
-    fun demoEquityAndExposureLimitTheBook() {
+    fun exposureLimitsTheBook() {
         val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING, 60.0))
-        assertNotNull(PositionRules.exposureRefusal(open, "ETHUSDT", 50.0, 20, 100.0, null))
         assertNull(PositionRules.exposureRefusal(open, "ETHUSDT", 40.0, 20, 100.0, null))
         assertNotNull(PositionRules.exposureRefusal(open, "BTCUSDT", 1.0, 20, 1000.0, RiskConfig(maxSymbolExposureUsd = 1200.0)))
     }

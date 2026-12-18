@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /**
  * Public, unauthenticated Bitget v2 market endpoints, used when the backend is unconfigured or unreachable so
- * that Demo and Live screens still read live prices. No keys are sent. Parsers are pure and unit tested on fixtures.
+ * that Live screens still read live prices. No keys are sent. Parsers are pure and unit tested on fixtures.
  */
 object DirectMarketData {
     private val bitgetIv = mapOf("1m" to "1m", "3m" to "3m", "5m" to "5m", "15m" to "15m", "30m" to "30m", "1h" to "1H", "4h" to "4H", "1d" to "1D")

@@ -37,7 +37,7 @@ object TradeCouncil {
 
     fun forwardVote(trades: List<CouncilTrade>, sinceMs: Long?): MemberVote = judgePerformance(
         CouncilMember.FORWARD_TESTER,
-        stats(trades.filter { !it.live && (sinceMs == null || it.atMs > sinceMs) }.sortedBy { it.atMs }.takeLast(FORWARD_WINDOW)),
+        stats(trades.filter { (sinceMs == null || it.atMs > sinceMs) }.sortedBy { it.atMs }.takeLast(FORWARD_WINDOW)),
         MIN_FORWARD, 1.2, 0.9
     )
 
@@ -88,8 +88,8 @@ object TradeCouncil {
         if (previous?.ruling == Ruling.BENCHED) {
             // Votes were taken only on evidence recorded since the bench, so old losses cannot be argued twice.
             return if (forward == Vote.SUPPORT && backtest != Vote.OPPOSE && live != Vote.OPPOSE)
-                out(Ruling.PROBATION, "new Demo evidence since the bench is profitable; returns at half size")
-            else out(Ruling.BENCHED, "stays benched until $MIN_FORWARD new Demo trades are profitable and the backtest does not object")
+                out(Ruling.PROBATION, "new evidence since the bench is profitable")
+            else out(Ruling.BENCHED, "stays benched until $MIN_FORWARD new trades are profitable and the backtest does not object")
         }
         val provenByResults = CouncilMember.FORWARD_TESTER in performance || CouncilMember.LIVE_AUDITOR in performance
         if (provenByResults && performance.size >= 2) return out(Ruling.BENCHED, "opposed by ${performance.joinToString { it.title }}")
@@ -143,7 +143,7 @@ object TradeCouncil {
             out += ActionItem("fault:$fault", CouncilMember.TRADE_AUDITOR, "Stop a Live process fault (${list.size}x): $fault.", 1)
         }
         rulings.filter { it.ruling == Ruling.BENCHED }.forEach {
-            out += ActionItem("bench:${it.subject}", CouncilMember.FORWARD_TESTER, "Rebuild forward evidence in Demo for ${it.subject}.", 1)
+            out += ActionItem("bench:${it.subject}", CouncilMember.FORWARD_TESTER, "Rebuild forward evidence for ${it.subject}.", 1)
         }
         if (rulings.any { it.subject.startsWith("DEPT:") && it.votes.any { v -> v.member == CouncilMember.BACKTESTER && v.evidence == "no backtest available" } }) {
             out += ActionItem("backtest-missing", CouncilMember.BACKTESTER, "Re-run backtests that could not load candles.", 1)
@@ -162,9 +162,8 @@ object TradeCouncil {
         val actions = found.map { a -> a.copy(sessionsOpen = 1 + (state.actions.firstOrNull { it.key == a.key }?.sessionsOpen ?: 0).let { if (scheduled) it else maxOf(0, it - 1) }) }
         val resolved = state.actions.filter { old -> found.none { it.key == old.key } }
 
-        val demo = session.filter { !it.live }
         val live = session.filter { it.live }
-        val score = SessionScore(input.toMs, demo.sumOf { it.netPct }, live.sumOf { it.netPct }, demo.size, live.size)
+        val score = SessionScore(input.toMs, live.sumOf { it.netPct }, live.size)
         val scores = if (scheduled) (state.scores + score).takeLast(KEEP_SCORES) else state.scores
 
         val lines = ArrayList<String>()
@@ -172,10 +171,9 @@ object TradeCouncil {
         lines += "Objective: consistent profitable trades. Results are evidence, not a promise of future profit."
         lines += ""
         lines += "OBJECTIVE SCOREBOARD"
-        lines += "This review: Demo ${demo.size} trade(s) ${num(score.demoNetPct)}%, Live ${live.size} trade(s) ${num(score.liveNetPct)}% (net price move after costs)"
+        lines += "This review: ${live.size} trade(s) ${num(score.liveNetPct)}% (net price move after costs)"
         val recent = scores.takeLast(10)
-        lines += "Last ${recent.size} session(s): Demo profitable in ${recent.count { it.demoTrades > 0 && it.demoNetPct > 0 }}/${recent.count { it.demoTrades > 0 }} traded, " +
-            "Live profitable in ${recent.count { it.liveTrades > 0 && it.liveNetPct > 0 }}/${recent.count { it.liveTrades > 0 }} traded"
+        lines += "Last ${recent.size} session(s): profitable in ${recent.count { it.liveTrades > 0 && it.liveNetPct > 0 }}/${recent.count { it.liveTrades > 0 }} traded"
         lines += ""
         lines += "${CouncilMember.TRADE_AUDITOR.title.uppercase(Locale.US)} - EVERY TRADE (${session.size})"
         session.forEach { t ->
@@ -184,7 +182,7 @@ object TradeCouncil {
                 t.netPct > 0.0 -> "win, process followed"
                 else -> "loss within process"
             }
-            lines += "${if (t.live) "LIVE" else "DEMO"} ${t.subject} ${num(t.netPct)}% ${t.session} - $grade"
+            lines += "LIVE ${t.subject} ${num(t.netPct)}% ${t.session} - $grade"
         }
         lines += ""
         lines += "${CouncilMember.DECISION_AUDITOR.title.uppercase(Locale.US)} - APPROVALS AND DISAPPROVALS"

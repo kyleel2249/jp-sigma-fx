@@ -1,4 +1,3 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
 
 # Execution routing, failover and reconnection
 
@@ -104,7 +103,6 @@ reconcile every 30 s:
 
 ## Live trading is a supported mode
 
-This router is the **live-order** path, not a paper-trading simulator. In LIVE mode it creates a durable ledger intent, runs the independent safety gate, and attempts the backend first. If the backend is demonstrably unavailable before the order reaches an exchange, it can use the saved direct Bitget credentials. A user must still explicitly select LIVE mode, enable live trading in the app, and provide valid venue credentials. This implementation must never silently switch a DEMO session into LIVE.
 
 The fallback boundary is deliberately strict: every unstructured HTTP 5xx, gateway timeout and any response that could mean an order reached the exchange are treated as AMBIGUOUS. Only explicit pre-submit infrastructure/configuration failures can trigger direct failover. The global Live kill switch and rate limits are authoritative and never fall back. The client order ID is reconciled; it is not submitted to a second route. A backend risk refusal or exchange rejection is authoritative and is not bypassed by direct execution.
 
