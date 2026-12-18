@@ -1,4 +1,4 @@
-import { requireUser } from '../../_lib/auth.js';
+import { requireUser, defaultUserId } from '../../_lib/auth.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -45,13 +45,18 @@ export function summarizeIdeaAudit(items = []) {
   };
 }
 
-const ownerAllowed = (env, uid) => String(env.LIVE_TRADING_UIDS || '').split(',').map((x) => x.trim()).filter(Boolean).includes(uid);
+// Audit ownership is independent of the Live-trading allowlist. The configured operator identity
+// must be able to inspect its audit even when Live execution permissions are intentionally restricted.
+export function auditOwnerAllowed(env, uid) {
+  const configured = String(env?.STRATEGY_AUDIT_UIDS || '').split(',').map((x) => x.trim()).filter(Boolean);
+  return uid === defaultUserId(env) || configured.includes(uid);
+}
 
 /** GET /api/strategy/ideas: owner-only explanation of discarded scheduler ideas. */
 export async function onRequestGet({ request, env }) {
   const auth = await requireUser(request, env);
   if (auth.error) return json({ ok: false, error: 'unauthorized' }, 401);
-  if (!ownerAllowed(env, auth.uid)) return json({ ok: false, error: 'owner_only' }, 403);
+  if (!auditOwnerAllowed(env, auth.uid)) return json({ ok: false, error: 'owner_only' }, 403);
   if (!env?.LEDGER_DB || typeof env.LEDGER_DB.prepare !== 'function') return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
 
   const url = new URL(request.url);
