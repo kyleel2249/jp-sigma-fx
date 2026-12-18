@@ -24,19 +24,18 @@ class RiskGuardTest {
         assertTrue(RiskGuard(today = { saturday }).evaluate(intent()).allowed)
     }
 
-    @Test fun blocksBelowMinimumCapital() {
-        assertFalse(RiskGuard(today = { weekday }).evaluate(intent(capital = 0.5)).allowed)
+    @Test fun noApplicationMinimumCapitalIsApplied() {
+        assertTrue(RiskGuard(today = { weekday }).evaluate(intent(capital = 0.01)).allowed)
     }
 
-    @Test fun blocksExcessiveLeverageAndCapital() {
-        val v = RiskGuard(RiskLimits(maxCapitalUsd = 100.0, maxLeverage = 20), today = { weekday }).evaluate(intent(capital = 500.0, lev = 50))
-        assertFalse(v.allowed)
-        assertEquals(2, v.reasons.size)
+    @Test fun exchangeOwnsCapitalAndLeverageLimits() {
+        val v = RiskGuard(today = { weekday }).evaluate(intent(capital = 50000.0, lev = 500))
+        assertTrue(v.allowed)
     }
 
-    @Test fun blocksPoorRewardToRiskAndWideStop() {
-        assertFalse(RiskGuard(today = { weekday }).evaluate(intent(tp = 0.1, sl = 0.2)).allowed)
-        assertFalse(RiskGuard(today = { weekday }).evaluate(intent(tp = 5.0, sl = 3.0)).allowed)
+    @Test fun noStopDistanceOrRewardToRiskSizingGateIsApplied() {
+        assertTrue(RiskGuard(today = { weekday }).evaluate(intent(tp = 0.1, sl = 0.2)).allowed)
+        assertTrue(RiskGuard(today = { weekday }).evaluate(intent(tp = 5.0, sl = 3.0)).allowed)
     }
 
     @Test fun killSwitchBlocks() {
@@ -45,14 +44,11 @@ class RiskGuardTest {
         assertFalse(g.evaluate(intent()).allowed)
     }
 
-    @Test fun dailyLossLimitBlocksThenResetsNextDay() {
-        var day = weekday
-        val g = RiskGuard(RiskLimits(maxDailyLossUsd = 10.0), today = { day })
-        g.recordRealized(-10.0)
-        assertFalse(g.evaluate(intent()).allowed)
-        day = weekday.plusDays(1)
+    @Test fun realisedLossIsRecordedButDoesNotCreateAnApplicationBudgetBlock() {
+        val g = RiskGuard(today = { weekday })
+        g.recordRealized(-100000.0)
         assertTrue(g.evaluate(intent()).allowed)
-        assertEquals(0.0, g.realizedToday(), 0.0)
+        assertEquals(-100000.0, g.realizedToday(), 0.0)
     }
 
     @Test fun defaultProfitFirstPolicyDoesNotApplyDailyDrawdownStop() {
@@ -62,12 +58,12 @@ class RiskGuardTest {
         assertEquals(-1_000_000.0, g.realizedToday(), 0.0)
     }
 
-    @Test fun blocksNonFiniteTakeProfitAndStopLoss() {
+    @Test fun blocksNonFiniteTakeProfitButDoesNotRequireStopLoss() {
         val g = RiskGuard(today = { weekday })
         assertFalse(g.evaluate(intent(tp = Double.NaN)).allowed)
         assertFalse(g.evaluate(intent(tp = Double.POSITIVE_INFINITY)).allowed)
-        assertFalse(g.evaluate(intent(sl = Double.NaN)).allowed)
-        assertFalse(g.evaluate(intent(sl = Double.NEGATIVE_INFINITY)).allowed)
+        assertTrue(g.evaluate(intent(sl = Double.NaN)).allowed)
+        assertTrue(g.evaluate(intent(sl = Double.NEGATIVE_INFINITY)).allowed)
     }
 
     @Test fun ignoresNonFiniteRealizedPnl() {
