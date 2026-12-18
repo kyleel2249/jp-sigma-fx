@@ -145,8 +145,9 @@ object RejectedRegistry {
             Regex("(historical|validation|unseen|out-of-sample) period has \\d+ trades").containsMatchIn(reason) ||
             reason.contains("insufficient evidence") || reason.contains("too few trades") ||
             reason.contains("not enough trades") || reason.contains("regime coverage") ||
-            reason.contains("regime") || reason.contains("market condition") ||
-            reason.contains("trending") || reason.contains("ranging") || reason.contains("volatile") ||
+            reason.contains("market regimes could not be classified") ||
+            Regex("(trending|ranging|volatile) regime").containsMatchIn(reason) ||
+            reason.contains("insufficient regimes") || reason.contains("market condition") ||
             reason.contains("technical/data") || reason.contains("data unavailable")
     }
 
