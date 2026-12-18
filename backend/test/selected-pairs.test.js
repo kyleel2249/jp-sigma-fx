@@ -19,13 +19,13 @@ test('without a selection source it refuses instead of assuming a universe', asy
   await assert.rejects(() => resolveSelectedSymbols({}), /refusing to assume/);
 });
 
-test('the backend selection is read and an empty one means nothing to analyse', async () => {
+test('the backend selection is read and empty legacy preferences still resolve the dedicated pair', async () => {
   const env = { BACKEND_BASE_URL: 'https://example.test/', DEPT_RUNNER_TOKEN: TOKEN };
   const full = await resolveSelectedSymbols(env, reply({ ok: true, symbols: ['GBPUSDUSDT'] }));
   assert.deepEqual(full.symbols, ['GBPUSDUSDT']);
   await assert.rejects(() => resolveSelectedSymbols(env, reply({ ok: true, symbols: ['EURUSDUSDT'] })), /violated the GBPUSDUSDT-only/);
   const empty = await resolveSelectedSymbols(env, reply({ ok: true, symbols: [] }));
-  assert.deepEqual(empty.symbols, []);
+  assert.deepEqual(empty.symbols, ['GBPUSDUSDT']);
 });
 
 test('an unreadable selection stops the run', async () => {
