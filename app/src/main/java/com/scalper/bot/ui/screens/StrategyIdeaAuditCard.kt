@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.ApiClient
-import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
@@ -50,19 +49,18 @@ fun StrategyIdeaAuditCard() {
         loading = true
         error = ""
         try {
-            val token = AuthRepository.idToken()
-            if (token.isNullOrBlank()) {
-                error = "Sign in to load the owner-only strategy audit."
-            } else {
-                val response = ApiClient.get("/api/strategy/ideas?limit=50", token)
-                if (response.code !in 200..299) {
+            // The production backend uses the configured operator identity; this read-only audit
+            // endpoint does not use a client bearer token. Sending the app's placeholder token
+            // caused older deployments to reject the request as an expired login.
+            val response = ApiClient.get("/api/strategy/ideas?limit=50")
+            if (response.code !in 200..299) {
                     error = when (response.code) {
-                        401 -> "Authentication expired. Sign in again."
+                        401 -> "The backend is running an outdated authentication version. Deploy the latest Cloudflare Pages Functions, then refresh this audit."
                         403 -> "This audit is restricted to the configured owner account."
                         503 -> "Audit storage is not ready yet. The production D1 migration may still be pending."
                         else -> "Audit request failed (${response.code})."
                     }
-                } else {
+            } else {
                     val root = JSONObject(response.body)
                     val items = root.optJSONArray("items") ?: JSONArray()
                     rows = (0 until items.length()).mapNotNull { i ->
@@ -96,8 +94,6 @@ fun StrategyIdeaAuditCard() {
                         }
                         append(". Co-failure diagnostics are review-only; no gates are automatically relaxed.")
                     }
-                }
-            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Exception) {
