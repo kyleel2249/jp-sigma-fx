@@ -11,9 +11,7 @@ test('calendar outage defaults to degraded mode; strict remains an explicit owne
 });
 
 test('spot Forex execution is disabled in perpetual-only mode', () => {
-  assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
-  assert.ok(FOREX_SPOT_PAIRS.includes('EURUSD'));
-  for (const pair of ['AUDCAD','EURGBP','EURJPY']) assert.ok(FOREX_SPOT_PAIRS.includes(pair), pair);
+  assert.deepEqual(FOREX_SPOT_PAIRS, ['GBPUSD']);
   assert.ok(!FOREX_SPOT_PAIRS.includes('GBPUSDT'));
   assert.ok(!FOREX_SPOT_PAIRS.includes('XAUTUSDT'));
   assert.ok(!FOREX_SPOT_PAIRS.includes('BTCUSDT'));
