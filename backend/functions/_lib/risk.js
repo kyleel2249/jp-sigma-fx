@@ -5,9 +5,7 @@ export function limitsFromEnv(env) {
   const n = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   return {
     minCapitalUsd: 1,
-    maxCapitalUsd: n(env.MAX_CAPITAL_USD, 1000),
     maxLeverage: n(env.MAX_LEVERAGE, 50),
-    maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 500),
     maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 8))),
     maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 2500),
     maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 1000),
@@ -65,7 +63,6 @@ export function validateOrder(body, limits, now = new Date()) {
   if (order.exchange !== 'bitget') errors.push('exchange must be bitget');
   if (!['LONG', 'SHORT'].includes(order.side)) errors.push('side must be LONG or SHORT');
   if (!Number.isFinite(order.capitalUsd) || order.capitalUsd < limits.minCapitalUsd) errors.push(`capitalUsd must be >= ${limits.minCapitalUsd}`);
-  if (order.capitalUsd > limits.maxCapitalUsd) errors.push(`capitalUsd exceeds cap ${limits.maxCapitalUsd}`);
   if (!Number.isInteger(order.leverage) || order.leverage < 1 || order.leverage > limits.maxLeverage) errors.push(`leverage must be an integer 1-${limits.maxLeverage}`);
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
   order.positionNotionalUsd = order.capitalUsd * order.leverage;
