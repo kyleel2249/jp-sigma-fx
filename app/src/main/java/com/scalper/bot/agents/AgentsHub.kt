@@ -159,8 +159,7 @@ class AgentsHub(
         capitalUsd: Double,
         leverage: Int,
         leadAgent: String,
-        interval: String = "5m",
-        allowSimulated: Boolean = false
+        interval: String = "5m"
     ): CycleReport? {
         if (!SessionRuntime.allowedSymbol(leadAgent, symbol, SessionRuntime.current())) {
             status = com.scalper.bot.trading.TradingUniverse.rejection(symbol)
@@ -176,9 +175,6 @@ class AgentsHub(
             var market = MarketContext(null, null, null, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
             if (klines.size >= 120) {
                 market = marketContext(symbol, broker)
-            } else if (allowSimulated) {
-                klines = SimulatedMarket.candles(500, seed = symbol.hashCode().toLong() xor System.currentTimeMillis() / 3_600_000L)
-                label = "SIMULATED"
             } else {
                 status = "No real candles for $symbol; cycle skipped."
                 AgentActivityBus.cycleSkipped(symbol, "No real candles for $symbol ($broker); cycle skipped.")
