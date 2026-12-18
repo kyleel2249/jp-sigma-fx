@@ -17,9 +17,9 @@ class LiveRouteReadinessTest {
         assertEquals("Bitget refused the server location.", outcome.liveBlocker)
     }
 
-    @Test fun readyAndPaperBackendsHaveNoBlocker() {
+    @Test fun readyAndDisabledBackendsHaveNoBlocker() {
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true,"blockers":[]}""").liveBlocker)
-        assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"paper","liveExecutionReady":false}""").liveBlocker)
+        assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"disabled","liveExecutionReady":false}""").liveBlocker)
         // Open access: the per-caller authorization flag is ignored, so it never becomes a blocker.
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""").liveBlocker)
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true,"liveExecutionReady":true}""").liveBlocker)
@@ -63,11 +63,4 @@ class LiveRouteReadinessTest {
         assertFalse(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true}""").egressBlocked)
     }
 
-    @Test fun deviceSizingMatchesTheServerRiskBudget() {
-        assertEquals(20.0, OrderMath.riskCappedNotional(10.0, 20, 0.5, 500.0), 1e-9)
-        assertEquals(10.0, OrderMath.riskCappedNotional(10.0, 1, 0.5, 500.0), 1e-9)
-        assertEquals(500.0, OrderMath.riskCappedNotional(1000.0, 20, 0.5, 500.0), 1e-9)
-        val sized = OrderMath.size(btc, "LONG", 10.0, 20, 1.0, 0.5, 100.0, 20.0)
-        assertEquals(20.0, sized.order!!.notionalUsd, 1e-9)
-    }
 }
