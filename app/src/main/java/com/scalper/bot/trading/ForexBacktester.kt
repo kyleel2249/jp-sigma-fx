@@ -129,7 +129,7 @@ object ForexBacktester {
         trades.forEach { t -> equity += t.netPct; peak = max(peak, equity); drawdown = max(drawdown, peak - equity) }
         val expectancy = trades.map { it.netPct }.average().takeIf { it.isFinite() } ?: 0.0
         val pf = if (negative > 0.0) positive / negative else if (positive > 0.0) Double.POSITIVE_INFINITY else 0.0
-        val isCoreMajor = symbol.equals("GBPUSD", true) || symbol.equals("EURUSD", true)
+        val isCoreMajor = symbol.equals("GBPUSD", true) || symbol.equals("GBPUSDT", true) || symbol.equals("GBPUSDUSDT", true)
         val firstAt = m5.firstOrNull()?.t ?: 0L
         val span = (m5.lastOrNull()?.t ?: 0L) - firstAt
         val validationStart = firstAt + (span * 0.60).toLong()
