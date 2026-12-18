@@ -16,7 +16,7 @@ export const entryPolicy = (env = {}) => {
 /** True only under ENTRY_POLICY=strict: only then may economic events or an unavailable calendar stop an entry. */
 export const eventBlockEnforced = (env = {}) => entryPolicy(env) === 'strict';
 /** The always-tracked spot pairs. A spot intent may name any pair of two different currencies, as the data feed serves them. */
-export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
+export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD']);
 const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));
 /** The GBP/USD family is reserved for the single H4/H1/M5 multi-timeframe breakout-retest strategy (same rule as isGbpUsdSymbol). */
 export const isDedicatedGbpPair = (symbol) => isGbpUsdSymbol(symbol);
