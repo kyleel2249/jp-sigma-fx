@@ -29,7 +29,7 @@ object ForexAutoTradePolicy {
      * FX market is trading. Open positions are managed regardless.
      */
     fun entryRefusal(symbol: String, nowMs: Long = System.currentTimeMillis()): String? =
-        refusal(symbol, "AGENT", SessionSchedule.status(nowMs).open.firstOrNull()?.name, nowMs)
+        refusal(symbol, if (ForexStrategyAssignments.isDedicatedPair(symbol)) ForexStrategyAssignments.STRATEGY_ID else "AGENT", SessionSchedule.status(nowMs).open.firstOrNull()?.name, nowMs)
 
     /** True when the clock (not the pair) allows a bot or agent entry. */
     fun windowOpen(nowMs: Long): Boolean = SessionSchedule.status(nowMs).canTrade && FxMarketHours.refusal(nowMs) == null
