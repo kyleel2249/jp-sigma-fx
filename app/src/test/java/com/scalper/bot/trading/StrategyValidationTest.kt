@@ -85,6 +85,11 @@ class StrategyValidationTest {
         ValidationRegistry.attach(null) { }
         val now = 10_000_000_000L
         assertNull(ValidationRegistry.refusal(emptyList(), day, symbol, now))
+        val noEvidence = StrategyValidation.assess(report(emptyList(), listOf(MarketRegime.TRENDING)), now)
+        assertEquals(StrategyPerformanceStatus.UNPROVEN, noEvidence.performanceStatus)
+        ValidationRegistry.record(noEvidence)
+        assertNull(ValidationRegistry.refusal(emptyList(), day, symbol, now))
+        ValidationRegistry.clear()
         val unproven = StrategyValidation.assess(report(List(8) { 0.5 }, listOf(MarketRegime.TRENDING)), now)
         ValidationRegistry.record(unproven)
         assertEquals(StrategyPerformanceStatus.PROMISING, unproven.performanceStatus)
