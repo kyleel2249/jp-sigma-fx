@@ -16,7 +16,7 @@ object InstrumentParsers {
     data class Page(val instruments: List<Instrument>, val nextCursor: String?)
 
     /** USD quoted in USDT is a stablecoin peg, not a currency pair. */
-    private val NOT_FOREX = setOf("USDUSDT")
+    private const val ONLY_SYMBOL = "GBPUSDUSDT"
 
     private fun d(v: Any?): Double? = v?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
@@ -25,7 +25,7 @@ object InstrumentParsers {
      * other non-forex contract are left out of every picker, scanner, bot and agent.
      */
     fun forexOnly(list: List<Instrument>): List<Instrument> =
-        list.filter { it.exchange == "bitget" && it.symbol !in NOT_FOREX && ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }
+        list.filter { it.exchange.equals("bitget", true) && it.symbol.equals(ONLY_SYMBOL, true) }
 
     fun parseBitget(body: String): Page? {
         val root = JSONObject(body)
