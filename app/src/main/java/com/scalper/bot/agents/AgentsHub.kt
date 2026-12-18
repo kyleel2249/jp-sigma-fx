@@ -152,10 +152,7 @@ class AgentsHub(
         return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, economicEventSummaries, financialHeadlines, financialNewsStatus, calendarStatus)
     }
 
-    /**
-     * Runs one full cycle. With no real candles it returns null unless [allowSimulated], in which case labelled
-     * simulated candles are used (analysts then abstain on fundamentals/macro because there is no ticker data).
-     */
+    /** Runs one full cycle using fresh real market candles only; no synthetic market data is generated. */
     suspend fun runCycle(
         symbol: String,
         broker: String,
@@ -257,7 +254,7 @@ class AgentsHub(
         exitReason: String,
         cycle: CycleReport?,
         strategyId: String?,
-        executionMode: String = "DEMO",
+        executionMode: String = "LIVE",
         closedAtMs: Long = System.currentTimeMillis(),
         openedAtMs: Long = 0L,
         positionId: String = "",
