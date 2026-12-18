@@ -122,7 +122,9 @@ object FxRetestCfdEngine {
 
     /** Idempotent. Called by the keep-alive service while auto-trading runs; the loop ends by itself when it stops. */
     @Synchronized
-    fun ensure(context: Context) {
+    fun ensure(@Suppress("UNUSED_PARAMETER") context: Context) {
+        // The CFD retest engine is retired in the GBPUSDUSDT perpetual-only system.
+        return
         if (prefs == null) {
             val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             prefs = p
