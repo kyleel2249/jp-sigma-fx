@@ -141,7 +141,7 @@ fun TradeScreen(
         }
     }
     val livePositions by ExecutionRouter.livePositions.collectAsState()
-    var mirrorLive by remember { mutableStateOf(TradingSettings.mirrorDemoToLive) }
+    val mirrorLive = false
 
     // Close trade: which cards are closing, what each reported, and the Live position awaiting confirmation.
     var closingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -285,7 +285,7 @@ fun TradeScreen(
     }
     var liveBook by remember { mutableStateOf<OrderBook?>(null) }
     var liveTicker by remember { mutableStateOf<Ticker?>(null) }
-    // Live quote + depth for the active pair. Demo and Live both read real market data; nothing here is simulated.
+    // Live quote and depth for the active pair.
     LaunchedEffect(activePair, activeBroker) {
         IntelligenceRefreshWorker.selectInstrument(activePair, activeBroker)
         liveBook = null; liveTicker = null
