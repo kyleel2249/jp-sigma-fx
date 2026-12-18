@@ -30,10 +30,12 @@ export function explainSignalValidation(s, now = Date.now(), allowed = undefined
   const score = Number(s?.score);
   const tpPercent = Number(s?.tpPercent);
   const slPercent = Number(s?.slPercent);
+  const strategyTags = Array.isArray(s?.tags) ? s.tags.map(String) : [];
   const checks = [
     { filter: "signal_shape", passed: Boolean(s && /^[A-Z0-9]{3,20}$/.test(symbol) && ["LONG", "SHORT"].includes(side) && /^[a-z_]{3,30}$/.test(botId)), observed: { symbol, side, botId }, requirement: "valid symbol, LONG/SHORT direction and bot id" },
     { filter: "instrument_universe", passed: isListedForexPerpetual(symbol), observed: symbol, requirement: "listed Forex perpetual instrument" },
     { filter: "user_pair_selection", passed: isTradableSymbol(symbol, allowed), observed: symbol, requirement: "instrument enabled in owner's selected pair list" },
+    { filter: "dedicated_strategy", passed: symbol === "GBPUSDUSDT" && botId === "day_vector" && strategyTags.includes("forex_mtf_break_retest"), observed: { symbol, botId, strategyTags }, requirement: "GBPUSDUSDT signal from the GBPUSD Multi-Timeframe Strategy only" },
     { filter: "signal_freshness", passed: Number.isFinite(barT) && barT > 0 && barT <= now && now - barT <= 40 * 60_000, observed: { barT: Number.isFinite(barT) ? barT : null, ageMs: Number.isFinite(barT) ? now - barT : null }, requirement: "closed signal bar no older than 40 minutes and not in the future" },
     { filter: "signal_score", passed: Number.isFinite(score) && score >= 0 && score <= 100, observed: Number.isFinite(score) ? score : null, requirement: "score between 0 and 100" },
     { filter: "take_profit_geometry", passed: Number.isFinite(tpPercent) && tpPercent > 0 && tpPercent < 50, observed: Number.isFinite(tpPercent) ? tpPercent : null, requirement: "TP percentage greater than 0 and below 50" },
