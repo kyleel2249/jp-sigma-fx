@@ -464,13 +464,16 @@ object ExecutionRouter {
             val flowAligned = imbalance.isFinite() && if (intent.side.equals("LONG", true)) imbalance >= 5.0 else imbalance <= -5.0
             val executionMeasured = mtf.optDouble("spreadBps", Double.NaN).isFinite() &&
                 mtf.optDouble("expectedSlippageBps", Double.NaN).isFinite() && mtf.optBoolean("marketDataFresh")
+            val marketCondition = mtf.optString("marketCondition")
+            val sessionAndRegimeConfirmed = mtf.optBoolean("sessionGateAllowed") &&
+                marketCondition in setOf("TRENDING", "RANGING", "VOLATILE")
             JSONObject()
                 .put("market_structure", family("H4/H1 directional structure", h4Aligned && h1Aligned, "mtf_structure"))
                 .put("liquidity_behaviour", family("M5 retest and directional rejection", retestAligned, "mtf_retest"))
                 .put("momentum_volume", family("H1 close-confirmed breakout", breakout, "mtf_breakout"))
                 .put("order_flow", family("quote-weighted order-book imbalance", flowAligned, "mtf_orderbook"))
                 .put("execution_conditions", family("measured spread and size-aware book walk", executionMeasured, "mtf_execution"))
-                .put("risk_market_regime", family("local safety and session gate", SessionRuntime.current() != null, "mtf_risk"))
+                .put("risk_market_regime", family("session gate and independent market condition", sessionAndRegimeConfirmed, "mtf_risk"))
         } else {
             JSONObject()
                 .put("market_structure", family("15m structure and bias", x?.bias != null, "structure"))
