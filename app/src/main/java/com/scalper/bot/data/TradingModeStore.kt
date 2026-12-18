@@ -10,7 +10,7 @@ import com.scalper.bot.history.ModeTimeline
 import com.scalper.bot.history.TradeHistory
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** The app trades Live only. The DEMO constant remains only so saved history can still be read. */
+/** Live-only execution mode. Legacy simulated-account state is purged during startup. */
 object TradingModeStore {
     const val DEMO = "demo"
     const val LIVE = "live"
@@ -34,9 +34,11 @@ object TradingModeStore {
     @Synchronized
     fun consumeDemoCutover(): Boolean {
         val p = prefs ?: return false
-        if (p.getString("mode", null) == LIVE) return false
-        p.edit().putString("mode", LIVE).remove(WALLET_KEY).remove(LEGACY_BALANCE_KEY).commit()
-        return true
+        val hadLegacyState = p.contains(WALLET_KEY) || p.contains(LEGACY_BALANCE_KEY) || p.getString("mode", null) != LIVE
+        // Purge the obsolete local paper wallet and force the only supported execution mode.
+        p.edit().putString("mode", LIVE).remove(WALLET_KEY).remove(LEGACY_BALANCE_KEY).remove("mirror_demo_to_live").commit()
+        walletCache = null
+        return hadLegacyState
     }
 
     /**
