@@ -67,9 +67,10 @@ test('runner bootstrap endpoint requires its token and returns only selected pai
 
 test('runner signals follow the owner selection and are forex-only', () => {
   const now = Date.now();
-  const s = { symbol: 'GBPUSDUSDT', side: 'LONG', botId: 'day_vector', barT: now - 1000, score: 80, tpPercent: 0.8, slPercent: 0.4 };
+  const s = { symbol: 'GBPUSDUSDT', side: 'LONG', botId: 'day_vector', barT: now - 1000, score: 80, tpPercent: 0.8, slPercent: 0.4, tags: ['forex_mtf_break_retest'] };
   assert.ok(validateSignal(s, now));
   assert.ok(validateSignal(s, now, ['GBPUSDUSDT']));
+  assert.equal(validateSignal({ ...s, tags: [] }, now), null, 'non-MTF strategy signals are rejected');
   // A non-forex symbol is refused even if a caller lists it as allowed.
   for (const symbol of ['BTCUSDT', 'XAUUSDT', 'SOLUSDT', 'USDUSDT']) {
     assert.equal(validateSignal({ ...s, symbol }, now, [symbol]), null, symbol);
