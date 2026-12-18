@@ -16,10 +16,11 @@ class SelectedPairsScopeTest {
         select(emptyList(), emptyList())
         assertTrue(TradingUniverse.symbols == listOf("GBPUSDUSDT"))
         assertTrue(SelectedPairs.all() == listOf("GBPUSDUSDT"))
-        assertTrue(SelectedPairs.allowsRetestAgent(RetestAgent.GBPUSD))
-        RetestAgent.values().filter { it != RetestAgent.GBPUSD }.forEach {
-            assertFalse("${it.id} must not be analysed", SelectedPairs.allowsRetestAgent(it))
+        RetestAgent.values().forEach {
+            assertFalse("${it.id} must not be analysed by the retired retest-agent squad", SelectedPairs.allowsRetestAgent(it))
         }
+        assertTrue(TradingUniverse.selection.scalping.isEmpty())
+        assertTrue(TradingUniverse.selection.day == listOf("GBPUSDUSDT"))
     }
 
     @Test
@@ -30,7 +31,7 @@ class SelectedPairsScopeTest {
         assertFalse(SelectedPairs.allowsPair("EURGBP.pro"))
         assertFalse(SelectedPairs.allowsPair("GBPUSD.s"))
         assertTrue(SelectedPairs.allowsPair("GBPUSDUSDT"))
-        assertTrue(SelectedPairs.allowsPair("GBPUSD"))
+        assertFalse(SelectedPairs.allowsPair("GBPUSD"))
     }
 
     @Test
