@@ -90,7 +90,7 @@ export function parseNumberList(text) {
 
 /** The live strategy with its defaults, plus every combination of the research values. Research only. */
 export function buildGrid({ minRewardRisk = [], retestToleranceAtr = [] } = {}) {
-  const out = [{ id: 'fx-break-retest', config: {}, params: {}, base: true }];
+  const out = [{ id: 'FOREX:MTF_BREAK_RETEST', config: {}, params: {}, base: true }];
   const rrs = minRewardRisk.length ? minRewardRisk : [null];
   const tols = retestToleranceAtr.length ? retestToleranceAtr : [null];
   for (const rr of rrs) {
