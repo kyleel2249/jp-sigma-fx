@@ -8,8 +8,8 @@ import org.junit.Test
 class ForexMarketUniverseTest {
     @Test fun onlyGbpUsdIsInTheStrategyUniverse() {
         assertEquals(setOf("GBPUSD"), ForexMarketUniverse.SPOT_PAIRS)
-        assertEquals(setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT"), ForexMarketUniverse.STRATEGY_PAIRS)
-        assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSD"))
+        assertEquals(setOf("GBPUSDUSDT"), ForexMarketUniverse.STRATEGY_PAIRS)
+        assertFalse(ForexMarketUniverse.isForexStrategyPair("GBPUSD"))
         assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
         for (s in listOf("EURUSD", "AUDCAD", "EURGBP", "EURJPY", "USDJPYUSDT", "EURUSDUSDT", "BTCUSDT"))
             assertFalse(s, ForexMarketUniverse.isForexStrategyPair(s))
