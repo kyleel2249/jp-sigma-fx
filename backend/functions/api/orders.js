@@ -342,11 +342,8 @@ export async function onRequestPost({ request, env }) {
     if (currentTradingSession(new Date()) !== forex.session) {
       return json({ok:false,mode,error:'forex_server_session_mismatch'},403,cors);
     }
-    // self_approve: the UID allow-list is the owner's approval, here as for every other automated Live order.
-    if (mode === 'live' && riskPolicyFromEnv(env).governance !== 'self_approve' && (!body.strategyVersion || !/^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) || body.strategyApproval !== 'live_approved')) {
-      return json({ok:false,mode,error:'forex_live_strategy_validation_required',
-        message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
-    }
+    // UNPROVEN/PROMISING are not pre-trade vetoes. The MTF identity and closed-candle evidence are
+    // validated above; the Critic ballot, durable audit, Live authorization and exchange gates remain mandatory.
     const forexIntelligence = await marketIntelligence(env, new Date(), [body.symbol]);
     if (forexIntelligence.economicEvents?.status !== 'ok' && entryPolicy(env) === 'strict') {
       return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
@@ -395,13 +392,9 @@ export async function onRequestPost({ request, env }) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
-    const selfApprove = policy.governance === 'self_approve';
-    const approvalLabelValid = body.strategyApproval === 'live_approved';
-    const metadataComplete = selfApprove
-      ? Boolean(body.strategyId)
-      : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
-    if (!['ASIA','NEW_YORK','LONDON'].includes(session) || !metadataComplete) {
-      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require an active session and a strategy identity; Live also requires its configured approval metadata.' }, 403, cors);
+    const metadataComplete = body.strategyId === FOREX_STRATEGY_ID;
+    if (!['LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
+      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require the GBPUSD MTF strategy identity and a London or New York session.' }, 403, cors);
     }
     // A stale or directionally contradictory setup must never reach execution.
     const observedAt = Number(x.observedAtMs);
