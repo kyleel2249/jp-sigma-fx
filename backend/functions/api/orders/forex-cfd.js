@@ -73,7 +73,7 @@ export async function onRequestPost({request,env}) {
  if(fxEntryClosed(new Date()))return json({ok:false,mode,error:'automated_fx_market_closed'},403,cors);
  const session=currentTradingSession(new Date());
  if(!validForexCfdSessionEvidence(body,side,session,Date.now(),entryPolicy(env)==='open'))return json({ok:false,mode,error:'forex_strategy_or_session_evidence_invalid'},403,cors);
- let intelligence;try{intelligence=await marketIntelligence(env);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}
+ let intelligence;try{intelligence=await marketIntelligence(env,new Date(),[symbol]);}catch{return json({ok:false,mode,error:'forex_event_intelligence_unavailable'},503,cors);}
  if(intelligence.economicEvents?.status!=='ok') {
   if(entryPolicy(env)==='strict') return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
   log('forex_calendar_degraded_allow',{mode,session,reason:'all_economic_calendar_providers_unavailable',policy:'degraded'});

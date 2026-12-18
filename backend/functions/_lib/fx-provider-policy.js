@@ -6,12 +6,14 @@ const MINUTE = 60_000;
 const nextUtcMidnight = (now) => (Math.floor(now / 86_400_000) + 1) * 86_400_000;
 
 /**
- * `provider` scope stops every request to that provider until `until`; `feed` scope only backs off the one pair/interval.
+ * `provider` scope stops every request to that provider until `until`; `feed` scope only backs off the one pair/interval;
+ * `symbol` scope is a pair the provider does not serve (or not on the plan), held for hours and not counted against health.
  */
 export function classifyFailure(message, httpStatus, now = Date.now()) {
   const text = String(message || '').toLowerCase();
   const provider = (kind, until) => ({ kind, scope: 'provider', until });
   if (/for the day|per day|daily (api )?(rate )?limit|requests per day|(?:api )?credits?.{0,40}(?:limit|used)|(?:limit|used).{0,40}(?:api )?credits?/.test(text)) return provider('daily_quota', nextUtcMidnight(now));
+  if (/symbol/.test(text) && /not found|missing|invalid|unsupported|not supported|not available|available (?:starting )?with|upgrade|grow|pro plan|figi/.test(text) && !/api ?key/.test(text)) return { kind: 'unsupported_symbol', scope: 'symbol', until: now + 6 * 60 * MINUTE };
   if (httpStatus === 429 || /rate limit|too many requests|api credits|call frequency|per minute/.test(text)) return provider('rate_limit', now + MINUTE);
   if (httpStatus === 401 || httpStatus === 403 || /api ?key.*(invalid|incorrect|not valid)|invalid api ?key|apikey.*(invalid|incorrect|missing)|uta_access_denied|credentials/.test(text)) return provider('auth', now + 10 * MINUTE);
   if (/premium endpoint/.test(text)) return provider('plan', now + 6 * 60 * MINUTE);

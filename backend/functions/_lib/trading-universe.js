@@ -1,6 +1,8 @@
 // What may be traded: each user's own selection of FX perpetuals, saved by the app. Until a user saves one it is
 // GBP/USD. Never read from the environment, so a stale variable cannot widen it.
 // Bitget lists GBP/USD as GBPUSDUSDT; a plain GBPUSDT contract does not exist (the exchange answers HTTP 400).
+import { FX_CURRENCIES } from './bitget-cfd.js';
+
 export const TRADING_SYMBOLS = Object.freeze(['GBPUSDUSDT']);
 
 /** Legacy short aliases resolve to the exact Bitget FX perpetual contract and its actual quote direction. */
@@ -32,12 +34,19 @@ export const CONTEXT_SYMBOLS = Object.freeze(['EUR/USD', 'GBP/USD', 'USD/JPY', '
 
 const FORMAT = /^[A-Z0-9]{2,16}USDT$/;
 
-/** Twelve Data pair for a USDT perpetual ("GBPUSDUSDT" is "GBP/USD"); null when the text is not a contract. */
+/**
+ * Twelve Data pair for anything a user may have selected: a USDT perpetual ("GBPUSDUSDT" is "GBP/USD"), a spot code
+ * ("AUDCAD"), the slash form, or a Bitget CFD symbol with its account suffix ("AUDCAD.s"). Null when it is none of these.
+ */
 export function toMarketSymbol(contract) {
   const text = canonicalSymbol(contract);
-  if (!FORMAT.test(text) || !isForexPerpetualSymbol(text)) return null;
-  const base = text.slice(0, -4);
-  return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
+  if (FORMAT.test(text) && isForexPerpetualSymbol(text)) {
+    const base = text.slice(0, -4);
+    return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
+  }
+  const code = String(contract ?? '').trim().toUpperCase().replace('/', '').replace(/\.[A-Z0-9]{1,6}$/, '');
+  return /^[A-Z]{6}$/.test(code) && code.slice(0, 3) !== code.slice(3) && FX_CURRENCIES.has(code.slice(0, 3)) && FX_CURRENCIES.has(code.slice(3))
+    ? `${code.slice(0, 3)}/${code.slice(3)}` : null;
 }
 
 /** The cleaned list, or null when the input is not a valid selection. An empty list is valid and means "trade nothing". */

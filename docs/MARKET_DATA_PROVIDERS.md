@@ -1,16 +1,28 @@
 # External market intelligence
 
-> JP SIGMA FX now trades currency pairs only. References below to Gold, XAUT, SOL or SOPH are historical; see [FX break-and-retest](FX_BREAK_RETEST.md).
+> JP SIGMA FX trades currency pairs only. See [FX break-and-retest](FX_BREAK_RETEST.md) and [Forex-only universe](FOREX_ONLY_UNIVERSE.md).
 
-Served by authenticated `GET /api/intelligence?symbol=<contract>`. Provider keys stay on the server.
+Served by authenticated `GET /api/intelligence?symbol=<pair>` (up to 40 `symbol` values per call). Provider keys stay on the server.
 
 | Provider | Supplies | Key |
 |---|---|---|
-| Twelve Data | Daily series for XAUT, SOL, SOPH and the requested contract | `TWELVE_DATA_API_KEY` (required) |
+| Twelve Data | Daily series for the seven majors plus every requested or selected pair | `TWELVE_DATA_API_KEY` (required) |
 | Forex Factory | Weekly economic calendar | none |
 | Finnhub | Economic calendar (depends on your plan) | `FINNHUB_API_KEY` |
 | CoinMarketCal | Crypto catalysts | `COINMARKETCAL_API_KEY` |
 | FinancialJuice | Headlines | none |
+
+## Pair coverage
+
+Twelve Data covers any pair of two different ISO currencies, however the pair is written: `EURCHF`, `EUR/CHF`, `EURCHF.s`
+(a Bitget CFD symbol with its account suffix) or `GBPUSDUSDT` (a USDT perpetual). The server turns each into one provider
+symbol (`EUR/CHF`), so the same pair is one feed, one cache entry and one request whatever its spelling.
+
+- **Candles** (`/api/market/fx`, `/api/market/candle-history`): any valid pair, 1m, 5m, 15m and 1h.
+- **Daily context** (`/api/intelligence`, order checks): the seven majors always, plus up to 40 requested or selected pairs.
+  The app sends the pair it is scanning; Live order checks send the order's own pair.
+- **App feeds**: a selected CFD pair is read from the venue first, and from Twelve Data when the venue feed is empty.
+  Backtests use Twelve Data history first for every pair, then the venue pages.
 
 ## Configuration
 
@@ -20,7 +32,7 @@ Never put a key in `wrangler.toml` or source code.
 
 ## Who uses it
 
-- **Oracle**: macro proxies and the calendar. **Meridian**: the traded asset's daily move, catalysts and headlines.
+- **Oracle**: macro proxies and the calendar. **Meridian**: the traded pair's daily move, catalysts and headlines.
 - Both vote in the strategy library only with live data; backtests never receive it. Chart votes must reach the threshold
   on their own.
 
@@ -32,9 +44,13 @@ nothing is blocked and nothing is reported as clear. Orders the phone sends dire
 
 ## Quota
 
-XAUT, SOL and SOPH refresh every 15 minutes, other contracts hourly, failures after one minute. Caches are per server
-instance. Long pair lists can exceed a free Twelve Data plan; affected pairs show an error and the agents abstain.
+The majors refresh every 15 minutes, other pairs hourly, failures after one minute. Extra pairs spend only the per-minute
+budget (`FX_TWELVE_DATA_RPM`, 8 on the free plan) that the majors and candle feeds leave, so a long selection fills in over
+successive calls: a pair not fetched yet reports `deferred`, never an error, and the agents abstain until it arrives.
+A pair Twelve Data does not list, or does not include in your plan, is held for six hours for that pair only. It does not
+block the provider, lower its health score or change the fallback order. Caches are per server instance.
 
 ## Verification
 
-Check `providerHealth`, `dataQuality` and each instrument's `status` and `timestamp`. A configured key is not proof a feed works.
+Check `providerHealth`, `dataQuality` and each instrument's `status` and `timestamp` (`ok`, `deferred`, `stale`, `error`).
+`unsupported: true` marks a pair the provider refuses. A configured key is not proof a feed works.

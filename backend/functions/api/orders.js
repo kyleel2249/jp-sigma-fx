@@ -334,7 +334,7 @@ export async function onRequestPost({ request, env }) {
       return json({ok:false,mode,error:'forex_live_strategy_validation_required',
         message:'Forex contract live orders require a versioned strategy, sealed holdout fingerprint and explicit live approval.'},403,cors);
     }
-    const forexIntelligence = await marketIntelligence(env);
+    const forexIntelligence = await marketIntelligence(env, new Date(), [body.symbol]);
     if (forexIntelligence.economicEvents?.status !== 'ok' && entryPolicy(env) === 'strict') {
       return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
     }
@@ -449,7 +449,7 @@ export async function onRequestPost({ request, env }) {
           message:'Measured spread or expected slippage exceeds the configured Forex MTF entry limit.' }, 422, cors);
       }
     }
-    const intelligence = await marketIntelligence(env);
+    const intelligence = await marketIntelligence(env, new Date(), [body.symbol]);
     if (intelligence.oracleMarketContext?.status !== 'ok') {
       log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
     }

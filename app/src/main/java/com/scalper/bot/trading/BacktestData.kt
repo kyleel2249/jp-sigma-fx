@@ -40,12 +40,16 @@ object BacktestData {
             else MarketRepository.klinesBefore(symbol, ExchangePolicy.LABEL, interval, end)
         }
 
-    /** Forex history for a perpetual, a spot pair (provider chain, then Bitget CFD) or a suffixed Bitget CFD symbol. */
+    /**
+     * Forex history for a perpetual, or for any currency pair however it is written (spot code or suffixed Bitget CFD):
+     * the Twelve Data provider chain first, then the Bitget CFD pages.
+     */
     suspend fun forex(symbol: String, interval: String, target: Int): List<Kline> {
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return perpetual(symbol, interval, target)
-        if (symbol in ForexMarketUniverse.SPOT_PAIRS) {
-            val spot = load("fx_${symbol}_$interval", interval, target, SPOT_GAP_MS) { end ->
-                if (end == null) MarketRepository.spotFxKlines(symbol, interval, 5000) else emptyList()
+        val spotPair = ForexMarketUniverse.canonicalForexPair(symbol)
+        if (ForexMarketUniverse.legs(spotPair) != null) {
+            val spot = load("fx_${spotPair}_$interval", interval, target, SPOT_GAP_MS) { end ->
+                if (end == null) MarketRepository.spotFxKlines(spotPair, interval, 5000) else emptyList()
             }
             if (spot.size >= minOf(MIN_SPOT_BARS, target)) return spot
         }

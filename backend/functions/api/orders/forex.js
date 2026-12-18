@@ -1,6 +1,6 @@
 import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, error, json, rateLimit, clientKey } from '../../_lib/http.js';
-import { FX_PAIRS } from '../../_lib/fx-feed.js';
+import { canonicalFxPair } from '../../_lib/fx-feed.js';
 import { FOREX_STRATEGY_ID, validateForexSpotIntent, entryPolicy } from '../../_lib/forex-policy.js';
 
 /**
@@ -19,7 +19,7 @@ export async function onRequestPost({ request, env }) {
   try { body = await request.json(); } catch { return error(400, 'invalid_json'); }
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const validated = validateForexSpotIntent(body, Date.now(), { open: entryPolicy(env) === 'open' });
-  if (!validated.ok || !FX_PAIRS[symbol]) return json({ ok:false, error:validated.errors.join('; ') || 'unsupported_spot_fx_pair' }, 422, cors);
+  if (!validated.ok || !canonicalFxPair(symbol)) return json({ ok:false, error:validated.errors.join('; ') || 'unsupported_spot_fx_pair' }, 422, cors);
   return json({ ok:false, mode:'live', strategyId:FOREX_STRATEGY_ID, error:'forex_spot_live_broker_unavailable',
     message:'Spot FX execution is disabled until an FX-capable broker, instrument rules and account validation are integrated. Use the Forex CFD route.' }, 403, cors);
 }

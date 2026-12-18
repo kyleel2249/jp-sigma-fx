@@ -37,3 +37,12 @@ Code: `backend/functions/_lib/fx-feed.js`.
 `GET /api/market/feeds` shows market state (with the current closure and whether it is a weekend or holiday), each
 provider's measured health, the order providers will be tried in, configured and held providers, cooling feeds and last good answers without
 calling any provider.
+
+## Pair coverage
+
+`/api/market/fx` and `/api/market/candle-history` accept any pair of two different ISO currencies in any spelling
+(`EURCHF`, `EUR/CHF`, `EURCHF.s`, `GBPUSDUSDT`) and answer under the six-letter code, so every selected pair has a
+Twelve Data feed and the same pair never costs two requests. Anything else is refused with HTTP 400 before a provider is
+called. A pair Twelve Data does not list, or does not include in the plan, is held for six hours for that pair only
+(`unsupported_symbol`): the next provider is tried, and the provider's health score and ranking are unaffected. Daily market
+context follows the same rule; see [market data providers](MARKET_DATA_PROVIDERS.md).

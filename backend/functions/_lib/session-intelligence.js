@@ -2,7 +2,7 @@
 import { fxClosureAt } from "./fx-market-hours.js";
 import { TRADING_SYMBOLS, CONTEXT_SYMBOLS, toMarketSymbol } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
-import { classifyFailure, providerBlock, blockProvider, noteRequest, redact } from "./fx-provider-policy.js";
+import { classifyFailure, providerBlock, blockProvider, noteRequest, takeBudget, redact } from "./fx-provider-policy.js";
 // Bots and agents trade currency pairs only (see trading-universe.js).
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
@@ -240,17 +240,20 @@ function returnMap(rows) {
   return out;
 }
 /**
- * Market context: the major FX pairs always, plus the contracts the caller is trading. No environment variable can add
+ * Market context: the major FX pairs always, plus every pair the caller is trading or has selected (up to MAX_REQUESTED_SYMBOLS).
+ * Extra pairs spend only the minute budget the majors leave, so they fill in over successive calls. No environment variable can add
  * symbols. Currency strength uses only the fixed majors so a request cannot move it.
  */
-const MAX_REQUESTED_SYMBOLS = 3;
+const MAX_REQUESTED_SYMBOLS = 40;
 const seriesCache = new Map(), baseCache = new Map();
-const BASE_TTL_MS = 15 * 60_000, EXTRA_TTL_MS = 60 * 60_000, FAILED_TTL_MS = 60_000;
-async function fetchSeries(env,symbol) {
+const BASE_TTL_MS = 15 * 60_000, EXTRA_TTL_MS = 60 * 60_000, FAILED_TTL_MS = 60_000, UNSUPPORTED_TTL_MS = 6 * 60 * 60_000;
+async function fetchSeries(env,symbol,budgeted=false) {
   const held=providerBlock("twelve_data");
   if(held) return {symbol,source:"twelve_data",status:"error",error:"provider_"+held.reason};
+  // Extra pairs never push the shared Twelve Data allowance over its minute limit; they wait for the next call.
+  if(budgeted&&!takeBudget("twelve_data",env)) return {symbol,source:"twelve_data",status:"deferred",error:"per_minute_budget"};
   try {
-    noteRequest("twelve_data");
+    if(!budgeted) noteRequest("twelve_data");
     const payload=await fetchJson("https://api.twelvedata.com/time_series?"+new URLSearchParams({
       symbol,interval:"1day",outputsize:"35",timezone:"UTC",apikey:env.TWELVE_DATA_API_KEY
     }));
@@ -265,21 +268,21 @@ async function fetchSeries(env,symbol) {
     const message=redact(e.message||e,env), failure=classifyFailure(message,Number(String(message).match(/provider_http_(\d+)/)?.[1])||undefined);
     // A rate limit or exhausted quota also holds the candle feed, which spends the same allowance.
     if(failure.kind==="rate_limit"||failure.kind==="daily_quota") blockProvider("twelve_data",failure.kind,failure.until);
-    return {symbol,source:"twelve_data",status:"error",error:message};
+    return {symbol,source:"twelve_data",status:"error",error:message,...(failure.kind==="unsupported_symbol"?{unsupported:true}:{})};
   }
 }
 /** Requested contracts are kept for an hour so a long pair list stays within the provider's daily quota. */
 async function dailySeries(env,symbol) {
   const key=env.TWELVE_DATA_API_KEY+"|"+symbol, old=CONTEXT_SYMBOLS.includes(symbol)?baseCache.get(key):seriesCache.get(key);
   if(old&&Date.now()-old.at<old.ttl) return old.value;
-  let value=await fetchSeries(env,symbol);
+  let value=await fetchSeries(env,symbol,!CONTEXT_SYMBOLS.includes(symbol));
   // Daily bars stay valid for days: a refused refresh keeps the last good series, up to the same 4-day limit.
   if(value.status!=="ok"&&old?.value.status==="ok"&&Date.now()-Date.parse(old.value.timestamp+"T00:00:00Z")<=4*86400000) {
     old.at=Date.now(); old.ttl=FAILED_TTL_MS; return old.value;
   }
   const base=CONTEXT_SYMBOLS.includes(symbol), cache=base?baseCache:seriesCache;
   if(cache.size>=200) cache.delete(cache.keys().next().value);
-  cache.set(key,{at:Date.now(),ttl:value.status!=="ok"?FAILED_TTL_MS:base?BASE_TTL_MS:EXTRA_TTL_MS,value});
+  cache.set(key,{at:Date.now(),ttl:value.unsupported?UNSUPPORTED_TTL_MS:value.status!=="ok"?FAILED_TTL_MS:base?BASE_TTL_MS:EXTRA_TTL_MS,value});
   return value;
 }
 export async function correlatedMarkets(env, requested=[]) {

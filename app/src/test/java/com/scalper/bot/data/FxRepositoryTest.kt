@@ -17,6 +17,14 @@ class FxRepositoryTest {
         return """{"ok":$ok,"pair":"AUDUSD","interval":"1h","provider":"twelve_data","candles":[$rows]}"""
     }
 
+    @Test fun anySelectedPairIsSupportedHoweverItIsWritten() {
+        for (written in listOf("EURCHF", "EURCHF.s", "EUR/CHF", "eurchf", "AUDCAD.s", "NZDJPY.pro", "GBPUSDUSDT")) assertTrue(written, FxRepository.supports(written))
+        assertEquals("EURCHF", FxRepository.canonical("EURCHF.s"))
+        assertEquals("AUDCAD", FxRepository.canonical("AUD/CAD"))
+        assertEquals("GBPUSD", FxRepository.canonical("GBPUSDUSDT"))
+        for (notPair in listOf("BTCUSDT", "XAUUSD", "EUREUR", "")) assertTrue(notPair, !FxRepository.supports(notPair))
+    }
+
     @Test fun aValidatedFeedIsReturnedWithItsProvider() {
         val feed = FxRepository.evaluate("AUDUSD", "1h", 200, body(250), now)
         assertTrue(feed is FxFeed.Ok)

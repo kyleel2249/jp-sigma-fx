@@ -16,7 +16,11 @@ sealed class FxFeed {
  * through [FeedBreaker].
  */
 object FxRepository {
-    val PAIRS = setOf("AUDUSD", "EURUSD", "GBPUSD", "USDJPY")
+    /** Any pair of two different currencies, however it is written ("AUDCAD", "AUDCAD.s", "AUD/CAD"); the server resolves it for Twelve Data. */
+    fun supports(pair: String): Boolean = ForexMarketUniverse.legs(canonical(pair)) != null
+
+    /** The six-letter spot code the server's /api/market/fx expects. */
+    fun canonical(pair: String): String = ForexMarketUniverse.canonicalForexPair(pair.replace("/", ""))
     private val barMs = mapOf("15m" to 15 * 60_000L, "1h" to 60 * 60_000L)
     private val minBars = mapOf("15m" to 40, "1h" to 201)
 
@@ -34,8 +38,9 @@ object FxRepository {
         return if (verdict.ok) FxFeed.Ok(pair, interval, provider, candles) else FxFeed.Unavailable(pair, interval, "rejected:${verdict.reason}")
     }
 
-    suspend fun klines(pair: String, interval: String, nowMs: Long = System.currentTimeMillis()): FxFeed {
-        if (pair !in PAIRS) return FxFeed.Unavailable(pair, interval, "unsupported_pair")
+    suspend fun klines(requested: String, interval: String, nowMs: Long = System.currentTimeMillis()): FxFeed {
+        if (!supports(requested)) return FxFeed.Unavailable(requested, interval, "unsupported_pair")
+        val pair = canonical(requested)
         if (!BackendConfig.isConfigured) return FxFeed.Unavailable(pair, interval, "backend_not_configured")
         val key = "fx:$pair:$interval"
         val wait = FeedBreaker.waitMs(key, nowMs)

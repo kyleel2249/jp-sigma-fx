@@ -1,3 +1,5 @@
+import { FX_CURRENCIES } from './bitget-cfd.js';
+
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
 /**
  * "degraded" (default): an unavailable calendar is logged but does not become a fabricated event or a blanket outage lock.
@@ -13,8 +15,9 @@ export const entryPolicy = (env = {}) => {
 };
 /** True only under ENTRY_POLICY=strict: only then may economic events or an unavailable calendar stop an entry. */
 export const eventBlockEnforced = (env = {}) => entryPolicy(env) === 'strict';
+/** The always-tracked spot pairs. A spot intent may name any pair of two different currencies, as the data feed serves them. */
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
-const PAIRS = new Set(FOREX_SPOT_PAIRS);
+const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));
 
 /** Identify autonomous-agent order intents even when a caller omits its strategy identifier. */
 export function isAutomatedOrderIntent(body) {
@@ -66,7 +69,7 @@ export function validateForexSpotIntent(body, now = Date.now(), { open = false }
   const side = String(body?.side || '').trim().toUpperCase();
   const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (!PAIRS.has(symbol)) errors.push('unsupported_spot_fx_pair');
+  if (!isSpotPair(symbol)) errors.push('unsupported_spot_fx_pair');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');

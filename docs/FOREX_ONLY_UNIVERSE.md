@@ -9,7 +9,7 @@ every other non-forex product are not offered anywhere in the app or the backend
 |---|---|
 | Bitget forex CFDs (UTA v3, `/api/v3/cfd/*`) | Every forex CFD in the account catalogue via `/api/market/forex-instruments`; only trading-enabled pairs take new orders |
 | Bitget USDT forex perpetuals (`/api/v2/mix/*`) | `/api/market/instruments` and the ticker list return forex contracts only (`policy: forex_only`) |
-| Spot FX (Twelve Data and provider chain) | Market context and history for the eleven spot pairs |
+| Spot FX (Twelve Data and provider chain) | Candles, daily market context and history for every selected pair, plus the always-tracked eleven |
 
 The Bitget CFD trading API used here is the set of 16 v3 endpoints Bitget added on 10 September 2026, including the
 `ask1`/`bid1` ticker fields (17 Sep 2026) and the instrument `currentTimezone` field (3 Nov 2026). The API key must have

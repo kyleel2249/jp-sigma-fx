@@ -90,7 +90,11 @@ object MarketRepository {
         return fresh.ifEmpty { perpetualsCache }
     }
 
-    /** Validated Twelve Data FX candles from the backend. FX spot symbols never fall through to Bitget. */
+    /**
+     * FX candles for a strategy pair. Bitget perpetuals and CFDs are read from the venue; when a CFD feed is empty (not
+     * listed, or the venue is unreachable) the validated Twelve Data candles for the same pair are used instead, so every
+     * selected pair has a feed. A USDT perpetual never falls through to a spot reference.
+     */
     suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
         val symbol = pair.trim().uppercase()
         if (!ForexMarketUniverse.isForexStrategyPair(symbol) || interval !in setOf("1m", "5m", "15m", "1h")) return emptyList()
@@ -99,24 +103,25 @@ object MarketRepository {
             if (symbol !in listedPerpetuals()) return emptyList()
             return klines(symbol, "bitget", interval, limit)
         }
+        if (!backendWorthTrying()) return emptyList()
         if (ForexMarketUniverse.isBitgetForexCfd(symbol)) {
-            if (!backendWorthTrying()) return emptyList()
-            return try {
+            val venue = try {
                 val response = ApiClient.get("/api/market/forex-candles?pair=$symbol&interval=$interval&limit=${limit.coerceIn(1, 500)}")
                 if (response.code == 200) MarketParsers.parseKlines(response.body) else emptyList()
             } catch (e: CancellationException) { throw e } catch (_: Exception) {
                 BackendHealthMonitor.kick()
                 emptyList()
             }
+            if (venue.isNotEmpty()) return venue
         }
-        if (!backendWorthTrying()) return emptyList()
-        return try {
-            val response = ApiClient.get("/api/market/fx?pair=$symbol&interval=$interval&limit=${limit.coerceIn(1, 5000)}")
-            if (response.code == 200) MarketParsers.parseKlines(response.body) else emptyList()
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            BackendHealthMonitor.kick()
-            emptyList()
-        }
+        return spotReferenceKlines(symbol, interval, limit)
+    }
+
+    /** Validated Twelve Data candles for any FX pair, however written ("EURCHF", "EURCHF.s", "EUR/CHF"). Empty when unavailable. */
+    suspend fun spotReferenceKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
+        val code = ForexMarketUniverse.canonicalForexPair(pair.replace("/", ""))
+        if (ForexMarketUniverse.legs(code) == null) return emptyList()
+        return spotFxKlines(code, interval, limit)
     }
 
     suspend fun tickers(broker: String): List<Ticker> {

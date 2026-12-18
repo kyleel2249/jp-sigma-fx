@@ -40,7 +40,7 @@ data class ForexCycleReport(
 
 /**
  * Dedicated FX Day squad runner. Runs the five-agent council on validated candles; Bitget CFDs use the server's
- * account-aware CFD route in Demo or Live, while Twelve Data spot FX remains Demo-only.
+ * account-aware CFD route, and a selected pair whose venue feed is empty is read from Twelve Data instead.
  */
 object ForexAgentCycleRunner {
     private const val H1_MS = 60L * 60L * 1000L

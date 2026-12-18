@@ -9,20 +9,37 @@
 // exhausted quota or rejected key holds the whole provider. When nothing valid is available the answer is
 // `data_unavailable`: a DATA state that agents must treat as "cannot decide", never as "no opportunity".
 import { closedCandles, validateCandles, INTERVAL_MS } from './feed-validation.js';
-import { cooldown, recordFailure, recordSuccess, shouldReport, snapshot } from './feed-breaker.js';
+import { cooldown, recordFailure, recordSuccess, shouldReport, snapshot, holdUntil } from './feed-breaker.js';
 import { classifyFailure, redact, providerBlock, blockProvider, takeBudget, requestsPerMinute, resetProviderPolicy, noteProviderResult, providerHealth, rankProviders, resetProviderHealth } from './fx-provider-policy.js';
 import { fxOpenMsBetween, isFxMarketOpen, fxClosureAt } from './fx-market-hours.js';
 import { loadCandles, saveCandles, loadHolds, saveHold } from './fx-store.js';
-import { getBitgetCfdCandles, bitgetCfdBase } from './bitget-cfd.js';
+import { getBitgetCfdCandles, bitgetCfdBase, FX_CURRENCIES } from './bitget-cfd.js';
 import { log } from './http.js';
 import { persistCandleObservations, recordProviderFailure, marketDataPriority, compareSpotProviderCandles } from './fx-data-governance.js';
 
 const pairOf = (base, quote) => ({ twelve: `${base}/${quote}`, av: [base, quote] });
+/** The pairs always tracked (health reports, backfill). Any other valid currency pair is served too: see canonicalFxPair. */
 export const FX_PAIRS = Object.freeze({
   AUDUSD: pairOf('AUD', 'USD'), EURUSD: pairOf('EUR', 'USD'), GBPUSD: pairOf('GBP', 'USD'), NZDUSD: pairOf('NZD', 'USD'),
   USDCAD: pairOf('USD', 'CAD'), USDCHF: pairOf('USD', 'CHF'), USDJPY: pairOf('USD', 'JPY'), GBPJPY: pairOf('GBP', 'JPY'),
   EURGBP: pairOf('EUR', 'GBP'), EURJPY: pairOf('EUR', 'JPY'), AUDCAD: pairOf('AUD', 'CAD'),
 });
+
+/**
+ * The six-letter spot code ("AUDCAD") for any way a trading pair is written: "AUD/CAD", a Bitget CFD symbol with its
+ * account suffix ("AUDCAD.s"), a USDT perpetual ("GBPUSDUSDT", or the legacy "GBPUSDT"). Null when it is not a pair of two
+ * different ISO currencies, so the selected pairs of any account reach Twelve Data and not only a fixed list.
+ */
+export function canonicalFxPair(input) {
+  let text = String(input ?? '').trim().toUpperCase().replace('/', '').replace(/\.[A-Z0-9]{1,6}$/, '');
+  if (text.endsWith('USDT') && [3, 6].includes(text.length - 4)) text = text.slice(0, -4);
+  if (text.length === 3 && text !== 'USD') text += 'USD';
+  if (!/^[A-Z]{6}$/.test(text)) return null;
+  const base = text.slice(0, 3), quote = text.slice(3);
+  return base !== quote && FX_CURRENCIES.has(base) && FX_CURRENCIES.has(quote) ? text : null;
+}
+/** Provider symbols for a canonical pair; null for anything canonicalFxPair rejects. */
+export const fxPairSpec = (pair) => { const code = canonicalFxPair(pair); return code ? (FX_PAIRS[code] || pairOf(code.slice(0, 3), code.slice(3))) : null; };
 export const FX_INTERVALS = Object.freeze({ '1m': { twelve: '1min', av: '1min' }, '5m': { twelve: '5min', av: '5min' }, '15m': { twelve: '15min', av: '15min' }, '1h': { twelve: '1h', av: '60min' } });
 // H4 candles are aggregated from validated closed H1 candles by the consuming strategy.
 export const MIN_BARS = Object.freeze({ '1m': 80, '5m': 80, '15m': 40, '1h': 60 });
@@ -96,7 +113,7 @@ export const PROVIDERS = Object.freeze({
     configured: (env) => Boolean(String(env?.TWELVE_DATA_API_KEY || env?.TWELVE_DATA_API || '').trim()),
     candles: async (env, pair, interval, size, { fetchImpl }) => {
       const url = 'https://api.twelvedata.com/time_series?' + new URLSearchParams({
-        symbol: FX_PAIRS[pair].twelve, interval: FX_INTERVALS[interval].twelve, outputsize: String(Math.min(size + 2, FULL_SIZE)), timezone: 'UTC',
+        symbol: fxPairSpec(pair).twelve, interval: FX_INTERVALS[interval].twelve, outputsize: String(Math.min(size + 2, FULL_SIZE)), timezone: 'UTC',
         apikey: String(env.TWELVE_DATA_API_KEY || env.TWELVE_DATA_API).trim() });
       const payload = await getJson(url, fetchImpl);
       try { return parseTwelveData(payload); } catch (e) { throw Object.assign(e, { httpStatus: Number(payload?.code) || undefined }); }
@@ -106,7 +123,7 @@ export const PROVIDERS = Object.freeze({
     configured: (env) => String(env?.ALPHAVANTAGE_FX_INTRADAY_PREMIUM || '').toLowerCase() === 'true' && Boolean(String(env?.ALPHAVANTAGE_API_KEY || '').trim()),
     candles: async (env, pair, interval, size, { fetchImpl }) => {
       const url = 'https://www.alphavantage.co/query?' + new URLSearchParams({
-        function: 'FX_INTRADAY', from_symbol: FX_PAIRS[pair].av[0], to_symbol: FX_PAIRS[pair].av[1],
+        function: 'FX_INTRADAY', from_symbol: fxPairSpec(pair).av[0], to_symbol: fxPairSpec(pair).av[1],
         interval: FX_INTERVALS[interval].av, outputsize: 'full', apikey: String(env.ALPHAVANTAGE_API_KEY).trim() });
       return parseAlphaVantage(await getJson(url, fetchImpl), interval).slice(-(size + 2));
     },
@@ -165,8 +182,9 @@ export function isFreshForExecution(feed, interval, now = Date.now()) {
  * { ok:false, status:'data_unavailable', attempts, retryInMs? } listing why every provider was skipped or rejected.
  * `cached` marks a reused answer; `servedFromLastGood` marks one returned because every provider failed just now.
  */
-export async function getFxCandles(env, pair, interval, { limit = STANDARD_SIZE, fetchImpl = fetch, now = Date.now() } = {}) {
-  if (!FX_PAIRS[pair]) return { ok: false, status: 'unsupported_pair', attempts: [] };
+export async function getFxCandles(env, requestedPair, interval, { limit = STANDARD_SIZE, fetchImpl = fetch, now = Date.now() } = {}) {
+  const pair = canonicalFxPair(requestedPair);
+  if (!pair) return { ok: false, status: 'unsupported_pair', attempts: [] };
   if (!FX_INTERVALS[interval]) return { ok: false, status: 'unsupported_interval', attempts: [] };
   const wanted = Math.min(Math.max(Math.trunc(Number(limit)) || STANDARD_SIZE, 1), FULL_SIZE);
   const size = sizeFor(wanted);
@@ -229,12 +247,17 @@ async function refresh(env, pair, interval, size, fetchImpl, now) {
       const full = redact(e?.message || e, env);
       const failure = classifyFailure(full, e?.httpStatus, now);
       // Quota and key problems hold the whole provider already; only feed-level failures lower its health score.
-      if (failure.scope !== 'provider') noteProviderResult(name, false, null, now);
+      // A pair the provider does not list says nothing about the provider's health either.
+      if (failure.scope === 'feed') noteProviderResult(name, false, null, now);
       const reason = full.slice(0, 100);
       let retryInMs;
       if (failure.scope === 'provider') {
         blockProvider(name, failure.kind, failure.until);
         await saveHold(env, name, failure.kind, failure.until);
+        retryInMs = failure.until - now;
+      } else if (failure.scope === 'symbol') {
+        // This provider does not serve this pair (unlisted, or not on the plan): hold only that feed and try the next provider.
+        holdUntil(key, failure.kind, failure.until);
         retryInMs = failure.until - now;
       } else {
         retryInMs = recordFailure(key, reason, now).until - now;
