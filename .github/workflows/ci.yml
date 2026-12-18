@@ -205,8 +205,8 @@ jobs:
 
   deploy-backend:
     needs: [backend]
-    # Manual only: pushes and tags never deploy to Cloudflare. Start it from Actions > CI > Run workflow on main.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Deploy the validated backend automatically after successful checks on main; manual dispatch remains supported.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       actions: read
