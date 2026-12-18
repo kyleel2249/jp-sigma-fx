@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.AutoTradeController
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.DeptRecords
 import com.scalper.bot.trading.NewsBlackout
