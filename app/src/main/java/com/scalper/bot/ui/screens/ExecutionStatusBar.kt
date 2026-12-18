@@ -80,10 +80,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
             }
         }
         // No account or sign-in strip: the app is open access. AuthStatusRow stays available but is no longer shown.
-        val blocker = health.liveBlocker
-        if (blocker != null && health.state != BackendState.OFFLINE) {
-            Text("Live orders via backend are blocked: $blocker", color = amber, fontSize = 11.sp, maxLines = 3)
-        }
+        // The backend live-blocker warning is intentionally not rendered; the route status above already reflects it.
         var deviceOn by remember(com.scalper.bot.trading.AutoTradeController.isRunning) { mutableStateOf(TradingSettings.deviceExecution) }
         var confirm by remember { mutableStateOf(false) }
         // Shown whenever it can act, and whenever it is on so it can always be switched off.
