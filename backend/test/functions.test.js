@@ -11,11 +11,11 @@ import { requireUser, defaultUserId } from '../functions/_lib/auth.js';
 
 const req = (url, init) => new Request(url, init);
 
-test('health reports paper mode by default and never leaks secrets', async () => {
+test('health reports disabled execution when live configuration is absent and never leaks secrets', async () => {
   const r = await health({ env: { BITGET_SECRET_KEY: 'topsecret' } });
   const j = await r.json();
-  assert.equal(j.tradingMode, 'paper');
-  assert.equal(j.tpslGuardianEnabled, false, 'the live-only guardian must not manage positions in paper mode');
+  assert.equal(j.tradingMode, 'disabled');
+  assert.equal(j.tpslGuardianEnabled, false, 'the live-only guardian stays off until exchange readiness is proven');
   assert.equal(JSON.stringify(j).includes('topsecret'), false);
 });
 
@@ -41,19 +41,23 @@ test('live readiness fails closed for rejected Bitget credentials and exchange-e
   assert.equal(blocked.bitgetApiErrorCode, 'http_403');
 });
 
-test('Live requires BOTH server flags', () => {
-  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'demo'), 'live');
-  assert.equal(tradingMode({ TRADING_MODE: 'paper', LIVE_TRADING_ENABLED: 'false' }, 'live'), 'paper');
-  assert.equal(tradingMode({ TRADING_MODE: 'live' }), 'paper');
-  assert.equal(tradingMode({ LIVE_TRADING_ENABLED: 'true' }), 'paper');
-  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }), 'live');
+test('Live is the only supported execution mode and requires BOTH server flags', () => {
+  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'live'), 'live');
+  assert.equal(tradingMode({ TRADING_MODE: 'paper', LIVE_TRADING_ENABLED: 'false' }, 'live'), 'disabled');
+  assert.equal(tradingMode({ TRADING_MODE: 'live' }, 'live'), 'disabled');
+  assert.equal(tradingMode({ LIVE_TRADING_ENABLED: 'true' }, 'live'), 'disabled');
+  assert.equal(tradingMode({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' }, 'demo'), 'disabled');
 });
 
-test('Live is never inferred: it needs an explicit request and both server flags', () => {
+test('Demo, paper and missing execution modes are rejected instead of simulated', () => {
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
-  assert.deepEqual(resolveExecution(base, undefined, 'anyone'), { mode: 'paper' });
-  assert.deepEqual(resolveExecution(base, 'demo', 'anyone'), { mode: 'paper' });
-  const off = resolveExecution({ TRADING_MODE: 'paper' }, 'live', 'anyone');
+  for (const requested of [undefined, 'demo', 'paper', '']) {
+    const result = resolveExecution(base, requested, 'anyone');
+    assert.equal(result.denied, 'live_mode_required');
+    assert.equal(result.status, 400);
+    assert.equal(result.mode, 'disabled');
+  }
+  const off = resolveExecution({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'false' }, 'live', 'anyone');
   assert.equal(off.denied, 'live_execution_not_enabled');
   assert.equal(off.status, 403);
 });
