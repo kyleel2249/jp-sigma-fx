@@ -2,10 +2,10 @@ package com.scalper.bot.data
 
 /** Instrument boundaries for the dedicated Forex Day Trading strategy. */
 object ForexMarketUniverse {
-    /** The default spot FX pairs. Twelve Data serves every pair of two valid currencies (see [legs]); this is only the always-tracked set. */
+    /** Single GBP/USD reference-price feed. Spot is context only and never a trading instrument. */
     val SPOT_PAIRS = setOf("GBPUSD")
 
-    /** Fiat bases whose USDT-margined Bitget perpetuals can be treated as FX-linked instruments. */
+    /** Fiat currency identifiers retained for contextual macro/correlation calculations only. */
     val FIAT_BASE_CURRENCIES = setOf(
         "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
         "SGD", "HKD", "CNH", "CNY", "TRY", "MXN", "ZAR", "BRL",
@@ -16,16 +16,16 @@ object ForexMarketUniverse {
     const val GBP_USDT_CONTRACT = "GBPUSDT"
     /** The contract Bitget actually lists for GBP/USD. */
     const val GBP_PERPETUAL = "GBPUSDUSDT"
-    /** Legacy short aliases -> exact Bitget FX perpetuals; BRL is quoted as USD/BRL on Bitget. */
+    /** The sole legacy alias for the dedicated Bitget perpetual. */
     private val FX_PERPETUAL_ALIASES = mapOf("GBPUSDT" to "GBPUSDUSDT")
-    val STRATEGY_PAIRS = setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT")
+    val STRATEGY_PAIRS = setOf(GBP_PERPETUAL)
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
         val raw = symbol.trim().uppercase()
         return raw == GBP_PERPETUAL || raw == GBP_USDT_CONTRACT
     }
 
-    /** "GBPUSDUSDT" and "GBPUSDT" both give "GBP/USD"; "USDJPYUSDT" gives "USD/JPY". Other symbols are returned unchanged. */
+    /** The dedicated perpetual and its legacy alias display as GBP/USD; other instruments are not displayed as tradable. */
     fun displayPair(symbol: String): String {
         val head = canonicalForexPair(symbol)
         return if (head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS)) {
@@ -44,7 +44,7 @@ object ForexMarketUniverse {
         return if (s == "GBPUSD") listOf("GBPUSD") else emptyList()
     }
 
-    /** Base and quote currency of an FX symbol (spot, CFD or USDT perpetual): "EURUSDUSDT" and "EURUSDT" are EUR to USD. */
+    /** Base/quote legs for contextual FX data; this function does not imply trading eligibility. */
     fun legs(symbol: String): Pair<String, String>? {
         val pair = canonicalForexPair(symbol)
         if (pair.length != 6) return null
@@ -61,10 +61,7 @@ object ForexMarketUniverse {
         return raw == "GBPUSD" || raw == GBP_USDT_CONTRACT || raw == GBP_PERPETUAL
     }
 
-    /**
-     * Every active ISO 4217 fiat currency plus offshore CNH (same list as backend/functions/_lib/bitget-cfd.js), so no
-     * Bitget forex CFD is hidden. Metals (XAU, XAG, XPT, XPD), SDR and test codes are not forex and are absent.
-     */
+    /** Currency identifiers retained for old CFD records and context parsing; CFD execution is disabled. */
     val CFD_CURRENCIES: Set<String> = (
         "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD " +
         "CAD CDF CHF CLP CNH CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD " +
@@ -100,18 +97,15 @@ object ForexMarketUniverse {
         return if (head.length == 3 && head != "USD") head + "USD" else head
     }
 
-    /** Strict FX-pair predicate for autonomous entries; a single fiat-vs-USDT contract is not a forex pair. */
+    /** GBP/USD market identity for context; not a tradability decision. */
     fun isForexCurrencyPair(symbol: String): Boolean {
         val raw = symbol.trim().uppercase()
         return raw == "GBPUSD" || raw == GBP_USDT_CONTRACT || raw == GBP_PERPETUAL
     }
 
-    fun isForexStrategyPair(symbol: String): Boolean {
-        val pair = symbol.trim().uppercase()
-        return pair == "GBPUSD" || isBitgetForexPerpetual(pair)
-    }
+    fun isForexStrategyPair(symbol: String): Boolean = symbol.trim().uppercase() == GBP_PERPETUAL
 
-    /** Returns every currently active FX-linked Bitget perpetual from the exchange-synced catalogue. */
+    /** Returns only the active dedicated contract from the exchange-synced catalogue. */
     fun activeBitgetForexPerpetuals(instruments: List<Instrument>): List<String> =
         instruments.asSequence()
             .filter { it.exchange.equals("bitget", ignoreCase = true) && it.quote == "USDT" }
