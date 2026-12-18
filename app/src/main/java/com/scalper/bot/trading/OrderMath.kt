@@ -40,23 +40,18 @@ object OrderMath {
     fun format(value: Double, step: Double): String =
         BigDecimal(value).setScale(decimalsOf(step), RoundingMode.HALF_UP).toPlainString()
 
-    /** Server-equivalent sizing (backend/functions/_lib/risk.js): notional limited by the share of capital lost at the stop. */
-    fun riskCappedNotional(capitalUsd: Double, leverage: Int, slPercent: Double, maxOrderNotionalUsd: Double, riskPercent: Double = 1.0): Double {
-        if (!(slPercent > 0.0)) return 0.0
-        val riskSized = capitalUsd * (riskPercent / 100.0) / (slPercent / 100.0)
-        return minOf(capitalUsd * leverage, riskSized, maxOrderNotionalUsd)
-    }
-
     fun size(inst: Instrument, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double, price: Double, maxNotionalUsd: Double? = null): SizingResult {
         if (!(price > 0.0) || !price.isFinite()) return SizingResult(null, "No valid price to size the order.")
         if (side != "LONG" && side != "SHORT") return SizingResult(null, "Side must be LONG or SHORT.")
         if (inst.maxLeverage > 0.0 && leverage > inst.maxLeverage) return SizingResult(null, "${inst.symbol} allows at most ${inst.maxLeverage.toInt()}x leverage.")
-        val qty = floorToStep(minOf(capitalUsd * leverage, maxNotionalUsd ?: Double.MAX_VALUE) / price, inst.qtyStep)
+        val desired = minOf(capitalUsd * leverage, maxNotionalUsd ?: Double.MAX_VALUE) / price
+        val required = maxOf(desired, inst.minQty, if (inst.minNotionalUsd > 0.0) inst.minNotionalUsd / price else 0.0)
+        val qty = if (required > 0.0 && inst.qtyStep > 0.0) kotlin.math.ceil(required / inst.qtyStep - 1e-10) * inst.qtyStep else 0.0
         val notional = qty * price
         if (!(qty > 0.0)) return SizingResult(null, "Capital is too small for one ${inst.symbol} contract step.")
-        if (inst.minQty > 0.0 && qty < inst.minQty) return SizingResult(null, "Order size is below the ${inst.symbol} minimum quantity.")
+        if (inst.minQty > 0.0 && qty + 1e-9 < inst.minQty) return SizingResult(null, "Bitget minimum quantity could not be satisfied.")
         if (inst.maxMarketQty > 0.0 && qty > inst.maxMarketQty) return SizingResult(null, "Order size exceeds the ${inst.symbol} market-order maximum.")
-        if (inst.minNotionalUsd > 0.0 && notional < inst.minNotionalUsd) return SizingResult(null, "Notional is below the ${inst.symbol} minimum of ${inst.minNotionalUsd} USDT.")
+        if (inst.minNotionalUsd > 0.0 && notional + 1e-8 < inst.minNotionalUsd) return SizingResult(null, "Bitget minimum notional could not be satisfied.")
         val long = side == "LONG"
         val tp = roundToTick(price * (1.0 + (if (long) 1 else -1) * tpPercent / 100.0), inst.tickSize)
         val sl = roundToTick(price * (1.0 + (if (long) -1 else 1) * slPercent / 100.0), inst.tickSize)
