@@ -13,9 +13,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
-import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexEntryFilters
-import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.IctFibonacciConfluence
 import com.scalper.bot.trading.toJson
 import org.json.JSONObject
@@ -35,8 +33,8 @@ data class ForexCycleReport(
 )
 
 /**
- * Dedicated FX Day squad runner. Runs the five-agent council on validated candles; Bitget CFDs use the server's
- * account-aware CFD route, and a selected pair whose venue feed is empty is read from Twelve Data instead.
+ * Dedicated GBPUSDUSDT Day squad runner. Runs the existing MTF council on validated closed candles and submits
+ * entries only through the Bitget USDT-perpetual order route. No spot or CFD execution is supported.
  */
 object ForexAgentCycleRunner {
     private const val H1_MS = 60L * 60L * 1000L
@@ -141,7 +139,7 @@ object ForexAgentCycleRunner {
                 session, "WAITING", "FX market closed", 0, 0)
         }
         val dataNow = System.currentTimeMillis()
-        // Filter the currently-forming candle from every timeframe before the strategy or council can inspect it.
+        // Filter the currently-forming candle from every timeframe before the MTF strategy or council can inspect it.
         val h1 = closedKlines(MarketRepository.forexKlines(pair, "1h", 420), H1_MS, dataNow)
         val m15 = closedKlines(MarketRepository.forexKlines(pair, "15m", 300), M15_MS, dataNow)
         val m5 = closedKlines(MarketRepository.forexKlines(pair, "5m", 300), M5_MS, dataNow)
