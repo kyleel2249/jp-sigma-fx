@@ -29,11 +29,11 @@ test('legacy 15m/1h retest scanner is disabled without market-data requests', as
   } finally { globalThis.fetch = original; }
 });
 
-test('the legacy scanner remains disabled on weekends too', async () => {
+test('the legacy scanner performs no work on weekends', async () => {
   const request = new Request('https://example.test/api/strategy/fx-scan', { method: 'POST' });
   const response = await onRequestPost({ request, env: { LEDGER_DB: db }, nowMs: Date.parse('2026-12-05T12:00:00Z') });
   const body = await response.json();
-  assert.equal(body.reason, 'dedicated_mtf_strategy_only');
+  assert.equal(body.reason, 'fx_market_closed_weekend');
   assert.deepEqual(body.results, []);
 });
 
