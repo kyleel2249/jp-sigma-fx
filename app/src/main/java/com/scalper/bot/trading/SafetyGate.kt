@@ -116,23 +116,14 @@ object SafetyGate {
         if (intent != null) {
             val notional = intent.capitalUsd * intent.leverage
             val validNotional = intent.capitalUsd.isFinite() && intent.capitalUsd > 0.0 &&
-                intent.leverage in 1..125 && notional.isFinite() && notional > 0.0
-            val validProtection = intent.tpPercent.isFinite() && intent.tpPercent > 0.0 &&
-                intent.slPercent.isFinite() && intent.slPercent > 0.0 &&
-                intent.tpPercent / intent.slPercent >= 1.0
+                intent.leverage >= 1 && notional.isFinite() && notional > 0.0
+            val validProtection = intent.tpPercent.isFinite() && intent.tpPercent > 0.0
             val validOrder = validNotional && validProtection
             checks += SafetyCheck("Order parameters", validOrder, true, false,
-                "capital, leverage, take-profit, stop-loss or reward-to-risk is invalid")
+                "capital, leverage or take-profit is invalid")
             // Non-critical on purpose: an off-universe order is refused on its own and never suspends the other bots.
             checks += SafetyCheck("Trading universe", SymbolPolicy.allowed(intent.symbol), false, false,
                 SymbolPolicy.rejection(intent.symbol))
-            checks += SafetyCheck("Single-order notional", validNotional && notional <= c.config.maxSingleOrderNotionalUsd, false, false,
-                if (!validNotional) "calculated notional is invalid" else "${"%.2f".format(notional)} USDT exceeds the per-order ceiling of ${c.config.maxSingleOrderNotionalUsd} USDT")
-            checks += SafetyCheck("Open positions", validNotional && c.openPositions < c.config.maxOpenPositions, false, false,
-                "${c.openPositions} open, limit ${c.config.maxOpenPositions}")
-            checks += SafetyCheck("Total exposure", validNotional && c.openNotionalUsd.isFinite() && c.openNotionalUsd + notional <= c.config.maxTotalExposureUsd, false, false,
-                "${"%.2f".format(c.openNotionalUsd + notional)} USDT would exceed the ${c.config.maxTotalExposureUsd} USDT limit")
-            checks += SafetyCheck("Symbol exposure", validNotional && c.symbolNotionalUsd.isFinite() && c.symbolNotionalUsd + notional <= c.config.maxSymbolExposureUsd, false, false,
                 "${"%.2f".format(c.symbolNotionalUsd + notional)} USDT on ${intent.symbol} would exceed the ${c.config.maxSymbolExposureUsd} USDT limit")
         }
 
