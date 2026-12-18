@@ -11,7 +11,15 @@ export const FOREX_FIAT_BASES = Object.freeze(['USD','EUR','GBP','JPY','CHF','CA
 export function isForexPerpetualSymbol(symbol) { return canonicalSymbol(symbol) === ONLY_TRADING_SYMBOL; }
 export const CONTEXT_SYMBOLS = Object.freeze(['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD', 'NZD/USD']);
 export function toMarketSymbol(contract) {
-  return canonicalSymbol(contract) === ONLY_TRADING_SYMBOL ? 'GBP/USD' : null;
+  const text = canonicalSymbol(contract);
+  if (FORMAT.test(text) && (FOREX_FIAT_BASES.includes(text.slice(0, -4)) || isForexCurrencyPairContract(text))) {
+    const base = text.slice(0, -4);
+    return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
+  }
+  const code = String(contract ?? '').trim().toUpperCase().replace('/', '').replace(/\\.[A-Z0-9]{1,6}$/, '');
+  return /^[A-Z]{6}$/.test(code) && code.slice(0, 3) !== code.slice(3) &&
+    FOREX_FIAT_BASES.includes(code.slice(0, 3)) && FOREX_FIAT_BASES.includes(code.slice(3))
+    ? `${code.slice(0, 3)}/${code.slice(3)}` : null;
 }
 /** Legacy stored selections are narrowed to the one supported perpetual. */
 export function normalizeSymbols(list) {
