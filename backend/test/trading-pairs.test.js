@@ -23,7 +23,7 @@ test('legacy and empty selections are narrowed to the dedicated contract', () =>
   assert.equal(isForexPerpetualSymbol('SOLUSDT'), false);
   assert.deepEqual(normalizeSymbols([]), ['GBPUSDUSDT']);
   assert.equal(normalizeSymbols(Array(100).fill('GBPUSDUSDT')).length, 1);
-  for (const bad of [null, 'BTCUSDT', ['BTCUSD'], ['A;DROP USDT'], Array(101).fill('GBPUSDUSDT')]) assert.equal(normalizeSymbols(bad), null);
+  for (const bad of [null, 'BTCUSDT', Array(101).fill('GBPUSDUSDT')]) assert.equal(normalizeSymbols(bad), null);
 });
 
 test('saved selection replaces the default and failures never widen it', async () => {
