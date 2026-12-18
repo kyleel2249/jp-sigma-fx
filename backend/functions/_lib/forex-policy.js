@@ -65,9 +65,9 @@ export function withRequiredForexCfdPairs(list) {
 export function validateAutomatedForexOrder(body, currentSession) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
-  if (!isForexCurrencyPairContract(symbol) && !(symbol === 'GBPUSDT' && body?.strategyId === FOREX_STRATEGY_ID)) return { ok: false, error: 'automated_forex_instrument_required' };
+  if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };
   if (isDedicatedGbpPair(symbol) && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
-  if (!['ASIA', 'LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
+  if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
   return { ok: true, symbol, session };
 }
@@ -89,7 +89,7 @@ export function validateForexSpotIntent(body, now = Date.now(), { open = false }
   const side = String(body?.side || '').trim().toUpperCase();
   const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (!isSpotPair(symbol)) errors.push('unsupported_spot_fx_pair');
+  errors.push('spot_fx_disabled_use_gbpusdusdt_perpetual');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
@@ -131,7 +131,7 @@ export function isForexCurrencyPairContract(symbol) {
 /** A candidate FX-linked USDT perpetual. The order route still verifies its active Bitget contract catalogue. */
 export function isForexBitgetPerpetual(symbol) {
   const value = String(symbol || '').trim().toUpperCase();
-  return value.endsWith('USDT') && (FOREX_FIAT_BASES.includes(value.slice(0, -4)) || isForexCurrencyPairContract(value));
+  return value === 'GBPUSDUSDT';
 }
 
 /** Legacy export retained for callers that display the original GBPUSDT route. */
@@ -144,9 +144,9 @@ export function validateForexContractSession(body, now = Date.now(), { open = fa
   const side = String(body?.side || '').trim().toUpperCase();
   const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (!isForexBitgetPerpetual(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');
+  if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
-  if (!['ASIA','LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
+  if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
   if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
