@@ -45,11 +45,6 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
  * A small account's risk budget often sizes below the broker's smallest lot, which refused every order. FX_CFD_ALLOW_MIN_LOT:
  * "all" rounds an order up to the smallest lot; "off" (default) never does.
  */
-function exposureOf(position,instruments) {
- const i=instruments.get(String(position.symbol||'').toUpperCase()),qty=Number(position.qty),price=Number(position.openPrice);
- if(!i||!(qty>0&&price>0)||!(i.contractSize>0&&i.exchangeRate>0))return null;
- return qty*i.contractSize*price*i.exchangeRate;
-}
 export async function onRequestPost({request,env}) {
  const cors=corsHeaders(request,env);
  if(!rateLimit('fxcfd:'+clientKey(request),12,60000))return json({ok:false,error:'rate_limited'},429,cors);
@@ -82,11 +77,11 @@ export async function onRequestPost({request,env}) {
   log('forex_calendar_degraded_allow',{mode,session,reason:'all_economic_calendar_providers_unavailable',policy:'degraded'});
  }
  if(intelligence.highImpactEventBlocked)return json({ok:false,mode,error:'forex_high_impact_event_block',events:intelligence.blockingEvents||[]},403,cors);
- const [catalog,tickerResult,accountResult,positionsResult]=await Promise.all([
+ const [catalog,tickerResult,accountResult]=await Promise.all([
   bitgetCfdRequest(env,'/api/v3/cfd/account/instruments'),bitgetCfdRequest(env,'/api/v3/cfd/market/tickers'),
-  bitgetCfdRequest(env,'/api/v3/cfd/account/fund-detail'),bitgetCfdRequest(env,'/api/v3/cfd/trade/current-positions')
+  bitgetCfdRequest(env,'/api/v3/cfd/account/fund-detail')
  ]);
- if(!catalog.ok||!tickerResult.ok||!accountResult.ok||!positionsResult.ok)return json({ok:false,mode,error:'bitget_cfd_pretrade_data_unavailable'},503,cors);
+ if(!catalog.ok||!tickerResult.ok||!accountResult.ok)return json({ok:false,mode,error:'bitget_cfd_pretrade_data_unavailable'},503,cors);
  const raw=Array.isArray(catalog.payload.data)?catalog.payload.data:[],instruments=raw.filter(isForexCfdInstrument).filter(isEnabledCfdInstrument).map(normaliseCfdInstrument);
  const instrument=instruments.find(x=>x.symbol===symbol);if(!instrument)return json({ok:false,mode,error:'forex_cfd_instrument_not_tradable'},422,cors);
  const tickerRow=(tickerResult.payload.data||[]).find(x=>String(x.symbol||'')===symbol||String(x.symbol||'').toUpperCase()===instrument.symbolCategory.toUpperCase());
@@ -95,25 +90,10 @@ export async function onRequestPost({request,env}) {
  if(!ticker||Date.now()-ticker.quoteTime>5000)return json({ok:false,mode,error:'forex_cfd_quote_stale'},503,cors);
  if(ticker.spreadBps>Math.max(5,Number(env.FX_CFD_MAX_SPREAD_BPS||50)))return json({ok:false,mode,error:'forex_cfd_spread_too_wide',spreadBps:ticker.spreadBps},422,cors);
  const account=accountResult.payload.data;if(!account||String(account.status||'').toLowerCase()!=='normal')return json({ok:false,mode,error:'forex_cfd_account_not_normal'},403,cors);
- const positions=positionsResult.payload.data;if(!Array.isArray(positions))return json({ok:false,mode,error:'forex_cfd_positions_unavailable'},503,cors);
- const bySymbol=new Map();for(const item of raw.map(normaliseCfdInstrument)){bySymbol.set(item.symbol.toUpperCase(),item);bySymbol.set(item.symbolCategory.toUpperCase(),item);}
- const marginLevel=Number(account.marginLevel),marginCall=Number(account.marginCall),marginUsed=Number(account.marginUsed);
- if(marginUsed>0&&Number.isFinite(marginLevel)&&marginLevel>0&&Number.isFinite(marginCall)&&marginCall>0&&marginLevel<marginCall*2)
-  return json({ok:false,mode,error:'forex_cfd_margin_level_too_low'},409,cors);
  // Order quantity is based on requested notional and Bitget's live lot rules, never on a per-trade loss budget or stop distance.
  const tpPercent=Math.max(Number(body.tpPercent),minNetTakeProfitPercent(env));
  const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent});
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
- const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
- if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
- if(mode==='live'&&positions.some(p=>{const held=bySymbol.get(String(p.symbol||'').toUpperCase());return held?.symbolCategory===instrument.symbolCategory&&Number(p.qty)>0;}))return json({ok:false,mode,error:'forex_cfd_position_already_open'},409,cors);
- if(mode==='live') {
-  const values=positions.map(p=>exposureOf(p,bySymbol));
-  if(values.some(v=>v===null))return json({ok:false,mode,error:'forex_cfd_existing_exposure_unverifiable'},503,cors);
-  const total=values.reduce((a,b)=>a+b,0),same=positions.reduce((sum,p,i)=>sum+(bySymbol.get(String(p.symbol||'').toUpperCase())?.symbolCategory===instrument.symbolCategory?values[i]:0),0);
-  if(total+plan.notionalUsd>Number(env.FX_CFD_MAX_TOTAL_EXPOSURE_USD||2500)||same+plan.notionalUsd>Number(env.FX_CFD_MAX_SYMBOL_EXPOSURE_USD||750)||
-   plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
- }
  const order={clientOrderId,symbol,side,exchange:'bitget-cfd',capitalUsd:Number(body.capitalUsd),leverage:plan.leverage,
   tpPercent,positionNotionalUsd:plan.notionalUsd,qty:plan.qty,
   stopLossPrice:null,takeProfitPrice:plan.takeProfit,botId:String(body.botId||''),botName:String(body.botName||''),
