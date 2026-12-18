@@ -31,14 +31,16 @@ class LiveRouteReadinessTest {
         assertTrue((attempt as BackendAttempt.Done).result.message.contains("Device execution"))
     }
 
-    @Test fun directOrderWithoutAUsableStopIsNeverSized() {
+    @Test fun directOrderDoesNotRequireStopLossInTakeProfitOnlyMode() {
         val result = OrderMath.size(btc, "LONG", 100.0, 10, 1.0, 0.0, 60_000.0)
-        assertNull(result.order)
-        assertTrue(result.error!!.contains("Stop-loss"))
+        assertNotNull(result.order)
+        assertEquals(0.0, result.order!!.slValue, 0.0)
     }
 
-    @Test fun directOrderWithBothExitsIsSized() {
-        assertNotNull(OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0).order)
+    @Test fun directOrderIsSizedWithTakeProfitOnly() {
+        val result = OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0)
+        assertNotNull(result.order)
+        assertEquals(0.0, result.order!!.slValue, 0.0)
     }
 
     @Test fun deviceAuthorizationMustBeRecentAndMatchTheCurrentUid() {
