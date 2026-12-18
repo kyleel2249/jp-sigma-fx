@@ -245,10 +245,6 @@ object ForexAgentCycleRunner {
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
             val mode = TradingModeStore.current()
-            ForexCfdGovernance.attach(pair, "FOREX:MTF_BREAK_RETEST",
-                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
-                "M5 retest and rejection of the broken H4 structural zone",
-                "Directional H1 close plus M5 rejection confirms momentum")
             if (gbpUsd) handledSignals[pair] = signal.barT
             val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "forex",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
