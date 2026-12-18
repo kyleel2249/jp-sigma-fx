@@ -25,7 +25,7 @@ class StrategyValidationTest {
         val v = StrategyValidation.assess(report(steady, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
         assertTrue(v.reasons.toString(), v.passed)
         assertEquals(StrategyPerformanceStatus.VALIDATED, v.performanceStatus)
-        assertEquals(setOf(MarketRegime.TRENDING, MarketRegime.RANGING), v.allowedRegimes)
+        assertEquals(setOf(MarketRegime.TRENDING, MarketRegime.RANGING), v.profitableRegimes)
         assertNotNull(v.expectation)
     }
 
@@ -34,7 +34,7 @@ class StrategyValidationTest {
         val v = StrategyValidation.assess(report(nets, listOf(MarketRegime.TRENDING, MarketRegime.RANGING)), 1L)
         assertTrue(v.reasons.toString(), v.passed)
         assertEquals(StrategyPerformanceStatus.VALIDATED, v.performanceStatus)
-        assertEquals(setOf(MarketRegime.TRENDING), v.allowedRegimes)
+        assertEquals(setOf(MarketRegime.TRENDING), v.profitableRegimes)
         assertNull(ValidationRegistry.regimeRefusal(day, symbol, MarketRegime.RANGING))
     }
 
