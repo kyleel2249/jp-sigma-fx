@@ -31,7 +31,7 @@ test('CFD volume rounds down and notional sizing attaches take-profit only',()=>
  assert.ok(p.marginRequiredUsd<=9000);
 });
 test('notional sizing fails closed without instrument execution metadata',()=>{
- const p=cfdRiskPlan({instrument:{...instrument,tickValue:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
+ const p=cfdRiskPlan({instrument:{...instrument,stepVolume:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
  assert.equal(p.ok,false);
  assert.ok(p.errors.includes('instrument_execution_metadata_incomplete'));
 });
