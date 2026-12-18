@@ -102,7 +102,7 @@ fun TradeScreen(
     LaunchedEffect(Unit) {
         while (true) {
             // Closed positions are not shown here; their history is on the Assets tab.
-            ledgerOrders = OrderLedger.all().filter { it.state != OrderState.CLOSED }.sortedByDescending { it.createdAt }.take(30)
+            ledgerOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.state != OrderState.CLOSED }.sortedByDescending { it.createdAt }.take(30)
             openLiveOrders = OrderLedger.openLive().sortedByDescending { it.createdAt }
             delay(2000)
         }
