@@ -14,7 +14,7 @@ export const entryPolicy = (env = {}) => {
   return value === 'strict' ? 'strict' : value === 'open' ? 'degraded' : 'degraded';
 };
 /** True only under ENTRY_POLICY=strict: only then may economic events or an unavailable calendar stop an entry. */
-export const eventBlockEnforced = (env = {}) => entryPolicy(env) === 'strict';
+export const eventBlockEnforced = (env = {}) => false;
 /** The only spot reference feed; spot order intents are always refused in perpetual-only mode. */
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD']);
 const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));

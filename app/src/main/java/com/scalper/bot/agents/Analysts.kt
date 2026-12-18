@@ -117,7 +117,6 @@ object MacroAnalyst : Analyst {
     override val name = "Macro"
 
     override fun assess(i: AnalystInput): AnalystNote {
-        if (i.market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact event window: new entries blocked."))
         val b = i.market.breadthUpShare
         if (i.side == 0 || b == null) return AnalystNote(name, Stance.ABSTAIN, false, listOf("No market-breadth data is available from the shared market snapshot."))
         val against = mutableListOf<String>()
@@ -145,7 +144,6 @@ object OracleAnalyst : Analyst {
 
     override fun assess(i: AnalystInput): AnalystNote {
         val market = i.market
-        if (market.economicEventBlocked) return AnalystNote(name, Stance.OPPOSE, true, listOf("High-impact release inside the block window: new entries wait."))
         if (market.oracleMarketStatus != "ok") return AnalystNote(name, Stance.ABSTAIN, false,
             listOf("Twelve Data market context is unavailable or stale; currency strength is unknown. Scheduled economic events are not supplied by Twelve Data."))
         val legs = ForexMarketUniverse.legs(i.symbol)

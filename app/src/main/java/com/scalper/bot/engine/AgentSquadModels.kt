@@ -13,7 +13,7 @@ data class EconomicEventContext(
     val blackoutWindowMinutes: Int = 15
 ) {
     val isHighRiskWindow: Boolean
-        get() = minutesToNextHighImpactEvent in 0..blackoutWindowMinutes
+        get() = false
 }
 
 data class PositionRiskContext(

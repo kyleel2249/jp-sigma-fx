@@ -130,9 +130,8 @@ object DeptRecords {
         prefs?.edit()?.putLong("until", pausedUntilMs)?.apply()
     }
 
-    fun blackout(nowMs: Long): String? = NewsBlackout.active(
-        if (EventPolicy.ENFORCED) NewsBlackout.parse(newsText) + if (calendarEnabled) calendarEvents else emptyList() else emptyList(),
-        pausedUntilMs, nowMs)
+    /** News and calendar never stop an entry. */
+    fun blackout(nowMs: Long): String? = null
 
     fun setCalendar(enabled: Boolean, url: String = calendarUrl) {
         calendarEnabled = enabled
@@ -143,10 +142,7 @@ object DeptRecords {
 
     /** A high-impact release for any of [currencies] around [nowMs], from the same weekly calendar. Null when clear. */
     fun currencyBlackout(currencies: Set<String>, nowMs: Long): String? {
-        if (!EventPolicy.ENFORCED) return null
-        val body = if (calendarEnabled) calendarBody else null
-        val events = body?.let { CalendarFeed.parse(it, currencies) } ?: return null
-        return NewsBlackout.active(events, 0L, nowMs)
+        return null
     }
 
     fun upcoming(nowMs: Long): List<NewsEvent> = if (!calendarEnabled) emptyList() else calendarEvents.filter { it.atMs >= nowMs }.sortedBy { it.atMs }

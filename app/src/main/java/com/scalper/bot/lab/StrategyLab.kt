@@ -208,7 +208,7 @@ object StrategyLab {
         if (!selectedForex(symbol)) return emptyList()
         if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, limit)
         val cfd = if (ForexMarketUniverse.isBitgetForexCfd(symbol)) MarketRepository.cfdKlines(symbol, interval, null) else emptyList()
-        return cfd.ifEmpty { MarketRepository.spotFxKlines(symbol, interval, limit) }
+        return cfd
     }
 
     private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: List<String>)

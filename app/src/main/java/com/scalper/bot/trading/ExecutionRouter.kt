@@ -382,13 +382,13 @@ object ExecutionRouter {
             health.liveUserAuthorized, health.liveAuthorizedUid, AuthRepository.currentUserId,
             health.lastCheckAt, System.currentTimeMillis()
         )
-        val deviceReady = if (deptOrder) useDepartmentDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.usable, health.backendMode, callerAuthorized)
-            else useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, health.egressBlocked, callerAuthorized)
+        // Every Live order is signed and sent from this phone with the saved Bitget keys; the server is never in the order path.
+        val deviceReady = ex == "bitget" && hasKeys
         // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
         // reach /api/orders so server-side D1 approval, Critic, evidence and session checks run before fallback.
-        val device = shouldUseDirectDeviceRoute(strategyId, deptOrder, deviceReady)
-        if (deptOrder && !device) {
-            return fail("Department orders are sent from this phone because the server cannot validate department signals. Turn on Device execution, save Bitget keys, and make sure the server is reachable with Live switched on.")
+        val device = deviceReady
+        if (!device) {
+            return fail("Orders are sent from this phone. Save your Bitget API keys in the API vault.")
         }
         val backendUsable = !device && BackendConfig.isConfigured && health.usable
         val verdict = SafetyGate.evaluate(context(intent, backendUsable, device || directReady(ex)))

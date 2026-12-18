@@ -562,8 +562,7 @@ object AgentCycle {
                 say(AgentRole.TRADER, "$side signal refused: Price analyst confirmed that the proposed side conflicts with the prevailing trend.")
                 return withPanel.copy(decision = CycleDecision.NO_TRADE)
             }
-            // A high-impact event block stands in both policies.
-            if (!panel.approved && (c.highImpactEventBlocked || c.market.economicEventBlocked || !EntryPolicy.bypass("Analyst panel"))) {
+            if (!panel.approved && !EntryPolicy.bypass("Analyst panel")) {
                 say(AgentRole.TRADER, "$side signal from ${live.spec.id} not taken: ${panel.summary}")
                 return withPanel.copy(decision = CycleDecision.NO_TRADE)
             }

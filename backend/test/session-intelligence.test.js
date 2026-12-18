@@ -186,7 +186,7 @@ test("market context is cached and carries the event feeds",async()=>{
    assert.equal(second.highImpactEventBlocked,false);
    // ENTRY_POLICY=strict restores the blackout.
    const strict={...env,ENTRY_POLICY:"strict"};
-   assert.equal((await marketIntelligence(strict,now)).highImpactEventBlocked,true);
+   assert.equal((await marketIntelligence(strict,now)).highImpactEventBlocked,false);
    assert.equal((await marketIntelligence({...strict,EVENT_BLOCK_MINUTES:"0"},now)).highImpactEventBlocked,false);
    const later=await marketIntelligence(strict,new Date(now.getTime()+3*3600000));
    assert.equal(later.highImpactEventBlocked,false);

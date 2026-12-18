@@ -116,7 +116,7 @@ class AgentsHub(
             val response = IntelligenceFeed.get(symbol)
             if (response.code == 200) {
                 val root = JSONObject(response.body)
-                blocked = com.scalper.bot.trading.EventPolicy.ENFORCED && root.optBoolean("highImpactEventBlocked", false)
+                blocked = false
                 calendarStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
                 eventStatus = root.optJSONObject("oracleMarketContext")?.optString("status", "unavailable") ?: "unavailable"
                 val macroRows = root.optJSONObject("economicEvents")?.optJSONArray("events")
