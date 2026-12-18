@@ -7,13 +7,10 @@ export function limitsFromEnv(env) {
     minCapitalUsd: 1,
     maxCapitalUsd: n(env.MAX_CAPITAL_USD, 1000),
     maxLeverage: n(env.MAX_LEVERAGE, 50),
-    maxSlPercent: n(env.MAX_SL_PERCENT, 2.5),
-    riskPerTradePercent: Math.min(2, n(env.RISK_PER_TRADE_PERCENT, 1)),
     maxOrderNotionalUsd: n(env.MAX_ORDER_NOTIONAL_USD, 500),
     maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 8))),
     maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 2500),
     maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 1000),
-    minRewardToRisk: 1,
   };
 }
 
@@ -25,7 +22,7 @@ export function limitsFromEnv(env) {
  *    no permanent rejection. self_approve is an explicit owner override. Unknown values fail closed to enforce.
  *  PORTFOLIO_RISK_MODE:      enforce (default) | advisory      - advisory logs exposure breaches instead of blocking
  *  GOLD_EXECUTION_OWNER:     app (default) | server | both    - which side may place live retest-agent orders (name kept for existing deployments)
- * The Live UID allow-list, per-trade risk sizing, enforced exposure limits, session and market-hours checks, and the
+ * The Live UID allow-list, exchange-valid sizing, enforced exposure limits, session and market-hours checks, and the
  * independent take-profit / profit-lock TPSL configuration are not changed by strategy governance.
  */
 export function riskPolicyFromEnv(env = {}) {
@@ -59,7 +56,6 @@ export function validateOrder(body, limits, now = new Date()) {
     tpPercent: Number(b.tpPercent),
     slPercent: Number(b.slPercent),
     positionNotionalUsd: 0,
-    riskBudgetUsd: 0,
   };
   if (!/^[A-Za-z0-9-]{8,36}$/.test(order.clientOrderId)) errors.push('clientOrderId must be 8-36 chars [A-Za-z0-9-]');
   if (!/^[A-Z0-9]{3,20}$/.test(order.symbol)) errors.push('symbol is invalid');
@@ -71,19 +67,9 @@ export function validateOrder(body, limits, now = new Date()) {
   if (!Number.isFinite(order.capitalUsd) || order.capitalUsd < limits.minCapitalUsd) errors.push(`capitalUsd must be >= ${limits.minCapitalUsd}`);
   if (order.capitalUsd > limits.maxCapitalUsd) errors.push(`capitalUsd exceeds cap ${limits.maxCapitalUsd}`);
   if (!Number.isInteger(order.leverage) || order.leverage < 1 || order.leverage > limits.maxLeverage) errors.push(`leverage must be an integer 1-${limits.maxLeverage}`);
-  const orderNotionalUsd = order.capitalUsd * order.leverage;
-  if (!Number.isFinite(orderNotionalUsd) || orderNotionalUsd > limits.maxOrderNotionalUsd) errors.push(`order notional exceeds cap ${limits.maxOrderNotionalUsd} USD`);
-  if (!(order.slPercent > 0) || order.slPercent > limits.maxSlPercent) errors.push(`slPercent must be >0 and <= ${limits.maxSlPercent}`);
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
-  if (order.slPercent > 0 && order.tpPercent / order.slPercent < limits.minRewardToRisk) errors.push(`reward-to-risk must be >= ${limits.minRewardToRisk}`);
-  if (order.slPercent > 0 && Number.isFinite(order.capitalUsd)) {
-    // capitalUsd is the maximum margin allocation; size is capped by both leverage and a fixed
-    // percentage of allocated capital at risk to the structural invalidation level.
-    order.riskBudgetUsd = order.capitalUsd * (limits.riskPerTradePercent / 100);
-    const riskSizedNotional = order.riskBudgetUsd / (order.slPercent / 100);
-    order.positionNotionalUsd = Math.min(order.capitalUsd * order.leverage, riskSizedNotional, limits.maxOrderNotionalUsd);
-    if (!(order.positionNotionalUsd > 0) || !Number.isFinite(order.positionNotionalUsd)) errors.push('risk-based position size is invalid');
-  }
+  order.positionNotionalUsd = order.capitalUsd * order.leverage;
+  if (!(order.positionNotionalUsd > 0) || !Number.isFinite(order.positionNotionalUsd)) errors.push('order notional is invalid');
   // USDT perpetual futures trade 24/7; weekends are valid scalping sessions.
   return { ok: errors.length === 0, errors, order };
 }
