@@ -60,6 +60,14 @@ test('the order endpoint refuses other symbols and exchanges in Live without cal
   assert.equal(exchange.calls.length, 0);
 });
 
+test('manual new entries are also restricted to GBPUSDUSDT perpetual', async () => {
+  const manual = { ...order, symbol: 'EURUSDUSDT', strategyId: undefined, agentId: undefined, botId: undefined, agent: undefined };
+  const result = await send(manual);
+  assert.equal(result.status, 403);
+  assert.equal(result.body.error, 'dedicated_gbpusdusdt_perpetual_required');
+  assert.equal(result.calls.length, 0);
+});
+
 test('the order endpoint refuses missing execution mode instead of simulating an order', async () => {
   const result = await send({ ...order, requestedMode: undefined });
   assert.equal(result.status, 400);
