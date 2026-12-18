@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.CurrencyExposure
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.ForexAutoTradePolicy
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.SessionSchedule
