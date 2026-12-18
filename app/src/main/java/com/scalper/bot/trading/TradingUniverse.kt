@@ -9,7 +9,7 @@ data class PairSelection(val scalping: List<String>, val day: List<String>) {
 object TradingUniverse {
     const val ONLY_SYMBOL = "GBPUSDUSDT"
     val defaultSymbols: List<String> = listOf(ONLY_SYMBOL)
-    val defaultSelection = PairSelection(defaultSymbols, defaultSymbols)
+    val defaultSelection = PairSelection(emptyList(), defaultSymbols)
     const val MAX_PER_DEPARTMENT = 1
     @Volatile var selection: PairSelection = defaultSelection
         private set
