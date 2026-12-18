@@ -26,7 +26,7 @@ object AgentVoteStore {
 
     var records by mutableStateOf<List<VoteRecord>>(emptyList())
         private set
-    private var mode by mutableStateOf(VoteEnforcement.DEMO)
+    private var mode by mutableStateOf(VoteEnforcement.ADVISORY)
 
     var enforcement: VoteEnforcement
         get() = mode
@@ -44,7 +44,10 @@ object AgentVoteStore {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_votes", Context.MODE_PRIVATE)
         prefs = p
-        mode = VoteEnforcement.values().firstOrNull { it.name == p.getString("enforcement", null) } ?: VoteEnforcement.DEMO
+        mode = when (p.getString("enforcement", null)) {
+            "DEMO_AND_LIVE", "LIVE_ONLY" -> VoteEnforcement.LIVE_ONLY
+            else -> VoteEnforcement.ADVISORY
+        }
         weightingMode = VoteWeighting.values().firstOrNull { it.name == p.getString("weighting", null) } ?: VoteWeighting.TRACK_RECORD
         records = VoteCodec.decode(p.getString("records", null))
     }
