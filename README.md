@@ -1,6 +1,6 @@
 # JP SIGMA FX
 
-JP SIGMA FX is an Android trading terminal for Bitget Forex perpetuals and Forex CFDs. The Android app is built with Kotlin and Jetpack Compose; its backend runs on Cloudflare Pages Functions with D1 for durable execution and audit records.
+JP SIGMA FX is a dedicated **GBPUSDUSDT Bitget perpetual** trading system. The Android app is built with Kotlin and Jetpack Compose; its backend runs on Cloudflare Pages Functions with D1 for durable execution and audit records.
 
 ## Live-only execution
 
@@ -16,11 +16,13 @@ JP SIGMA FX is an Android trading terminal for Bitget Forex perpetuals and Forex
 
 The historical migration `0009_demo_exchange.sql` is retained so existing migration history remains valid. Migration `0020_remove_demo.sql` drops the retired simulated-exchange table.
 
-## Trading and strategy
+## Trading instrument and strategy
 
-- Bitget is the supported execution venue.
-- Automated entries use the configured Forex instruments and the server-side order-validation path.
-- GBPUSD/GBPUSDT strategy assignment is locked to the GBPUSD Multi-Timeframe Strategy; other strategies are not eligible for those pairs.
+- **Only `GBPUSDUSDT` is eligible for new entries, scanning, backtesting, forward testing, and strategy signal journaling.**
+- Bitget's `GBPUSDUSDT` contract is the canonical instrument. The legacy alias `GBPUSDT` is normalized to it; it is not a second market.
+- All other crypto, metal, index, FX perpetual, spot FX and CFD instruments are removed from the tradable universe. Legacy non-target positions remain close/manage-only where the existing position-management path requires them.
+- The only permitted entry strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`): H4 trend and structural zone, H1 candle-close breakout, then M5 retest and directional rejection.
+- Legacy 15m/1h retest agents, Forex scalping strategies, CFD entries and spot-FX order paths are disabled.
 - London and New York session policy, market-data freshness, directional setup evidence, spread/slippage checks, Critic audit, and exchange reconciliation remain separate execution controls.
 - The app does not fabricate exchange fills or local P/L for a submitted Live order.
 
