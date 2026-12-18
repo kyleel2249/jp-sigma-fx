@@ -7,6 +7,7 @@ import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.ForexBacktestReport
 import com.scalper.bot.trading.ForexBacktester
+import com.scalper.bot.trading.UsdBrlRetest
 import com.scalper.bot.trading.ForexRegimeCandidate
 import com.scalper.bot.trading.ForexRegimeStrategies
 import kotlinx.coroutines.Dispatchers
