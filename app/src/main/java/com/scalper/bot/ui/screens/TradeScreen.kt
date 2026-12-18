@@ -62,27 +62,10 @@ fun TradeScreen(
     val context = LocalContext.current
 
     var topMode by remember { mutableStateOf("Forex") }
-    var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
+    val executionMode = TradingModeStore.LIVE
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
     var confirmLiveStart by remember { mutableStateOf(false) }
-    var switchTo by remember { mutableStateOf<String?>(null) }
-    switchTo?.let { target ->
-        AlertDialog(
-            onDismissRequest = { switchTo = null },
-            title = { Text("Switch to ${target.uppercase(Locale.US)}?") },
-            text = { Text("The app stays on this account until you switch it again. It never changes account by itself.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    switchTo = null
-                    executionMode = target
-                    TradingModeStore.setByUser(target)
-                    AutoTradeController.log("[ACCOUNT] You switched to ${target.uppercase(Locale.US)} mode. Existing Live server settings were not changed.")
-                }) { Text("Switch") }
-            },
-            dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } }
-        )
-    }
 
     // The autonomous loop, its open position and the Live-order notice live in AutoTradeController (app-wide,
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
@@ -453,16 +436,8 @@ fun TradeScreen(
                             })
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(TradingModeStore.LIVE).forEach { mode ->
-                            val selected = executionMode == mode
-                            val canSwitch = !submittingManual && !isAutoRunning
-                            Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
-                                if (!selected) switchTo = mode
-                            }) {
-                                Text(mode.uppercase(), color = if (selected) BgBlack else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
-                            }
-                        }
+                    Surface(color = BullCyan, shape = RoundedCornerShape(8.dp)) {
+                        Text("LIVE", color = BgBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }
