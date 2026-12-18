@@ -11,7 +11,7 @@ import { validateSignal, onRequestGet as selectedPairsGet } from '../functions/a
 function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync(new URL('../migrations/0010_trading_pairs.sql', import.meta.url), 'utf8'));
-  return { raw: db, prepare: (sql) => ({ bind: (...a) => ({ first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => db.prepare(sql).run(...a) }) }) };
+  return { raw: db, prepare: (sql) => ({ all: async () => ({ results: db.prepare(sql).all() }), bind: (...a) => ({ first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => db.prepare(sql).run(...a) }) }) };
 }
 
 test('selection is validated; an empty one means trade nothing', () => {
