@@ -2,11 +2,8 @@ import { canonicalSymbol, isTradableSymbol, TRADING_SYMBOLS } from './trading-un
 
 // Server-side risk validation. The server never trusts the client's own risk checks.
 export function limitsFromEnv(env = {}) {
-  const n = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   return {
-    // Application capital/exposure/position-count ceilings are intentionally not part of order admission.
-    // Bitget remains authoritative for contract leverage, quantity, notional and available margin.
-    maxLeverage: n(env.MAX_LEVERAGE, 50),
+    // No application leverage ceiling: the contract's live Bitget maxLever is checked at execution.
   };
 }
 
@@ -55,7 +52,7 @@ export function validateOrder(body, limits, now = new Date()) {
   if (order.exchange !== 'bitget') errors.push('exchange must be bitget');
   if (!['LONG', 'SHORT'].includes(order.side)) errors.push('side must be LONG or SHORT');
   if (!Number.isFinite(order.capitalUsd) || order.capitalUsd <= 0) errors.push('capitalUsd must be > 0');
-  if (!Number.isInteger(order.leverage) || order.leverage < 1 || order.leverage > limits.maxLeverage) errors.push(`leverage must be an integer 1-${limits.maxLeverage}`);
+  if (!Number.isInteger(order.leverage) || order.leverage < 1) errors.push('leverage must be a positive integer; Bitget contract leverage is checked at execution');
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
   order.positionNotionalUsd = order.capitalUsd * order.leverage;
   if (!(order.positionNotionalUsd > 0) || !Number.isFinite(order.positionNotionalUsd)) errors.push('order notional is invalid');
