@@ -120,9 +120,6 @@ object AutoTradeController {
     // ---- Observable state (Compose reads these directly) -------------------------------------------------------------
     var isRunning by mutableStateOf(false)
         private set
-    /** Legacy local position buffer; Live positions are tracked by the [OrderLedger]. */
-        private set
-    /** The oldest legacy local position, or null when flat. */
     var pickedPair by mutableStateOf<PickedPair?>(null)
         private set
     var config by mutableStateOf(AutoConfig())
