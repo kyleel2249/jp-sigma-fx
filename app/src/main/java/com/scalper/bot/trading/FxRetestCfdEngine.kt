@@ -46,10 +46,10 @@ object FxRetestCfdPlan {
     const val MAX_STOP_PERCENT = 2.0
 
     /**
-     * The five named retest agents. They trade a pair only when the user has selected it for Day trading; nothing adds these
-     * pairs to a selection on the user's behalf.
+     * The named retest agents: only GBPUSD remains because JP SIGMA FX trades a single instrument. Nothing adds a pair to a
+     * selection on the user's behalf.
      */
-    val NAMED_PAIRS: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "USDBRL", "EURGBP", "EURJPY")
+    val NAMED_PAIRS: List<String> = listOf("GBPUSD")
 
     data class Exits(val slPercent: Double, val tpPercent: Double)
     data class ExitPlan(val exits: Exits?, val refusal: String?)

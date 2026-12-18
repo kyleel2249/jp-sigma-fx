@@ -6,10 +6,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AUDCAD.s is an optional CFD pair: selectable for Scalp and Day like every other pair, and never forced into a selection. */
+/** CFD pairs are not part of the dedicated GBPUSDUSDT system: nothing is selectable and no pair is forced into a selection. */
 class ForexRequiredPairTest {
-    @Test fun audcadSIsAValidSelectablePair() {
-        assertTrue(ForexMarketUniverse.isBitgetForexCfd("AUDCAD.s"))
+    @Test fun cfdSymbolsAreNotTradableInstruments() {
+        assertFalse(ForexMarketUniverse.isBitgetForexCfd("AUDCAD.s"))
         assertTrue(ForexMarketUniverse.CFD_SYMBOL.matches("AUDCAD.s"))
     }
 

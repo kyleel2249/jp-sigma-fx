@@ -13,15 +13,15 @@ test('only the agent for a selected pair is analysed', () => {
   assert.deepEqual(picked, ['fx-gbpusd']);
 });
 
-test('a cross runs only when its own pair is selected, not because its leg is', () => {
-  const eurgbp = ALL_RETEST_AGENTS.find((a) => a.id === 'fx-eurgbp');
-  assert.equal(isAgentSelected(eurgbp, ['EURUSDUSDT', 'GBPUSDUSDT']), false);
-  assert.equal(isAgentSelected(eurgbp, ['EURGBPUSDT']), true);
-  assert.equal(agentSelectionKey(eurgbp), 'EURGBPUSDT');
+test('the only agent is GBPUSD and runs only when its own pair is selected', () => {
+  assert.deepEqual(ALL_RETEST_AGENTS.map((a) => a.id), ['fx-gbpusd']);
+  const gbp = ALL_RETEST_AGENTS[0];
+  assert.equal(isAgentSelected(gbp, ['EURUSDUSDT']), false);
+  assert.equal(isAgentSelected(gbp, ['GBPUSDUSDT']), true);
+  assert.equal(agentSelectionKey(gbp), 'GBPUSDUSDT');
 });
 
 test('unselected agents are reported separately', () => {
-  const left = unselectedAgents(ALL_RETEST_AGENTS, ['USDJPYUSDT']).map((a) => a.id);
-  assert.ok(!left.includes('fx-usdjpy'));
-  assert.equal(left.length, ALL_RETEST_AGENTS.length - 1);
+  assert.deepEqual(unselectedAgents(ALL_RETEST_AGENTS, ['USDJPYUSDT']).map((a) => a.id), ['fx-gbpusd']);
+  assert.deepEqual(unselectedAgents(ALL_RETEST_AGENTS, ['GBPUSDUSDT']), []);
 });

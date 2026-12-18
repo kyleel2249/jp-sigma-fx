@@ -86,7 +86,8 @@ test('the app\'s data requirements equal the server\'s, so orders are decided on
 });
 
 test('every app order path reads its candles through RetestDataRequirements, with no thinner private minimum', () => {
-  for (const file of ['trading/AutoTradeController.kt', 'trading/FxRetestCfdEngine.kt']) {
+  // The legacy 15m/1h retest pipeline in AutoTradeController was retired; GBPUSDUSDT entries use the dedicated MTF path.
+  for (const file of ['trading/FxRetestCfdEngine.kt']) {
     const src = appFile(file);
     assert.match(src, /RetestDataRequirements\.MIN_BARS_15M/, `${file} must use the 15m minimum`);
     assert.match(src, /RetestDataRequirements\.MIN_BARS_1H/, `${file} must use the 1H minimum`);

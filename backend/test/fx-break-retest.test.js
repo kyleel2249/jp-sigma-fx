@@ -25,8 +25,8 @@ const rejection = [106.7, 107.1, 106.3, 107.0];
 const run = (m15, h1) => evaluateFxBreakRetest({ symbol: 'EURUSDUSDT', candles15m: m15, candles1h: h1 });
 
 test('only forex agents are registered', () => {
-  assert.deepEqual(FX_RETEST_AGENTS.map(x => x.symbol), ['EURUSD', 'GBPUSD', 'USDJPY', 'USDBRL']);
-  assert.deepEqual(FX_RETEST_AGENTS.map(x => x.contract), ['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT', 'USDBRLUSDT']);
+  assert.deepEqual(FX_RETEST_AGENTS.map(x => x.symbol), ['GBPUSD']);
+  assert.deepEqual(FX_RETEST_AGENTS.map(x => x.contract), ['GBPUSDUSDT']);
 });
 
 test('long enters only after breakout, retest and rejection', () => {

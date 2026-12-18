@@ -56,4 +56,4 @@ CI also compiles Cloudflare Pages Functions, runs backend and Android tests, bui
 
 The production Worker configuration is in `backend/wrangler.toml`. Keep Live execution disabled unless the intended Bitget account credentials and UID authorization are configured. Never commit API secrets; configure them as Cloudflare secrets and GitHub Actions secrets where required.
 
-See [Deployment](docs/DEPLOYMENT.md), [Bitget connectivity](docs/BITGET_CONNECTIVITY.md), [Device execution](docs/DEVICE_EXECUTION.md), and [Live auto trading](docs/LIVE_AUTO_TRADING.md).
+See [Instrument and strategy status](docs/INSTRUMENT_AND_STRATEGY_STATUS.md), [Deployment](docs/DEPLOYMENT.md), [Bitget connectivity](docs/BITGET_CONNECTIVITY.md), [Device execution](docs/DEVICE_EXECUTION.md), and [Live auto trading](docs/LIVE_AUTO_TRADING.md).

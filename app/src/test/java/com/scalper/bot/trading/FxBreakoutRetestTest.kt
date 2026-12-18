@@ -42,12 +42,12 @@ class FxBreakoutRetestTest {
     private val drift = doubleArrayOf(107.2, 107.3, 106.8, 106.9)
     private val rejection = doubleArrayOf(106.7, 107.1, 106.3, 107.0)
 
-    @Test fun fourDirectAgentsAndTwoSyntheticCrossObserversAreRegistered() {
-        assertEquals(listOf("EURUSD", "GBPUSD", "USDJPY", "USDBRL", "EURGBP", "EURJPY"), RetestAgent.values().map { it.symbol })
+    @Test fun onlyTheGbpUsdPerpetualAgentIsRegistered() {
+        assertEquals(listOf("GBPUSD"), RetestAgent.values().map { it.symbol })
+        assertEquals(listOf("GBPUSDUSDT"), RetestAgent.values().map { it.contract })
         assertTrue(RetestAgent.values().all { com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(it.contract) })
-        assertEquals(listOf(null, null, null, null, "GBPUSD", "USDJPY"), RetestAgent.values().map { it.fxPair })
-        assertEquals(listOf("EURUSDUSDT", "GBPUSDUSDT", "USDBRLUSDT", "USDJPYUSDT"), RetestAgent.values().filter { it.ordersContract }.map { it.contract }.sorted())
-        assertEquals(listOf("EURGBP", "EURJPY"), RetestAgent.values().filter { !it.ordersContract }.map { it.symbol })
+        assertEquals(listOf<String?>(null), RetestAgent.values().map { it.fxPair })
+        assertTrue(RetestAgent.values().all { it.ordersContract && !it.isCross })
     }
 
     @Test fun longEntersOnlyAfterBreakoutRetestAndRejection() {

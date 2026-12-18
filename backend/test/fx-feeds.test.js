@@ -152,9 +152,9 @@ test('cross series combines gold with the currency rate on identical bar times o
 });
 
 test('every retest agent is audited: only FX contracts are requested from Bitget', () => {
-  for (const agent of ALL_RETEST_AGENTS) assert.match(agent.contract, /^(EURUSD|GBPUSD|USDJPY|USDBRL)USDT$/, agent.id);
-  assert.deepEqual(ALL_RETEST_AGENTS.map((a) => retestDependencies(a).fx.join()), ['', '', '', '', 'GBPUSD', 'USDJPY']);
-  assert.ok(ALL_RETEST_AGENTS.filter((a) => a.source.type === 'cross').every((a) => a.orders === false));
+  for (const agent of ALL_RETEST_AGENTS) assert.match(agent.contract, /^GBPUSDUSDT$/, agent.id);
+  assert.deepEqual(ALL_RETEST_AGENTS.map((a) => retestDependencies(a).fx.join()), ['']);
+  assert.ok(ALL_RETEST_AGENTS.every((a) => a.source.type === 'bitget' && a.orders === true));
 });
 
 const fxScan = async (env, fetchImpl, nowMs) => {

@@ -8,29 +8,17 @@
  * It deliberately does not place orders. Execution must still pass through the existing
  * authenticated order router, contract checks, exposure checks and idempotency controls.
  */
-// Direct agents order their own listed Bitget contracts; synthetic crosses remain observation-only and require
-// a validated secondary FX rate from fx-feed.js. The selected-pair department engine separately covers every selected pair.
+// JP SIGMA FX trades a single instrument, the Bitget GBPUSDUSDT perpetual, so the registry holds one direct agent.
+// Synthetic crosses and every other pair were removed. The selected-pair department engine covers the same single pair.
 //
 //   agent       signal series              Bitget contract   external rate
-//   fx-eurusd   Bitget EURUSDUSDT          EURUSDUSDT        none
 //   fx-gbpusd   Bitget GBPUSDUSDT          GBPUSDUSDT        none
-//   fx-usdjpy   Bitget USDJPYUSDT          USDJPYUSDT        none
-//   fx-usdbrl   Bitget USDBRLUSDT          USDBRLUSDT        none
-//   fx-eurgbp   EURUSDUSDT / GBPUSD        EURUSDUSDT        GBPUSD
-//   fx-eurjpy   EURUSDUSDT * USDJPY        EURUSDUSDT        USDJPY
 const direct = (symbol, display) => ({ id: `fx-${symbol.toLowerCase()}`, symbol, contract: `${symbol}USDT`, display, source: { type: 'bitget' }, orders: true });
 export const FX_RETEST_AGENTS = Object.freeze([
-  direct('EURUSD', 'Euro / US dollar'),
   direct('GBPUSD', 'Pound / US dollar'),
-  direct('USDJPY', 'US dollar / Yen'),
-  direct('USDBRL', 'US dollar / Brazilian real'),
 ]);
 
-export const ALL_RETEST_AGENTS = Object.freeze([
-  ...FX_RETEST_AGENTS,
-  { id: 'fx-eurgbp', symbol: 'EURGBP', contract: 'EURUSDUSDT', display: 'Euro / Pound', source: { type: 'cross', pair: 'GBPUSD', op: 'divide' }, orders: false },
-  { id: 'fx-eurjpy', symbol: 'EURJPY', contract: 'EURUSDUSDT', display: 'Euro / Yen', source: { type: 'cross', pair: 'USDJPY', op: 'multiply' }, orders: false },
-]);
+export const ALL_RETEST_AGENTS = FX_RETEST_AGENTS;
 
 /** Every external symbol an agent needs, for audits and health. */
 export const retestDependencies = (agent) => ({

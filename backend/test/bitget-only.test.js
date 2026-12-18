@@ -24,7 +24,7 @@ async function withFetch(run) {
 }
 
 test('a live Bybit order is refused before any exchange call', () => withFetch(async (calls) => {
-  const body = JSON.stringify({ clientOrderId: 'abcd-1234-efgh', exchange: 'bybit', symbol: 'BTCUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'live' });
+  const body = JSON.stringify({ clientOrderId: 'abcd-1234-efgh', exchange: 'bybit', symbol: 'GBPUSDUSDT', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'live' });
   const r = await orders({ request: new Request('https://x/api/orders', { method: 'POST', body, headers: { authorization } }), env });
   assert.equal(r.status, 400);
   assert.equal((await r.json()).error, 'unsupported_exchange');

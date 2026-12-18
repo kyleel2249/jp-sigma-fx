@@ -11,16 +11,16 @@ class FxRetestCfdPlanTest {
         RetestSignal(dir, entry, stop, target, 1.0, RetestZone(entry - 0.5, entry), 0L, 0L)
 
     @Test fun agentIdIgnoresTheAccountSuffix() {
-        assertEquals("fx-eurgbp", FxRetestCfdPlan.agentId("EURGBP.s"))
-        assertEquals("fx-eurgbp", FxRetestCfdPlan.agentId("EURGBP.pro"))
-        assertEquals("fx-usdjpy", FxRetestCfdPlan.agentId("USDJPY"))
-        assertEquals("fx-usdbrl", FxRetestCfdPlan.agentId("USDBRL"))
+        assertEquals("fx-gbpusd", FxRetestCfdPlan.agentId("GBPUSD.s"))
+        assertEquals("fx-gbpusd", FxRetestCfdPlan.agentId("GBPUSD.pro"))
+        assertEquals("fx-gbpusd", FxRetestCfdPlan.agentId("GBPUSD"))
     }
 
     @Test fun namedPairsNotYetSelectedAreReported() {
-        assertEquals(listOf("USDJPY", "USDBRL", "EURGBP", "EURJPY"), FxRetestCfdPlan.missingNamed(listOf("EURUSD.s", "GBPUSD")))
+        assertEquals(listOf("GBPUSD"), FxRetestCfdPlan.NAMED_PAIRS)
+        assertEquals(listOf("GBPUSD"), FxRetestCfdPlan.missingNamed(listOf("EURUSD.s")))
         assertTrue(FxRetestCfdPlan.missingNamed(FxRetestCfdPlan.NAMED_PAIRS).isEmpty())
-        assertEquals(listOf("EURJPY"), FxRetestCfdPlan.missingNamed(emptyList()) { it == "EURJPY" })
+        assertTrue(FxRetestCfdPlan.missingNamed(emptyList()) { it == "EURJPY" }.isEmpty())
     }
 
     @Test fun batchTakesTheLeastRecentlyScannedDuePairs() {

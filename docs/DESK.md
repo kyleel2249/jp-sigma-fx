@@ -60,10 +60,10 @@ These results are recorded as DEMO outcomes: they are what probation, activation
 
 ## Runtime and storage
 
-`DeskRuntime` starts from `AppGraph.init`. Every 60 seconds it reads 1000 Bitget 5m candles for BTCUSDT, ETHUSDT and SOLUSDT,
+`DeskRuntime` starts from `AppGraph.init`. Every 60 seconds it reads 1000 Bitget 5m candles for the department pair (GBPUSDUSDT, the only instrument),
 runs `DeskCycle.step` per symbol (finish trades, judge agents, read regime and signals, open new paper trades), saves state to
 `files/desk/desk.tsv` (agents, outcomes, events and open paper trades), and publishes a `DeskView` to the Home panel.
-Research runs on the BTCUSDT window for agents that are UNPROVEN or SUSPENDED, at most every 6 hours (or on "Re-run research"),
+Research runs on the GBPUSDUSDT window for agents that are UNPROVEN or SUSPENDED, at most every 6 hours (or on "Re-run research"),
 so repeated attempts cannot be used to fish for a lucky sealed result. Outcomes are capped at 3000 and events at 500.
 Promotions, activations, re-qualifications and suspensions are also posted to the Trading Floor activity feed.
 

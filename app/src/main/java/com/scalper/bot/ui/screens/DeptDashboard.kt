@@ -5,7 +5,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.scalper.bot.data.BitgetStream
 import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.BacktestEvidence
-import com.scalper.bot.trading.UsdBrlRetest
 import com.scalper.bot.trading.DeptTrade
 import com.scalper.bot.trading.Heatmap
 import com.scalper.bot.trading.RemoteCommands
@@ -198,13 +197,6 @@ fun DeptDashboard() {
                     else String.format(java.util.Locale.US, "%s: %d trades | WR %.0f%% | per trade %+.3f%% net, %+.3f%% before costs | %s (%d 5m candles)",
                         r.symbol, r.trades.size, r.winRatePct, r.expectancyPct, r.grossExpectancyPct, r.status.lowercase().replace('_', ' '), r.m5Bars),
                     color = if (r.expectancyPct > 0) BullCyan else TextSecondary, fontSize = 10.sp)
-                // USDBRL carries its own retest evidence: cost ladder, time slices, range and verdict.
-                if (UsdBrlRetest.isUsdBrl(r.symbol)) {
-                    Text("USDBRL ${r.strategyId.removePrefix("FOREX:").lowercase().replace('_', ' ')}", color = TextSecondary, fontSize = 9.sp)
-                    r.validationNotes.filter { it.startsWith("USDBRL retest") || it.startsWith("Cost ladder") || it.startsWith("Time slices") ||
-                        it.startsWith("90%") || it.startsWith("Reshuffled") || it.startsWith("Probability") || it.startsWith("Reason") || it.startsWith("A retest") }
-                        .forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
-                }
             }
 
             Action("Run Forex forward test") { DeptRecords.runForexForwardTest() }

@@ -60,10 +60,11 @@ test('bitgetFetch retries GET network errors but never retries POST', async () =
 });
 
 test('gold order detection and server-owned contracts', () => {
-  assert.equal(isRetestAgentOrder({ agentId: 'fx-eurusd' }), true);
-  assert.equal(isRetestAgentOrder({ strategyId: 'FXBR:EURUSD' }), true);
+  assert.equal(isRetestAgentOrder({ agentId: 'fx-gbpusd' }), true);
+  assert.equal(isRetestAgentOrder({ strategyId: 'FXBR:GBPUSD' }), true);
   assert.equal(isRetestAgentOrder({ agentId: 'day_sol' }), false);
-  assert.ok(SERVER_RETEST_CONTRACTS.has('EURUSDUSDT'));
+  assert.deepEqual([...SERVER_RETEST_CONTRACTS], ['GBPUSDUSDT']);
+  assert.equal(SERVER_RETEST_CONTRACTS.has('EURUSDUSDT'), false);
   assert.equal(SERVER_RETEST_CONTRACTS.has('XAUUSDT'), false);
 });
 

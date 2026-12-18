@@ -6,7 +6,7 @@
 Strategy ID: `FOREX:MTF_BREAK_RETEST`.
 
 ## Scope
-Dedicated strategy whitelist: GBPUSD, GBPUSDT, EURUSD, AUDUSD, NZDUSD, USDJPY, USDCAD, USDCHF, GBPJPY, EURGBP and EURJPY. This does not change Gold, crypto or other strategy policies.
+Dedicated instrument: the Bitget `GBPUSDUSDT` perpetual only (`GBPUSDT` is a legacy alias that normalizes to it). Every other instrument, including the other FX majors and crosses, Gold and crypto, is removed from the tradable universe. The earlier multi-pair whitelist no longer applies.
 
 ## Workflow
 1. Atlas / H4 Trend Agent: establish directional bias from completed H4 structure and EMA20/EMA50 alignment.

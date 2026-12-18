@@ -76,8 +76,8 @@ Actions > Weekend research with `publish` off to preview the report without chan
 A run publishes the ranking (which benches any live strategy that did not pass) only when `publish` is ticked. The
 repository variable `PUBLISH_RANKINGS_ON_SCHEDULE` applies only if a schedule is added back to the workflow.
 Once a ranking has been published it blocks live trading after 14 days unless a newer one is published, so a manual
-publish is needed to stay current. Every contract a retest agent can order
-(EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT) is published.
+publish is needed to stay current. The only contract a retest agent can order
+(GBPUSDUSDT) is published.
 
 
 ## Selected-pair scope

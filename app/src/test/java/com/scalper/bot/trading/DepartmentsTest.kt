@@ -42,26 +42,25 @@ class DepartmentsTest {
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
-        assertEquals(TradingUniverse.defaultSymbols.map { it.removeSuffix("USDT") }, TradingDept.SCALPING.pairs.map { it.removeSuffix("USDT") })
-        assertEquals(TradingUniverse.defaultSymbols.map { it.removeSuffix("USDT") }, TradingDept.DAY.pairs.map { it.removeSuffix("USDT") })
+        // Only the Day department (GBPUSD Multi-Timeframe Strategy) holds the one pair; Scalping is not assigned any.
+        assertTrue(TradingDept.SCALPING.pairs.isEmpty())
+        assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertFalse(listOf("SOLUSDT", "JUPUSDT", "WIFUSDT", "BONKUSDT", "XAUTUSDT").any(TradingUniverse::allows))
         assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSDT", "").any(TradingUniverse::allows))
     }
 
     @Test
-    fun theUsersSelectionDecidesWhatIsTradable() {
+    fun noSelectionCanWidenTheUniverseBeyondTheGbpUsdPerpetual() {
         try {
             TradingUniverse.select(PairSelection(listOf("gbpusdt", "BTCUSDT", "bad symbol"), listOf("EURUSDUSDT", "DOGEUSDT")))
-            assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
-            assertEquals(listOf("EURUSDUSDT"), TradingDept.DAY.pairs)
-            assertTrue(TradingUniverse.allows("GBPUSDUSDT") && TradingUniverse.allows("EURUSDUSDT"))
+            assertTrue(TradingDept.SCALPING.pairs.isEmpty())
+            assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
+            assertTrue(TradingUniverse.allows("GBPUSDUSDT"))
+            assertFalse(TradingUniverse.allows("EURUSDUSDT"))
             assertFalse(TradingUniverse.allows("SOLUSDT"))
-            assertFalse(TradingDept.DAY.extraPair("EURUSDUSDT")) // Core Forex pair; selected, but not an extra promotion pair.
-            assertTrue(TradingDept.DAY.extraPair("NZDUSDUSDT") && !TradingDept.DAY.extraPair("BTCUSDT") && !TradingDept.DAY.extraPair("DOGEUSDT"))
             TradingUniverse.select(PairSelection(emptyList(), emptyList()))
-            assertTrue(TradingDept.allPairs.isEmpty())
-            assertFalse(TradingUniverse.allows("SOLUSDT"))
+            assertEquals(listOf("GBPUSDUSDT"), TradingDept.allPairs)
         } finally {
             TradingUniverse.select(TradingUniverse.defaultSelection)
         }
@@ -245,7 +244,8 @@ class DepartmentsTest {
     }
 
     @Test fun metalContractsCannotEnterTheForexOnlyPairSelection() {
-        assertTrue(TradingUniverse.clean(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT")).isEmpty())
-        assertTrue(RetestAgent.values().all { TradingUniverse.clean(listOf(it.contract)) == listOf(it.contract) })
+        assertEquals(listOf("GBPUSDUSDT"), TradingUniverse.clean(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT")))
+        assertFalse(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT").any(TradingUniverse::allows))
+        assertTrue(RetestAgent.values().all { TradingUniverse.allows(it.contract) })
     }
 }

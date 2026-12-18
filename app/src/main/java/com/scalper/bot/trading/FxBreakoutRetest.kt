@@ -9,16 +9,11 @@ import kotlin.math.min
 enum class CrossOp { NONE, DIVIDE, MULTIPLY }
 
 /**
- * The direct FX break-and-retest agents plus two synthetic cross observers. Bitget lists EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT and USDBRLUSDT; the four direct agents
- * trade their own contract. The two crosses are synthetic (a Bitget contract combined with a spot rate from the validated
- * provider chain, see FxRepository) and only report signals: ordering one leg would not carry the cross.
+ * The FX break-and-retest agent registry. JP SIGMA FX trades a single instrument, the Bitget GBPUSDUSDT perpetual, so the
+ * registry holds one direct agent. Synthetic crosses and every other pair were removed; [CrossOp] and [fxPair] stay so the
+ * agent shape is unchanged.
  *
- *   EURUSD   Bitget EURUSDUSDT                 orders EURUSDUSDT
  *   GBPUSD   Bitget GBPUSDUSDT                 orders GBPUSDUSDT
- *   USDJPY   Bitget USDJPYUSDT                 orders USDJPYUSDT
- *   USDBRL   Bitget USDBRLUSDT                 orders USDBRLUSDT
- *   EURGBP   EURUSDUSDT / GBPUSD spot          signal only
- *   EURJPY   EURUSDUSDT * USDJPY spot          signal only
  */
 enum class RetestAgent(
     val id: String,
@@ -29,12 +24,7 @@ enum class RetestAgent(
     /** The spot rate a cross depends on, or null when Bitget alone is enough. */
     val fxPair: String?
 ) {
-    EURUSD("fx-eurusd", "EURUSD", "EURUSDUSDT", CrossOp.NONE, null),
-    GBPUSD("fx-gbpusd", "GBPUSD", "GBPUSDUSDT", CrossOp.NONE, null),
-    USDJPY("fx-usdjpy", "USDJPY", "USDJPYUSDT", CrossOp.NONE, null),
-    USDBRL("fx-usdbrl", "USDBRL", "USDBRLUSDT", CrossOp.NONE, null),
-    EURGBP("fx-eurgbp", "EURGBP", "EURUSDUSDT", CrossOp.DIVIDE, "GBPUSD"),
-    EURJPY("fx-eurjpy", "EURJPY", "EURUSDUSDT", CrossOp.MULTIPLY, "USDJPY");
+    GBPUSD("fx-gbpusd", "GBPUSD", "GBPUSDUSDT", CrossOp.NONE, null);
 
     val isCross: Boolean get() = op != CrossOp.NONE
     val ordersContract: Boolean get() = !isCross

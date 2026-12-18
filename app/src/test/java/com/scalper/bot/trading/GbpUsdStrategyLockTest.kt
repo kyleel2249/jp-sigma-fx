@@ -24,7 +24,9 @@ class GbpUsdStrategyLockTest {
     @Test fun onlyCanonicalPerpetualAndMtfStrategyMayOpenEntries() {
         assertNull(GbpUsdStrategyLock.refusal("GBPUSDUSDT", mtf))
         assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", mtf))
-        for (symbol in gbp.filter { it.trim().uppercase() != "GBPUSDUSDT" }) {
+        // GBPUSDT is the legacy alias and is normalized to the perpetual before the check.
+        assertTrue(GbpUsdStrategyLock.allows("GBPUSDT", mtf))
+        for (symbol in gbp.filter { it.trim().uppercase() != "GBPUSDUSDT" && it.trim().uppercase() != "GBPUSDT" }) {
             assertNotNull(symbol, GbpUsdStrategyLock.refusal(symbol, mtf))
             assertFalse(GbpUsdStrategyLock.allows(symbol, mtf))
         }
@@ -50,7 +52,7 @@ class GbpUsdStrategyLockTest {
 
     @Test fun allNonTargetInstrumentsStayOutOfEveryScanner() {
         assertFalse(GbpUsdStrategyLock.disabledFor("GBPUSDUSDT"))
-        for (symbol in listOf("GBPUSD", "GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "BTCUSDT", "XAUTUSDT", "EURUSD.s"))
+        for (symbol in listOf("GBPUSD", "GBPUSD.s", "EURUSDUSDT", "USDJPYUSDT", "BTCUSDT", "XAUTUSDT", "EURUSD.s"))
             assertTrue(symbol, GbpUsdStrategyLock.disabledFor(symbol))
     }
 

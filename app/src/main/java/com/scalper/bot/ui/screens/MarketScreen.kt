@@ -166,32 +166,24 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
         if (!feedSupported) { related = emptyList(); mtf = "n/a"; smt = "n/a"; crossDelta = "n/a"; return@LaunchedEffect }
         val asset = selectedAsset
         val broker = selectedBroker
-        // The reference is always one of the traded symbols; no outside correlated market is read.
-        val refSymbol = if (asset == "EURUSDUSDT") "GBPUSDUSDT" else "EURUSDUSDT"
+        // JP SIGMA FX trades a single instrument, so there is no peer market for SMT or correlation: no outside symbol is read.
+        smt = "SMT: n/a (single instrument)"
+        corr = 0f
         while (true) {
             coroutineScope {
                 val tfDeferred = listOf("1m", "5m", "15m").map { tf ->
                     async { tf to MarketRepository.klines(asset, broker, tf, 80) }
                 }
-                val ownDeferred = async { MarketRepository.klines(asset, broker, "5m", 60) }
-                val refDeferred = async { MarketRepository.klines(refSymbol, broker, "5m", 60) }
                 val bitgetDeferred = async { MarketRepository.ticker(asset, "Bitget") }
-                val refQuoteDeferred = async { MarketRepository.ticker(refSymbol, broker) }
 
                 val tfSeries = tfDeferred.awaitAll()
                 mtf = MarketIntel.mtfAlignment(tfSeries.map { (tf, series) ->
                     tf to MarketIntel.trendOf(LiveCandleAnalyzer.analyze(series))
                 })
-                val own = ownDeferred.await()
-                val ref = refDeferred.await()
-                smt = MarketIntel.smtDivergence(own, ref, asset, refSymbol)
-                corr = (MarketIntel.returnCorrelation(own, ref) ?: 0.0).toFloat()
                 val onBitget = bitgetDeferred.await()
-                val refQuote = refQuoteDeferred.await()
                 crossDelta = MarketIntel.perpBasis(onBitget?.last, onBitget?.indexPrice)
                 related = listOfNotNull(
-                    onBitget?.let { RelatedQuote(asset, "Perp • Bitget (Funding ${fundingText(it.fundingRate)})", "Bitget", it) },
-                    refQuote?.let { RelatedQuote(refSymbol, "Peer • $broker (Corr ${String.format(Locale.US, "%+.2f", corr)})", broker, it) }
+                    onBitget?.let { RelatedQuote(asset, "Perp • Bitget (Funding ${fundingText(it.fundingRate)})", "Bitget", it) }
                 )
             }
             delay(15000)

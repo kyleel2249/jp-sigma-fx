@@ -32,7 +32,6 @@ data class ForexExit(val index: Int, val price: Double, val result: String)
  */
 object ForexBacktester {
     const val ROUND_TRIP_COST_PCT = 0.18
-    const val USDBRL_ROUND_TRIP_COST_PCT = 0.40
     private const val M5_MS = 5L * 60_000L
     private const val H1_MS = 60L * 60_000L
     private fun allowedSession(at: Long): Boolean =

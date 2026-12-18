@@ -53,6 +53,6 @@ see [DEVICE_EXECUTION.md](DEVICE_EXECUTION.md).
 server is, and what Bitget uses to judge a request is unknown. Because the United States is on Bitget's prohibited list,
 confirm with Bitget support that API trading through this hosted backend is acceptable for your Ghana account.
 
-## Live Gold (XAUT) ownership
+## Live Gold (XAUT) ownership (historical: Gold is no longer traded)
 `GOLD_EXECUTION_OWNER=app`: the phone's Auto switch places live Gold orders and the server scheduler only records
 signals. See [LIVE_AUTO_TRADING.md](LIVE_AUTO_TRADING.md).

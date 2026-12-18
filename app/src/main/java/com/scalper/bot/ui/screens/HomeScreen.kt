@@ -130,11 +130,6 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiveTickerCard("GBP/USD", bitget["GBPUSDUSDT"], Modifier.weight(1f))
-                    LiveTickerCard("EUR/USD", bitget["EURUSDUSDT"], Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LiveTickerCard("USD/JPY", bitget["USDJPYUSDT"], Modifier.weight(1f))
-                    LiveTickerCard("AUD/USD", bitget["AUDUSDUSDT"], Modifier.weight(1f))
                 }
             }
         }

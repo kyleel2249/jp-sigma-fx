@@ -31,39 +31,6 @@ object ForexRegimeStrategies {
         }
     }
 
-    /** USDJPY Bot Pulse: confirmed directional expansion, not merely a large candle. */
-    fun usdJpyPulse(candles: Series, regime: MarketRegime): ForexRegimeCandidate? {
-        val symbol = "USDJPY"
-        if (regime != MarketRegime.TRENDING || candles.size < MIN_BARS || !valid(candles)) return null
-        val i = candles.size - 1
-        val e20 = Indicators.ema(candles.c, 20)
-        val e50 = Indicators.ema(candles.c, 50)
-        val atr = Indicators.atr(candles.h, candles.l, candles.c, ATR_PERIOD)
-        val rsi = Indicators.rsi(candles.c, 14)
-        val avgVolume = candles.v.copyOfRange(i - 20, i).average()
-        val avgBody = (i - 20 until i).map { abs(candles.c[it] - candles.o[it]) }.average()
-        val body = abs(candles.c[i] - candles.o[i])
-        if (!listOf(e20[i], e50[i], atr[i], rsi[i], avgVolume, avgBody).all { it.isFinite() } ||
-            atr[i] <= 0.0 || avgVolume <= 0.0 || avgBody <= 0.0) return null
-        val priorHigh = (i - 8 until i).maxOf { candles.h[it] }
-        val priorLow = (i - 8 until i).minOf { candles.l[it] }
-        val volumeRatio = candles.v[i] / avgVolume
-        val expansion = volumeRatio >= 1.5 && body >= avgBody * 1.4
-        val direction = when {
-            expansion && candles.c[i] > candles.o[i] && candles.c[i] > priorHigh && e20[i] > e50[i] && rsi[i] in 55.0..75.0 -> 1
-            expansion && candles.c[i] < candles.o[i] && candles.c[i] < priorLow && e20[i] < e50[i] && rsi[i] in 25.0..45.0 -> -1
-            else -> 0
-        }
-        if (direction == 0) return null
-        val stop = (1.35 * atr[i] / candles.c[i] * 100.0).coerceIn(0.03, MAX_STOP_PCT)
-        return ForexRegimeCandidate("FOREX:USDJPY_BOT_PULSE", symbol, direction, regime, candles.c[i], stop, stop * 1.8, 82,
-            listOf("Trend aligned", "Close broke prior eight-bar range", "Relative volume " + volumeRatio + "x with body expansion", "RSI momentum confirmation"))
-    }
-
-    /** USDJPY Shade: fade an extended move only after a reversal close in a ranging regime. */
-    fun usdJpyMeanReversion(candles: Series, regime: MarketRegime): ForexRegimeCandidate? =
-        meanReversion("USDJPY", candles, regime)
-
     private fun trendContinuation(symbol: String, s: Series): ForexRegimeCandidate? {
         val i = s.size - 1
         val e20 = Indicators.ema(s.c, 20); val e50 = Indicators.ema(s.c, 50)
