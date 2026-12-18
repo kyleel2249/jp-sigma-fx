@@ -290,7 +290,7 @@ object AutoTradeController {
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] ${universeLine()} Multiple positions may be open at once (min $1 capital). Keeps running in the background.")
         begin()
-        if (TradingModeStore.current() == TradingModeStore.LIVE || TradingSettings.mirrorDemoToLive) reportLiveReadiness()
+        if (TradingModeStore.current() == TradingModeStore.LIVE) reportLiveReadiness()
         return true
     }
 
@@ -1922,7 +1922,6 @@ object AutoTradeController {
      * gates, session/order-flow vetoes, multi-timeframe gate or target planner. Never reachable in Live.
      */
     private suspend fun scanAndEnterPure(cfg: AutoConfig, scanned: List<TradableCandidate>) {
-        fundDemoEntry(cfg.capitalUsd)
         val capital = PureStrategy.capital(cfg.capitalUsd, 0.0 - openPositions.sumOf { it.position.allocatedCapitalUsd })
         if (capital == null) {
             if (openPositions.isNotEmpty()) return
