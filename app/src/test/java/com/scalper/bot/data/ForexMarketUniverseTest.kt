@@ -6,50 +6,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ForexMarketUniverseTest {
-    @Test fun spotUniverseIncludesRequestedCrosses() {
-        assertTrue(ForexMarketUniverse.SPOT_PAIRS.containsAll(listOf("AUDCAD", "EURGBP", "EURJPY")))
-        assertTrue(ForexMarketUniverse.isForexStrategyPair("AUDCAD"))
-        assertTrue(ForexMarketUniverse.isForexStrategyPair("EURGBP"))
-        assertTrue(ForexMarketUniverse.isForexStrategyPair("EURJPY"))
-        assertEquals("AUD/CAD", ForexMarketUniverse.displayPair("AUDCAD"))
-        assertEquals("EUR/GBP", ForexMarketUniverse.displayPair("EURGBP"))
-        assertEquals("EUR/JPY", ForexMarketUniverse.displayPair("EURJPY"))
+    @Test fun onlyGbpUsdIsInTheStrategyUniverse() {
+        assertEquals(setOf("GBPUSD"), ForexMarketUniverse.SPOT_PAIRS)
+        assertEquals(setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT"), ForexMarketUniverse.STRATEGY_PAIRS)
+        assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSD"))
+        assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
+        for (s in listOf("EURUSD", "AUDCAD", "EURGBP", "EURJPY", "USDJPYUSDT", "EURUSDUSDT", "BTCUSDT"))
+            assertFalse(s, ForexMarketUniverse.isForexStrategyPair(s))
     }
 
-    @Test fun recognisesBitgetUsdtForexPerpetualsInBothNamingStyles() {
-        for (s in listOf("GBPUSDUSDT", "EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "EURGBPUSDT", "GBPUSDT", "EURUSDT", "BRLUSDT", "USDBRLUSDT", "gbpusdusdt")) {
+    @Test fun onlyTheCanonicalGbpUsdPerpetualAndItsLegacyAliasAreForexPerpetuals() {
+        for (s in listOf("GBPUSDUSDT", "GBPUSDT", "gbpusdusdt"))
             assertTrue(s, ForexMarketUniverse.isBitgetForexPerpetual(s))
-        }
-    }
-
-    @Test fun cryptoGoldAndMalformedSymbolsAreNotForex() {
-        for (s in listOf("BTCUSDT", "SOLUSDT", "XAUTUSDT", "SOPHUSDT", "USDCUSDT", "ETHBTCUSDT", "GBPGBPUSDT", "USDT", "")) {
+        for (s in listOf("EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "EURGBPUSDT", "EURUSDT", "BRLUSDT",
+            "USDBRLUSDT", "BTCUSDT", "SOLUSDT", "XAUTUSDT", "SOPHUSDT", ""))
             assertFalse(s, ForexMarketUniverse.isBitgetForexPerpetual(s))
-        }
     }
 
-    @Test fun displayNamesAndMajors() {
+    @Test fun displayAndMajorRecognitionAreLimitedToGbpUsd() {
         assertEquals("GBP/USD", ForexMarketUniverse.displayPair("GBPUSDUSDT"))
         assertEquals("GBP/USD", ForexMarketUniverse.displayPair("GBPUSDT"))
-        assertEquals("USD/JPY", ForexMarketUniverse.displayPair("USDJPYUSDT"))
+        assertEquals("USDJPYUSDT", ForexMarketUniverse.displayPair("USDJPYUSDT"))
         assertEquals("SOLUSDT", ForexMarketUniverse.displayPair("SOLUSDT"))
-        assertEquals("USD/BRL", ForexMarketUniverse.displayPair("BRLUSDT"))
-        for (s in listOf("EURUSD", "GBPUSD.s", "USDJPYUSDT", "GBPUSDT", "AUDUSD.pro")) assertTrue(s, ForexMarketUniverse.isMajor(s))
-        for (s in listOf("EURGBP", "GBPJPYUSDT", "SOLUSDT")) assertFalse(s, ForexMarketUniverse.isMajor(s))
+        assertTrue(ForexMarketUniverse.isMajor("GBPUSD"))
+        assertTrue(ForexMarketUniverse.isMajor("GBPUSDUSDT"))
+        for (s in listOf("EURUSD", "GBPUSD.s", "USDJPYUSDT", "GBPJPYUSDT", "AUDUSD.pro"))
+            assertFalse(s, ForexMarketUniverse.isMajor(s))
     }
 
-    @Test fun contractCandidatesTryCanonicalContractBeforeLegacyAlias() {
+    @Test fun contractCandidatesNeverResolveAnotherTradingInstrument() {
         assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDT"))
         assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("gbpusdusdt"))
-        assertEquals(listOf("EURUSDUSDT", "EURUSDT"), ForexMarketUniverse.contractCandidates("EURUSDT"))
-        assertEquals(listOf("USDBRLUSDT", "BRLUSDT"), ForexMarketUniverse.contractCandidates("BRLUSDT"))
-        assertEquals(listOf("USDJPYUSDT"), ForexMarketUniverse.contractCandidates("USDJPYUSDT"))
-        assertEquals(listOf("SOLUSDT"), ForexMarketUniverse.contractCandidates("SOLUSDT"))
+        assertEquals(listOf("GBPUSD"), ForexMarketUniverse.contractCandidates("GBPUSD"))
+        for (s in listOf("EURUSDT", "BRLUSDT", "USDJPYUSDT", "SOLUSDT"))
+            assertTrue(s, ForexMarketUniverse.contractCandidates(s).isEmpty())
     }
 
-    @Test fun perpetualsAreStrategyPairsSoTheForexCouncilCanReadThem() {
-        assertTrue(ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
-        assertTrue(ForexMarketUniverse.isForexStrategyPair("USDBRLUSDT"))
-        assertFalse(ForexMarketUniverse.isForexStrategyPair("XAUTUSDT"))
+    @Test fun marketDisplayKeepsGbpUsdPerpetualCanonical() {
+        assertEquals("GBP/USD", ForexMarketUniverse.displayPair("GBPUSDUSDT"))
+        assertEquals("GBPUSDUSDT", ForexMarketUniverse.activeBitgetForexPerpetuals(
+            listOf(Instrument("bitget", "GBPUSDUSDT", "USDT"), Instrument("bitget", "EURUSDUSDT", "USDT"))
+        ).single())
     }
 }
