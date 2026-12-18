@@ -11,6 +11,7 @@ class ForexMarketUniverseAliasTest {
         assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDUSDT"))
         assertEquals("GBPUSD", ForexMarketUniverse.canonicalForexPair("GBPUSDT"))
         assertTrue(ForexMarketUniverse.isBitgetForexPerpetual("GBPUSDT"))
+        assertFalse(ForexMarketUniverse.isForexStrategyPair("GBPUSDT"))
         assertFalse(ForexMarketUniverse.isBitgetForexPerpetual("EURUSDT"))
         assertTrue(ForexMarketUniverse.isForexCurrencyPair("GBPUSDUSDT"))
         assertFalse(ForexMarketUniverse.isForexCurrencyPair("EURUSDT"))
