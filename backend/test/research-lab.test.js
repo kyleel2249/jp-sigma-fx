@@ -40,7 +40,7 @@ test('buildGrid keeps the live strategy first and adds every combination', () =>
   assert.deepEqual(parseNumberList('2, 3, x, -1, 0.25'), [2, 3, 0.25]);
   const grid = buildGrid({ minRewardRisk: [2, 3], retestToleranceAtr: [0.25, 0.4] });
   assert.equal(grid.length, 5);
-  assert.equal(grid[0].id, 'fx-break-retest');
+  assert.equal(grid[0].id, 'FOREX:MTF_BREAK_RETEST');
   assert.equal(grid[0].base, true);
   assert.equal(new Set(grid.map((g) => g.id)).size, 5);
   const last = grid.find((g) => g.id === 'sweep-rr3-tol0.4');
@@ -84,7 +84,7 @@ test('forwardEvaluate only counts trades after the freeze and classifies the res
 
 test('snapshots validate and refreeze on schedule', () => {
   const now = Date.UTC(2026, 11, 12);
-  const entry = { profile: 'live', symbol: 'EURUSDUSDT', strategyId: 'fx-break-retest', config: {} };
+  const entry = { profile: 'live', symbol: 'GBPUSDUSDT', strategyId: 'FOREX:MTF_BREAK_RETEST', config: {} };
   const snap = makeSnapshot({ now, entries: [entry, { profile: 'nope', symbol: 'X', strategyId: 'y', config: {} }] });
   const state = validateState(JSON.parse(JSON.stringify(snap)));
   assert.equal(state.entries.length, 1);
