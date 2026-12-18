@@ -888,6 +888,43 @@ fun TradeScreen(
 
 /** One row of the Orders tab, read from the durable order ledger (the real record of every order sent from this phone). */
 @Composable
+private fun LivePositionFeeCard(
+    entry: LedgerEntry,
+    position: Any?,
+    mark: Double?,
+    shared: Int,
+    closing: Boolean,
+    closeNote: String?,
+    onEdit: () -> Unit,
+    onClose: () -> Unit
+) {
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("${entry.symbol} • ${entry.side}", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(entry.state.name, color = if (entry.state == OrderState.CONFIRMED) BullCyan else TextSecondary, fontSize = 10.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Notional ${String.format(Locale.US, "%.2f", entry.notionalUsd)} USDT", color = TextSecondary, fontSize = 11.sp)
+                Text("Leverage ${entry.leverage}x", color = TextSecondary, fontSize = 11.sp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Entry ${entry.entryPrice?.let { String.format(Locale.US, "%.5f", it) } ?: "pending"}", color = TextSecondary, fontSize = 11.sp)
+                Text("Mark ${mark?.let { String.format(Locale.US, "%.5f", it) } ?: "—"}", color = TextSecondary, fontSize = 11.sp)
+            }
+            if (shared > 1) Text("$shared same-side orders share this contract.", color = TextSecondary, fontSize = 10.sp)
+            if (!closeNote.isNullOrBlank()) Text(closeNote, color = BearRed, fontSize = 10.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onEdit) { Text("Edit TP/SL") }
+                TextButton(onClick = onClose, enabled = !closing && entry.state == OrderState.CONFIRMED) {
+                    Text(if (closing) "Closing…" else "Close position")
+                }
+            }
+        }
+    }
+}
+ 
+@Composable
 private fun OrderLedgerRow(entry: LedgerEntry) {
     val stateColor = when (entry.state) {
         OrderState.CONFIRMED -> BullCyan
