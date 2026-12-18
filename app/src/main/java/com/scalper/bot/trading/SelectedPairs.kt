@@ -7,7 +7,7 @@ object SelectedPairs {
     fun <T> filter(items: Iterable<T>, symbolOf: (T) -> String?): List<T> = items.filter { allows(symbolOf(it)) }
     fun plainPairs(): Set<String> = setOf("GBPUSD")
     fun allowsPair(symbol: String?): Boolean =
-        symbol?.trim()?.uppercase() in setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT")
+        symbol != null && symbol.trim().uppercase() in setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT")
     fun allowsRetestAgent(agent: RetestAgent): Boolean = allowsPair(agent.symbol)
     fun describe(): String = "GBPUSDUSDT"
 }
