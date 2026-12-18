@@ -156,14 +156,12 @@ object ForexAgentCycleRunner {
         }
         var decision = DayTradingSquad.evaluateForex(pair, Series.from(h1), Series.from(m5))
         var signal = decision.signal ?: return ForexCycleReport(pair, decision, session, "NO_SIGNAL", decision.note, h1.size, m5.size)
-        // GBP/USD only: one order per confirming M5 candle, and none while a position or order already holds the symbol.
+        // GBP/USD only: one order per confirming M5 candle. The number of positions open at once is not limited.
         // The rejection may stay inside the confirmation window for a few scans, so without this the same setup could be re-sent.
         val gbpUsd = com.scalper.bot.trading.GbpUsdStrategyLock.isGbpUsd(pair)
         if (gbpUsd) {
             if (handledSignals[pair] == signal.barT)
                 return ForexCycleReport(pair, decision, session, "ALREADY_HANDLED", "This M5 confirmation was already sent; waiting for a new setup.", h1.size, m5.size)
-            if (com.scalper.bot.trading.OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && ForexMarketUniverse.canonicalForexPair(it.symbol) == ForexMarketUniverse.canonicalForexPair(pair) })
-                return ForexCycleReport(pair, decision, session, "POSITION_OPEN", "$pair already has an open or pending Live order; no second entry.", h1.size, m5.size)
         }
         // ICT/Fibonacci uses completed M5 candles for each selected Bitget FX CFD/perpetual.
         // It enriches the existing signal and audit; it does not replace setup confirmations.
