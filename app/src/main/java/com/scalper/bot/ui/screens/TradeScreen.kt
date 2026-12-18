@@ -140,7 +140,6 @@ fun TradeScreen(
         }
     }
     val livePositions by ExecutionRouter.livePositions.collectAsState()
-    val mirrorLive = false
 
     // Close trade: which cards are closing, what each reported, and the Live position awaiting confirmation.
     var closingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -345,15 +344,6 @@ fun TradeScreen(
                     }
                 }
 
-                if (activePosition != null) {
-                    Text(
-                        text = "Close local positions",
-                        color = BearRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { runClose(CLOSE_ALL_DEMO) { AutoTradeController.closeActiveManually() } }
-                    )
-                }
             }
         }
 
