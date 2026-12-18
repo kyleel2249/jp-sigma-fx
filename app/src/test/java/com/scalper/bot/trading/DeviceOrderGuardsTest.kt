@@ -1,5 +1,6 @@
 package com.scalper.bot.trading
 
+import com.scalper.bot.data.Instrument
 import com.scalper.bot.agents.TradingSession
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -37,6 +38,15 @@ class DeviceOrderGuardsTest {
         assertTrue((attempt as BackendAttempt.Done).egressBlocked)
         val other = classifyBackendResponse(403, """{"ok":false,"error":"live_execution_not_enabled"}""")
         assertFalse((other as BackendAttempt.Done).egressBlocked)
+    }
+
+    @Test fun smallRequestedSizeIsRaisedToBitgetMinimumNotionalAndLotStep() {
+        val instrument = Instrument("GBPUSDUSDT", "bitget", "GBP", "USD", 0.00001, 0.01, 0.01, 1000.0, 5.0, 100.0, 1.0)
+        val sized = OrderMath.size(instrument, "LONG", 0.01, 1, 0.5, 0.0, 1.2)
+        assertNull(sized.error)
+        assertNotNull(sized.order)
+        assertTrue(sized.order!!.notionalUsd >= 5.0)
+        assertTrue(sized.order!!.qtyValue >= 0.01)
     }
 
     @Test fun applicationExposureAndDuplicatePositionLimitsNeverBlockAnOrder() {
