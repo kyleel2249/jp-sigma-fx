@@ -23,18 +23,17 @@ test('disabled instruments are excluded and quote parser validates bid/ask',()=>
  assert.ok(Math.abs(normaliseCfdTicker(ticker).mid-1.08001)<1e-12);
  assert.equal(normaliseCfdTicker({symbol:'EURUSD',bid1:'1.1',ask1:'1.0',quoteTime:'1'}),null);
 });
-test('CFD volume rounds down and risk plan attaches directional protection',()=>{
+test('CFD volume rounds down and notional sizing attaches take-profit only',()=>{
  assert.equal(floorCfdVolume(.129,.01),.12);
- const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
+ const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6});
  assert.equal(p.ok,true);
- assert.ok(Number(p.stopLoss)<p.entryPrice);
  assert.ok(Number(p.takeProfit)>p.entryPrice);
- assert.ok(p.marginRequiredUsd<=1800);
+ assert.ok(p.marginRequiredUsd<=9000);
 });
-test('risk plan fails closed without instrument sizing metadata',()=>{
+test('notional sizing fails closed without instrument execution metadata',()=>{
  const p=cfdRiskPlan({instrument:{...instrument,tickValue:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
  assert.equal(p.ok,false);
- assert.ok(p.errors.includes('instrument_risk_metadata_incomplete'));
+ assert.ok(p.errors.includes('instrument_execution_metadata_incomplete'));
 });
 
 test('Bitget CFD account suffixes are preserved exactly for exchange requests',()=>{
@@ -44,9 +43,12 @@ test('Bitget CFD account suffixes are preserved exactly for exchange requests',(
  assert.equal(isForexCfdInstrument({symbol:'EURUSD.p',symbolCategory:'EURUSD'}),true);
 });
 
-test('zero configured CFD risk is a hard no-trade setting',()=>{
- const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2,maxRiskPercent:0});
- assert.equal(p.ok,false);
+test('CFD order quantity is based on requested notional and raises to exchange minimum',()=>{
+ const small={...instrument,minVolume:'0.1',stepVolume:'0.1'};
+ const p=cfdRiskPlan({instrument:small,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1,tpPercent:.6});
+ assert.equal(p.ok,true);
+ assert.equal(p.qty,'0.1');
+ assert.equal(p.raisedToMinLot,true);
 });
 
 test('CFD API error 40084 identifies a Classic account key and requires UTA',async()=>{
