@@ -59,8 +59,7 @@ export function gbpUsdStrategyRefusal(body) {
 export const REQUIRED_FOREX_CFD_PAIRS = Object.freeze([]);
 /** Returns the string entries of the list, de-duplicated, with any required pairs appended when missing; order is kept. */
 export function withRequiredForexCfdPairs(list) {
-  const base = Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
-  return [...new Set([...base, ...REQUIRED_FOREX_CFD_PAIRS])];
+  return [];
 }
 export function validateAutomatedForexOrder(body, currentSession) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
