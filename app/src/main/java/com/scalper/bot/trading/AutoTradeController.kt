@@ -294,9 +294,6 @@ object AutoTradeController {
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] ${universeLine()} Multiple positions may be open at once (min $1 capital). Keeps running in the background.")
         begin()
-        if (TradingSettings.mirrorDemoToLive && TradingModeStore.current() == TradingModeStore.DEMO) {
-            log("[LIVE MIRROR] ON: agent orders opened on Demo are also sent to Live with real money. Switch it off on the Trade page.")
-        }
         if (TradingModeStore.current() == TradingModeStore.LIVE || TradingSettings.mirrorDemoToLive) reportLiveReadiness()
         return true
     }
@@ -490,10 +487,7 @@ object AutoTradeController {
         val now = System.currentTimeMillis()
         val status = SessionSchedule.status(now)
         if (SessionStore.sessionsOnly) announce(status)
-        // Open positions are always managed, in or out of session, so stops and targets keep working. They are Demo
-        // positions (Live orders are tracked by the order ledger), so they are always booked to the Demo account, even
-        // if Live is the account selected right now.
-        managePositions(cfg, TradingModeStore.DEMO)
+        // Simulated/local positions are retired. Open Live positions are managed from the exchange order ledger.
         if (now - lastCriticMs >= CRITIC_INTERVAL_MS) {
             lastCriticMs = now
             reviseNextLoss()
