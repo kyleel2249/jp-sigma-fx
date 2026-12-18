@@ -43,15 +43,15 @@ function withBitget(handler,fn){const real=globalThis.fetch;globalThis.fetch=asy
 const ok=data=>new Response(JSON.stringify({code:'00000',data}),{status:200,headers:{'content-type':'application/json'}});
 const catalogue=[row('EURUSD.s'),row('EURJPY.s'),row('EURGBP.s',{enable:'1'}),row('XAUUSD.s'),row('US500.s'),row('EURJPY.s')];
 
-test('forex-instruments lists every forex CFD, tradable first, without duplicates',()=>withBitget(()=>ok(catalogue),async()=>{
+test('forex-instruments catalogue is empty in perpetual-only mode',async()=>{
  const res=await instrumentsRoute({request:new Request('https://x.test/api/market/forex-instruments?r=1'),env});
  const body=await res.json();
  assert.equal(body.ok,true);
- assert.deepEqual(body.instruments.map(i=>i.symbol),['EURJPY.s','EURUSD.s','EURGBP.s']);
- assert.equal(body.tradableCount,2);
- const only=await (await instrumentsRoute({request:new Request('https://x.test/api/market/forex-instruments?tradable=1&r=2'),env})).json();
- assert.deepEqual(only.instruments.map(i=>i.symbol),['EURJPY.s','EURUSD.s']);
-}));
+ assert.deepEqual(body.instruments,[]);
+ assert.equal(body.count,0);
+ assert.equal(body.tradableCount,0);
+ assert.equal(body.instrumentPolicy,'GBPUSDUSDT_PERPETUAL_ONLY');
+});
 
 test('forex-tickers quotes close-only forex CFDs too',()=>withBitget(url=>url.includes('/tickers')
  ?ok([{symbol:'EURGBP.s',bid1:'0.85',ask1:'0.8501',quoteTime:String(Date.now())},{symbol:'XAUUSD.s',bid1:'2000',ask1:'2000.5',quoteTime:String(Date.now())}])
