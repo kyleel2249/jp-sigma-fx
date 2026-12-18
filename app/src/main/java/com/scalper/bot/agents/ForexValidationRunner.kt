@@ -28,19 +28,23 @@ object ForexValidationRunner {
     fun selectedForexPairs(): List<String> =
         (ForexPairStore.selection.scalping + ForexPairStore.selection.day).map { ForexMarketUniverse.canonicalForexPair(it) }.distinct()
 
-    /** Pairs under test; the legacy "GBPUSDT" name is the GBPUSDUSDT contract. */
-    fun backtestPairs(): List<String> = (ForexMarketUniverse.STRATEGY_PAIRS + selectedForexPairs() + "USDBRL")
-        .map { if (it == ForexMarketUniverse.GBP_USDT_CONTRACT) ForexMarketUniverse.GBP_PERPETUAL else it }
-        .distinct().sorted()
+    /** Only the pairs explicitly selected in the Scalp and/or Day picker are eligible for research. */
+    fun backtestPairs(): List<String> = selectedForexPairs().distinct().sorted()
+
+    /** Re-check the live selection between pair jobs so a deselected pair is not processed later in the same batch. */
+    private fun stillSelected(pair: String): Boolean = pair in selectedForexPairs()
 
     /** Replays the H4/H1/M5 strategy per pair on long history, open-market entries in every session, as it trades. */
     suspend fun backtestAll(onProgress: (String, List<ForexBacktestReport>) -> Unit = { _, _ -> }): List<ForexBacktestReport> {
         val out = ArrayList<ForexBacktestReport>()
         for (pair in backtestPairs()) {
+            if (!stillSelected(pair)) continue
             onProgress(pair, out.toList())
             val usdBrl = UsdBrlRetest.isUsdBrl(pair)
             var source = "Bitget CFD history"
+            if (!stillSelected(pair)) continue
             var h1 = BacktestData.forex(pair, "1h", BacktestData.FOREX_H1_BARS)
+            if (!stillSelected(pair)) continue
             var m5 = BacktestData.forex(pair, "5m", BacktestData.FOREX_M5_BARS)
             if (usdBrl && (h1.isEmpty() || m5.isEmpty())) {
                 // The CFD feed gave nothing: test the same market on the public USDT perpetual rather than skip it.
@@ -73,8 +77,10 @@ object ForexValidationRunner {
         val now = System.currentTimeMillis()
         val session = SessionRuntime.current()?.name
         val out = ArrayList<ForexForwardTestReport>()
-        for (pair in (ForexMarketUniverse.STRATEGY_PAIRS + selectedForexPairs() + "USDBRL").distinct().sorted()) {
+        for (pair in selectedForexPairs()) {
+            if (!stillSelected(pair)) continue
             val h1 = MarketRepository.forexKlines(pair, "1h", 420)
+            if (!stillSelected(pair)) continue
             val m5 = MarketRepository.forexKlines(pair, "5m", 300)
             if (h1.isEmpty() || m5.isEmpty()) {
                 out += ForexForwardTestReport(pair, now, session, "DATA_UNAVAILABLE",

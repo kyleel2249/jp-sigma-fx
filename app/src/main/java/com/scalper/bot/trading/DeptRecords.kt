@@ -178,7 +178,9 @@ object DeptRecords {
     /** Runs the Forex H4/H1/M5 backtest on every supported pair. */
     fun runForexBacktests() {
         if (forexBacktestStatus.startsWith("Running")) return
-        forexBacktestStatus = "Running Forex backtest..."
+        // Clear previous output: pairs no longer selected must not appear as current test results.
+        forexBacktests = emptyList()
+        forexBacktestStatus = "Running Forex backtest for selected pairs only..."
         scope.launch {
             try {
                 val out = ForexValidationRunner.backtestAll { pair, done ->
@@ -186,7 +188,7 @@ object DeptRecords {
                     forexBacktestStatus = "Running Forex $pair..."
                 }
                 forexBacktests = out
-                forexBacktestStatus = "Done: ${out.count { it.status != "DATA_UNAVAILABLE" }} of ${out.size} pair(s) had data."
+                forexBacktestStatus = "Done: ${out.count { it.status != "DATA_UNAVAILABLE" }} of ${out.size} selected pair(s) had data."
             } catch (e: CancellationException) {
                 forexBacktestStatus = ""
                 throw e
@@ -199,12 +201,14 @@ object DeptRecords {
     /** Checks every Forex pair against the newest closed candles. Places no orders. */
     fun runForexForwardTest() {
         if (forexForwardStatus.startsWith("Running")) return
-        forexForwardStatus = "Running Forex forward test..."
+        // Clear previous output so deselected pairs are not presented as part of this run.
+        forexForward = emptyList()
+        forexForwardStatus = "Running Forex forward test for selected pairs only..."
         scope.launch {
             try {
                 val out = ForexValidationRunner.forwardTestAll()
                 forexForward = out
-                forexForwardStatus = "Checked ${out.count { it.status != "DATA_UNAVAILABLE" }} of ${out.size} pair(s) at ${java.time.Instant.ofEpochMilli(System.currentTimeMillis())}."
+                forexForwardStatus = "Checked ${out.count { it.status != "DATA_UNAVAILABLE" }} of ${out.size} selected pair(s) at ${java.time.Instant.ofEpochMilli(System.currentTimeMillis())}."
             } catch (e: CancellationException) {
                 forexForwardStatus = ""
                 throw e
