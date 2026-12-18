@@ -7,7 +7,6 @@ import java.time.LocalDate
 data class RiskLimits(
     // Capital, notional, leverage and loss-budget ceilings are enforced by the exchange, not the app.
 
-    val maxDailyLossUsd: Double = Double.POSITIVE_INFINITY, // profit-first policy: no daily drawdown stop by default
     val blockWeekends: Boolean = false
 )
 
@@ -70,7 +69,6 @@ class RiskGuard(
             if (intent.symbol.isBlank()) reasons += "Symbol is required."
             if (!intent.capitalUsd.isFinite() || intent.capitalUsd <= 0.0) reasons += "Capital must be a finite value above 0."
             if (intent.leverage < 1) reasons += "Leverage must be at least 1x."
-            if (!intent.slPercent.isFinite() || intent.slPercent <= 0.0) reasons += "Stop-loss must be a finite value above 0%."
             if (!intent.tpPercent.isFinite() || intent.tpPercent <= 0.0) reasons += "Take-profit must be a finite value above 0%."
             return RiskVerdict(reasons.isEmpty(), reasons)
         }
