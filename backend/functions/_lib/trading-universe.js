@@ -27,7 +27,7 @@ export function toMarketSymbol(contract) {
     const base = text.slice(0, -4);
     return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
   }
-  const code = String(contract ?? '').trim().toUpperCase().replace('/', '').replace(/\\.[A-Z0-9]{1,6}$/, '');
+  const code = String(contract ?? '').trim().toUpperCase().replace('/', '').replace(/\.[A-Z0-9]{1,6}$/, '');
   return /^[A-Z]{6}$/.test(code) && code.slice(0, 3) !== code.slice(3) &&
     FOREX_FIAT_BASES.includes(code.slice(0, 3)) && FOREX_FIAT_BASES.includes(code.slice(3))
     ? `${code.slice(0, 3)}/${code.slice(3)}` : null;
