@@ -86,6 +86,27 @@ class StrategyGovernanceTest {
         assertNull(RejectedRegistry.blocked(key, live = true))
     }
 
+    @Test fun legacyUnprovenAndTechnicalPairBansAreClearedOnRestart() {
+        val key = RejectedRegistry.pairKey(TradingDept.DAY, "GBPUSDUSDT")
+        val old = listOf(
+            Rejection(key, "only 8 historical trades; need at least 15", "Day validation", 1L, true),
+            Rejection(RejectedRegistry.pairKey(TradingDept.SCALPING, "GBPUSDUSDT"),
+                "Validation period has 2 trades; need at least 3", "validation", 2L, true),
+            Rejection(RejectedRegistry.pairKey(TradingDept.DAY, "EURUSDUSDT"),
+                "market regimes could not be classified", "validation", 3L, true),
+            Rejection(RejectedRegistry.pairKey(TradingDept.DAY, "BTCUSDT"),
+                "not profitable after costs on a sufficient sample", "validation", 4L, true)
+        )
+        val saved = RejectedRegistry.encode(old)
+        var migrated = ""
+        RejectedRegistry.attach(saved) { migrated = it }
+        assertNull(RejectedRegistry.get(key))
+        assertNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.SCALPING, "GBPUSDUSDT")))
+        assertNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.DAY, "EURUSDUSDT")))
+        assertNotNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.DAY, "BTCUSDT")))
+        assertTrue(migrated.isNotBlank())
+    }
+
     @Test fun rejectionsSurviveRestart() {
         var saved = ""
         RejectedRegistry.attach(null) { saved = it }
