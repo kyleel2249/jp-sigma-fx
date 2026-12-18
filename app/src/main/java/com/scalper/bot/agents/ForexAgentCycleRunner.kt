@@ -129,7 +129,7 @@ object ForexAgentCycleRunner {
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
         // "GBPUSDT" is the legacy name of the GBPUSDUSDT perpetual: the exchange has no GBPUSDT contract, so name it correctly.
         val pair = com.scalper.bot.trading.GbpUsdStrategyLock.canonicalSymbol(ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol))
-        if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
+        if (pair != TradingUniverse.ONLY_SYMBOL) return null
         // Selected pairs only: nothing is downloaded or analysed for a pair the user has not selected.
         if (!com.scalper.bot.trading.SelectedPairs.allowsPair(symbol) && !com.scalper.bot.trading.SelectedPairs.allowsPair(pair)) {
             return ForexCycleReport(pair, DeptDecision(null, "$pair is not a selected pair"), null, "PAIR_NOT_SELECTED",
