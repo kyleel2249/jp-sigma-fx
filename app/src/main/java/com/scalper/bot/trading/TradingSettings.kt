@@ -43,11 +43,6 @@ object TradingSettings {
         get() = prefs?.getBoolean("device_execution", false) ?: false
         set(v) { prefs?.edit()?.putBoolean("device_execution", v)?.apply() }
 
-    /** Demo mirroring has been permanently removed; this legacy accessor is inert for older callers. */
-    var mirrorDemoToLive: Boolean
-        get() = false
-        set(@Suppress("UNUSED_PARAMETER") v) { prefs?.edit()?.remove("mirror_demo_to_live")?.apply() }
-
     /** Legacy compatibility: currency concentration no longer blocks an otherwise valid entry. */
     var maxPerCurrency: Int
         get() = Int.MAX_VALUE
