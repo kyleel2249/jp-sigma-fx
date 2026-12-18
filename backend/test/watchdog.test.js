@@ -20,9 +20,9 @@ test('malformed heartbeats are refused', () => {
     { running: true, mode: 'live', livePositions: -1 }]) assert.equal(parseHeartbeat(bad), null);
 });
 
-test('heartbeat needs a signed-in user, and check needs no scheduler token', async () => {
+test('heartbeat needs no sign-in (it validates the body), and check needs no scheduler token', async () => {
   const hb = await heartbeat({ request: new Request('https://x/api/watchdog/heartbeat', { method: 'POST' }), env: {} });
-  assert.equal(hb.status, 401);
+  assert.equal(hb.status, 400);
   // The token gate is gone: with no database the check now answers 503 instead of 401.
   const res = await check({ request: new Request('https://x/api/watchdog/check', { method: 'POST' }), env: {} });
   assert.equal(res.status, 503);

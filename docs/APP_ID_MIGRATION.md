@@ -1,6 +1,6 @@
 # App ID: `com.scalper.bot`
 
-The installed app ID is `com.scalper.bot`, matching `app/google-services.json` (Firebase project `com-scalper-bot`).
+The installed app ID is `com.scalper.bot`, and must not change, or installed apps stop updating.
 Releases 1.1.1017 and 1.1.1018 were built as `com.jpsigmafx.app` by mistake. Android never updates one app ID with
 another, so existing installs rejected them.
 

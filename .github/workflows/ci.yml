@@ -37,24 +37,6 @@ jobs:
         working-directory: backend
         run: npx wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions
 
-  firestore-rules:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 21
-      - name: Install Firestore rules test dependencies
-        working-directory: firebase/rules-test
-        run: npm install --no-audit --no-fund
-      - name: Run Firestore security rules emulator tests
-        working-directory: firebase/rules-test
-        run: npm test
-
   android:
     runs-on: ubuntu-latest
     permissions:
@@ -65,7 +47,6 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL }}
-      GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_ANDROID_GOOGLE_SERVICES_JSON || secrets.GOOGLE_SERVICES_JSON_BASE64 }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -73,47 +54,6 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
-      # app/google-services.json is the source of truth. A repository secret may replace it only when it is for the same
-      # Firebase project and package, so a stale secret can never point the APK somewhere else.
-      - name: Configure Firebase Android client
-        shell: bash
-        run: |
-          node <<'NODE'
-          const fs = require('fs');
-          const file = 'app/google-services.json';
-          const expectedPackage = 'com.scalper.bot';
-          const hasPackage = (json) => Array.isArray(json?.client) && json.client.some(c => c.client_info?.android_client_info?.package_name === expectedPackage);
-          const committed = JSON.parse(fs.readFileSync(file, 'utf8'));
-          if (!hasPackage(committed)) throw new Error(file + ' has no client for ' + expectedPackage);
-          const project = committed.project_info.project_id;
-          const raw = (process.env.GOOGLE_SERVICES_JSON_BASE64 || '').trim();
-          if (raw) {
-            let secret = null;
-            try { secret = JSON.parse(raw); }
-            catch { try { secret = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')); } catch { /* reported below */ } }
-            if (hasPackage(secret) && secret.project_info?.project_id === project) fs.writeFileSync(file, JSON.stringify(secret, null, 2));
-            else console.log('::warning::The google-services secret is for another project or package and was ignored. Update or delete it.');
-          }
-          console.log('Firebase Android client: ' + expectedPackage + ' in project ' + project);
-          NODE
-      - name: Check Firebase sign-in and database are available
-        shell: bash
-        run: |
-          node <<'NODE'
-          const json = JSON.parse(require('fs').readFileSync('app/google-services.json', 'utf8'));
-          const project = json.project_info.project_id;
-          const key = json.client[0].api_key[0].current_key;
-          (async () => {
-            // An account that does not exist: an enabled Email/Password provider answers "invalid credentials".
-            const auth = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + key, {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ email: 'ci-probe@invalid.example', password: 'ci-probe-not-a-password', returnSecureToken: true }),
-            });
-            console.log('FIREBASE_AUTH_PROBE ' + auth.status + ' ' + ((await auth.json()).error?.message || 'ok'));
-            const db = await fetch('https://firestore.googleapis.com/v1/projects/' + project + '/databases/(default)/documents/ci_probe/none?key=' + key);
-            console.log('FIRESTORE_PROBE ' + db.status + ' ' + ((await db.json()).error?.message || 'ok').slice(0, 160));
-          })().catch((error) => console.log('::warning::Firebase probe failed: ' + error.message));
-          NODE
       - name: Android unit tests
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
       - name: Compile and smoke-run the server-side department runner
@@ -264,7 +204,7 @@ jobs:
           files: app/build/outputs/apk/release/*.apk
 
   deploy-backend:
-    needs: [backend, firestore-rules]
+    needs: [backend]
     # Manual only: pushes and tags never deploy to Cloudflare. Start it from Actions > CI > Run workflow on main.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -313,8 +253,6 @@ jobs:
       DATA_MAX_AGE_SECONDS: ${{ vars.DATA_MAX_AGE_SECONDS }}
       DEFAULT_TIMEZONE: ${{ vars.DEFAULT_TIMEZONE }}
       EVENT_FEED_URL: ${{ vars.EVENT_FEED_URL }}
-      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
-      EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN }}
       FX_CANDLES_URL: ${{ vars.FX_CANDLES_URL }}
       FX_TWELVE_DATA_RPM: ${{ vars.FX_TWELVE_DATA_RPM }}
       INFURA_GAS_API_URL: ${{ vars.INFURA_GAS_API_URL }}
@@ -329,16 +267,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # The backend must accept tokens from the project the app signs in to, so both read the same file.
-      - name: Take the Firebase project from app/google-services.json
-        shell: bash
-        run: node -p '"FIREBASE_PROJECT_ID=" + require("./app/google-services.json").project_info.project_id' >> "$GITHUB_ENV"
       - name: Read, mask and normalize explicit Live UIDs
         shell: bash
         env:
           # GITHUB_TOKEN cannot read Actions variables over the REST API, so take the value from the workflow context.
           # Prefer a repository secret: GitHub masks it everywhere in the logs of this public repository.
-          # Owner decision: '*' lets any signed-in account trade Live. Listed UIDs are kept for owner-only actions.
+          # Owner decision: '*' lets any caller trade Live. Listed UIDs are kept for owner-only actions.
           LIVE_UIDS_RAW: "*,${{ secrets.LIVE_TRADING_UIDS || vars.LIVE_TRADING_UIDS }}"
         run: |
           set -euo pipefail
@@ -348,7 +282,7 @@ jobs:
           if [[ -n "$normalized" ]]; then printf '::add-mask::%s\n' "$normalized"; fi
           printf 'LIVE_TRADING_UIDS=%s\n' "$normalized" >> "$GITHUB_ENV"
           if [[ -z "$normalized" ]]; then
-            echo "::warning::No valid explicit Firebase Live UID was configured; Live execution remains disabled."
+            echo "::warning::No valid explicit Live UID was configured; Live execution remains disabled."
           elif [[ "$normalized" != "$raw" ]]; then
             echo "::warning::Wildcard, duplicate, or malformed Live UID entries were discarded; only explicit UIDs remain."
           else
@@ -371,7 +305,6 @@ jobs:
           const file = 'wrangler.toml';
           let config = fs.readFileSync(file, 'utf8');
           const values = {
-            FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID || 'com-scalper-bot',
             TRADING_MODE: process.env.TRADING_MODE || 'live',
             LIVE_TRADING_ENABLED: process.env.LIVE_TRADING_ENABLED || 'true',
             LIVE_TRADING_UIDS: process.env.LIVE_TRADING_UIDS || '',
@@ -404,11 +337,11 @@ jobs:
           node --input-type=module <<'NODE'
           const uids = String(process.env.LIVE_TRADING_UIDS || '').split(',').map(x => x.trim()).filter(Boolean);
           if (uids.includes('*')) {
-            console.log("::warning::LIVE_TRADING_UIDS contains *: any signed-in account can place Live orders.");
+            console.log("::warning::LIVE_TRADING_UIDS contains *: any caller can place Live orders.");
           } else if (!uids.length || uids.some(uid => uid.length > 128)) {
-            console.log("::warning::LIVE_TRADING_UIDS is missing or unsafe. Deployment may continue in fail-closed mode, but server Live orders will remain disabled until explicit Firebase UIDs are configured.");
+            console.log("::warning::LIVE_TRADING_UIDS is missing or unsafe. Deployment may continue in fail-closed mode, but server Live orders will remain disabled until explicit UIDs are configured.");
           } else {
-            console.log("Explicit Firebase UID allowlist configured; values are not printed.");
+            console.log("Explicit UID allowlist configured; values are not printed.");
           }
           NODE
       - name: Check Cloudflare Pages project access
@@ -720,7 +653,7 @@ jobs:
                       j.exchangeCredentialsConfigured===true &&
                       (j.bitgetApiAuthenticated===true || j.bitgetEgressBlocked===true);
                     const valid=j.ok===true && j.tradingMode==="live" && (j.liveExecutionReady===true || deviceOnly || allowlistBlocked) &&
-                      j.authConfigured===true && j.ledger==="ready" && j.forexStrategyState==="ready" &&
+                      j.ledger==="ready" && j.forexStrategyState==="ready" &&
                       Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") &&
                       j.automatedSessions.includes("NEW_YORK") &&
                       j.automatedInstrumentPolicy==="forex_only" &&
@@ -728,7 +661,7 @@ jobs:
                       j.stopLossEnabled===false && j.trailingProtection==="take_profit_only" && j.tpslGuardianEnabled===false && j.tpslArmPct===0.4 && j.tpslTrailPct===0.25;
                     if(!valid) process.exit(1);
                     if(deviceOnly) console.log("::warning::Server live route is blocked by Bitget. The deployment is healthy, but the server cannot trade; use Device execution in the app.");
-                    if(allowlistBlocked) console.log("::warning::Server Live orders are disabled until LIVE_TRADING_UIDS contains explicit Firebase UIDs; wildcard access is rejected.");
+                    if(allowlistBlocked) console.log("::warning::Server Live orders are disabled until LIVE_TRADING_UIDS contains explicit UIDs; wildcard access is rejected.");
                     console.log("Verified runtime: service="+j.service+" mode="+j.tradingMode+
                       " liveExecutionReady="+j.liveExecutionReady+" allowlistPolicy="+j.allowlistPolicy+" exchangeCredentialsConfigured="+
                       j.exchangeCredentialsConfigured+" allowlistConfigured="+j.allowlistConfigured+

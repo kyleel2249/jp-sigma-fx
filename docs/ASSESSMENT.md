@@ -1,6 +1,6 @@
 # JP SIGMA FX: repository assessment
 
-Scope: a read-only review of `README.md`, `.env.example`, `backend/wrangler.toml`, and the top-level and workflow file listings at commit `229c051`. No build, lint or test was run. No code or configuration was changed. Items not reviewed: Android sources, `backend/functions`, Firestore rules, `runner/`, test suites and `ci.yml` contents.
+Scope: a read-only review of `README.md`, `.env.example`, `backend/wrangler.toml`, and the top-level and workflow file listings at commit `229c051`. No build, lint or test was run. No code or configuration was changed. Items not reviewed: Android sources, `backend/functions`, `runner/`, test suites and `ci.yml` contents.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ Residual exposure of these settings, recorded for reference: any signed-in accou
 ## Other items (not risk settings)
 
 1. **Leaked key in git history.** An Infura project key was committed in plain text in earlier versions of `wrangler.toml` (the setting has since been removed from the file). Rotate it; removing it from the file does not remove it from history.
-2. **Firebase project (resolved).** The app, `google-services.json` and the backend all use `com-scalper-bot`.
+2. **Firebase (removed).** Firebase Authentication and Firestore are no longer used; access is open and the desk backup lives in D1.
 3. **Unvalidated execution.** The README states the forex strategy has not been validated, and the CFD engine has not been exercised against Bitget.
 4. **Workflow hygiene.** Review the signing-key backup/restore/generate workflows for secret exposure, and confirm that `ci.yml` does not print secrets.
 5. **Bitget egress.** The backend is placed in `aws:sa-east-1` to avoid Bitget geo-blocks. Confirm that this complies with Bitget's terms for your jurisdiction.

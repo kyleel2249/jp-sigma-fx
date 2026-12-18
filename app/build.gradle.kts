@@ -3,19 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Firebase is activated only when a real google-services.json is supplied
-// (download it from the Firebase console and place it at app/google-services.json).
-// Without it the app still builds and runs; auth/sync features report "not configured".
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 android {
     namespace = "com.scalper.bot"
     compileSdk = 35
 
     defaultConfig {
-        // Installed package name; must match app/google-services.json. The Kotlin packages keep the namespace above.
+        // Installed package name. Changing it stops installed apps from updating. The Kotlin packages keep the namespace above.
         applicationId = "com.scalper.bot"
         minSdk = 26
         targetSdk = 35
@@ -91,11 +84,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-
-    // Firebase (client SDKs; initialised only when google-services.json is present)
-    implementation(platform("com.google.firebase:firebase-bom:33.4.0"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

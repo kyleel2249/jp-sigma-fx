@@ -1,14 +1,13 @@
 package com.scalper.bot.data
 
 import android.content.Context
-import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Open-access session. The app needs no sign-in: there is always one local session, so every order, sync and
- * backend call can proceed without Firebase Authentication, Anonymous sign-in or any account.
+ * backend call can proceed without any sign-in or account.
  *
  * The public API is unchanged so every caller keeps working. [idToken] returns a fixed local token; the backend does not
  * treat it as a credential and runs the request as its configured operator identity (DEFAULT_USER_ID).
@@ -33,10 +32,6 @@ object AuthRepository {
         appContext = context.applicationContext
         _status.value = openStatus()
     }
-
-    /** Whether a Firebase project is bundled. Firebase is no longer used for access, only reported here. */
-    val isFirebaseConfigured: Boolean
-        get() = appContext?.let { FirebaseApp.getApps(it).isNotEmpty() } ?: false
 
     val currentUserId: String? get() = LOCAL_UID
 

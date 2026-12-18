@@ -1,13 +1,12 @@
 # JP SIGMA FX
 
-JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margined FX perpetuals) and Forex CFDs, in both Live and Demo accounts. It is built with Kotlin and Jetpack Compose, backed by Firebase Authentication/Firestore and Cloudflare Pages Functions.
+JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margined FX perpetuals) and Forex CFDs, in both Live and Demo accounts. It is built with Kotlin and Jetpack Compose, backed by Cloudflare Pages Functions and a D1 database. There is no sign-in: the app runs as one open-access owner session.
 
 > **Automated entries are Forex-only and may execute in any session (Asia-Pacific, London or New York) while the FX market is open, in both Demo and Live.** Only currency pairs are listed and traded; a position already open on another instrument is still managed and can be closed. Bitget is the supported execution venue. Server connectivity: [docs/BITGET_CONNECTIVITY.md](docs/BITGET_CONNECTIVITY.md). Phone route: [docs/DEVICE_EXECUTION.md](docs/DEVICE_EXECUTION.md).
 
 ## Project identity
 
 - Android application ID: `com.scalper.bot` (Kotlin namespace `com.scalper.bot`)
-- Firebase project ID: `com-scalper-bot`, taken from `app/google-services.json` by both the APK build and the backend deploy
 - Cloudflare Pages backend project: `jp-bots`
 - Default backend URL: `https://jp-bots.pages.dev`
 - D1 order-audit database: `jp-sigma-fx-ledger`
@@ -31,7 +30,7 @@ JP SIGMA FX is an Android trading terminal for Forex futures (Bitget USDT-margin
 
 ## Agent skills and knowledge packs
 
-JP Sigma FX includes a versioned library of 128 `SKILL.md` documents covering agent orchestration, trading methods, ICT/SMC, predictive research, market intelligence, execution, risk, backtesting, governance, reporting and engineering. All agent cycles load shared core instructions plus role-specific packs; the cycle report records the registry version and loaded skill IDs. The Android app packages the same skill corpus under `app/src/main/assets/skills/`. See [skills/README.md](skills/README.md), [agent assignments](skills/AGENT_ASSIGNMENTS.md) and [the machine-readable registry](skills/index.json).
+JP Sigma FX includes a versioned library of 127 `SKILL.md` documents covering agent orchestration, trading methods, ICT/SMC, predictive research, market intelligence, execution, risk, backtesting, governance, reporting and engineering. All agent cycles load shared core instructions plus role-specific packs; the cycle report records the registry version and loaded skill IDs. The Android app packages the same skill corpus under `app/src/main/assets/skills/`. See [skills/README.md](skills/README.md), [agent assignments](skills/AGENT_ASSIGNMENTS.md) and [the machine-readable registry](skills/index.json).
 
 Skills are advisory knowledge, except `live-trading`, which permits trading agents to place Live orders. Demo trading is a paper wallet on the phone and needs no skill or server route. They do not bypass the existing Live server approval, strategy, account, instrument, risk, session, exchange-protection or reconciliation gates.
 
@@ -114,7 +113,7 @@ If Bitget refuses the server network, see [Device execution](docs/DEVICE_EXECUTI
 
 Trading, Demo and Live, is restricted to Bitget. The app uses backend-first execution with guarded direct-exchange fallback.
 
-- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and a `LIVE_TRADING_UIDS` allowlist. The deploy workflow adds `*`, so any signed-in Firebase account can place Live orders. Also list the owner's UID to keep owner-only actions. Automated orders are accepted in any session while the FX market is open.
+- The backend requires `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, and a `LIVE_TRADING_UIDS` allowlist. The deploy workflow adds `*`, so any caller can place Live orders. Also list the owner's UID to keep owner-only actions. Automated orders are accepted in any session while the FX market is open.
 - Before a backend Live order, the server queries signed exchange positions and checks current exposure.
 - Default backend limits: $250 order notional, five open positions, $1,000 total exposure and $500 per-symbol exposure.
 - Unknown exchange positions or unverified portfolio state block the backend order.
@@ -141,7 +140,7 @@ Open the repository in Android Studio, sync Gradle and build the APK. CI runs An
 
 A release APK built with the temporary fallback key is **test-only**. It cannot update an installation signed with a different production keystore. Production distribution requires a valid persistent keystore and matching signing secrets.
 
-### Backend and Firestore rules
+### Backend
 
 ```bash
 cd backend
@@ -150,25 +149,16 @@ npm test
 npx wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions
 ```
 
-Firestore emulator tests require Java 21+:
-
-```bash
-cd firebase/rules-test
-npm install
-npm test
-```
-
-The CI workflow performs backend tests, Pages Functions compilation, Firestore rules emulator tests, Android tests and APK builds. On main-branch deployment it applies D1 migrations and checks `/api/health` for configured Firebase auth and a ready D1 ledger.
+The CI workflow performs backend tests, Pages Functions compilation, Android tests and APK builds. On main-branch deployment it applies D1 migrations and checks `/api/health` for a ready D1 ledger.
 
 ### Deployment requirements
 
-Configure GitHub Actions secrets/variables for the Cloudflare API token/account, Firebase project configuration, venue credentials and deployment settings. The Cloudflare token needs Pages and D1 access.
+Configure GitHub Actions secrets/variables for the Cloudflare API token/account, venue credentials and deployment settings. The Cloudflare token needs Pages and D1 access.
 
 Important variables include:
 
-- `FIREBASE_PROJECT_ID=com-scalper-bot`
 - `TRADING_MODE=live` and `LIVE_TRADING_ENABLED=true` to expose Live mode
-- `LIVE_TRADING_UIDS` with the Firebase UID(s) authorized to use server-held venue keys
+- `LIVE_TRADING_UIDS` with the owner UID(s) authorized to use server-held venue keys
 - `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`
 
 See [deployment instructions](docs/DEPLOYMENT.md) and [execution failover rules](docs/EXECUTION_FAILOVER.md).

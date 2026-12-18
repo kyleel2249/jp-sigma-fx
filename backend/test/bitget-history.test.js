@@ -45,9 +45,7 @@ test('fills are passed through unchanged with a signed read-only request', () =>
   assert.ok(call.init.headers['ACCESS-SIGN'] || call.init.headers['access-sign'] || Object.keys(call.init.headers).some((h) => /sign/i.test(h)));
 }));
 
-test('an unauthenticated caller and a user not authorised for Live reach no exchange endpoint', () => withFetch({ code: '00000', data: [] }, async (calls) => {
-  const none = await account({ request: get('https://x/api/history/account', env, null), env });
-  assert.equal(none.status, 401);
+test('a user not authorised for Live reaches no exchange endpoint', () => withFetch({ code: '00000', data: [] }, async (calls) => {
   const denied = await account({ request: get('https://x/api/history/account'), env: { ...env, LIVE_TRADING_UIDS: 'someone-else' } });
   assert.equal(denied.status, 403);
   assert.ok(calls.every((c) => !c.url.includes('bitget')));

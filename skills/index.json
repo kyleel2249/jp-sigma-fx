@@ -729,12 +729,6 @@
       "version": "1.0.0"
     },
     {
-      "id": "firebase-and-firestore",
-      "path": "skills/engineering/firebase-and-firestore.SKILL.md",
-      "category": "engineering",
-      "version": "1.0.0"
-    },
-    {
       "id": "api-integration",
       "path": "skills/engineering/api-integration.SKILL.md",
       "category": "engineering",

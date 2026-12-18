@@ -99,7 +99,7 @@ Promotions, activations, re-qualifications and suspensions are also posted to th
 
 **Replay** (`DeskReplay`). Re-runs the desk over the last 1000 candles on a copy, faster than real time. It is in-sample (parameters were tuned on part of that history) and is labelled so.
 
-**Desk tab, notifications, cloud backup.** The Desk tab shows regimes over time, every agent's verified equity curve, rules, capital weight, the paper-trade journal and replay. Promotions, activations, suspensions and demotions raise notifications, plus a daily report. When signed in, state (not open trades) is backed up to `users/{uid}/deskState/current` (rules in `firebase/firestore.rules`); the cloud copy replaces the local one only if it holds strictly more verified evidence (`DeskSync`).
+**Desk tab, notifications, cloud backup.** The Desk tab shows regimes over time, every agent's verified equity curve, rules, capital weight, the paper-trade journal and replay. Promotions, activations, suspensions and demotions raise notifications, plus a daily report. When the backend is configured, state (not open trades) is backed up to the D1 table `desk_state` through `/api/desk-state`; the cloud copy replaces the local one only if it holds strictly more verified evidence (`DeskSync`).
 
 ## Sizing the lab to forex
 

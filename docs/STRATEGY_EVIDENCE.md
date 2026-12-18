@@ -17,7 +17,7 @@ The scheduled department runner now evaluates every signal gate and persists rej
 
 `GET /api/strategy/ideas?limit=50&mode=demo&classification=discarded`
 
-It requires Firebase authentication and an owner UID listed in `LIVE_TRADING_UIDS`. It also returns the existing Critic `strategy_rejections` with their stored payload/evidence. Optional filters: `before`, `mode`, `classification`, and `symbol`.
+It requires an owner UID listed in `LIVE_TRADING_UIDS`. It also returns the existing Critic `strategy_rejections` with their stored payload/evidence. Optional filters: `before`, `mode`, `classification`, and `symbol`.
 
 ## Safety boundaries
 

@@ -12,7 +12,7 @@ import { requireUser, defaultUserId } from '../functions/_lib/auth.js';
 const req = (url, init) => new Request(url, init);
 
 test('health reports paper mode by default and never leaks secrets', async () => {
-  const r = await health({ env: { BITGET_SECRET_KEY: 'topsecret', FIREBASE_PROJECT_ID: 'p' } });
+  const r = await health({ env: { BITGET_SECRET_KEY: 'topsecret' } });
   const j = await r.json();
   assert.equal(j.tradingMode, 'paper');
   assert.equal(j.tpslGuardianEnabled, false, 'the live-only guardian must not manage positions in paper mode');
@@ -58,7 +58,7 @@ test('Live is never inferred: it needs an explicit request and both server flags
   assert.equal(off.status, 403);
 });
 
-test('Live requires a Firebase UID allowlist; an explicit * entry (owner decision) authorizes any signed-in user', () => {
+test('Live requires a UID allowlist; an explicit * entry (owner decision) authorizes any caller', () => {
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
   const empty = resolveExecution(base, 'live', 'anyone');
   assert.equal(empty.denied, 'live_not_authorized_for_user');
@@ -88,10 +88,10 @@ test('klines validates input before any upstream call', async () => {
 });
 
 test('open access: no bearer token is needed, requests run as the operator identity', async () => {
-  const none = await requireUser(req('https://x/api/orders', { method: 'POST' }), { FIREBASE_PROJECT_ID: 'p' });
+  const none = await requireUser(req('https://x/api/orders', { method: 'POST' }), {});
   assert.equal(none.error, undefined);
   assert.equal(none.uid, 'operator');
-  const junk = await requireUser(req('https://x/api/orders', { method: 'POST', headers: { authorization: 'Bearer open-access' } }), { FIREBASE_PROJECT_ID: 'p' });
+  const junk = await requireUser(req('https://x/api/orders', { method: 'POST', headers: { authorization: 'Bearer open-access' } }), {});
   assert.equal(junk.error, undefined);
   assert.equal(junk.uid, 'operator');
   assert.equal(defaultUserId({ DEFAULT_USER_ID: ' owner-1 ' }), 'owner-1');
@@ -100,7 +100,7 @@ test('open access: no bearer token is needed, requests run as the operator ident
 });
 
 test('orders are no longer refused for a missing token; they are validated instead', async () => {
-  const r = await orders({ request: req('https://x/api/orders', { method: 'POST', body: '{}' }), env: { FIREBASE_PROJECT_ID: 'p' } });
+  const r = await orders({ request: req('https://x/api/orders', { method: 'POST', body: '{}' }), env: {} });
   assert.notEqual(r.status, 401);
   assert.equal(r.status, 400);
 });

@@ -19,7 +19,7 @@ data class AuthStatus(
     fun summary(): String = when {
         phase == AuthPhase.SIGNED_IN && local -> "Access: open · no sign-in required"
         else -> when (phase) {
-            AuthPhase.NOT_CONFIGURED -> "Account: Firebase is not configured (add google-services.json)"
+            AuthPhase.NOT_CONFIGURED -> "Account: backend not configured"
             AuthPhase.SIGNING_IN -> "Account: signing in…"
             AuthPhase.SIGNED_IN ->
                 if (anonymous) "Account: signed in anonymously · ${shortUid(uid)}"
@@ -35,34 +35,6 @@ data class AuthStatus(
             uid.isNullOrBlank() -> "no id"
             uid.length <= 10 -> uid
             else -> uid.take(6) + "…" + uid.takeLast(4)
-        }
-    }
-}
-
-/** Turns Firebase error codes and messages into something that says what to change. */
-object AuthFailure {
-    fun explain(code: String?, message: String?): String {
-        val text = message.orEmpty()
-        return when {
-            code == "ERROR_ADMIN_RESTRICTED_OPERATION" || code == "ERROR_OPERATION_NOT_ALLOWED" ||
-                text.contains("ADMIN_ONLY_OPERATION", ignoreCase = true) || text.contains("OPERATION_NOT_ALLOWED", ignoreCase = true) ->
-                "Anonymous sign-in is not enabled for this Firebase project. Firebase console > Authentication > Sign-in method > Anonymous > Enable."
-            text.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ->
-                "Firebase Authentication is not set up for this project. Open Authentication in the Firebase console and press Get started."
-            code == "NETWORK" || code == "ERROR_NETWORK_REQUEST_FAILED" ->
-                "No connection to Firebase. Check the internet connection."
-            code == "ERROR_TOO_MANY_REQUESTS" ->
-                "Firebase is rate limiting this device. It will try again shortly."
-            code == "ERROR_USER_DISABLED" ->
-                "This account was disabled in the Firebase console."
-            code == "ERROR_INVALID_API_KEY" || text.contains("API key not valid", ignoreCase = true) ->
-                "The Firebase API key in google-services.json is not valid for this project."
-            text.contains("are blocked", ignoreCase = true) || text.contains("API_KEY_ANDROID_APP_BLOCKED", ignoreCase = true) ||
-                code == "ERROR_APP_NOT_AUTHORIZED" ->
-                "The Firebase API key rejects this app. In Google Cloud > Credentials, allow package com.scalper.bot with this build's SHA-1, or remove the key restriction."
-            text.isNotBlank() -> text
-            code != null -> code
-            else -> "Unknown error"
         }
     }
 }

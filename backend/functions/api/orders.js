@@ -35,7 +35,7 @@ export function tradingMode(env, requestedMode) {
   return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
 }
 
-/** Firebase UID allowlist for Live orders (comma-separated LIVE_TRADING_UIDS). A `*` entry authorizes any signed-in user. */
+/** UID allowlist for Live orders (comma-separated LIVE_TRADING_UIDS). A `*` entry authorizes any caller (open access). */
 export function liveTradingUids(env) {
   return String(env.LIVE_TRADING_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean);
 }

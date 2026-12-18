@@ -121,7 +121,7 @@ internal fun useDepartmentDeviceRoute(
     backendMode: String?, liveUserAuthorized: Boolean = false
 ): Boolean = enabled && exchange == "bitget" && hasKeys && backendUsable && backendMode == "live" && liveUserAuthorized
 
-/** Device execution only trusts a recent authorization probe for the same Firebase account. */
+/** Device execution only trusts a recent authorization probe for the same account. */
 internal fun isCallerAuthorizationCurrent(
     authorized: Boolean, authorizedUid: String?, currentUid: String?, lastCheckAt: Long?,
     nowMs: Long, maxAgeMs: Long = 30_000L

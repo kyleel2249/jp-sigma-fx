@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.AuthPhase
 import com.scalper.bot.data.AuthRepository
 
-/** Shows the live Firebase account state (anonymous or email, signing in, failed with the reason, or not configured). */
+/** Shows the live account state (anonymous or email, signing in, failed with the reason, or not configured). */
 @Composable
 fun AuthStatusRow(modifier: Modifier = Modifier) {
     val status by AuthRepository.status.collectAsState()

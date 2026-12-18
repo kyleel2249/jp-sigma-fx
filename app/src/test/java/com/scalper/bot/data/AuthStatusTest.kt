@@ -6,33 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AuthStatusTest {
-    @Test fun disabledAnonymousProviderSaysWhereToEnableIt() {
-        val text = AuthFailure.explain("ERROR_ADMIN_RESTRICTED_OPERATION", "This operation is restricted to administrators only.")
-        assertTrue(text.contains("Anonymous"))
-        assertTrue(text.contains("Sign-in method"))
-    }
-
-    @Test fun operationNotAllowedMessageIsRecognisedWithoutACode() {
-        assertTrue(AuthFailure.explain(null, "OPERATION_NOT_ALLOWED").contains("Anonymous"))
-    }
-
-    @Test fun missingAuthSetupIsExplained() {
-        assertTrue(AuthFailure.explain("ERROR_INTERNAL_ERROR", "An internal error has occurred. [ CONFIGURATION_NOT_FOUND ]").contains("Get started"))
-    }
-
-    @Test fun networkFailureIsExplained() {
-        assertTrue(AuthFailure.explain("NETWORK", null).contains("connection"))
-    }
-
-    @Test fun blockedApiKeyIsExplained() {
-        assertTrue(AuthFailure.explain(null, "Requests from this Android client application <empty> are blocked.").contains("com.scalper.bot"))
-    }
-
-    @Test fun unknownFailureFallsBackToTheRawMessage() {
-        assertEquals("boom", AuthFailure.explain(null, "boom"))
-        assertEquals("Unknown error", AuthFailure.explain(null, null))
-    }
-
     @Test fun anonymousSessionIsLabelledAnonymous() {
         val s = AuthStatus(AuthPhase.SIGNED_IN, uid = "abcdef1234567890", anonymous = true)
         assertTrue(s.isSignedIn)

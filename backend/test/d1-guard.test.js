@@ -285,14 +285,14 @@ test('middleware converts Cloudflare D1 quota error 7500 into a clear fail-close
 test('health reports the guard level without exposing table detail', async () => {
   resetD1Guard();
   const { onRequestGet: health } = await import('../functions/api/health.js');
-  const body = await (await health({ env: { FIREBASE_PROJECT_ID: 'p' } })).json();
+  const body = await (await health({ env: {} })).json();
   assert.equal(body.d1.level, 'ok');
   assert.ok(body.d1.nextResetUtc.endsWith('T00:00:00.000Z'));
   assert.equal('tables' in body.d1, false);
 });
 
-test('d1-usage requires sign-in', async () => {
+test('d1-usage is open access: no sign-in is required', async () => {
   const { onRequestGet: usage } = await import('../functions/api/d1-usage.js');
   const res = await usage({ request: new Request('https://x.test/api/d1-usage'), env: {} });
-  assert.equal(res.status, 401);
+  assert.equal(res.status, 200);
 });

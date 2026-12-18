@@ -105,7 +105,7 @@ object DeskRuntime {
     private var quality = emptyMap<String, String>()
     private var fills = emptyMap<String, FillQuote>()
     private var replayState = ReplayState()
-    private var cloudStatus = "Cloud backup: not signed in"
+    private var cloudStatus = "Cloud backup: backend not configured"
     private var cloudPulled = false
     private var lastCloudPushMs = 0L
     private var lastCloudScore = -1
@@ -370,7 +370,7 @@ object DeskRuntime {
 
     private suspend fun syncCloud(now: Long) {
         if (!DeskCloud.available) {
-            cloudStatus = "Cloud backup: not signed in"
+            cloudStatus = "Cloud backup: backend not configured"
             return
         }
         try {

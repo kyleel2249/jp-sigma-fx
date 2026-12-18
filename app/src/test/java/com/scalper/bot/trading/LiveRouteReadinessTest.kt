@@ -20,8 +20,8 @@ class LiveRouteReadinessTest {
     @Test fun readyAndPaperBackendsHaveNoBlocker() {
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true,"blockers":[]}""").liveBlocker)
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"paper","liveExecutionReady":false}""").liveBlocker)
-        assertEquals("This signed-in Firebase account is not on the explicit Live UID allowlist.",
-            classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""").liveBlocker)
+        // Open access: the per-caller authorization flag is ignored, so it never becomes a blocker.
+        assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""").liveBlocker)
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true,"liveExecutionReady":true}""").liveBlocker)
     }
 
@@ -41,7 +41,7 @@ class LiveRouteReadinessTest {
         assertNotNull(OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0).order)
     }
 
-    @Test fun deviceAuthorizationMustBeRecentAndMatchTheCurrentFirebaseUid() {
+    @Test fun deviceAuthorizationMustBeRecentAndMatchTheCurrentUid() {
         assertTrue(isCallerAuthorizationCurrent(true, "uid-one", "uid-one", 100_000L, 120_000L))
         assertFalse(isCallerAuthorizationCurrent(true, "uid-one", "uid-two", 100_000L, 120_000L))
         assertFalse(isCallerAuthorizationCurrent(true, "uid-one", "uid-one", 80_000L, 120_001L))

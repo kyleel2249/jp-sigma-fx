@@ -49,7 +49,7 @@ The **anchor** is Bitget's wallet balance at first sync. A deposit, withdrawal o
 as a wallet difference; use "Measure wallet from Bitget again" afterwards. It is never automatic.
 
 ## Backend routes
-`GET /api/history/{fills,bills,account,positions}` (Firebase auth, Live-gated like `/api/positions/history`). Only
+`GET /api/history/{fills,bills,account,positions}` (open access, Live-gated like `/api/positions/history`). Only
 whitelisted, validated parameters are forwarded; Bitget's JSON is returned as `{ok, payload}`.
 
 ## Assumptions to confirm on the first live sync

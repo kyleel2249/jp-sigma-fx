@@ -36,10 +36,10 @@ test('saved selection replaces the default and failures never widen it', async (
   assert.deepEqual(await allowedSymbolsFor({ LEDGER_DB: { prepare: () => { throw new Error('d1 down'); } } }, 'u1'), []);
 });
 
-test('the pairs endpoint requires sign-in', async () => {
+test('the pairs endpoint needs no sign-in and reports an unavailable database', async () => {
   const request = new Request('https://x/api/settings/pairs', { method: 'POST', body: '{"symbols":["GBPUSDUSDT"]}' });
-  assert.equal((await onRequestPost({ request, env: {} })).status, 401);
-  assert.equal((await onRequestGet({ request: new Request('https://x/api/settings/pairs'), env: {} })).status, 401);
+  assert.equal((await onRequestPost({ request, env: {} })).status, 503);
+  assert.equal((await onRequestGet({ request: new Request('https://x/api/settings/pairs'), env: {} })).status, 200);
 });
 
 test('runner signals follow the owner selection and are forex-only', () => {

@@ -2,10 +2,9 @@
   "name": "jp-sigma-fx",
   "version": "1.1.0",
   "private": true,
-  "description": "Scalper Bot Android app (Kotlin/Compose) with a Cloudflare Pages Functions backend and Firebase rules",
+  "description": "Scalper Bot Android app (Kotlin/Compose) with a Cloudflare Pages Functions backend",
   "scripts": {
     "test": "npm --prefix backend test",
-    "test:rules": "npm --prefix firebase/rules-test test",
     "dev:api": "npm --prefix backend run dev",
     "build": "npm --prefix backend install --no-audit --no-fund && npm --prefix backend run build"
   },
