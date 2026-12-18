@@ -367,7 +367,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Data: ${hub.lastReport?.dataLabel ?: "none yet"} \u2022 Demo fills are simulated",
+                            "Data: ${hub.lastReport?.dataLabel ?: "none yet"} \u2022 Live exchange execution only",
                             color = TextSecondary, fontSize = 9.sp
                         )
                         Text("Playback is paced for readability; tape times are real.", color = TextSecondary, fontSize = 9.sp)
