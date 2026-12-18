@@ -942,7 +942,7 @@ object AutoTradeController {
         }
     }
 
-    /** Runs the separately selected Bitget CFD Forex universes without mixing CFD symbols into USDT-perpetual scans. */
+    /** Runs the dedicated GBPUSDUSDT MTF perpetual path; legacy spot/CFD selections are ignored. */
     private suspend fun scanForexCfd(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         val selected = ForexPairStore.selection
         val now = System.currentTimeMillis()
@@ -966,8 +966,7 @@ object AutoTradeController {
         }
         if (departments.enabled(TradingDept.DAY) &&
             (mode != TradingModeStore.LIVE || departments.liveDaySquadEnabled)) {
-            // GBPUSD (CFD) and GBPUSDT / GBPUSDUSDT (perpetual) always get a turn and run only the GBPUSD Multi-Timeframe Strategy.
-            // The perpetual is read from the Day pair selection, so selecting GBPUSDT there is what enables it.
+            // Only GBPUSDUSDT perpetual is eligible; the legacy GBPUSDT alias is normalized before execution.
             val gbpUsd = (selected.day + TradingUniverse.selection.day).filter { GbpUsdStrategyLock.isGbpUsd(it) }
                 .map { GbpUsdStrategyLock.canonicalSymbol(it) }.distinct()
             val others = selected.day.filter { !GbpUsdStrategyLock.isGbpUsd(it) }
