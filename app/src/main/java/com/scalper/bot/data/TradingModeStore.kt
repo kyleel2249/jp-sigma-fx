@@ -10,10 +10,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Live-only execution mode. Legacy simulated-account preferences are purged during startup. */
 object TradingModeStore {
     const val LIVE = "live"
-    const val DISABLED = "disabled"
     private const val LEGACY_MODE_KEY = "mode"
-    private const val LEGACY_WALLET_KEY = "demo_wallet_v2"
-    private const val LEGACY_BALANCE_KEY = "demo_balance_usd"
+    private const val LEGACY_SIM_WALLET_KEY = "demo_wallet_v2"
+    private const val LEGACY_SIM_BALANCE_KEY = "demo_balance_usd"
     private const val LEGACY_MIRROR_KEY = "mirror_demo_to_live"
 
     @Volatile private var prefs: android.content.SharedPreferences? = null
@@ -29,7 +28,7 @@ object TradingModeStore {
 
     /** Removes every persisted simulated-account setting and local simulated position is cleared by the trading controller. */
     @Synchronized
-    fun consumeDemoCutover(): Boolean {
+    fun purgeLegacySimulationState(): Boolean {
         val p = prefs ?: return false
         val hadLegacyState = p.contains(LEGACY_WALLET_KEY) || p.contains(LEGACY_BALANCE_KEY) || p.getString(LEGACY_MODE_KEY, null) != LIVE
         p.edit()
