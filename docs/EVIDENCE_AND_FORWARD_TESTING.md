@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Evidence, discarded ideas and forward testing
 
 Every discarded idea is classified from the filters that stopped it (`trading/Evidence.kt`):
