@@ -31,6 +31,23 @@ export function isAutomatedOrderIntent(body) {
       .some((value) => String(value || '').trim().length > 0);
 }
 
+/** The only strategy that may trade GBP/USD. Every other strategy is disabled for GBPUSD, GBPUSDT and GBPUSDUSDT. */
+export const GBPUSD_STRATEGY_NAME = 'GBPUSD Multi-Timeframe Strategy';
+const GBPUSD_MARKETS = Object.freeze(['GBPUSD', 'GBPUSDT', 'GBPUSDUSDT']);
+/** GBPUSD, GBPUSDT, GBPUSDUSDT and Bitget CFD forms such as "GBPUSD.s", in any case. */
+export const isGbpUsdSymbol = (symbol) => GBPUSD_MARKETS.includes(String(symbol || '').trim().toUpperCase().split('.')[0]);
+/**
+ * GBP/USD strategy lock. Returns null when the order may continue, or { error, message } when an automated order for
+ * GBP/USD does not carry the GBPUSD Multi-Timeframe Strategy id. Manual orders (no agent, bot or strategy) are never limited;
+ * other pairs are never limited. The device applies the same rule in GbpUsdStrategyLock.kt.
+ */
+export function gbpUsdStrategyRefusal(body) {
+  if (!isGbpUsdSymbol(body?.symbol) || !isAutomatedOrderIntent(body)) return null;
+  if (body?.strategyId === FOREX_STRATEGY_ID) return null;
+  return { error: 'gbpusd_strategy_locked',
+    message: `GBPUSD and GBPUSDT trade only the ${GBPUSD_STRATEGY_NAME}; every other strategy is disabled for them.` };
+}
+
 /**
  * Hard server-side boundary for automated entries routed through the generic Bitget order API.
  * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,

@@ -191,6 +191,7 @@ object FxRetestCfdEngine {
     /** Why this pair is not scanned now, or null. */
     private fun skipReason(symbol: String, mode: String): String? {
         val pair = ForexMarketUniverse.canonicalForexPair(symbol)
+        if (GbpUsdStrategyLock.disabledFor(symbol)) return "GBPUSD trades only the ${GbpUsdStrategyLock.STRATEGY_NAME}"
         val named = RetestAgent.values().firstOrNull { it.symbol == pair }
         if (named != null && !RetestStore.agentOn(named)) return "retest agent is switched off"
         if (named != null && named.ordersContract && TradingUniverse.allows(named.contract)) {

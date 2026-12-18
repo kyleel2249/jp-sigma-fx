@@ -1,11 +1,17 @@
 import { marketDataPriority } from '../functions/_lib/fx-data-governance.js';
+import { resolveSelectedSymbols } from './selected-pairs.mjs';
+import { canonicalSymbol } from '../functions/_lib/trading-universe.js';
 const base=String(process.env.BACKEND_BASE_URL||'https://jp-bots.pages.dev').replace(/\/$/,'');
 const apiKey=String(process.env.TWELVE_DATA_API_KEY||'').trim();
 const alphaKey=String(process.env.ALPHAVANTAGE_API_KEY||'').trim();
 const alphaPremium=String(process.env.ALPHAVANTAGE_FX_INTRADAY_PREMIUM||'').toLowerCase()==='true';
 const token=String(process.env.DEPT_RUNNER_TOKEN||'').trim();
 if(!apiKey||token.length<32) throw new Error('TWELVE_DATA_API_KEY and DEPT_RUNNER_TOKEN are required');
-const defaultPairs=['AUDUSD','EURUSD','GBPUSD','NZDUSD','USDCAD','USDCHF','USDJPY','GBPJPY','EURGBP','EURJPY','AUDCAD'];
+// Selected pairs only: history is downloaded for the pairs selected in the app and for no other pair. There is no default list,
+// and an unreadable selection stops the job (resolveSelectedSymbols throws) instead of widening it.
+const pairCode=contract=>{const head=canonicalSymbol(contract).replace(/USDT$/,'');return head.length===3&&head!=='USD'?head+'USD':head;};
+const selectedPairs=[...new Set((await resolveSelectedSymbols()).symbols.map(pairCode))];
+if(!selectedPairs.length){console.log('No pairs are selected. Nothing was downloaded.');process.exit(0);}
 // 1m history is intentionally not archived; live 1m market data remains available to the scanner.
 const frames={'5m':'5min','15m':'15min','1h':'1h'};
 const ms={'5m':300000,'15m':900000,'1h':3600000};
@@ -70,7 +76,7 @@ async function ingest(pair,timeframe,provider,candles,historyComplete=false,olde
 }
 const schedule=await json(base+'/api/market/data-backfill?provider=twelve_data',{headers:{'x-gold-scheduler-token':token}});
 const providerPaused=schedule.paused===true;
-const healthByFrame={},pairs=new Set(defaultPairs);
+const healthByFrame={},pairs=new Set(selectedPairs);
 // Decided from the clock before any history is read, so a deferred run costs the database almost nothing.
 let marketDataTier=marketDataPriority(new Date()).marketDataTier;
 const majorSessionActive=marketDataTier==='high'||marketDataTier==='critical';
@@ -78,7 +84,6 @@ for(const timeframe of majorSessionActive?[]:Object.keys(frames)) {
   const health=await json(base+'/api/market/data-health?'+new URLSearchParams({timeframe}),{headers:{'x-gold-scheduler-token':token}});
   if(health.ok!==true||!Array.isArray(health.reports)) throw new Error('data_health_unavailable:'+timeframe);
   healthByFrame[timeframe]=new Map(health.reports.map(report=>[report.pair,report]));
-  for(const report of health.reports) pairs.add(report.pair);
 }
 let stored=0,skipped=0,failed=0,historyCompleteCount=0,rateLimited=providerPaused;
 if(majorSessionActive&&!providerPaused) {

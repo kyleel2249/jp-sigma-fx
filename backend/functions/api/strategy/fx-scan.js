@@ -7,6 +7,8 @@ import { bitgetFetch as boundedFetch } from '../../_lib/bitget-net.js';
 import { clientKey, log, rateLimit } from '../../_lib/http.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 import { weekendResearchWindow } from '../../_lib/trading-calendar.js';
+import { allowedSymbolsForSignals } from '../../_lib/trading-universe.js';
+import { agentSelectionKey, selectedAgents, unselectedAgents } from '../../_lib/selected-scope.js';
 
 // Bounded Bitget requests (timeout, GET-only retries). POSTs are never retried: an ambiguous order is reconciled, not resent.
 const fetch = (url, init) => boundedFetch(url, init);
@@ -159,6 +161,9 @@ async function scanAgent(env, base, agent, scanAt) {
  * POST /api/strategy/fx-scan. Called by the scheduled GitHub Actions job. Scans the FX retest agents and journals their
  * signals; it never places an order. Nothing is scanned while the FX market is closed for the weekend.
  *
+ * Only the agents whose pair is in an account's selected-pair list are analysed. No market data is fetched for any other
+ * pair, and an empty selection scans nothing.
+ *
  * No scheduler token is required: the scan reads market data, writes journal rows, so it
  * carries no trading authority. It is throttled per client instead, and a legacy x-gold-scheduler-token header is ignored.
  */
@@ -173,12 +178,20 @@ export async function onRequestPost({ request, env, nowMs }) {
     return json({ ok: true, scannedAt: scanAt, results: [], phase: 'weekend_research', mode: 'observation',
       reason: 'fx_market_closed_weekend', note: 'The FX market is closed, so nothing was scanned.' });
   }
+  const selected = await allowedSymbolsForSignals(env);
+  const agents = selectedAgents(ALL_RETEST_AGENTS, selected);
+  const skippedUnselected = unselectedAgents(ALL_RETEST_AGENTS, selected).map((a) => agentSelectionKey(a));
+  if (!agents.length) {
+    return json({ ok: true, scannedAt: scanAt, results: [], phase: 'weekday_trading', mode: 'observation',
+      reason: 'no_selected_pairs_to_scan', selectedPairs: selected, skippedUnselected,
+      note: 'No retest agent matches a selected pair, so nothing was analysed.' });
+  }
   const results = [];
-  for (const agent of ALL_RETEST_AGENTS) results.push(await scanAgent(env, base, agent, scanAt));
+  for (const agent of agents) results.push(await scanAgent(env, base, agent, scanAt));
   const unavailable = results.filter((r) => r.dataStatus === 'data_unavailable').map((r) => ({ agentId: r.agentId, reason: r.error, coolingDown: Boolean(r.coolingDown) }));
   const ok = results.some((r) => !r.error);
   return json({
-    ok, scannedAt: scanAt, results,
+    ok, scannedAt: scanAt, results, selectedPairs: selected, skippedUnselected,
     // Missing data is not the same as no opportunity: an agent listed here could not decide at all.
     dataHealth: { agentsWithData: results.length - unavailable.length, agentsWithoutData: unavailable },
     phase: 'weekday_trading', mode: 'observation',

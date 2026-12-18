@@ -11,7 +11,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { FX_RETEST_AGENTS } from '../_lib/fx-break-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
-import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../_lib/forex-policy.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy, gbpUsdStrategyRefusal } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -309,6 +309,11 @@ export async function onRequestPost({ request, env }) {
   // This check applies before any execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
   if (automated) {
+    const gbpLock = gbpUsdStrategyRefusal(body);
+    if (gbpLock) {
+      log('gbpusd_strategy_locked', { uid: auth.uid, mode, strategyId: String(body.strategyId || '').slice(0, 80) });
+      return json({ ok: false, mode, error: gbpLock.error, message: gbpLock.message }, 403, cors);
+    }
     if (fxEntryClosed(new Date())) {
       return json({ ok: false, mode, error: 'automated_fx_market_closed', message: 'The FX market is closed or rolling over: automated entries wait.' }, 403, cors);
     }

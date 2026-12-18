@@ -305,8 +305,13 @@ object AutoTradeController {
     private fun reportLiveReadiness() {
         scope.launch {
             val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ExchangePolicy.ONLY_EXCHANGE) == true }
+            val probeSymbol = TradingUniverse.symbols.firstOrNull()
+            if (probeSymbol == null) {
+                log("[LIVE CHECK] No perpetual pair is selected, so no market data was read and no perpetual order can be sent. Select a pair in Pairs to trade.")
+                return@launch
+            }
             val marketOk = try {
-                AppGraph.hub.marketContext(TradingUniverse.symbols.firstOrNull() ?: "GBPUSDUSDT", ExchangePolicy.LABEL).oracleMarketStatus == "ok"
+                AppGraph.hub.marketContext(probeSymbol, ExchangePolicy.LABEL).oracleMarketStatus == "ok"
             } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             val blockers = LiveAutoPolicy.blockers(System.currentTimeMillis(), TradingSettings.deviceExecution, hasKeys, marketOk)
             if (blockers.isEmpty()) log("[LIVE CHECK] Auto is on and Live orders are allowed. Orders are sent when a signal passes the strategy and risk checks.")
@@ -543,7 +548,8 @@ object AutoTradeController {
     /** Restricts scanner candidates to the department pairs unless the full-universe scanner is selected. */
     private fun inUniverse(candidates: List<TradableCandidate>): List<TradableCandidate> {
         val d = DepartmentStore.config
-        val tradable = candidates.filter { TradingUniverse.allows(it.symbol) }
+        // GBPUSD/GBPUSDT are reserved for the GBPUSD Multi-Timeframe Strategy; no other strategy may scan or enter them.
+        val tradable = candidates.filter { TradingUniverse.allows(it.symbol) && !GbpUsdStrategyLock.disabledFor(it.symbol) }
         if (d.universe == PairUniverse.FULL_SCANNER) return tradable
         val pairs = d.activePairs()
         return tradable.filter { it.symbol in pairs }
@@ -1216,7 +1222,7 @@ object AutoTradeController {
         if (enabled.isEmpty() || now - dayStyleScanAt < TradingDept.DAY.scanEveryMs) return
         dayStyleScanAt = now
         val mode = TradingModeStore.LIVE
-        for (symbol in TradingDept.DAY.pairs) {
+        for (symbol in TradingDept.DAY.pairs.filter { !GbpUsdStrategyLock.disabledFor(it) }) {
             val checks = try {
                 val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, TradingDept.DAY.interval, TradingDept.DAY.candles)
                 if (klines.size < 3 || System.currentTimeMillis() - klines.last().t > 30 * 60_000L) {
@@ -1311,6 +1317,16 @@ object AutoTradeController {
         val cache = HashMap<String, FeedRead>()
         for (agent in RetestAgent.values()) {
             if (!RetestStore.agentOn(agent)) continue
+            // Selected pairs only: an agent whose own pair is not selected downloads and analyses nothing.
+            if (!SelectedPairs.allowsRetestAgent(agent)) {
+                RetestStore.status[agent] = "NOT ANALYSED: ${agent.symbol} is not in your selected pairs"
+                continue
+            }
+            // GBP/USD trades only the GBPUSD Multi-Timeframe Strategy; this break-and-retest agent is disabled for it.
+            if (GbpUsdStrategyLock.disabledFor(agent.symbol) || GbpUsdStrategyLock.disabledFor(agent.contract)) {
+                RetestStore.status[agent] = "DISABLED: GBPUSD trades only the ${GbpUsdStrategyLock.STRATEGY_NAME}"
+                continue
+            }
             // A feed that failed moments ago is not asked again until its cooldown ends: no request, no repeated error.
             val agentKey = "fxbr:${agent.id}"
             val waitMs = FeedBreaker.waitMs(agentKey, now)
@@ -1588,13 +1604,15 @@ object AutoTradeController {
             deptScanAt[dept] = now
             val live = mode == TradingModeStore.LIVE
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
-            val targets = dept.pairs.filter { symbol ->
+            // GBP/USD is excluded from both departments: it trades only the GBPUSD Multi-Timeframe Strategy (see scanForexCfd).
+            val deptPairs = dept.pairs.filter { !GbpUsdStrategyLock.disabledFor(it) }
+            val targets = deptPairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
                     if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
             }
-            for (symbol in dept.pairs.filter { it !in targets }) {
+            for (symbol in deptPairs.filter { it !in targets }) {
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
                     (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
@@ -1671,7 +1689,7 @@ object AutoTradeController {
         if (departments.enabled(TradingDept.SCALPING) &&
             (mode != TradingModeStore.LIVE || departments.liveDepartmentStrategies)) {
             // Every selected pair gets a turn: the least recently scanned go first when more are selected than the scan cap.
-            for (symbol in selected.scalping.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }.take(departments.maxFor(TradingDept.SCALPING))) {
+            for (symbol in selected.scalping.filter { !GbpUsdStrategyLock.disabledFor(it) }.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }.take(departments.maxFor(TradingDept.SCALPING))) {
                 val key = "SCALP:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 60_000L) continue
                 forexCfdScanAt[key] = now
@@ -1688,7 +1706,13 @@ object AutoTradeController {
         }
         if (departments.enabled(TradingDept.DAY) &&
             (mode != TradingModeStore.LIVE || departments.liveDaySquadEnabled)) {
-            for (symbol in selected.day.sortedBy { forexCfdScanAt["DAY:$it"] ?: 0L }.take(departments.maxFor(TradingDept.DAY))) {
+            // GBPUSD (CFD) and GBPUSDT / GBPUSDUSDT (perpetual) always get a turn and run only the GBPUSD Multi-Timeframe Strategy.
+            // The perpetual is read from the Day pair selection, so selecting GBPUSDT there is what enables it.
+            val gbpUsd = (selected.day + TradingUniverse.selection.day).filter { GbpUsdStrategyLock.isGbpUsd(it) }
+                .map { GbpUsdStrategyLock.canonicalSymbol(it) }.distinct()
+            val others = selected.day.filter { !GbpUsdStrategyLock.isGbpUsd(it) }
+                .sortedBy { forexCfdScanAt["DAY:$it"] ?: 0L }.take(departments.maxFor(TradingDept.DAY))
+            for (symbol in gbpUsd + others) {
                 val key = "DAY:$symbol"
                 if (now - (forexCfdScanAt[key] ?: 0L) < 5 * 60_000L) continue
                 forexCfdScanAt[key] = now

@@ -2,9 +2,13 @@
 // Weekend lab: automatic backtesting and forward-testing for the Live fill profile.
 // It places no orders, needs no exchange credentials (public Bitget market data only) and changes no live setting.
 //
+// Selected pairs only: RESEARCH_SYMBOLS must be the exact pairs currently selected in the app (the workflow resolves them
+// with scripts/selected-pairs.mjs). There is no default universe and no widening to every agent's contract; a missing or
+// empty list aborts the run. A forward-test entry whose pair is no longer selected is paused (its trades are kept), not run.
+//
 // What it does each run:
 //  1. Backtests the live breakout/retest strategy and a small research sweep (reward:risk and retest tolerance) on every
-//     research symbol, once per profile (live = next-bar-open fills with extra slippage).
+//     selected symbol, once per profile (live = next-bar-open fills with extra slippage).
 //  2. Reports walk-forward folds, a bootstrap interval (also adjusted for the number of settings tried), parameter
 //     stability, Monte Carlo drawdown, and a capped fractional-Kelly risk figure.
 //  3. Forward-tests the rules frozen at the previous weekend: only trades after the freeze time count, compared with what
@@ -21,9 +25,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { evaluateFxBreakRetest, FX_RETEST_AGENTS } from '../functions/_lib/fx-break-retest.js';
+import { evaluateFxBreakRetest } from '../functions/_lib/fx-break-retest.js';
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
-import { TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
 import { DEFAULT_MAX_STALE_BARS, seriesFreshness, pruneForwardEntries } from '../functions/_lib/data-freshness.js';
 import {
   M15, H1, SIM_DEFAULTS, ROBUSTNESS_THRESHOLDS, simulateTrades, evaluateStrategy, dataQuality, bootstrapMean,
@@ -66,9 +69,15 @@ const GATES = {
 const RR_LIST = env.LAB_SWEEP_REWARD_RISK === undefined ? [2, 3] : parseNumberList(env.LAB_SWEEP_REWARD_RISK);
 const TOL_LIST = env.LAB_SWEEP_RETEST_TOLERANCE_ATR === undefined ? [0.25, 0.4] : parseNumberList(env.LAB_SWEEP_RETEST_TOLERANCE_ATR);
 const CONTRACT = /^[A-Z0-9]{2,16}USDT$/;
-const SYMBOLS = (env.RESEARCH_SYMBOLS
-  ? env.RESEARCH_SYMBOLS.split(',').map((s) => s.trim().toUpperCase()).filter((s) => CONTRACT.test(s))
-  : [...new Set([...TRADING_SYMBOLS, ...FX_RETEST_AGENTS.map((a) => a.contract)])]);
+// Fail-closed: exactly the selected pairs, never a default or a wider universe.
+const rawSymbols = String(env.RESEARCH_SYMBOLS || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+if (rawSymbols.length === 0) {
+  throw new Error('RESEARCH_SYMBOLS is required: supply only the exact pairs currently selected in the app (run scripts/selected-pairs.mjs). The lab will not fall back to a wider universe.');
+}
+if (rawSymbols.some((s) => !CONTRACT.test(s))) {
+  throw new Error('RESEARCH_SYMBOLS contains an invalid contract; expected comma-separated Bitget USDT contract symbols.');
+}
+const SYMBOLS = [...new Set(rawSymbols)];
 const COSTS = { feePctPerSide: FEE_PCT, slippagePctPerSide: SLIPPAGE_PCT };
 const simBase = { feePctPerSide: FEE_PCT, slippagePctPerSide: SLIPPAGE_PCT, maxHoldBars: SIM_DEFAULTS.maxHoldBars };
 
@@ -180,12 +189,13 @@ async function main() {
     }
   }
   if (!runs.length) {
-    console.error('No symbol had enough fresh history; nothing was tested.\n' + notes.join('\n'));
+    console.error('No selected symbol had enough fresh history; nothing was tested.\n' + notes.join('\n'));
     process.exit(1);
   }
 
-  // Stale forward-test entries leave the ledger: a retired symbol or changed rules end the entry (and force a new snapshot
-  // below); a symbol that only lacks fresh data this run is paused with its recorded trades untouched.
+  // Stale forward-test entries leave the ledger: changed rules end the entry (and force a new snapshot below). An entry
+  // whose pair is no longer selected, or that only lacks fresh data this run, is paused with its recorded trades untouched
+  // and is not simulated or given a verdict.
   const pruned = previous
     ? pruneForwardEntries(previous.entries, { universe: SYMBOLS, activeSymbols: [...data.keys()], fingerprintOf: (entry) => fingerprint(entry.config) })
     : { kept: [], paused: [], dropped: [] };
@@ -193,12 +203,13 @@ async function main() {
   // Forward test: every frozen entry keeps a ledger of the trades its rules produced after it was first frozen.
   const forward = [];
   for (const entry of pruned.kept) {
+    if (!SYMBOLS.includes(entry.symbol)) { forward.push({ entry, forward: null, verdict: 'paused_not_selected' }); continue; }
     entry.trades = mergeForwardTrades(entry.trades, profileTrades(entry.symbol, entry.config, PROFILES[entry.profile]), entry.since);
     entry.rules = RULES;
     entry.fingerprint = fingerprint(entry.config);
     forward.push({ entry, ...forwardEvaluate({ trades: entry.trades, frozenAt: entry.since, expected: entry.expected, minTrades: FORWARD_MIN_TRADES }) });
   }
-  for (const entry of pruned.paused) forward.push({ entry, forward: null, verdict: 'paused_no_fresh_data' });
+  for (const entry of pruned.paused) forward.push({ entry, forward: null, verdict: SYMBOLS.includes(entry.symbol) ? 'paused_no_fresh_data' : 'paused_not_selected' });
 
   // Freeze a new snapshot when the last one is old enough or stale entries were removed; other runs only extend the ledger.
   const refreeze = FORCE_FREEZE || shouldRefreeze(previous, now, FREEZE_EVERY_DAYS) || pruned.dropped.length > 0;
@@ -230,7 +241,8 @@ async function main() {
 
   const lines = [
     `# Weekend lab ${new Date(now).toISOString().slice(0, 10)}`, '',
-    `Research only: no orders are placed, no credentials are used and no live setting is changed. ${DAYS} days of Bitget USDT-futures history downloaded fresh for this run, ${SYMBOLS.length} contract${SYMBOLS.length === 1 ? '' : 's'} requested, ${grid.length} setting${grid.length === 1 ? '' : 's'} per profile.`,
+    `Research only: no orders are placed, no credentials are used and no live setting is changed. ${DAYS} days of Bitget USDT-futures history downloaded fresh for this run, ${SYMBOLS.length} selected contract${SYMBOLS.length === 1 ? '' : 's'} (${SYMBOLS.join(', ')}), ${grid.length} setting${grid.length === 1 ? '' : 's'} per profile.`,
+    `Pairs analysed: only the selected pairs listed above. No other pair was downloaded, backtested or forward-tested.`,
     `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. **Live profile**: next bar open and slippage x${PROFILES.live.slippageMultiple}. These are models of each mode's fills, not recorded fills.`,
     `Freshness gate: a contract whose newest closed candle trails the market by more than ${MAX_STALE_BARS} bars (market-open time) is not tested.`, '',
     '## Data', ...notes.map((n) => `- ${n}`), '',
@@ -240,7 +252,7 @@ async function main() {
     ...runs.map((r) => `| ${r.profile} | ${r.symbol} | ${r.cfg.id}${r.cfg.base ? ' (live strategy)' : ' (research)'} | ${r.evaluation.all.trades} | ${r.evaluation.oos.trades} | ${f(r.evaluation.oos.profitFactor)} | ${f(r.evaluation.oos.expectancyR)} | ${f(r.adjLower)} | ${r.stability?.stable === null || r.stability === undefined ? 'n/a' : r.stability.stable ? 'stable' : 'fragile'} | ${f(r.risk?.drawdownR.p95)} | ${r.kelly ? pct(r.kelly.suggestedRiskFraction, 2) : 'n/a'} | ${r.evaluation.passed ? 'PASS' : r.evaluation.reasons.join(', ')} |`),
     '', '## Forward test',
     previous
-      ? `Each row counts trades since its rules were first frozen and keeps them across weeks; changed rules start again (verdict needs at least ${FORWARD_MIN_TRADES} trades). A paused row has no fresh data this run: its recorded trades are kept and it gets no new verdict.`
+      ? `Each row counts trades since its rules were first frozen and keeps them across weeks; changed rules start again (verdict needs at least ${FORWARD_MIN_TRADES} trades). A paused row has no fresh data this run, or its pair is no longer selected: its recorded trades are kept and it gets no new verdict. It resumes if the pair is selected again.`
       : 'No earlier snapshot exists, so there is nothing to forward-test yet. This run froze the first one; results start next weekend.',
     '',
     ...(forward.length ? [
@@ -260,7 +272,7 @@ async function main() {
   ];
   fs.writeFileSync(path.join(OUT, 'report.md'), lines.join('\n'));
   fs.writeFileSync(path.join(OUT, 'lab.json'), JSON.stringify({
-    generatedAt: new Date(now).toISOString(), periodDays: DAYS, gates: GATES, grid: grid.map((g) => ({ id: g.id, config: g.config })),
+    generatedAt: new Date(now).toISOString(), periodDays: DAYS, selectedSymbols: SYMBOLS, gates: GATES, grid: grid.map((g) => ({ id: g.id, config: g.config })),
     maxStaleBars: MAX_STALE_BARS, dataFreshness: freshness, removedStaleForwardEntries: removedStale,
     runs: runs.map((r) => ({ profile: r.profile, symbol: r.symbol, strategyId: r.cfg.id, passed: r.evaluation.passed, reasons: r.evaluation.reasons, oos: r.evaluation.oos, confidence: r.evaluation.confidence, adjustedIntervalLow: r.adjLower, stability: r.stability, risk: r.risk, kelly: r.kelly })),
     forward: forward.map((x) => ({ profile: x.entry.profile, symbol: x.entry.symbol, strategyId: x.entry.strategyId, verdict: x.verdict, forward: x.forward, expected: x.entry.expected })),
@@ -268,8 +280,9 @@ async function main() {
   }, null, 2));
   const summary = [
     `JP SIGMA FX weekend lab ${new Date(now).toISOString().slice(0, 10)} (research only, no orders)`,
+    `Selected pairs analysed: ${SYMBOLS.join(', ')}.`,
     `Backtest gates passed: live ${passedBy('live')}.`,
-    previous ? `Forward test (since ${day(Math.min(...previous.entries.map((e) => e.since), previous.frozenAt))}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}, paused ${tally('paused_no_fresh_data')}.` : 'Forward test: first snapshot frozen, results next weekend.',
+    previous ? `Forward test (since ${day(Math.min(...previous.entries.map((e) => e.since), previous.frozenAt))}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}, paused ${tally('paused_no_fresh_data') + tally('paused_not_selected')}.` : 'Forward test: first snapshot frozen, results next weekend.',
     ...(removedStale.length ? [`Removed ${removedStale.length} stale forward-test entr${removedStale.length === 1 ? 'y' : 'ies'}.`] : []),
     `Promotion candidates: ${candidates.length}.`,
   ].join('\n');

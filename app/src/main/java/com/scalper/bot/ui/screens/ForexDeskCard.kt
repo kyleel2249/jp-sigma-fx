@@ -37,8 +37,6 @@ import com.scalper.bot.ui.theme.TextSecondary
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
-private val DESK_PAIRS = listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT", "AUDCAD", "EURGBP", "EURJPY")
-
 @Composable
 private fun NumberField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(value, onChange, modifier = modifier, singleLine = true, label = { Text(label, fontSize = 10.sp) },
@@ -48,7 +46,10 @@ private fun NumberField(label: String, value: String, modifier: Modifier, onChan
 /** FX market status, currency strength and a risk-based position sizer. It informs only; it never places an order. */
 @Composable
 fun ForexDeskCard() {
-    var pair by rememberSaveable { mutableStateOf(DESK_PAIRS.first()) }
+    // Selected pairs only: perpetuals from Pairs to trade plus the selected Forex CFDs. No fixed list.
+    val deskPairs = (com.scalper.bot.trading.PairStore.selection.all + com.scalper.bot.trading.ForexPairStore.selection.all).distinct()
+    var chosen by rememberSaveable { mutableStateOf("") }
+    val pair: String? = chosen.takeIf { it in deskPairs } ?: deskPairs.firstOrNull()
     var balance by rememberSaveable { mutableStateOf("1000") }
     var risk by rememberSaveable { mutableStateOf("1") }
     var stop by rememberSaveable { mutableStateOf("20") }
@@ -59,6 +60,11 @@ fun ForexDeskCard() {
 
     LaunchedEffect(pair) {
         price = null
+        if (pair == null) {
+            strength = emptyList()
+            strengthNote = "No pair is selected, so nothing is analysed. Select a pair to use the desk."
+            return@LaunchedEffect
+        }
         try {
             price = if (pair.endsWith("USDT")) MarketRepository.lastPrice(pair, ExchangePolicy.LABEL)
                 else MarketRepository.forexKlines(pair, "1h", 2).lastOrNull()?.c
@@ -84,8 +90,8 @@ fun ForexDeskCard() {
 
             Text("Position size", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                DESK_PAIRS.forEach { p ->
-                    TextButton(onClick = { pair = p }) {
+                deskPairs.forEach { p ->
+                    TextButton(onClick = { chosen = p }) {
                         Text(ForexMarketUniverse.displayPair(p), color = if (p == pair) BullCyan else TextSecondary, fontSize = 11.sp)
                     }
                 }
@@ -98,12 +104,12 @@ fun ForexDeskCard() {
                 NumberField("Stop (pips)", stop, Modifier.weight(1f)) { stop = it }
                 NumberField("Leverage", leverage, Modifier.weight(1f)) { leverage = it }
             }
-            val sizing = price?.let {
-                FxPositionSizer.size(pair, it, balance.toDoubleOrNull() ?: 0.0, risk.toDoubleOrNull() ?: 0.0,
+            val sizing = if (pair == null) null else price?.let {
+                FxPositionSizer.size(pair.substringBefore('.'), it, balance.toDoubleOrNull() ?: 0.0, risk.toDoubleOrNull() ?: 0.0,
                     stop.toDoubleOrNull() ?: 0.0, leverage.toIntOrNull() ?: 0)
             }
             if (sizing == null) {
-                Text(if (price == null) "Waiting for a live price." else "Enter positive values.", color = TextSecondary, fontSize = 10.sp)
+                Text(if (pair == null) "Select a pair to size a position." else if (price == null) "Waiting for a live price." else "Enter positive values.", color = TextSecondary, fontSize = 10.sp)
             } else {
                 val lots = sizing.lots?.let { " (${"%.3f".format(Locale.US, it)} lots)" } ?: ""
                 Text("Size ${"%,.0f".format(Locale.US, sizing.notionalUsd)} USDT$lots", color = TextPrimary, fontSize = 12.sp)

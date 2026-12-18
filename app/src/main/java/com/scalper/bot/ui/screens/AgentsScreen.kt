@@ -77,7 +77,6 @@ private fun f2(d: Double): String = String.format(Locale.US, "%.2f", d)
 fun AgentsScreen() {
     val hub = AppGraph.hub
     val pairs = com.scalper.bot.trading.PairStore.selection.all
-        .ifEmpty { com.scalper.bot.trading.TradingUniverse.defaultSymbols }
         .map { Triple(it, "Bitget", "Cipher") }
     val scope = rememberCoroutineScope()
     var pairIdx by remember { mutableIntStateOf(0) }
@@ -125,10 +124,11 @@ fun AgentsScreen() {
                 }
                 Button(
                     onClick = {
-                        val p = pairs[pairIdx.coerceIn(0, pairs.lastIndex)]
-                        scope.launch { hub.runCycle(p.first, p.second, 10.0, 10, p.third, allowSimulated = true) }
+                        pairs.getOrNull(pairIdx)?.let { p ->
+                            scope.launch { hub.runCycle(p.first, p.second, 10.0, 10, p.third, allowSimulated = true) }
+                        }
                     },
-                    enabled = !hub.running,
+                    enabled = !hub.running && pairs.isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
