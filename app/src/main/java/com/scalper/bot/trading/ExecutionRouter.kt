@@ -322,9 +322,8 @@ object ExecutionRouter {
         if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, reconcileNow)) tick(full = true)
         // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
         // Owner decision: council rulings no longer refuse Live orders.
-        val intent = if (strategyId == null) requested else requested.copy(capitalUsd = CouncilStore.liveCapital(strategyId, requested.symbol, requested.capitalUsd))
-        if (intent.capitalUsd < requested.capitalUsd) Audit.note(requested.symbol, "Trade council", AuditOutcome.PASSED,
-            "Council ruling reduced Live capital from ${requested.capitalUsd} to ${intent.capitalUsd} USDT", mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(requested.symbol))
+        // Preserve the requested order capital; strategy-level council allocations are not execution ceilings.
+        val intent = requested
         val ex = intent.broker.trim().lowercase()
         if (ex != "bitget") {
             return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")
