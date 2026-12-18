@@ -7,14 +7,14 @@ Live auto entries are placed only by the Android app while its **Auto** switch i
 | Component | Places Live entries? |
 |---|---|
 | App Auto loop (agent, Gold and department bots) | Yes, while Auto is on in Live |
-| Server Gold scheduler | No (`GOLD_EXECUTION_OWNER=app`): signals are recorded only. Demo forward tests still run |
+| Server scheduler | Does not place a simulated or paper order; exchange entries are Live-only |
 | Server department runner | No: it journals signals, alerts and tightens stops |
 | Telegram remote control | No: it can stop or pause, and lift a pause, but cannot start |
 
 - Selecting Live while Auto is running switches Auto off. Switch it on again to start Live.
 - Switching Auto off stops new entries. Open positions keep their exchange-side stop-loss and take-profit, and the
   server guardian may still tighten a stop.
-- If Auto was on and Android killed the app, it resumes when the app restarts.
+- Auto does not resume after process death; the user must explicitly start it again.
 
 ## Before an order can be sent
 Switching Auto on in Live writes `[LIVE CHECK]` lines to the log naming anything in the way.
