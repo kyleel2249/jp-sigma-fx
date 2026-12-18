@@ -14,11 +14,12 @@ function d1() {
   return { raw: db, prepare: (sql) => ({ all: async () => ({ results: db.prepare(sql).all() }), bind: (...a) => ({ first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => db.prepare(sql).run(...a) }) }) };
 }
 
-test('selection is validated; an empty one means trade nothing', () => {
+test('legacy and empty selections are narrowed to the dedicated contract', () => {
   assert.deepEqual(normalizeSymbols(['gbpusdt', 'GBPUSDUSDT']), ['GBPUSDUSDT']);
   assert.deepEqual(normalizeSymbols(['GBPUSDUSDT']), ['GBPUSDUSDT']);
   assert.deepEqual(normalizeSymbols(['BTCUSDT']), ['GBPUSDUSDT']);
-  assert.equal(isForexPerpetualSymbol('EURUSDUSDT'), true);
+  assert.equal(isForexPerpetualSymbol('EURUSDUSDT'), false);
+  assert.equal(isForexPerpetualSymbol('GBPUSDUSDT'), true);
   assert.equal(isForexPerpetualSymbol('SOLUSDT'), false);
   assert.deepEqual(normalizeSymbols([]), ['GBPUSDUSDT']);
   assert.equal(normalizeSymbols(Array(100).fill('GBPUSDUSDT')).length, 1);
@@ -33,7 +34,7 @@ test('saved selection replaces the default and failures never widen it', async (
   env.LEDGER_DB.raw.prepare('UPDATE user_trading_pairs SET symbols_json=? WHERE uid=?').run('["BTCUSDT"]', 'u1');
   assert.deepEqual(await allowedSymbolsFor(env, 'u1'), ['GBPUSDUSDT']);
   assert.deepEqual(await allowedSymbolsFor(env, 'u2'), ['GBPUSDUSDT']);
-  assert.deepEqual(await allowedSymbolsFor({ LEDGER_DB: { prepare: () => { throw new Error('d1 down'); } } }, 'u1'), []);
+  assert.deepEqual(await allowedSymbolsFor({ LEDGER_DB: { prepare: () => { throw new Error('d1 down'); } } }, 'u1'), ['GBPUSDUSDT']);
 });
 
 test('the pairs endpoint needs no sign-in and reports an unavailable database', async () => {
@@ -43,7 +44,7 @@ test('the pairs endpoint needs no sign-in and reports an unavailable database', 
 });
 
 
-test('signal research universe contains only explicitly selected pairs and never injects defaults', async () => {
+test('signal research universe is pinned to GBPUSDUSDT regardless of stored selections', async () => {
   const env = { LEDGER_DB: d1() };
   assert.deepEqual(await allowedSymbolsForSignals(env), ['GBPUSDUSDT']);
   env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["EURUSDUSDT"]');
@@ -58,17 +59,17 @@ test('runner bootstrap endpoint requires its token and returns only selected pai
   assert.equal(denied.status, 401);
   const request = new Request('https://x/api/strategy/dept-run', { headers: { 'x-dept-runner-token': env.DEPT_RUNNER_TOKEN } });
   const empty = await selectedPairsGet({ request, env });
-  assert.deepEqual((await empty.json()).symbols, []);
+  assert.deepEqual((await empty.json()).symbols, ['GBPUSDUSDT']);
   env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["EURUSDUSDT"]');
   const populated = await selectedPairsGet({ request, env });
-  assert.deepEqual((await populated.json()).symbols, ['EURUSDUSDT']);
+  assert.deepEqual((await populated.json()).symbols, ['GBPUSDUSDT']);
 });
 
 test('runner signals follow the owner selection and are forex-only', () => {
   const now = Date.now();
-  const s = { symbol: 'EURUSDUSDT', side: 'LONG', botId: 'day_atlas', barT: now - 1000, score: 80, tpPercent: 0.8, slPercent: 0.4 };
-  assert.equal(validateSignal(s, now), null, 'not in the default selection');
-  assert.ok(validateSignal(s, now, ['EURUSDUSDT']));
+  const s = { symbol: 'GBPUSDUSDT', side: 'LONG', botId: 'day_vector', barT: now - 1000, score: 80, tpPercent: 0.8, slPercent: 0.4 };
+  assert.ok(validateSignal(s, now));
+  assert.ok(validateSignal(s, now, ['GBPUSDUSDT']));
   // A non-forex symbol is refused even if a caller lists it as allowed.
   for (const symbol of ['BTCUSDT', 'XAUUSDT', 'SOLUSDT', 'USDUSDT']) {
     assert.equal(validateSignal({ ...s, symbol }, now, [symbol]), null, symbol);
