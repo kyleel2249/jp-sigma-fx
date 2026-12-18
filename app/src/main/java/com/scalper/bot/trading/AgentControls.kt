@@ -99,7 +99,10 @@ class AgentControlBook {
         root.optJSONArray("tickets")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                tickets += AgentTicket(o.getString("a"), o.getString("m"), o.getString("s"), o.getString("d"), o.getLong("t"))
+                val mode = o.getString("m")
+                if (mode.equals("live", true)) {
+                    tickets += AgentTicket(o.getString("a"), mode, o.getString("s"), o.getString("d"), o.getLong("t"))
+                }
             }
         }
     }
