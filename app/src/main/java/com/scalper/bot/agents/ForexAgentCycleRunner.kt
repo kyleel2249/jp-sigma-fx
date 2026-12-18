@@ -6,6 +6,7 @@ import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.InstitutionalCandleIntelligence
 import com.scalper.bot.trading.TrendAnalysisEngine
+import com.scalper.bot.trading.TrendState
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
@@ -226,6 +227,13 @@ object ForexAgentCycleRunner {
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
                 put("setupType", "forex_mtf_break_retest")
+                val marketCondition = when {
+                    trend.timeframes.any { (it.atrPercent ?: 0.0) >= 2.5 } -> "VOLATILE"
+                    trend.timeframes.any { it.state == TrendState.SIDEWAYS } -> "RANGING"
+                    else -> "TRENDING"
+                }
+                put("marketCondition", marketCondition)
+                put("sessionGateAllowed", session in setOf("LONDON", "NEW_YORK"))
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
