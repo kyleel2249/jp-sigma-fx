@@ -29,6 +29,11 @@ export function isRetestAgentOrder(body) {
 /** Every live entry must carry its structural stop on the exchange at submission. */
 export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
 
+/** Strategy identity is required; performance-promotion metadata is not a prerequisite for controlled UNPROVEN Live evidence. */
+export function hasRequiredStrategyMetadata(body) {
+  return body?.strategyId === FOREX_STRATEGY_ID;
+}
+
 /** Live is the only supported execution mode. Disabled configuration never falls back to simulation. */
 export function tradingMode(env, requestedMode) {
   return requestedMode === 'live' && env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'disabled';
@@ -392,7 +397,7 @@ export async function onRequestPost({ request, env }) {
     const session = String(body.session || '').toUpperCase();
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
-    const metadataComplete = body.strategyId === FOREX_STRATEGY_ID;
+    const metadataComplete = hasRequiredStrategyMetadata(body);
     if (!['LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require the GBPUSD MTF strategy identity and a London or New York session.' }, 403, cors);
     }
