@@ -51,4 +51,11 @@ class AgentControlBookTest {
         assertEquals(AgentSwitch.OFF, copy.state("day_atlas").switch)
         assertTrue(copy.closed("live", "SOLUSDT", "LONG", -5.0, 2_000_000L)!!.contains("disabled"))
     }
+    @Test fun legacyDemoPermissionMigratesToOffNotLive() {
+        val book = AgentControlBook()
+        book.decode("""{"agents":{"cipher":{"switch":"DEMO","dd":5.0,"demoted":false,"rec":0.0}}}""")
+        assertEquals(AgentSwitch.OFF, book.state("cipher").switch)
+        assertNotNull(book.refusal("cipher", live = true))
+    }
+
 }
