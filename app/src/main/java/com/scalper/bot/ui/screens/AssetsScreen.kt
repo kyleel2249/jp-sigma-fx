@@ -171,7 +171,7 @@ fun AssetsScreen(
             }
         }
 
-        {
+        if (true) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
