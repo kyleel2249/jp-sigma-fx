@@ -79,8 +79,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 }
             }
         }
-        // Firebase account: anonymous or email session, signing in, or the exact reason sign-in is failing.
-        AuthStatusRow()
+        // No account or sign-in strip: the app is open access. AuthStatusRow stays available but is no longer shown.
         val blocker = health.liveBlocker
         if (blocker != null && health.state != BackendState.OFFLINE) {
             Text("Live orders via backend are blocked: $blocker", color = amber, fontSize = 11.sp, maxLines = 3)

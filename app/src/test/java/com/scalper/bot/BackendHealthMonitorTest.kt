@@ -26,13 +26,22 @@ class BackendHealthMonitorTest {
         assertEquals("paper", o.mode)
     }
 
-    @Test fun authenticatedHealthProbeCarriesCallerSpecificLiveAuthorization() {
+    @Test fun openAccessNeverBlocksOnCallerAuthorization() {
         val allowed = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true}""")
         assertTrue(allowed.ok)
         assertTrue(allowed.liveUserAuthorized)
-        val denied = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""")
-        assertFalse(denied.liveUserAuthorized)
-        assertTrue(denied.liveBlocker?.contains("not on the explicit Live UID allowlist") == true)
+        assertNull(allowed.liveBlocker)
+        // A server that still reports the caller as unlisted must not stop the app: there is no sign-in or UID allowlist.
+        val unlisted = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""")
+        assertTrue(unlisted.ok)
+        assertTrue(unlisted.liveUserAuthorized)
+        assertNull(unlisted.liveBlocker)
+    }
+
+    @Test fun serverReadinessProblemsAreStillReported() {
+        val o = classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":false,"blockers":["Bitget API key, secret or passphrase is missing."]}""")
+        assertTrue(o.ok)
+        assertEquals("Bitget API key, secret or passphrase is missing.", o.liveBlocker)
     }
 
     @Test fun htmlWith200IsNotHealthy() {
@@ -84,16 +93,15 @@ class BackendHealthMonitorTest {
         assertTrue(state.usable)
     }
 
-    @Test fun backendFailureClearsStaleEgressAndCallerAuthorization() {
-        BackendHealthMonitor.applySuccess(100, "live", "Bitget blocked", egressBlocked = true, liveUserAuthorized = true, authorizedUid = "uid-one")
+    @Test fun backendFailureClearsStaleEgressButNeverRemovesAccess() {
+        BackendHealthMonitor.applySuccess(100, "live", "Bitget blocked", egressBlocked = true, liveUserAuthorized = true, authorizedUid = "operator")
         assertTrue(state.egressBlocked)
         assertTrue(state.liveUserAuthorized)
-        assertEquals("uid-one", state.liveAuthorizedUid)
+        assertEquals("operator", state.liveAuthorizedUid)
         BackendHealthMonitor.applyFailure("health timeout")
         assertFalse(state.egressBlocked)
-        assertFalse(state.liveUserAuthorized)
-        assertNull(state.liveAuthorizedUid)
-        assertTrue(state.liveBlocker?.contains("authorization is verified") == true)
+        assertTrue(state.liveUserAuthorized)
+        assertTrue(state.liveBlocker?.contains("unavailable") == true)
     }
 
     @Test fun oneFailureDegradesTwoTakeItOffline() {

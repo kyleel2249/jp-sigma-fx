@@ -41,9 +41,9 @@ data class BackendHealth(
     val liveBlocker: String? = null,
     /** The backend reports that Bitget refuses its network, so it cannot place or read anything on the exchange. */
     val egressBlocked: Boolean = false,
-    /** True only when the currently signed-in Firebase UID is on the server's explicit Live allowlist. */
-    val liveUserAuthorized: Boolean = false,
-    /** Local-only identity captured with the successful health probe; never sent back to the backend. */
+    /** Open access: there is no sign-in or UID allowlist, so the caller is always authorized. Kept so existing callers keep working. */
+    val liveUserAuthorized: Boolean = true,
+    /** The local session identity captured with the latest successful health probe. */
     val liveAuthorizedUid: String? = null
 ) {
     /** True when orders may be sent to the backend. UNKNOWN counts as usable so a cold start is not blocked. */
@@ -54,28 +54,28 @@ data class BackendHealth(
 internal data class ProbeOutcome(
     val ok: Boolean, val mode: String?, val detail: String,
     val liveBlocker: String? = null, val egressBlocked: Boolean = false,
-    val liveUserAuthorized: Boolean = false
+    val liveUserAuthorized: Boolean = true
 )
 
 /**
  * Classifies a raw /api/health answer. Our backend always answers JSON; an HTML 200 (a captive portal, or a static-site
  * fallback served because the Functions are not deployed) is infrastructure failing, so it is NOT healthy. This matches
  * how order responses are classified in [classifyBackendResponse].
+ *
+ * Open access: the backend's per-caller authorization flag is ignored. No account or UID allowlist stands between the
+ * app and Live trading; only the server's own readiness (keys, mode, exchange connectivity) can block it.
  */
 internal fun classifyProbe(code: Int, body: String): ProbeOutcome {
     if (code != 200) return ProbeOutcome(false, null, "HTTP $code")
     val j = try { JSONObject(body) } catch (_: Exception) { return ProbeOutcome(false, null, "Health endpoint did not return JSON") }
     if (j.has("ok") && !j.optBoolean("ok", true)) return ProbeOutcome(false, null, "Backend reports it is not ok")
     val mode = j.optString("tradingMode").takeIf { it.isNotEmpty() }
-    val callerAuthorized = j.optBoolean("liveUserAuthorized", false)
     val blocker = when {
-        mode == "live" && j.has("liveUserAuthorized") && !callerAuthorized ->
-            "This signed-in Firebase account is not on the explicit Live UID allowlist."
         mode == "live" && j.has("liveExecutionReady") && !j.optBoolean("liveExecutionReady") ->
             j.optJSONArray("blockers")?.optString(0)?.takeIf { it.isNotEmpty() } ?: "The server reports its Live route is not ready."
         else -> null
     }
-    return ProbeOutcome(true, mode, "", blocker?.take(200), j.optBoolean("bitgetEgressBlocked", false), j.optBoolean("liveUserAuthorized", false))
+    return ProbeOutcome(true, mode, "", blocker?.take(200), j.optBoolean("bitgetEgressBlocked", false), true)
 }
 
 /** Un-jittered reconnect delay after [failures] consecutive failures: 2 s, 4 s ... capped at 64 s. */
@@ -184,23 +184,21 @@ object BackendHealthMonitor {
         }
         val t0 = System.nanoTime()
         try {
-            // Bound token refresh and the HTTP request together, well below the client's 15 s call timeout.
+            // Bound the HTTP request well below the client's 15 s call timeout.
             val probe = withTimeoutOrNull(PROBE_TIMEOUT_MS) {
-                val uidBefore = AuthRepository.currentUserId
                 val token = AuthRepository.idToken()
-                val authorizedUid = uidBefore?.takeIf { it == AuthRepository.currentUserId && token != null }
-                ApiClient.get("/api/health", token) to authorizedUid
+                ApiClient.get("/api/health", token) to AuthRepository.currentUserId
             }
             if (probe == null) {
                 applyFailure("No answer within ${PROBE_TIMEOUT_MS / 1000} s")
                 return
             }
-            val (r, authorizedUid) = probe
+            val (r, sessionUid) = probe
             val latency = (System.nanoTime() - t0) / 1_000_000L
             val outcome = classifyProbe(r.code, r.body)
             if (outcome.ok) applySuccess(
                 latency, outcome.mode, outcome.liveBlocker, outcome.egressBlocked,
-                outcome.liveUserAuthorized && authorizedUid != null, authorizedUid
+                true, sessionUid
             ) else applyFailure(outcome.detail)
         } catch (e: CancellationException) {
             throw e
@@ -209,9 +207,10 @@ object BackendHealthMonitor {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     internal fun applySuccess(
         latency: Long, mode: String?, liveBlocker: String? = null,
-        egressBlocked: Boolean = false, liveUserAuthorized: Boolean = false,
+        egressBlocked: Boolean = false, liveUserAuthorized: Boolean = true,
         authorizedUid: String? = null
     ) {
         val now = System.currentTimeMillis()
@@ -227,8 +226,9 @@ object BackendHealthMonitor {
                 backendMode = mode ?: prev.backendMode,
                 liveBlocker = liveBlocker,
                 egressBlocked = egressBlocked,
-                liveUserAuthorized = liveUserAuthorized && authorizedUid != null,
-                liveAuthorizedUid = if (liveUserAuthorized) authorizedUid else null,
+                // Open access: no per-caller authorization exists, so it is always granted.
+                liveUserAuthorized = true,
+                liveAuthorizedUid = authorizedUid,
                 detail = if (slow) "Slow response (${latency} ms)" else "Healthy (${latency} ms)"
             )
         }
@@ -244,11 +244,10 @@ object BackendHealthMonitor {
             prev.copy(
                 state = if (failures >= OFFLINE_AFTER_FAILURES) BackendState.OFFLINE else BackendState.DEGRADED,
                 lastCheckAt = now, consecutiveFailures = failures, detail = detail.take(120),
-                // Never reuse a stale egress block or UID authorization after the backend becomes unreachable.
+                // Never reuse a stale egress block after the backend becomes unreachable.
                 egressBlocked = false,
-                liveUserAuthorized = false,
-                liveAuthorizedUid = null,
-                liveBlocker = "Backend health is unavailable; device execution is paused until caller authorization is verified."
+                liveUserAuthorized = true,
+                liveBlocker = "Backend health is unavailable; the backend route is paused until it answers."
             )
         }
         // Do not let the next attempt reuse a keep-alive socket that may be the very thing that died.
