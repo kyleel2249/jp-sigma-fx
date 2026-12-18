@@ -121,10 +121,8 @@ object AutoTradeController {
     var isRunning by mutableStateOf(false)
         private set
     /** Legacy local position buffer; Live positions are tracked by the [OrderLedger]. */
-    var openPositions by mutableStateOf<List<ManagedPosition>>(emptyList())
         private set
     /** The oldest legacy local position, or null when flat. */
-    val activePosition: ActiveScalpPosition? get() = openPositions.firstOrNull()?.position
     var pickedPair by mutableStateOf<PickedPair?>(null)
         private set
     var config by mutableStateOf(AutoConfig())
@@ -134,8 +132,6 @@ object AutoTradeController {
     val logs: SnapshotStateList<String> = mutableStateListOf()
 
     // ---- Per-position bookkeeping (read by the loop, persisted in the snapshot) --------------------------------------
-    /** Agent cycle that approved a position, by position id. In memory only. */
-    private val cycles = HashMap<String, CycleReport>()
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
     private val forexCfdScanAt = HashMap<String, Long>()
@@ -246,7 +242,6 @@ object AutoTradeController {
         deptScanAt.clear()
         dayBotActivity.clear()
         retestScanAt = 0L
-        pickedPair = openPositions.firstOrNull()?.position?.let { PickedPair(it.symbol, it.broker, it.entryPrice) }
         if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
             stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Exchange positions are managed from Bitget when Auto is on.")
         }
@@ -259,8 +254,6 @@ object AutoTradeController {
         val cutover = TradingModeStore.consumeDemoCutover()
         val snap = AutoTradeSnapshot.fromJson(prefs?.getString(KEY_SNAPSHOT, null)) ?: return
         config = snap.config
-        // Local simulated positions are retired. Exchange positions are reloaded from Bitget's order ledger.
-        openPositions = emptyList()
         usedSignals.putAll(snap.usedSignals)
         // Persist the empty local-position set even when the old snapshot was already marked Live.
         persist(running = false)
@@ -347,23 +340,15 @@ object AutoTradeController {
 
     fun updateConfig(next: AutoConfig) {
         config = next.sanitized()
-        if (isRunning || openPositions.isNotEmpty()) persist()
+        if (isRunning) persist()
     }
 
     /** One-line status for the foreground notification. */
     fun statusLine(): String {
         val mode = TradingModeStore.current().uppercase(Locale.US)
-        val open = openPositions
-        val liveOpen = if (TradingModeStore.current() == TradingModeStore.LIVE) OrderLedger.openLive().size else 0
+        val liveOpen = OrderLedger.openLive().size
         val session = if (SessionStore.sessionsOnly) " • " + SessionSchedule.status(System.currentTimeMillis()).label else ""
-        val base = if (open.isNotEmpty()) {
-            val pnl = String.format(Locale.US, "%+.4f", open.sumOf { it.position.unrealizedPnlUsd })
-            if (open.size == 1) "$mode • ${open[0].position.symbol} ${open[0].position.side} $pnl USDT" else "$mode • ${open.size} positions $pnl USDT"
-        } else if (liveOpen > 0) {
-            "$mode • $liveOpen open on exchange • scanning markets"
-        } else {
-            "$mode • scanning markets"
-        }
+        val base = if (liveOpen > 0) "$mode • $liveOpen open on exchange • scanning markets" else "$mode • scanning markets"
         val age = if (lastTickAtMs > 0L) ((System.currentTimeMillis() - lastTickAtMs) / 1000L).coerceAtLeast(0L) else null
         return (if (age != null) "$base • checked ${age}s ago" else base) + session
     }
@@ -1285,8 +1270,7 @@ object AutoTradeController {
         val tp = (target - price) * dir / price * 100.0
         if (!(sl > 0.0) || tp < sl) return skip("remaining reward is smaller than the risk")
         FundingFilter.refusal(side, ticker.fundingRate)?.let { if (!EntryPolicy.bypass("Funding filter")) return block(it) }
-        val busy = if (live) OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
-        else openPositions.any { it.position.symbol == symbol }
+        val busy = OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
         // Not marked as used: a later scan of the same candle may find the contract free.
         if (busy) return block("$symbol already has an open position")
 
@@ -1400,7 +1384,7 @@ object AutoTradeController {
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
-                    if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
+                    symbol !in busy
             }
             for (symbol in deptPairs.filter { it !in targets }) {
                 when {
@@ -1644,11 +1628,7 @@ object AutoTradeController {
             AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
             if (dayBot != null) {
                 val strategyId = "DEPT:DAY:${dayBot.botId}"
-                val openForBot = if (live) {
-                    OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith(strategyId) == true }
-                } else {
-                    openPositions.count { it.strategyId?.contains(dayBot.botId) == true }
-                }
+                val openForBot = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith(strategyId) == true }
                 if (openForBot >= dayBot.maxConcurrentPositions) {
                     val reason = "${openForBot}/${dayBot.maxConcurrentPositions} concurrent position limit reached."
                     AgentActivityBus.operation(symbol, "BOT RISK BLOCK", "${dayBot.displayName}: $reason", signal.side, CycleDecision.BLOCKED)
@@ -1777,17 +1757,16 @@ object AutoTradeController {
     private fun persist(running: Boolean = isRunning) {
         val p = prefs ?: return
         try {
-            val first = openPositions.firstOrNull()
             val snap = AutoTradeSnapshot(
                 wasRunning = running,
                 config = config,
-                position = first?.position,
-                tpPercent = first?.tpPercent,
-                slPercent = first?.slPercent,
-                strategyId = first?.strategyId,
-                leverage = first?.leverage,
-                trailingState = first?.trailing,
-                positions = openPositions,
+                position = null,
+                tpPercent = null,
+                slPercent = null,
+                strategyId = null,
+                leverage = null,
+                trailingState = null,
+                positions = emptyList(),
                 usedSignals = usedSignals.toMap()
             )
             p.edit().putString(KEY_SNAPSHOT, snap.toJson()).apply()
