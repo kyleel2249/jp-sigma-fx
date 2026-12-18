@@ -12,5 +12,9 @@ object ForexStrategyAssignments {
         Assignment("day_sage", "Sage", "Independent regime, macro/event context and validation veto", "CONTEXT_VALIDATION")
     )
     fun assignedBotIds(): Set<String> = bots.map { it.botId }.toSet()
-    fun supports(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(symbol)
+    /** GBPUSD and its Bitget GBPUSDT/GBPUSDUSDT aliases are exclusively assigned to this strategy. */
+    fun isDedicatedPair(symbol: String): Boolean =
+        com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(symbol) &&
+            com.scalper.bot.data.ForexMarketUniverse.canonicalForexPair(symbol) == "GBPUSD"
+    fun supports(symbol: String): Boolean = isDedicatedPair(symbol)
 }

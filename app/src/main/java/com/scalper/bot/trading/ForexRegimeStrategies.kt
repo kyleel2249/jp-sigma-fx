@@ -21,6 +21,7 @@ object ForexRegimeStrategies {
     private const val MAX_STOP_PCT = 1.25
 
     fun evaluate(symbol: String, candles: Series): ForexRegimeCandidate? {
+        if (ForexStrategyAssignments.isDedicatedPair(symbol)) return null // GBPUSD family is reserved exclusively for FOREX:MTF_BREAK_RETEST
         if (!ForexMarketUniverse.isForexStrategyPair(symbol) || candles.size < MIN_BARS || !valid(candles)) return null
         return when (RegimeDetector.detect(candles).regime) {
             MarketRegime.TRENDING -> trendContinuation(symbol, candles)

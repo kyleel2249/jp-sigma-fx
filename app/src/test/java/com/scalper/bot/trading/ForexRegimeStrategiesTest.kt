@@ -16,6 +16,12 @@ class ForexRegimeStrategiesTest {
             DoubleArray(n) { minOf(closes[it], if (it == 0) closes[it] else closes[it - 1]) - 0.0005 }, closes, volumes)
     }
 
+    @Test fun alternateRegimeStrategiesAreDisabledForDedicatedGbpPairs() {
+        val s = series(DoubleArray(160) { 1.25 + it * 0.0002 })
+        assertNull(ForexRegimeStrategies.evaluate("GBPUSD", s))
+        assertNull(ForexRegimeStrategies.evaluate("GBPUSDT", s))
+    }
+
     @Test fun thinVolumeCannotProduceLiveCandidate() {
         val s = series(DoubleArray(160) { 150.0 + it * 0.0002 }, DoubleArray(160) { 0.0 })
         assertNull(ForexRegimeStrategies.evaluate("USDBRL", s))

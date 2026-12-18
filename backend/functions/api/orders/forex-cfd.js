@@ -19,6 +19,7 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
   ['ASIA','LONDON','NEW_YORK'].includes(session)&&Number.isFinite(Number(e.observedAtMs))&&Math.abs(now-Number(e.observedAtMs))<=60000;
  if(!common||!['LONG','SHORT'].includes(side))return false;
  if(body?.strategyId!==DAY_STRATEGY&&body?.strategyId!==SCALP_STRATEGY)return false;
+ if(isDedicatedGbpPair(body?.symbol)&&body?.strategyId!==DAY_STRATEGY)return false;
  const direction=String(side).toUpperCase();
  const isMtf=e.setupType==='forex_mtf_break_retest';
  if(e.h1Bias&&String(e.h1Bias).toUpperCase()!==direction)return false;
