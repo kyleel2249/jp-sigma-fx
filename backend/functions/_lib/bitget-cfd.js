@@ -56,32 +56,32 @@ export function cfdListingRow(x) {
 }
 export function normaliseCfdTicker(x) { const bid=Number(x?.bid1),ask=Number(x?.ask1),quoteTime=Number(x?.quoteTime); if(!(bid>0&&ask>=bid&&quoteTime>0))return null; return {symbol:String(x.symbol||'').trim(),bid,ask,mid:(bid+ask)/2,spread:ask-bid,spreadBps:(ask-bid)/((ask+bid)/2)*10000,quoteTime}; }
 export function floorCfdVolume(v,s) { if(!(v>0&&s>0))return 0; const d=Math.max(0,(String(s).split('.')[1]||'').length); return Number((Math.floor(v/s+1e-10)*s).toFixed(d)); }
-export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpPercent,slPercent,maxRiskPercent=1,maxMarginFraction=.2,allowMinLot=false}) {
- const errors=[],long=String(side).toUpperCase()==='LONG',direction=long?1:-1,price=long?t?.ask:t?.bid;
+export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpPercent}) {
+ const errors=[],long=String(side).toUpperCase()==='LONG',price=long?t?.ask:t?.bid;
  const balance=Number(a?.balance),free=Number(a?.marginFree),step=Number(i?.stepVolume),min=Number(i?.minVolume),max=Number(i?.maxVolume);
- const contract=Number(i?.contractSize),tick=Number(i?.tickSize),tickValue=Number(i?.tickValue),rate=Number(long?i?.initialMarginRateBuy:i?.initialMarginRateSell);
- const conversion=Number(i?.exchangeRate),marginConversion=Number(i?.marginUsdRate),digits=Number(i?.digits),lev=Math.min(Number(i?.leverage),Number(a?.leverage)),capital=Number(capitalUsd),tp=Number(tpPercent),sl=Number(slPercent);
+ const contract=Number(i?.contractSize),tick=Number(i?.tickSize),conversion=Number(i?.exchangeRate),marginConversion=Number(i?.marginUsdRate);
+ const digits=Number(i?.digits),lev=Math.min(Number(i?.leverage),Number(a?.leverage)),capital=Number(capitalUsd),tp=Number(tpPercent);
+ const rate=Number(long?i?.initialMarginRateBuy:i?.initialMarginRateSell);
  if(!['LONG','SHORT'].includes(String(side).toUpperCase()))errors.push('invalid_side');
  if(!(price>0&&balance>0&&free>0))errors.push('account_or_quote_unavailable');
- if(!(step>0&&min>0&&max>=min&&contract>0&&tick>0&&tickValue>0&&conversion>0&&marginConversion>0&&rate>0))errors.push('instrument_risk_metadata_incomplete');
+ if(!(step>0&&min>0&&max>=min&&contract>0&&tick>0&&conversion>0&&marginConversion>0&&rate>0))errors.push('instrument_execution_metadata_incomplete');
  if(!Number.isInteger(digits)||digits<0||digits>10||!(lev>0))errors.push('instrument_precision_or_leverage_invalid');
  if(!(capital>0&&capital<=balance))errors.push('capital_exceeds_cfd_balance');
- if(!(sl>0&&sl<=2)||!(tp>=sl*1.5&&tp<=10))errors.push('invalid_stop_or_reward_to_risk');
+ if(!(tp>0&&tp<=10))errors.push('invalid_take_profit');
  if(errors.length)return {ok:false,errors};
- const stop=price*(1-direction*sl/100),target=price*(1+direction*tp/100),distance=Math.abs(price-stop),minStop=Number(i.stopLevel||0)/10**digits;
- if(!(distance>=minStop)||!(stop>0))return {ok:false,errors:['stop_distance_below_exchange_minimum']};
- const configuredRisk=Number(maxRiskPercent),riskPercent=Number.isFinite(configuredRisk)?Math.min(Math.max(configuredRisk,0),1):1;
- const riskBudget=Math.min(capital,balance)*riskPercent/100,lossPerUnit=distance/tick*tickValue*conversion;
- if(!(lossPerUnit>0&&Number.isFinite(lossPerUnit)))return {ok:false,errors:['risk_per_lot_unavailable']};
- const sized=floorCfdVolume(riskBudget/lossPerUnit,step);
- // The margin ceiling below still applies to a raised order; estimatedRiskUsd reports what it really risks.
- const raisedToMinLot=allowMinLot===true&&riskBudget>0&&sized<min,qty=raisedToMinLot?min:sized;
- if(!(qty>=min&&qty<=max))return {ok:false,errors:['risk_sized_volume_outside_instrument_limits']};
+ const target=price*(1+(long?1:-1)*tp/100);
+ const desiredNotional=capital*lev;
+ const raw=desiredNotional/(contract*price*conversion);
+ const stepped=floorCfdVolume(raw,step);
+ const qty=Math.max(min,stepped);
+ if(!(qty>=min&&qty<=max))return {ok:false,errors:['exchange_volume_limits_exceeded']};
  const notionalUsd=qty*contract*price*conversion,marginRequired=qty*contract*marginConversion*rate;
- if(!(marginRequired>0&&marginRequired<=free*maxMarginFraction))return {ok:false,errors:['required_margin_exceeds_cfd_allocation'],marginRequired,freeMargin:free};
- const round=v=>Number((Math.round(v/tick)*tick).toFixed(digits)).toFixed(digits),stopLoss=round(stop),takeProfit=round(target);
- if(long?!(Number(stopLoss)<price&&Number(takeProfit)>price):!(Number(stopLoss)>price&&Number(takeProfit)<price))return {ok:false,errors:['protective_prices_invalid_after_tick_rounding']};
- return {ok:true,qty:qty.toFixed(Math.max(0,(String(step).split('.')[1]||'').length)),entryPrice:price,stopLoss,takeProfit,riskBudgetUsd:riskBudget,estimatedRiskUsd:qty*lossPerUnit,marginRequiredUsd:marginRequired,notionalUsd,leverage:lev,raisedToMinLot};
+ if(!(marginRequired>0&&marginRequired<=free))return {ok:false,errors:['insufficient_available_margin_for_exchange_minimum_or_requested_size'],marginRequired,freeMargin:free};
+ const round=v=>Number((Math.round(v/tick)*tick).toFixed(digits)).toFixed(digits);
+ const takeProfit=round(target);
+ if(long?!(Number(takeProfit)>price):!(Number(takeProfit)<price))return {ok:false,errors:['take_profit_invalid_after_tick_rounding']};
+ return {ok:true,qty:qty.toFixed(Math.max(0,(String(step).split('.')[1]||'').length)),entryPrice:price,takeProfit,
+  marginRequiredUsd:marginRequired,notionalUsd,leverage:lev,raisedToMinLot:qty>stepped};
 }
 export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=fetch}={}) {
  const base=bitgetCfdBase(env),apiKey=String(env.BITGET_API_KEY||'').trim(),apiSecret=String(env.BITGET_SECRET_KEY||'').trim(),passphrase=String(env.BITGET_API_PASSPHRASE||'').trim();
