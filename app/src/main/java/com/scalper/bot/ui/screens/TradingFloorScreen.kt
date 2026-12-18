@@ -285,13 +285,6 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         }
     }
 
-    val m = mark
-    val pnl: Double? = if (pos != null && m != null && pos.entry > 0.0) {
-        val raw = (m / pos.entry - 1.0) * 100.0
-        val d = if (pos.side == "SHORT") -raw else raw
-        pos.capitalUsd * (d / 100.0) * pos.leverage
-    } else null
-
     val running = hub.running
     val status = when {
         running -> "Cycle running\u2026"
@@ -408,41 +401,6 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FloorGauge(pos: FloorPosition, mark: Double?) {
-    val span = pos.tp - pos.sl
-    val frac: Float? = if (mark != null && span != 0.0) ((mark - pos.sl) / span).toFloat().coerceIn(0f, 1f) else null
-    val entryFrac = if (span != 0.0) ((pos.entry - pos.sl) / span).toFloat().coerceIn(0f, 1f) else 0.5f
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(12.dp)) {
-            val w = size.width
-            val y = size.height / 2f
-            val bar = 4.dp.toPx()
-            drawRoundRect(
-                BearRed.copy(alpha = 0.45f), topLeft = Offset(0f, y - bar / 2f),
-                size = Size(w * entryFrac, bar), cornerRadius = CornerRadius(bar / 2f)
-            )
-            drawRoundRect(
-                BullCyan.copy(alpha = 0.45f), topLeft = Offset(w * entryFrac, y - bar / 2f),
-                size = Size(w * (1f - entryFrac), bar), cornerRadius = CornerRadius(bar / 2f)
-            )
-            drawLine(
-                Color.White.copy(alpha = 0.7f), Offset(w * entryFrac, y - 5.dp.toPx()),
-                Offset(w * entryFrac, y + 5.dp.toPx()), strokeWidth = 1.5.dp.toPx()
-            )
-            if (frac != null) drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(w * frac, y))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("SL ${floorPrice(pos.sl)}", color = BearRed, fontSize = 10.sp)
-            Text(
-                if (mark != null) "Mark ${floorPrice(mark)}" else "Waiting for broker quote",
-                color = TextSecondary, fontSize = 10.sp
-            )
-            Text("TP ${floorPrice(pos.tp)}", color = BullCyan, fontSize = 10.sp)
         }
     }
 }
