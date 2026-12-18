@@ -1,7 +1,6 @@
 package com.scalper.bot.data
 
 import android.content.Context
-import java.util.concurrent.CopyOnWriteArrayList
 
 /** Live-only execution mode. Legacy simulated-account preferences are purged during startup. */
 object TradingModeStore {
@@ -12,7 +11,6 @@ object TradingModeStore {
     private const val LEGACY_MIRROR_KEY = "mirror_demo_to_live"
 
     @Volatile private var prefs: android.content.SharedPreferences? = null
-    private val listeners = CopyOnWriteArrayList<(String, String) -> Unit>()
 
     fun init(context: Context) {
         if (prefs == null) synchronized(this) {
@@ -36,11 +34,6 @@ object TradingModeStore {
         return hadLegacyState
     }
 
-    /** Account changes are retained as a listener contract for existing runtime observers; only Live is supported. */
-    fun addModeListener(listener: (from: String, to: String) -> Unit) {
-        listeners.add(listener)
-    }
-
     fun pendingLiveOrder(): String? = prefs?.getString("pending_live_order", null)
 
     fun setPendingLiveOrder(orderSummary: String) {
@@ -53,11 +46,4 @@ object TradingModeStore {
         prefs?.edit()?.remove("pending_live_order")?.apply()
     }
 
-    /** The execution mode is immutable in-app: Live is the only supported mode. */
-    fun setByUser(mode: String) {
-        require(mode == LIVE) { "Live is the only supported execution mode" }
-        val previous = current()
-        prefs?.edit()?.putString(LEGACY_MODE_KEY, LIVE)?.commit()
-        if (previous != mode) listeners.forEach { listener -> runCatching { listener(previous, mode) } }
-    }
 }
