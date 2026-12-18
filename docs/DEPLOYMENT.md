@@ -47,7 +47,7 @@ The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots
 
 ## Open-access session
 
-The app needs no sign-in. `AuthRepository` always holds one local session and the backend runs every request as `DEFAULT_USER_ID` (default `operator`; production sets it in `backend/wrangler.toml` so existing ledger rows and pair selections stay with the owner). Any `Authorization` header is ignored.
+The app needs no sign-in. `AuthRepository` always holds one local session and the backend runs every request as `DEFAULT_USER_ID` (`operator`, set in `backend/wrangler.toml`; migration `0022_owner_uid_operator.sql` moved rows saved under the former owner id to it). Any `Authorization` header is ignored.
 
 - With `LIVE_TRADING_UIDS=*` (owner decision, see `ASSESSMENT.md`), any caller who can reach the backend can place Live orders through the server-held Bitget keys. Limits that still apply: per-IP rate limits, symbol allow-list, risk limits, weekend and session rules.
 - To restrict later: replace `*` in `LIVE_TRADING_UIDS` with explicit UIDs and put real authentication in front of `/api`.

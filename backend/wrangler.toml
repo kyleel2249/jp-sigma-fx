@@ -15,13 +15,13 @@ database_id = "d7dd1a0e-5344-4ed9-afde-6652e9336305"
 migrations_dir = "migrations"
 
 [vars]
-# Open access: no sign-in is needed. Every request without a recognised token runs as this identity, which is also the owner,
-# so existing pair selections, ledger rows and owner-only actions keep working.
-DEFAULT_USER_ID = "uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
+# Open access: no sign-in is needed. Every request runs as this identity, which is also the owner. Migration 0022 moved rows
+# saved under the former owner id to it.
+DEFAULT_USER_ID = "operator"
 TRADING_MODE = "live"
 LIVE_TRADING_ENABLED = "true"
 # Must keep '*' now that there is no sign-in: it lets the open-access identity trade Live. An empty value would block Live.
-LIVE_TRADING_UIDS = "*,uoxP3MCZbhaUchNrhs7B4Q8vyjH2"
+LIVE_TRADING_UIDS = "*,operator"
 ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
 BITGET_BASE_URL = "https://api.bitget.com"
 # "uta": the API key belongs to a Unified Trading Account, so private futures calls use /api/v3.
