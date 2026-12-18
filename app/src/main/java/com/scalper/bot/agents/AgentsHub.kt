@@ -152,18 +152,14 @@ class AgentsHub(
         return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, economicEventSummaries, financialHeadlines, financialNewsStatus, calendarStatus)
     }
 
-    /**
-     * Runs one full cycle. With no real candles it returns null unless [allowSimulated], in which case labelled
-     * simulated candles are used (analysts then abstain on fundamentals/macro because there is no ticker data).
-     */
+    /** Runs one full cycle using fresh real market candles only; no synthetic market data is generated. */
     suspend fun runCycle(
         symbol: String,
         broker: String,
         capitalUsd: Double,
         leverage: Int,
         leadAgent: String,
-        interval: String = "5m",
-        allowSimulated: Boolean = false
+        interval: String = "5m"
     ): CycleReport? {
         if (!SessionRuntime.allowedSymbol(leadAgent, symbol, SessionRuntime.current())) {
             status = com.scalper.bot.trading.TradingUniverse.rejection(symbol)
@@ -179,9 +175,6 @@ class AgentsHub(
             var market = MarketContext(null, null, null, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value)
             if (klines.size >= 120) {
                 market = marketContext(symbol, broker)
-            } else if (allowSimulated) {
-                klines = SimulatedMarket.candles(500, seed = symbol.hashCode().toLong() xor System.currentTimeMillis() / 3_600_000L)
-                label = "SIMULATED"
             } else {
                 status = "No real candles for $symbol; cycle skipped."
                 AgentActivityBus.cycleSkipped(symbol, "No real candles for $symbol ($broker); cycle skipped.")
@@ -257,7 +250,7 @@ class AgentsHub(
         exitReason: String,
         cycle: CycleReport?,
         strategyId: String?,
-        executionMode: String = "DEMO",
+        executionMode: String = "LIVE",
         closedAtMs: Long = System.currentTimeMillis(),
         openedAtMs: Long = 0L,
         positionId: String = "",

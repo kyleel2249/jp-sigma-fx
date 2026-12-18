@@ -53,7 +53,6 @@ import kotlin.math.max
 
 private data class BookLevel(val price: String, val qty: String, val isAsk: Boolean)
 
-private const val CLOSE_ALL_DEMO = "close-all-demo"
 
 @Composable
 fun TradeScreen(
@@ -63,34 +62,15 @@ fun TradeScreen(
     val context = LocalContext.current
 
     var topMode by remember { mutableStateOf("Forex") }
-    var executionMode by remember { mutableStateOf(TradingModeStore.current()) }
+    val executionMode = TradingModeStore.LIVE
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
     var confirmLiveStart by remember { mutableStateOf(false) }
-    var switchTo by remember { mutableStateOf<String?>(null) }
-    switchTo?.let { target ->
-        AlertDialog(
-            onDismissRequest = { switchTo = null },
-            title = { Text("Switch to ${target.uppercase(Locale.US)}?") },
-            text = { Text("The app stays on this account until you switch it again. It never changes account by itself.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    switchTo = null
-                    executionMode = target
-                    TradingModeStore.setByUser(target)
-                    AutoTradeController.log("[ACCOUNT] You switched to ${target.uppercase(Locale.US)} mode. Existing Live server settings were not changed.")
-                }) { Text("Switch") }
-            },
-            dismissButton = { TextButton(onClick = { switchTo = null }) { Text("Cancel") } }
-        )
-    }
 
     // The autonomous loop, its open position and the Live-order notice live in AutoTradeController (app-wide,
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
     // observes them and sends commands.
     val isAutoRunning = AutoTradeController.isRunning
-    val openPositions = AutoTradeController.openPositions
-    val activePosition = openPositions.firstOrNull()?.position
     val liveOrderNotice = AutoTradeController.liveOrderNotice
 
     // Editable settings start from what the running bot is actually using, never from fresh defaults, so coming back to
@@ -122,15 +102,14 @@ fun TradeScreen(
     LaunchedEffect(Unit) {
         while (true) {
             // Closed positions are not shown here; their history is on the Assets tab.
-            ledgerOrders = OrderLedger.all().filter { it.state != OrderState.CLOSED }.sortedByDescending { it.createdAt }.take(30)
+            ledgerOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.state != OrderState.CLOSED }.sortedByDescending { it.createdAt }.take(30)
             openLiveOrders = OrderLedger.openLive().sortedByDescending { it.createdAt }
             delay(2000)
         }
     }
     // The current price of every pair with an open position, read here so the net figures move even while Auto is off.
     var marks by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
-    val markedPairs = (AutoTradeController.openPositions.map { it.position.symbol to it.position.broker } +
-        openLiveOrders.map { it.symbol to it.exchange }).distinctBy { it.first }
+    val markedPairs = openLiveOrders.map { it.symbol to it.exchange }.distinctBy { it.first }
     LaunchedEffect(markedPairs) {
         while (markedPairs.isNotEmpty()) {
             val fresh = markedPairs.mapNotNull { (symbol, broker) ->
@@ -141,7 +120,6 @@ fun TradeScreen(
         }
     }
     val livePositions by ExecutionRouter.livePositions.collectAsState()
-    var mirrorLive by remember { mutableStateOf(TradingSettings.mirrorDemoToLive) }
 
     // Close trade: which cards are closing, what each reported, and the Live position awaiting confirmation.
     var closingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -159,18 +137,7 @@ fun TradeScreen(
             }
         }
     }
-    var editDemo by remember { mutableStateOf<String?>(null) }
     var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
-    openPositions.firstOrNull { it.position.id == editDemo }?.let { managed ->
-        val pos = managed.position
-        TpslDialog(
-            "TP/SL ${pos.symbol} ${pos.side} (Demo)", pos.side, pos.entryPrice, marks[pos.symbol],
-            NetProfitTpsl.price(pos.side, pos.entryPrice, NetProfitTpsl.takeProfitPct(managed.tpPercent)), managed.wantedStopPrice,
-            "Save",
-            onSave = { tp, stop -> editDemo = null; runClose(pos.id) { AutoTradeController.setDemoTpsl(pos.id, tp, stop) } },
-            onDismiss = { editDemo = null }
-        )
-    }
     editLive?.let { entry ->
         val held = livePositions[entry.clientOrderId]
         val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
@@ -187,7 +154,7 @@ fun TradeScreen(
             onDismissRequest = { confirmClose = null },
             title = { Text("Close ${entry.symbol} ${entry.side} on Live?") },
             text = { Text("This sends a real market order that closes the whole ${entry.symbol} ${entry.side} position on Bitget at the current price. " +
-                "A Demo copy of the trade stays open until you close it too. If Auto is on, agents may open a new trade later.") },
+                "The position is managed on Bitget. If Auto is on, agents may open another position when a new setup qualifies.") },
             confirmButton = { TextButton(onClick = {
                 confirmClose = null
                 runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
@@ -244,10 +211,6 @@ fun TradeScreen(
             AutoTradeController.log("[ORDER BLOCKED] Only Forex currency-pair contracts are eligible. No order was submitted.")
             return
         }
-        if (executionMode == TradingModeStore.DEMO) {
-            val refusal = AutoTradeController.manualRefusal(activePair, selectedCapital, leverage)
-            if (refusal != null) { AutoTradeController.log("[ORDER BLOCKED] $refusal."); return }
-        }
         if (submittingManual) return
         orderScope.launch {
             submittingManual = true
@@ -260,32 +223,20 @@ fun TradeScreen(
                 val tp = tpPct.toDoubleOrNull() ?: 0.45
                 val sl = slPct.toDoubleOrNull() ?: 0.20
                 val intent = OrderIntent(activePair, activeBroker, side, selectedCapital, leverage, tp, sl)
-                if (executionMode == TradingModeStore.DEMO) AutoTradeController.fundDemoEntry(selectedCapital)
-                if (executionMode == TradingModeStore.DEMO && selectedCapital > TradingModeStore.demoWallet().availableUsd(AutoTradeController.demoLockedUsd)) {
-                    AutoTradeController.log("[DEMO RISK BLOCKED] Capital exceeds free Demo funds. Refill the Demo wallet.")
-                    return@launch
-                }
                 val verdict = AppGraph.riskGuardFor(executionMode).evaluate(intent)
                 if (!verdict.allowed) { AutoTradeController.log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ")); return@launch }
                 val result = ExecutionRepository.placeOrder(intent, requestedMode = executionMode)
                 if (!result.accepted) { AutoTradeController.log("[ORDER REJECTED] ${result.message}"); return@launch }
-                if (executionMode == TradingModeStore.DEMO) {
-                    val candidate = TradableCandidate(activePair, activeBroker, "Perp", price, true, true, if (side == "LONG") TradeSignalType.BUY else TradeSignalType.SELL, 88, "Live broker quote")
-                    val state = AutonomousTradeState(selectedCapitalUsd = selectedCapital, leverage = leverage, tpPercent = tp, slPercent = sl, protectCapitalMode = false, activeBot = selectedBot)
-                    AutoTradeController.registerManualDemoPosition(AutonomousTradeEngine.openScalpPosition(state, candidate, side), tp, sl, leverage)
-                    AutoTradeController.log("[DEMO OPEN] $side $activePair at $price using live market data; simulated fill only.")
-                } else {
                     val summary = "$activePair $side • ${result.exchangeOrderId ?: "accepted; ID unavailable"}"
                     // A manual Live order no longer stops auto-trading or waits for an acknowledgement; the order ledger tracks it.
                     AutoTradeController.log("[LIVE ORDER ACCEPTED] $summary. ${EntryStopPolicy.entryProtection} Confirming on the exchange; no local simulated position or synthetic close will be reported.")
-                }
             } catch (e: Exception) { AutoTradeController.log("[ORDER ERROR] ${e.message ?: "Unexpected order failure"}") }
             finally { submittingManual = false }
         }
     }
     var liveBook by remember { mutableStateOf<OrderBook?>(null) }
     var liveTicker by remember { mutableStateOf<Ticker?>(null) }
-    // Live quote + depth for the active pair. Demo and Live both read real market data; nothing here is simulated.
+    // Live quote and depth for the active pair.
     LaunchedEffect(activePair, activeBroker) {
         IntelligenceRefreshWorker.selectInstrument(activePair, activeBroker)
         liveBook = null; liveTicker = null
@@ -315,9 +266,8 @@ fun TradeScreen(
     if (confirmLiveStart) {
         AlertDialog(
             onDismissRequest = { confirmLiveStart = false },
-            title = { Text(if (executionMode == TradingModeStore.DEMO) "Start Demo + Live auto-trading?" else "Start Live auto-trading?") },
+            title = { Text("Start Live auto-trading?") },
             text = { Text(
-                (if (executionMode == TradingModeStore.DEMO) "Demo-to-Live mirroring is on: orders the agents open on Demo are also sent to Live with real money. " else "") +
                 "Allow Live orders to go from this phone to Bitget with your saved keys when Bitget blocks the server, and for department bots always. " +
                     "The server does not validate orders sent this way. ${EntryStopPolicy.entryProtection} Without phone orders, " +
                     "department orders are not sent and other orders fail while the server is blocked."
@@ -351,7 +301,7 @@ fun TradeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val posCount = openPositions.size + openLiveOrders.size
+                    val posCount = openLiveOrders.size
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders($workingOrderCount)",
@@ -374,21 +324,12 @@ fun TradeScreen(
                     }
                 }
 
-                if (activePosition != null) {
-                    Text(
-                        text = "Close all Demo",
-                        color = BearRed,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clickable { runClose(CLOSE_ALL_DEMO) { AutoTradeController.closeActiveManually() } }
-                    )
-                }
             }
         }
 
         when (bottomPanelTab) {
             "Positions" -> {
-                if (openPositions.isEmpty() && openLiveOrders.isEmpty()) {
+                if (openLiveOrders.isEmpty()) {
                     item {
                         Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -401,16 +342,7 @@ fun TradeScreen(
                         }
                     }
                 }
-                closeNotes[CLOSE_ALL_DEMO]?.let { note ->
-                    item { Text(note, color = BearRed, fontSize = 11.sp) }
-                }
-                items(openPositions, key = { it.position.id }) { managed ->
-                    val id = managed.position.id
-                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id], { editDemo = id }) {
-                        runClose(id) { AutoTradeController.closePositionManually(id) }
-                    }
-                }
-                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
+                                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
                     val id = entry.clientOrderId
                     val shared = openLiveOrders.count { it.symbol == entry.symbol && it.side == entry.side &&
                         it.route.startsWith("direct") == entry.route.startsWith("direct") }
@@ -494,7 +426,7 @@ fun TradeScreen(
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text(if (executionMode == TradingModeStore.DEMO) "Live prices • simulated fills • Demo balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())}" + (if (mirrorLive) " • agent orders also go LIVE" else "") else "Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        Text("Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
                         if (liveOrderNotice.isNotBlank()) {
                             Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
                             Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
@@ -504,16 +436,8 @@ fun TradeScreen(
                             })
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(TradingModeStore.LIVE).forEach { mode ->
-                            val selected = executionMode == mode
-                            val canSwitch = activePosition == null && !submittingManual && !isAutoRunning
-                            Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
-                                if (!selected) switchTo = mode
-                            }) {
-                                Text(mode.uppercase(), color = if (selected) BgBlack else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
-                            }
-                        }
+                    Surface(color = BullCyan, shape = RoundedCornerShape(8.dp)) {
+                        Text("LIVE", color = BgBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                     }
                 }
             }
@@ -555,7 +479,7 @@ fun TradeScreen(
                                 ) {
                                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                                if ((TradingModeStore.current() == TradingModeStore.LIVE || mirrorLive) && !TradingSettings.deviceExecution) confirmLiveStart = true
+                                if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
                                 else AutoTradeController.start()
                             } else {
                                 AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
@@ -592,8 +516,6 @@ fun TradeScreen(
 
 
 
-        if (executionMode == TradingModeStore.DEMO) {
-        }
 
         item {
             Row(
@@ -610,7 +532,7 @@ fun TradeScreen(
                         }
                     }
                     Text(
-                        text = if (openPositions.isNotEmpty()) "${openPositions.size} open: " + openPositions.joinToString(", ") { it.position.symbol.removeSuffix("USDT") }
+                        text = if (openLiveOrders.isNotEmpty()) "${openLiveOrders.size} open: " + openLiveOrders.joinToString(", ") { it.symbol.removeSuffix("USDT") }
                         else "Automated execution status and selected market",
                         color = BullCyan,
                         fontSize = 11.sp,

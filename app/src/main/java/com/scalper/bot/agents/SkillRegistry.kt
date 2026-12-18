@@ -4,12 +4,11 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * Versioned skill assignment registry. The demo-trading and live-trading skills permit their holder to place
- * orders through the central order pipeline; they never replace its session, strategy, risk or server checks.
+ * Versioned skill assignment registry. Only the live-trading skill grants order permission; it never replaces
+ * session, strategy, exchange or server-side execution checks.
  */
 object SkillRegistry {
-    const val VERSION = "1.2.0"
-    private const val DEMO_ORDERS = "demo-trading"
+    const val VERSION = "1.3.0"
     private const val LIVE_ORDERS = "live-trading"
     /** Independent reviewers judge trades, so they never hold order permission. */
     private val reviewers = setOf("critic", "internal_audit")
@@ -86,11 +85,11 @@ object SkillRegistry {
             ?: name
     }
     fun forAgent(agentId: String): List<String> {
-        val orders = if (resolve(agentId) in reviewers) emptyList() else listOf(DEMO_ORDERS, LIVE_ORDERS)
+        val orders = if (resolve(agentId) in reviewers) emptyList() else listOf(LIVE_ORDERS)
         return (shared + specialist(agentId) + orders).distinct()
     }
     fun canPlaceOrders(agentId: String, live: Boolean): Boolean =
-        (if (live) LIVE_ORDERS else DEMO_ORDERS) in forAgent(agentId)
+        live && LIVE_ORDERS in forAgent(agentId)
     fun forCycle(leadAgent: String, sessionAgents: Collection<String>): Map<String, List<String>> {
         val ids = (sessionAgents + leadAgent).map { resolve(it, sessionAgents) }.distinct()
         return ids.associateWith(::forAgent)

@@ -1,7 +1,5 @@
 package com.scalper.bot.agents
 
-import com.scalper.bot.data.ApiClient
-import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.TradingUniverse
@@ -13,7 +11,6 @@ import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
-import com.scalper.bot.trading.AgentVoteGate
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
 import com.scalper.bot.trading.ForexCfdGovernance
@@ -24,7 +21,6 @@ import com.scalper.bot.trading.toJson
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.min
-import java.util.UUID
 
 data class ForexCycleReport(
     val symbol: String,
@@ -264,7 +260,7 @@ object ForexAgentCycleRunner {
             if (gbpUsd && !result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handledSignals.remove(pair, signal.barT)
             val status = when {
                 result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
-                result.accepted -> "DEMO_OPENED"
+                result.accepted -> "LIVE_ACCEPTED"
                 result.message.contains("uncertain", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
                 else -> "SERVER_REJECTED"
             }
@@ -310,57 +306,12 @@ object ForexAgentCycleRunner {
             val status = when {
                 !result.accepted -> "SERVER_REJECTED"
                 mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
-                else -> "DEMO_OPENED"
+                else -> "LIVE_ACCEPTED"
             }
             return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
         }
-        if (TradingModeStore.current() == TradingModeStore.LIVE) {
-            return ForexCycleReport(pair, decision, session, "PAPER_ONLY",
-                "Spot FX live execution is disabled until an FX-capable broker is integrated.", h1.size, m5.size)
-        }
-        val token = AuthRepository.idToken()
-            ?: return ForexCycleReport(pair, decision, session, "AUTH_REQUIRED", "Sign in to submit the Forex Demo intent to server approval.", h1.size, m5.size)
-        AgentVoteGate.review(OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent),
-            "FOREX:MTF_BREAK_RETEST", TradingModeStore.DEMO)?.let {
-            return ForexCycleReport(pair, decision, session, "VOTE_REJECTED", it, h1.size, m5.size)
-        }
-        val payload = JSONObject().apply {
-            put("requestedMode", "demo")
-            put("clientOrderId", UUID.randomUUID().toString())
-            put("strategyId", "FOREX:MTF_BREAK_RETEST")
-            put("symbol", pair)
-            put("side", signal.side)
-            put("botId", signal.botId)
-            put("capitalUsd", capitalUsd)
-            put("leverage", leverage)
-            put("tpPercent", signal.tpPercent)
-            put("slPercent", signal.slPercent)
-            put("session", session)
-            put("sessionEvidence", JSONObject().apply {
-                put("observedAtMs", System.currentTimeMillis())
-                put("setupType", "forex_mtf_break_retest")
-                put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
-                put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
-                put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
-                put("h1CloseBreakout", h1CloseBreakoutConfirmed)
-                put("m5Retest", m5RetestConfirmed)
-                put("m5Rejection", m5RejectionConfirmed)
-                put("m5RejectionDirection", signal.side)
-                put("intelligenceDirection", intelligenceDirection)
-                put("intelligenceScore", intelligenceScore)
-                put("intelligenceApproved", h4h1Aligned)
-                put("trendAnalysis", trendEvidence(trend))
-                put("ictFibonacci", ictFib.toJson())
-            })
-        }.toString()
-        return try {
-            val response = ApiClient.postJson("/api/orders/forex", payload, token)
-            val body = JSONObject(response.body)
-            val accepted = response.code in 200..299 && body.optBoolean("ok", false)
-            ForexCycleReport(pair, decision, session, if (accepted) "DEMO_OPENED" else "SERVER_REJECTED",
-                body.optString("message", body.optString("error", "Forex order was not accepted")), h1.size, m5.size)
-        } catch (e: Exception) {
-            ForexCycleReport(pair, decision, session, "SUBMISSION_FAILED", e.message ?: "Forex order submission failed", h1.size, m5.size)
-        }
+        return ForexCycleReport(pair, decision, session, "UNSUPPORTED_LIVE_INSTRUMENT",
+            "Spot FX orders cannot be submitted to Bitget's perpetual contract endpoint. Select a supported Bitget Forex perpetual or CFD instrument.",
+            h1.size, m5.size)
     }
 }

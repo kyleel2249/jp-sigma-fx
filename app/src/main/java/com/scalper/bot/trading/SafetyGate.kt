@@ -81,7 +81,6 @@ object SafetyGate {
     /** User-initiated resume. Also clears the loss streak so the same latch does not re-trigger immediately. */
     fun resumeManually() {
         TradingSettings.latchedReason = null
-        TradingSettings.setConsecutiveLosses(TradingModeStore.DEMO, 0)
         TradingSettings.setConsecutiveLosses(TradingModeStore.LIVE, 0)
         cleanStreak = 0
         _suspension.value = SuspensionState()
@@ -122,7 +121,6 @@ object SafetyGate {
             // Non-critical on purpose: an off-universe order is refused on its own and never suspends the other bots.
             checks += SafetyCheck("Trading universe", SymbolPolicy.allowed(intent.symbol), false, false,
                 SymbolPolicy.rejection(intent.symbol))
-                "${"%.2f".format(c.symbolNotionalUsd + notional)} USDT on ${intent.symbol} would exceed the ${c.config.maxSymbolExposureUsd} USDT limit")
         }
 
         if (apply) {

@@ -17,9 +17,9 @@ class LiveRouteReadinessTest {
         assertEquals("Bitget refused the server location.", outcome.liveBlocker)
     }
 
-    @Test fun readyAndPaperBackendsHaveNoBlocker() {
+    @Test fun readyAndDisabledBackendsHaveNoBlocker() {
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true,"blockers":[]}""").liveBlocker)
-        assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"paper","liveExecutionReady":false}""").liveBlocker)
+        assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"disabled","liveExecutionReady":false}""").liveBlocker)
         // Open access: the per-caller authorization flag is ignored, so it never becomes a blocker.
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":false}""").liveBlocker)
         assertNull(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveUserAuthorized":true,"liveExecutionReady":true}""").liveBlocker)
@@ -31,14 +31,16 @@ class LiveRouteReadinessTest {
         assertTrue((attempt as BackendAttempt.Done).result.message.contains("Device execution"))
     }
 
-    @Test fun directOrderWithoutAUsableStopIsNeverSized() {
+    @Test fun directOrderDoesNotRequireStopLossInTakeProfitOnlyMode() {
         val result = OrderMath.size(btc, "LONG", 100.0, 10, 1.0, 0.0, 60_000.0)
-        assertNull(result.order)
-        assertTrue(result.error!!.contains("Stop-loss"))
+        assertNotNull(result.order)
+        assertEquals(0.0, result.order!!.slValue, 0.0)
     }
 
-    @Test fun directOrderWithBothExitsIsSized() {
-        assertNotNull(OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0).order)
+    @Test fun directOrderIsSizedWithTakeProfitOnly() {
+        val result = OrderMath.size(btc, "SHORT", 100.0, 10, 1.0, 0.5, 60_000.0)
+        assertNotNull(result.order)
+        assertEquals(0.0, result.order!!.slValue, 0.0)
     }
 
     @Test fun deviceAuthorizationMustBeRecentAndMatchTheCurrentUid() {
@@ -63,11 +65,4 @@ class LiveRouteReadinessTest {
         assertFalse(classifyProbe(200, """{"ok":true,"tradingMode":"live","liveExecutionReady":true}""").egressBlocked)
     }
 
-    @Test fun deviceSizingMatchesTheServerRiskBudget() {
-        assertEquals(20.0, OrderMath.riskCappedNotional(10.0, 20, 0.5, 500.0), 1e-9)
-        assertEquals(10.0, OrderMath.riskCappedNotional(10.0, 1, 0.5, 500.0), 1e-9)
-        assertEquals(500.0, OrderMath.riskCappedNotional(1000.0, 20, 0.5, 500.0), 1e-9)
-        val sized = OrderMath.size(btc, "LONG", 10.0, 20, 1.0, 0.5, 100.0, 20.0)
-        assertEquals(20.0, sized.order!!.notionalUsd, 1e-9)
-    }
 }

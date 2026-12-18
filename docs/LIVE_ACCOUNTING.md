@@ -24,8 +24,7 @@ left to the recorder for that pass. The old position-history importer was remove
 
 ## Dashboard and journal screens
 Home (Live mode): equity, wallet, unrealised, available, realised profit today and since import, closed trades, sync
-time and the reconciliation badge with per-check detail. Trade reports card: DEMO and LIVE totals for the chosen period
-plus the Bitget ledger line.
+time and the reconciliation badge with per-check detail. Trade reports show Live totals for the chosen period plus the Bitget ledger line.
 
 ## Pre-entry reconciliation
 

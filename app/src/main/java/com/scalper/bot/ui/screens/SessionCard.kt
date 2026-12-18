@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.CurrencyExposure
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.ForexAutoTradePolicy
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.SessionSchedule
@@ -73,8 +74,8 @@ fun SessionCard() {
                 },
                 color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold
             )
-            val lean = CurrencyExposure.net(AutoTradeController.openPositions.map { it.position.symbol to it.position.side })
-            if (lean.isNotEmpty()) Text("Demo currency exposure: " + lean.entries.joinToString(", ") { "${it.key} ${if (it.value > 0) "+" else ""}${it.value}" }, color = TextPrimary, fontSize = 10.sp)
+            val lean = CurrencyExposure.net(OrderLedger.openLive().map { it.symbol to it.side })
+            if (lean.isNotEmpty()) Text("Live currency exposure: " + lean.entries.joinToString(", ") { "${it.key} ${if (it.value > 0) "+" else ""}${it.value}" }, color = TextPrimary, fontSize = 10.sp)
             var limit by remember { mutableIntStateOf(TradingSettings.maxPerCurrency) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Max positions leaning one way per currency: ${if (limit == 0) "off" else limit.toString()}", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))

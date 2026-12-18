@@ -11,15 +11,16 @@ import org.junit.Test
 class PureStrategyTest {
     private val wild = OrderIntent("BTCUSDT", "Bitget", "LONG", 5000.0, 125, 0.1, 10.0)
 
-    @Test fun onlyDemoCanActivate() {
-        assertTrue(PureStrategy.isActive(true, "demo"))
+    @Test fun simulatedExecutionCannotActivateInAnyMode() {
+        assertFalse(PureStrategy.isActive(true, "demo"))
+        assertFalse(PureStrategy.isActive(true, "paper"))
         assertFalse(PureStrategy.isActive(true, "live"))
         assertFalse(PureStrategy.isActive(false, "demo"))
     }
 
-    @Test fun bypassRemovesLimitsAndDefaultGuardKeepsThem() {
+    @Test fun neitherGuardAddsApplicationCapitalOrLeverageCeilings() {
         assertTrue(RiskGuard(bypass = { true }).evaluate(wild).allowed)
-        assertFalse(RiskGuard().evaluate(wild).allowed)
+        assertTrue(RiskGuard().evaluate(wild).allowed)
     }
 
     @Test fun bypassStillRejectsNonsenseAndHonoursKillSwitch() {
@@ -28,12 +29,6 @@ class PureStrategyTest {
         assertFalse(guard.evaluate(wild.copy(side = "UP")).allowed)
         guard.killSwitch = true
         assertFalse(guard.evaluate(wild).allowed)
-    }
-
-    @Test fun capitalIsLimitedOnlyByDemoEquity() {
-        assertEquals(900.0, PureStrategy.capital(900.0, 1000.0)!!, 1e-9)
-        assertEquals(40.0, PureStrategy.capital(900.0, 40.0)!!, 1e-9)
-        assertNull(PureStrategy.capital(5.0, 0.5))
     }
 
     @Test fun liquidationFeesAndLossFloor() {

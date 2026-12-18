@@ -10,10 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -22,56 +20,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scalper.bot.trading.ManagedPosition
 import com.scalper.bot.trading.ExchangePosition
 import com.scalper.bot.trading.LedgerEntry
 import com.scalper.bot.trading.LiquidationRisk
 import com.scalper.bot.trading.NetProfitTpsl
 import com.scalper.bot.trading.OpenPnl
 import com.scalper.bot.trading.OpenPositionPnl
-import com.scalper.bot.trading.TakeProfitLadder
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 import java.util.Locale
-
-/**
- * An open Demo position. The headline is the net result if it were closed at the pair's current price. Fee and funding
- * values are estimates for the paper position model.
- */
-@Composable
-internal fun ForexOpenPositionCard(
-    managed: ManagedPosition, markPrice: Double? = null,
-    closing: Boolean = false, closeNote: String? = null, onEditTpsl: () -> Unit, onClose: () -> Unit
-) {
-    val p = managed.position
-    val fresh = markPrice != null
-    val now = OpenPositionPnl.demo(managed, markPrice ?: p.currentPrice)
-    val estimatedTotalCosts = managed.initialCapitalUsd * managed.leverage * TakeProfitLadder.ROUND_TRIP_PCT / 100.0
-    val projectedNetAtFinalTp = managed.bankedUsd + managed.notionalUsd * NetProfitTpsl.takeProfitPct(managed.tpPercent) / 100.0 - estimatedTotalCosts
-    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            PositionHeader("${p.symbol} ${p.side}", now)
-            Text("DEMO • ${p.broker} • ${managed.leverage}x • Entry ${price(p.entryPrice)} • Current ${price(now?.markPrice ?: p.currentPrice)}",
-                color = TextSecondary, fontSize = 10.sp)
-            if (now != null) PnlLines(now)
-            LiquidationLines(p.side, p.entryPrice, now?.markPrice ?: p.currentPrice, managed.leverage, null, managed.profitStopPrice ?: managed.wantedStopPrice)
-            if (managed.tpLevel > 0 || managed.bankedUsd > 0.0) Line("Of which TP${managed.tpLevel} already booked", signed(managed.bankedUsd))
-            val tpPct = NetProfitTpsl.takeProfitPct(managed.tpPercent)
-            val tpPrice = NetProfitTpsl.price(p.side, p.entryPrice, tpPct)
-            Line("TP target", String.format(Locale.US, "%.3f%%", tpPct))
-            TpslLines(p.side, p.entryPrice, tpPrice, managed.profitStopPrice, managed.wantedStopPrice) { OpenPositionPnl.demo(managed, it)?.netUsd }
-            Line("Projected net at final TP", signed(projectedNetAtFinalTp))
-            Text(if (fresh) "Net at the current price, after estimated fees, spread, slippage and funding."
-                else "Waiting for a current quote; showing the last price received.",
-                color = if (fresh) TextSecondary else BearRed, fontSize = 9.sp)
-            Text("Demo TP/SL are checked while Auto is on.", color = TextSecondary, fontSize = 9.sp)
-            TradeActions("${p.symbol} ${p.side} Demo", closing, closeNote, onEditTpsl, onClose)
-        }
-    }
-}
 
 /** A confirmed Live position. Size and entry come from the exchange; the current price is the pair's latest quote. */
 @Composable
@@ -106,24 +66,6 @@ internal fun LivePositionFeeCard(
             if (sharedOrders > 1) Text("Bitget holds $sharedOrders orders as one ${entry.symbol} ${entry.side} position; the figures and Close trade cover all of it.",
                 color = TextSecondary, fontSize = 9.sp)
             TradeActions("${entry.symbol} ${entry.side} Live", closing, closeNote, onEditTpsl, onClose)
-        }
-    }
-}
-
-/** The Demo-to-Live switch. */
-@Composable
-internal fun LiveMirrorCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Also trade LIVE", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text(
-                    if (enabled) "Real money: each order an agent opens on Demo is also sent to Bitget while Auto is on. Live applies its own limits and may refuse a copy; the reason is logged as LIVE MIRROR."
-                    else "Off: Demo agent orders stay on the paper account.",
-                    color = if (enabled) BearRed else TextSecondary, fontSize = 10.sp
-                )
-            }
-            Switch(checked = enabled, onCheckedChange = onChange)
         }
     }
 }

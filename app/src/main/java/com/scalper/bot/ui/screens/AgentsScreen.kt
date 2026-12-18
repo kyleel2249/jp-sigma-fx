@@ -125,7 +125,7 @@ fun AgentsScreen() {
                 Button(
                     onClick = {
                         pairs.getOrNull(pairIdx)?.let { p ->
-                            scope.launch { hub.runCycle(p.first, p.second, 10.0, 10, p.third, allowSimulated = true) }
+                            scope.launch { hub.runCycle(p.first, p.second, 10.0, 10, p.third) }
                         }
                     },
                     enabled = !hub.running && pairs.isNotEmpty(),
@@ -197,7 +197,6 @@ private fun CompactAgentRoster() {
     val cfg = DepartmentStore.config
     val mode = TradingModeStore.current()
     val liveOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
-    val demoPositions = AutoTradeController.openPositions
     val sessionOpen = SessionSchedule.status(System.currentTimeMillis()).canTrade
     val workflowActive = events.mapNotNull { it.role }.toSet()
 
@@ -214,8 +213,7 @@ private fun CompactAgentRoster() {
             !sessionOpen -> "MARKET CLOSED"
             mode == TradingModeStore.LIVE && liveOrders.isNotEmpty() -> "LIVE • ${liveOrders.size} open"
             mode == TradingModeStore.LIVE -> "LIVE SCANNING"
-            demoPositions.isNotEmpty() -> "DEMO • ${demoPositions.size} open"
-            else -> "DEMO SCANNING"
+            else -> "LIVE SCANNING"
         }
         Text("Day-trading squad: $dayStatus", color = if (dayStatus.contains("open", true)) BullCyan else TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Text("Individual votes, rationales, strategy statistics, rejected ideas and complete activity are included in session PDF reports.", color = TextSecondary, fontSize = 10.sp)

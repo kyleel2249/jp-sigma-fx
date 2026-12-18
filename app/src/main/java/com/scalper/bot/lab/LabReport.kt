@@ -99,7 +99,7 @@ object LabReport {
             if (v.bestNow.isEmpty()) "; no strategy has proven itself in this kind of market yet" else "; earning in this market: ${v.bestNow.joinToString(", ")}"
 
     fun forwardLine(v: ForwardView): String =
-        (if (v.established) "ESTABLISHED " else if (v.entry.expectationProvisional) "PROVISIONAL DEMO " else "") +
+        (if (v.established) "ESTABLISHED " else if (v.entry.expectationProvisional) "PROVISIONAL " else "") +
             "${v.entry.target.label} ${v.entry.target.symbol} ${v.entry.target.interval}, started ${time(v.entry.startMs)}: ${v.comparison.state.name.lowercase(Locale.US).replace('_', ' ')} - ${v.comparison.message}" +
             if (v.entry.expectationProvisional) " Thin historical baseline; this forward test cannot establish Live approval." else ""
 

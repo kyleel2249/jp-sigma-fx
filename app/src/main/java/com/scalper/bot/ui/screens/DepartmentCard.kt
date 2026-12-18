@@ -11,11 +11,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -26,7 +21,6 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.DepartmentStore
-import com.scalper.bot.trading.ManagedPosition
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.PairUniverse
 import com.scalper.bot.trading.TradingDept
@@ -71,7 +65,7 @@ fun DepartmentCard() {
                 TradingDept.values().forEach { dept ->
                     val on = cfg.enabled(dept)
                     val max = cfg.maxFor(dept)
-                    val open = AutoTradeController.openPositions.count { it.dept == dept }
+                    val open = OrderLedger.openLive().count { it.strategyId?.startsWith("DEPT:${dept.name}") == true }
                     fun setMax(n: Int) = DepartmentStore.update(if (dept == TradingDept.SCALPING) cfg.copy(maxScalping = n) else cfg.copy(maxDay = n))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -102,38 +96,11 @@ fun DepartmentCard() {
                     }
                 }
             } else {
-                Text("The bots rank every Bitget USDT perpetual. Up to ${cfg.maxScanner} Demo positions.", color = TextSecondary, fontSize = 11.sp)
+                Text("The bots rank Bitget USDT perpetuals. Up to ${cfg.maxScanner} Live exchange positions.", color = TextSecondary, fontSize = 11.sp)
             }
         }
     }
 }
-
-private fun price(v: Double): String = String.format(Locale.US, if (v >= 1000.0) "%.2f" else if (v >= 1.0) "%.4f" else "%.6f", v)
-
-/** One open Demo position with its own close button. */
-@Composable
-fun OpenPositionCard(m: ManagedPosition) {
-    val p = m.position
-    val scope = rememberCoroutineScope()
-    var closeNote by remember(p.id) { mutableStateOf<String?>(null) }
-    val dayBot = DayTradingBotPersona.values().firstOrNull { m.strategyId?.contains(it.botId) == true }
-    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${p.symbol} • ${p.side} (${m.dept?.label ?: p.botName}${dayBot?.let { " · ${it.displayName}" } ?: ""})", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                Text(String.format(Locale.US, "%+.4f USDT", p.unrealizedPnlUsd), color = if (p.unrealizedPnlUsd >= 0) BullCyan else BearRed, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            Text("Cap: $${String.format(Locale.US, "%.2f", p.allocatedCapitalUsd)} x${m.leverage} | Entry: ${price(p.entryPrice)} | Mark: ${price(p.currentPrice)}", color = TextSecondary, fontSize = 11.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                val stop = m.profitStopPrice
-                Text((if (stop != null) "Profit SL: ${price(stop)}" else "SL: none until in net profit") + " | TP: ${price(p.takeProfitPrice)}", color = BullCyan, fontSize = 11.sp)
-                Chip("Close", false) { scope.launch { closeNote = AutoTradeController.closePositionManually(p.id) } }
-            }
-            closeNote?.let { Text(it, color = BearRed, fontSize = 11.sp) }
-        }
-    }
-}
-
 
 /** Separate Day Trading squad roster, execution gate and forward-paper performance records. */
 @Composable
@@ -141,7 +108,7 @@ fun DayTradingSquadCard() {
     val cfg = DepartmentStore.config
     val mode = TradingModeStore.current()
     val board = DeskRuntime.view.board
-    // Read the observable report-list size so the card refreshes as real Demo/Live trades close.
+    // Read the observable report-list size so the card refreshes as exchange trades close.
     val reportRevision = AppGraph.hub.tradeReports.size
     val allReports = remember(reportRevision) { AppGraph.hub.fullJournal() }
     val styles = mapOf(
@@ -159,7 +126,7 @@ fun DayTradingSquadCard() {
                 else if (!AutoTradeController.isRunning) "Auto-trader stopped • squad is ready but not scanning"
                 else if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled) "Live gate ON • signals pass the shared Live risk and execution pipeline"
                 else if (mode == TradingModeStore.LIVE) "Live gate OFF • Day squad cannot place Live orders"
-                else "Demo scanning • Live eligibility is configured separately",
+                else "Live execution only",
                 color = if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled && cfg.dayEnabled) BullCyan else TextSecondary,
                 fontSize = 10.sp
             )
@@ -167,16 +134,13 @@ fun DayTradingSquadCard() {
                 val style = styles[bot]
                 val record = board.firstOrNull { it.agent.style == style }
                 val p = record?.performance
-                val executed = allReports.filter { it.strategyId?.contains(bot.botId) == true }
+                val executed = allReports.filter { it.strategyId?.contains(bot.botId) == true && it.executionMode.equals("LIVE", true) }
                 val wins = executed.count { it.pnlUsd > 0.0 }
                 val netPct = executed.sumOf { it.pnlPct }
                 val grossWins = executed.filter { it.pnlUsd > 0.0 }.sumOf { it.pnlUsd }
                 val grossLoss = -executed.filter { it.pnlUsd < 0.0 }.sumOf { it.pnlUsd }
                 val pf = if (grossLoss > 0.0) String.format(Locale.US, "%.2f", grossWins / grossLoss) else if (grossWins > 0.0) "∞" else "n/a"
-                val demoTrades = executed.count { it.executionMode.equals("DEMO", true) }
-                val liveTrades = executed.count { it.executionMode.equals("LIVE", true) }
                 val liveOpen = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith("DEPT:DAY:${bot.botId}") == true }
-                val demoOpen = AutoTradeController.openPositions.count { it.strategyId?.contains(bot.botId) == true }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(bot.displayName, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -187,8 +151,7 @@ fun DayTradingSquadCard() {
                                 mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
                                 mode == TradingModeStore.LIVE && liveOpen > 0 -> "LIVE OPEN $liveOpen"
                                 mode == TradingModeStore.LIVE -> "LIVE SCANNING"
-                                demoOpen > 0 -> "DEMO OPEN $demoOpen"
-                                else -> "DEMO SCANNING"
+                                else -> "LIVE SCANNING"
                             },
                             color = if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled && cfg.dayEnabled) BullCyan else TextSecondary,
                             fontSize = 9.sp,
@@ -202,11 +165,11 @@ fun DayTradingSquadCard() {
                     )
                     Text(
                         if (executed.isEmpty()) "Execution record: no closed trades yet"
-                        else "Execution: ${executed.size} closed • ${String.format(Locale.US, "%.1f", wins * 100.0 / executed.size)}% wins • PF $pf • net ${String.format(Locale.US, "%+.2f", netPct)}% • Demo $demoTrades / Live $liveTrades",
+                        else "Execution: ${executed.size} closed • ${String.format(Locale.US, "%.1f", wins * 100.0 / executed.size)}% wins • PF $pf • net ${String.format(Locale.US, "%+.2f", netPct)}% • Live exchange trades",
                         color = TextSecondary, fontSize = 9.sp
                     )
                     Text(
-                        if (p == null) "Shadow research: collecting separate 5m paper data"
+                        if (p == null) "Shadow research: collecting separate 5m metrics"
                         else "Shadow research (5m): ${p.trades} trades • ${String.format(Locale.US, "%.1f", p.winRatePct)}% wins • ${record?.agent?.status?.name ?: "UNPROVEN"}",
                         color = TextSecondary, fontSize = 9.sp
                     )

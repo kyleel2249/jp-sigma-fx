@@ -58,14 +58,10 @@ class StrategyGovernanceTest {
         assertEquals(4, ApprovalStandard.minDirectionalFamilies(TradingSession.NEW_YORK.name))
     }
 
-    @Test fun openPolicyPassesAFailedVerdictInLiveJustAsInDemo() {
+    @Test fun openPolicyPassesAFailedVerdictInLive() {
         val live = com.scalper.bot.data.TradingModeStore.LIVE
-        val demo = com.scalper.bot.data.TradingModeStore.DEMO
         assertFalse(mustRefuseGovernance(live, false, true))
-        assertFalse(mustRefuseGovernance(demo, false, true))
-        // STRICT (nothing passed through) still refuses a failed verdict in either account.
         assertTrue(mustRefuseGovernance(live, false, false))
-        assertTrue(mustRefuseGovernance(demo, false, false))
         assertFalse(mustRefuseGovernance(live, true, false))
     }
 

@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Setup lab: each Day setup tested on its own
 
 The Day department's backtest only sees what the council finally approves, so it cannot show whether **Magic Lines**

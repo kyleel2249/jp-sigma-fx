@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.AppGraph
 import com.scalper.bot.data.AppUpdateManager
 import com.scalper.bot.trading.BalanceRead
@@ -61,11 +60,8 @@ fun AssetsScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var activeModalAction by remember { mutableStateOf<String?>(null) }
 
-    val isDemo = TradingModeStore.current() == TradingModeStore.DEMO
-
-    LaunchedEffect(refreshTick, showApiSheet, isDemo) {
-        // Demo owns its assets; the exchange account is only read in Live.
-        if (showApiSheet || isDemo) return@LaunchedEffect
+    LaunchedEffect(refreshTick, showApiSheet) {
+        if (showApiSheet) return@LaunchedEffect
         val credentials = withContext(Dispatchers.IO) { AppGraph.secureStore?.credentials("Bitget") }
         if (credentials == null) {
             balance = null; idle = null; positions = emptyList(); accountNote = "Save your Bitget API key in the vault to see your balance."
@@ -131,7 +127,7 @@ fun AssetsScreen(
 
         
 
-        if (!isDemo && showUpgradeBanner) {
+        if (showUpgradeBanner) {
             item {
                 Surface(
                     color = CardDark,
@@ -175,7 +171,7 @@ fun AssetsScreen(
             }
         }
 
-        if (!isDemo) {
+        if (true) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(

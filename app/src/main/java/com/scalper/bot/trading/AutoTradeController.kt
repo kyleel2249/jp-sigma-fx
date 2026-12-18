@@ -84,12 +84,12 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
 /**
  * Process-wide owner of the autonomous trading loop.
  *
- * The loop used to live inside the Trade screen's composition, so it stopped (and its open Demo position and settings were
+ * The loop used to live inside the Trade screen's composition, so it stopped (and its open-position state and settings were
  * lost) whenever the user switched tabs, and Android froze it when the app was backgrounded or the phone was locked.
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Live and Demo run the same continuous loop, but new entries are allowed in every session while the FX market is open.
+ * Live execution uses the same continuous agent loop, with new entries only when the FX market is open.
  * Entries are allowed in every session; existing positions continue to be managed while the market is closed to new ones. Day Trading uses closed 15m institutional/SMC
  * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
  * fabricated when the feed is down.
@@ -108,7 +108,7 @@ object AutoTradeController {
     private const val MAX_OPEN_SPREAD_BPS = 25.0
     private const val OPEN_RETEST_MAX_DRIFT_ATR = 0.75
 
-    /** After a process kill both Demo and Live auto-trading resume by themselves (Live positions keep their exchange-side TP/SL). */
+    /** After a process restart, Live positions remain exchange-managed and are reconciled from Bitget. */
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
 
     /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
@@ -120,11 +120,6 @@ object AutoTradeController {
     // ---- Observable state (Compose reads these directly) -------------------------------------------------------------
     var isRunning by mutableStateOf(false)
         private set
-    /** Every open Demo position. Live positions are tracked by the [OrderLedger]. */
-    var openPositions by mutableStateOf<List<ManagedPosition>>(emptyList())
-        private set
-    /** The oldest open Demo position, or null when flat. */
-    val activePosition: ActiveScalpPosition? get() = openPositions.firstOrNull()?.position
     var pickedPair by mutableStateOf<PickedPair?>(null)
         private set
     var config by mutableStateOf(AutoConfig())
@@ -134,8 +129,6 @@ object AutoTradeController {
     val logs: SnapshotStateList<String> = mutableStateListOf()
 
     // ---- Per-position bookkeeping (read by the loop, persisted in the snapshot) --------------------------------------
-    /** Agent cycle that approved a position, by position id. In memory only. */
-    private val cycles = HashMap<String, CycleReport>()
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
     private val forexCfdScanAt = HashMap<String, Long>()
@@ -157,7 +150,7 @@ object AutoTradeController {
     private const val STUDY_INTERVAL_MS = 20_000L
     private const val CRITIC_INTERVAL_MS = 60_000L
     private const val STUDY_PAIRS = 30
-    private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[DEMO", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
+    private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
     private val VETO_TAGS = listOf("[AMD VETO", "[ORDER FLOW BLOCK", "[ORDER REJECTED", "[STRATEGY CONFLICT", "[STRATEGY LIBRARY BLOCK",
         "[INTELLIGENCE BLOCK", "[INTELLIGENCE VETO", "[TARGET PLAN BLOCK", "[RISK BLOCKED")
@@ -209,7 +202,7 @@ object AutoTradeController {
         }
         TradingSettings.init(app)
         EntryPolicy.attach(prefs?.getString("entry_policy", null)) { prefs?.edit()?.putString("entry_policy", it)?.apply() }
-        // No more strategy specifications to meet: OPEN is applied once to every install, so a saved STRICT choice from the Demo era does not keep refusing Live entries.
+        // No more strategy specifications to meet: OPEN is applied once to every install, so a saved STRICT choice from an earlier configuration does not keep refusing Live entries.
         if (prefs?.getBoolean("entry_policy_open_v1", false) != true) {
             EntryPolicy.select(EntryPolicyMode.OPEN)
             prefs?.edit()?.putBoolean("entry_policy_open_v1", true)?.apply()
@@ -221,8 +214,6 @@ object AutoTradeController {
         RetestStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
-        // Every agent and bot follows the selected account the moment it is switched (registered once: init is idempotent).
-        TradingModeStore.addModeListener { from, to -> scope.launch { onModeSwitched(from, to) } }
         // Bring saved history back on screen; the full record stays on disk.
         logs.addAll(TradeHistory.recent(MAX_LOG_LINES - logs.size).map { it.message }.filterNot { it.startsWith("[FLOOR]") })
         // Older builds paused Live trading until the user acknowledged an order. That gate is gone, so a leftover flag must not block anything.
@@ -237,39 +228,15 @@ object AutoTradeController {
         restore()
     }
 
-    /**
-     * Moves every agent and bot to the newly selected account at once. Entries follow the account that is selected when the
-     * order is sent; Demo positions stay Demo and Live orders are only ever sent while Live is selected.
-     */
-    private fun onModeSwitched(from: String, to: String) {
-        liveCooldownUntilMs = 0L
-        deptScanAt.clear()
-        dayBotActivity.clear()
-        retestScanAt = 0L
-        pickedPair = openPositions.firstOrNull()?.position?.let { PickedPair(it.symbol, it.broker, it.entryPrice) }
-        if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
-            stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Open Demo positions are managed again once it is on.")
-        }
-        val text = if (to == TradingModeStore.LIVE) {
-            "LIVE selected: no Live auto order is placed until you switch Auto on. Open Demo positions stay Demo and never touch the Live account."
-        } else {
-            "DEMO selected: every agent and bot trades the paper account. " +
-                (if (TradingSettings.mirrorDemoToLive) "Demo-to-Live mirroring is ON, so their orders are also sent to Live with real money while Auto is on. "
-                else "Demo-to-Live mirroring is off, so no exchange order is sent. ") + EntryStopPolicy.openPositionProtection
-        }
-        log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
-        AgentActivityBus.operation(stage = "ACCOUNT SWITCH", detail = text)
-    }
-
     private fun restore() {
-        val cutover = TradingModeStore.consumeDemoCutover()
+        val cutover = TradingModeStore.purgeLegacySimulationState()
         val snap = AutoTradeSnapshot.fromJson(prefs?.getString(KEY_SNAPSHOT, null)) ?: return
         config = snap.config
-        // Positions held in the snapshot were paper positions. They are dropped; Live positions come from the exchange.
-        openPositions = emptyList()
         usedSignals.putAll(snap.usedSignals)
+        // Persist the empty local-position set even when the old snapshot was already marked Live.
+        persist(running = false)
         if (cutover) {
-            log("[LIVE ONLY] Demo has been removed. Auto is OFF; every order from now on uses real money.")
+            log("[LIVE ONLY] Legacy simulated state has been purged. Auto is OFF; exchange execution requires explicit start.")
             persist(running = false)
             return
         }
@@ -294,10 +261,7 @@ object AutoTradeController {
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] ${universeLine()} Multiple positions may be open at once (min $1 capital). Keeps running in the background.")
         begin()
-        if (TradingSettings.mirrorDemoToLive && TradingModeStore.current() == TradingModeStore.DEMO) {
-            log("[LIVE MIRROR] ON: agent orders opened on Demo are also sent to Live with real money. Switch it off on the Trade page.")
-        }
-        if (TradingModeStore.current() == TradingModeStore.LIVE || TradingSettings.mirrorDemoToLive) reportLiveReadiness()
+        if (TradingModeStore.current() == TradingModeStore.LIVE) reportLiveReadiness()
         return true
     }
 
@@ -339,7 +303,7 @@ object AutoTradeController {
         job = scope.launch { runLoop(gen) }
     }
 
-    /** Turn auto-trading off. An open Demo position stays recorded; nothing is closed implicitly. */
+    /** Turn auto-trading off. An open exchange position is not closed implicitly. */
     fun stop(reason: String? = null) {
         AgentActivityBus.operation(stage = "BOT STOPPED", detail = reason ?: "Autonomous loop stopped by user.")
         if (reason != null) log(reason)
@@ -354,95 +318,15 @@ object AutoTradeController {
 
     fun updateConfig(next: AutoConfig) {
         config = next.sanitized()
-        if (isRunning || openPositions.isNotEmpty()) persist()
+        if (isRunning) persist()
     }
-
-    // ---- Demo wallet ---------------------------------------------------------------------------------------------
-
-    /** Margin held by open Demo positions. Live positions live on the exchange and are never counted here. */
-    val demoLockedUsd: Double
-        get() = if (TradingModeStore.current() == TradingModeStore.DEMO) openPositions.sumOf { it.position.allocatedCapitalUsd } else 0.0
-
-    /** Tops the Demo wallet up ahead of an entry of [requiredUsd] margin when auto refill is on. */
-    fun fundDemoEntry(requiredUsd: Double) {
-        if (TradingModeStore.current() != TradingModeStore.DEMO) return
-        val added = TradingModeStore.autoRefillDemo(requiredUsd, demoLockedUsd) ?: return
-        log("[DEMO WALLET] Auto refill added ${String.format(Locale.US, "%.2f", added)} USDT; balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
-    }
-
-    fun refillDemo(amountUsd: Double): String? {
-        TradingModeStore.refillDemo(amountUsd)?.let { return it }
-        log("[DEMO WALLET] Refilled ${String.format(Locale.US, "%.2f", amountUsd)} USDT; balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
-        return null
-    }
-
-    fun withdrawDemo(amountUsd: Double): String? {
-        // In Live mode the Demo positions are parked in storage; their margin cannot be seen, so nothing is withdrawn.
-        if (TradingModeStore.current() != TradingModeStore.DEMO) return "Switch to Demo to withdraw Demo funds"
-        TradingModeStore.withdrawDemo(amountUsd, demoLockedUsd)?.let { return it }
-        log("[DEMO WALLET] Withdrew ${String.format(Locale.US, "%.2f", amountUsd)} USDT; balance ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
-        return null
-    }
-
-    fun resetDemoWallet(): String? {
-        if (openPositions.isNotEmpty()) return "Close open positions before resetting the Demo wallet"
-        TradingModeStore.resetDemoBalance()
-        log("[DEMO WALLET] Reset to ${String.format(Locale.US, "%.2f", TradingModeStore.demoBalanceUsd())} USDT.")
-        return null
-    }
-
-    // ---- Manual-order hooks used by the Trade screen -----------------------------------------------------------------
-
-    /** Why a manual Demo order on [symbol] cannot be opened now, or null when it can. */
-    fun manualRefusal(symbol: String, capitalUsd: Double, leverage: Int): String? =
-        PositionRules.refusal(openPositions, symbol, null, DepartmentStore.config)
-            ?: if (TradingModeStore.current() == TradingModeStore.DEMO) null else PositionRules.exposureRefusal(openPositions, symbol, capitalUsd, leverage, TradingModeStore.demoBalanceUsd(),
-                if (PureStrategyStore.enabled) null else TradingSettings.risk)
-
-    fun registerManualDemoPosition(position: ActiveScalpPosition, tpPercent: Double, slPercent: Double, leverage: Int) {
-        add(ManagedPosition(position, tpPercent, slPercent, null, leverage, openedAtMs = System.currentTimeMillis()), null)
-        journalEntry(position.symbol, position.side, position.entryPrice, "manual order, Demo", null, listOf("TP $tpPercent% SL $slPercent%"), position.id)
-    }
-
-    /**
-     * The Close trade button on a Demo position: books it at the pair's price right now, not at the last price the
-     * Auto loop saw (which does not move while Auto is off). Returns why it was not closed, or null when it is closed.
-     */
-    suspend fun closePositionManually(id: String): String? = scope.async {
-        val target = openPositions.firstOrNull { it.position.id == id } ?: return@async null
-        val symbol = target.position.symbol
-        val price = MarketRepository.lastPrice(symbol, target.position.broker)?.takeIf { it.isFinite() && it > 0.0 }
-            ?: return@async "No current price for $symbol; the position was not closed. Try again."
-        // Re-read: it may have hit its target while the quote was loading.
-        val m = openPositions.firstOrNull { it.position.id == id } ?: return@async null
-        val p = m.position
-        if (p.entryPrice <= 0.0) return@async "$symbol has no entry price; it was not closed."
-        val pct = (if (p.side == "SHORT") -1.0 else 1.0) * (price / p.entryPrice - 1.0) * 100.0
-        log("[MANUAL CLOSE] Closed ${p.symbol} ${p.side} at $price")
-        // An open position here is always a Demo position, so it is booked to the Demo account whichever account is selected now.
-        close(m, OpenPositionPnl.demoRemainingGross(m, price), pct, price, "MANUAL", TradingModeStore.DEMO,
-            liquidated = PureStrategy.isLiquidated(pct, m.leverage))
-        null
-    }.await()
-
-    /** Closes every open Demo position. Returns the reasons for any that stayed open. */
-    suspend fun closeActiveManually(): String? =
-        openPositions.map { it.position.id }.mapNotNull { closePositionManually(it) }.joinToString("\n").ifEmpty { null }
 
     /** One-line status for the foreground notification. */
     fun statusLine(): String {
         val mode = TradingModeStore.current().uppercase(Locale.US)
-        val open = openPositions
-        val liveOpen = if (TradingModeStore.current() == TradingModeStore.LIVE) OrderLedger.openLive().size else 0
+        val liveOpen = OrderLedger.openLive().size
         val session = if (SessionStore.sessionsOnly) " • " + SessionSchedule.status(System.currentTimeMillis()).label else ""
-        val base = if (open.isNotEmpty()) {
-            val pnl = String.format(Locale.US, "%+.4f", open.sumOf { it.position.unrealizedPnlUsd })
-            if (open.size == 1) "$mode • ${open[0].position.symbol} ${open[0].position.side} $pnl USDT" else "$mode • ${open.size} positions $pnl USDT"
-        } else if (liveOpen > 0) {
-            "$mode • $liveOpen open on exchange • scanning markets"
-        } else {
-            "$mode • scanning markets"
-        }
+        val base = if (liveOpen > 0) "$mode • $liveOpen open on exchange • scanning markets" else "$mode • scanning markets"
         val age = if (lastTickAtMs > 0L) ((System.currentTimeMillis() - lastTickAtMs) / 1000L).coerceAtLeast(0L) else null
         return (if (age != null) "$base • checked ${age}s ago" else base) + session
     }
@@ -490,10 +374,7 @@ object AutoTradeController {
         val now = System.currentTimeMillis()
         val status = SessionSchedule.status(now)
         if (SessionStore.sessionsOnly) announce(status)
-        // Open positions are always managed, in or out of session, so stops and targets keep working. They are Demo
-        // positions (Live orders are tracked by the order ledger), so they are always booked to the Demo account, even
-        // if Live is the account selected right now.
-        managePositions(cfg, TradingModeStore.DEMO)
+        // Simulated/local positions are retired. Open Live positions are managed from the exchange order ledger.
         if (now - lastCriticMs >= CRITIC_INTERVAL_MS) {
             lastCriticMs = now
             reviseNextLoss()
@@ -529,15 +410,12 @@ object AutoTradeController {
         }
         scanForexCfd(cfg, mode, departments)
         if (mode == TradingModeStore.LIVE) scanDayStyle(cfg)
-        // Demo and Live run the same pipeline: the full agent and veto cycle runs beside the departments in both accounts,
-        // so every agent and bot trades whichever account is selected (Live never waits on promotion).
-        if (mode == TradingModeStore.LIVE || PositionRules.refusal(openPositions, "", null, departments) == null) {
-            scanAndEnter(cfg, mode)
-        }
+        // Live-only pipeline: all entries go through the exchange order repository.
+        scanAndEnter(cfg, mode)
     }
 
     private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
-        d.universe == PairUniverse.DEPARTMENTS && (mode != TradingModeStore.LIVE || d.liveDepartmentStrategies || (d.dayEnabled && d.liveDaySquadEnabled))
+        d.universe == PairUniverse.DEPARTMENTS && (d.liveDepartmentStrategies || (d.dayEnabled && d.liveDaySquadEnabled))
 
     private fun universeLine(): String {
         val d = DepartmentStore.config
@@ -693,19 +571,16 @@ object AutoTradeController {
 
     private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
         val live = mode == TradingModeStore.LIVE
+        if (!live) return
         if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
         // Refresh the complete cached Bitget USDT perpetual universe. The scanner returns ranked
         // candidates from the exchange catalogues; entries are then limited to the trading universe.
         AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bitget USDT perpetual universe; mode=$mode.")
-        val scanned = inUniverse(PerpetualUniverseScanner.scan()).filter { c -> live || openPositions.none { it.dept == null && it.position.symbol == c.symbol } }
+        val scanned = inUniverse(PerpetualUniverseScanner.scan())
         AgentActivityBus.operation(stage = "UNIVERSE", detail = "${PerpetualUniverseScanner.status.instruments} instruments, ${PerpetualUniverseScanner.status.tickers} tickers, ${PerpetualUniverseScanner.status.eligible} eligible; source=${PerpetualUniverseScanner.status.source}.")
         val busy = if (live) OrderLedger.all()
             .filter { it.mode == TradingModeStore.LIVE && it.active }
             .map { it.exchange.lowercase(Locale.US) to it.symbol }.toSet() else emptySet()
-        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
-            scanAndEnterPure(cfg, scanned)
-            return
-        }
         val pool = scanned.filter { candidate ->
             val ex = candidate.broker.lowercase(Locale.US)
             ExchangePolicy.allowed(ex) && (ex to candidate.symbol) !in busy &&
@@ -992,15 +867,8 @@ object AutoTradeController {
             tpPercent = tp,
             slPercent = sl
         )
-        // Demo deliberately observes balance/exposure breaches instead of using them as entry blockers.
-        if (mode == TradingModeStore.DEMO) {
-            val projected = openPositions.sumOf { it.notionalUsd } + tradeCapitalUsd * cfg.leverage
-            if (projected > TradingModeStore.demoBalanceUsd()) {
-                log("[DEMO AUDIT] Projected exposure exceeds Demo equity; recorded for observation, not used to veto the simulation.")
-            }
-        }
         val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
-        if (mode != TradingModeStore.DEMO && !verdict.allowed) {
+        if (!verdict.allowed) {
             pickedPair = null
             Audit.refused(picked.symbol, "Risk guard", verdict.reasons.joinToString(" "), mode)
             if (live) {
@@ -1014,7 +882,7 @@ object AutoTradeController {
             return
         }
 
-        val blocked = if (mode == TradingModeStore.DEMO) null else correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
+        val blocked = correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
             ?: FundingFilter.refusal(side, MarketRepository.ticker(picked.symbol, picked.broker)?.fundingRate)
         if (blocked != null) {
             pickedPair = null
@@ -1055,30 +923,6 @@ object AutoTradeController {
                     pickedPair = null
                     if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 }
-                mode == TradingModeStore.DEMO -> {
-                    log("[ORDER DEMO] ${exec.message}")
-                    val state = AutonomousTradeState(
-                        isAutoExecutionEnabled = true,
-                        isWeekendBlocked = false,
-                        selectedCapitalUsd = tradeCapitalUsd,
-                        leverage = cfg.leverage,
-                        marginMode = cfg.marginMode,
-                        orderType = cfg.orderType,
-                        tpSlEnabled = cfg.tpSlEnabled,
-                        tpPercent = tp,
-                        slPercent = sl,
-                        protectCapitalMode = cfg.protectCapital,
-                        activeBot = cfg.bot,
-                        activeAlphaAgent = cfg.alphaAgent,
-                        currentlySelectedPair = picked.symbol,
-                        currentlySelectedBroker = picked.broker
-                    )
-                    val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate.copy(price = exec.entryPrice ?: plannedCandidate.price), side)
-                    add(ManagedPosition(opened, tp, sl, cycle.chosen?.spec?.id, cfg.leverage, openedAtMs = System.currentTimeMillis()), cycle)
-                    AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
-                    journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"), opened.id)
-                    log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
-                }
                 else -> {
                     val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
                     pickedPair = null
@@ -1107,86 +951,10 @@ object AutoTradeController {
         return listOf(match) + (ranked - match)
     }
 
-    /** Opens a Demo trade from a studied or Critic-rewritten strategy that is signalling now. */
-    private suspend fun enterLearned(cfg: AutoConfig, scanned: List<TradableCandidate>, capital: Double): Boolean {
-        for (o in SessionStore.opportunities) {
-            val id = o.strategyId ?: continue
-            val entry = AppGraph.strategyBook.get(id) ?: continue
-            if (AppGraph.strategyBook.isDemoted(id)) continue
-            val candidate = scanned.firstOrNull { it.symbol == o.symbol && it.broker == o.broker } ?: continue
-            val klines = MarketRepository.klines(o.symbol, o.broker, "5m", 600)
-            if (klines.size < 200) continue
-            val signal = withContext(Dispatchers.Default) { Series.from(klines).let { CompiledStrategy(entry.spec, it).signalAt(it.size - 2) } }
-            if (signal == 0) continue
-            if (openPositions.any { it.dept == null && it.position.symbol == o.symbol }) continue
-            val price = MarketRepository.lastPrice(o.symbol, o.broker)
-            if (price == null || !price.isFinite() || price <= 0.0) continue
-            if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current()) || !entriesAllowed()) return true
-            val side = if (signal > 0) "LONG" else "SHORT"
-            val opened = openPure(cfg, candidate.copy(price = price), side, capital, PureStrategy.ID_PREFIX + id, entry.spec.tpPct, entry.spec.slPct) ?: continue
-            journalEntry(o.symbol, side, price, "learned strategy, Demo", entry.spec, listOf("study note: ${o.note}"), opened.id)
-            return true
-        }
-        return false
-    }
-
-    /** Opens a pure-test position; null (with a log line) when the position rules refuse it. */
-    private fun openPure(
-        cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, strategyId: String, tp: Double, sl: Double,
-        dept: TradingDept? = null, agent: String = cfg.bot.botName
-    ): ActiveScalpPosition? {
-        (AgentControls.refusal(agent, TradingModeStore.DEMO) ?: ForexAutoTradePolicy.entryRefusal(candidate.symbol))?.let {
-            log("[PURE SKIP] ${candidate.symbol}: $it")
-            Audit.refused(candidate.symbol, "Agent permission", it, TradingModeStore.DEMO)
-            return null
-        }
-        val refusal = PositionRules.refusal(openPositions, candidate.symbol, dept, DepartmentStore.config)
-            ?: PositionRules.exposureRefusal(openPositions, candidate.symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), null)
-        if (refusal != null) {
-            log("[PURE SKIP] ${candidate.symbol}: $refusal.")
-            Audit.refused(candidate.symbol, "Position rules (Pure Test)", refusal, TradingModeStore.DEMO)
-            return null
-        }
-        val opened = openDemo(cfg, candidate.copy(price = candidate.price), side, capital, tp, sl)
-        val flow = Audit.signal(opened.symbol, "Pure Test $strategyId", "$side opened on the paper account with veto layers off", TradingModeStore.DEMO)
-        DecisionAudit.bind(opened.id, flow)
-        Audit.order(opened.symbol, TradingModeStore.DEMO, side, strategyId, true, "Pure Test paper position.", null, flow)
-        add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
-        AgentControls.opened(agent, TradingModeStore.DEMO, opened.symbol, side)
-        // Pure Test entries do not pass through the order repository, so their Live copy is requested here. Live keeps its gates.
-        ExecutionRepository.mirrorToLive(
-            OrderIntent(candidate.symbol, candidate.broker, side, capital, cfg.leverage, tp, sl), agent,
-            strategyId, agent
-        )
-        log("[PURE OPEN] ${opened.botName} ${opened.symbol} (${opened.broker}) $side @ ${candidate.price} | ${PureStrategy.strategiesOf(strategyId).joinToString(", ")}")
-        return opened
-    }
-
-    private fun openDemo(cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, tp: Double, sl: Double): ActiveScalpPosition =
-        newDemoPosition(cfg, candidate, side, capital, tp, sl).also { p -> DecisionAudit.flowFor(p.symbol)?.let { DecisionAudit.bind(p.id, it) } }
-
-    private fun newDemoPosition(cfg: AutoConfig, candidate: TradableCandidate, side: String, capital: Double, tp: Double, sl: Double): ActiveScalpPosition {
-        fundDemoEntry(capital)
-        val state = AutonomousTradeState(
-            isAutoExecutionEnabled = true,
-            selectedCapitalUsd = capital,
-            leverage = cfg.leverage,
-            marginMode = cfg.marginMode,
-            orderType = cfg.orderType,
-            tpPercent = tp,
-            slPercent = sl,
-            activeBot = cfg.bot,
-            activeAlphaAgent = cfg.alphaAgent,
-            currentlySelectedPair = candidate.symbol,
-            currentlySelectedBroker = candidate.broker
-        )
-        return AutonomousTradeEngine.openScalpPosition(state, candidate, side)
-    }
-
     // ---- Departments -------------------------------------------------------------------------------------------------
 
-    /** Same-direction correlated positions may use at most half of the total exposure ceiling. Pure Test skips this. */
-    /** The Live-only checks the agent loops run in Live mode, applied to the Live copy of a Demo order. */
+    /** Same-direction correlated positions are assessed against the current exchange portfolio. */
+    /** Live-only checks applied to each agent order before exchange submission. */
     internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
         val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
         if (!verdict.allowed) return verdict.reasons.joinToString(" ")
@@ -1202,12 +970,7 @@ object AutoTradeController {
     }
 
     private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
-        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) return null
-        val open = if (mode == TradingModeStore.LIVE) {
-            OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { Exposure(it.symbol, it.side, it.notionalUsd) }
-        } else {
-            openPositions.map { Exposure(it.position.symbol, it.position.side, it.notionalUsd) }
-        }
+        val open = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { Exposure(it.symbol, it.side, it.notionalUsd) }
         return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
     }
 
@@ -1310,6 +1073,7 @@ object AutoTradeController {
     private class RetestRead(val agent: RetestAgent, val decision: RetestDecision, val contractClose: Double)
 
     private suspend fun scanRetest(cfg: AutoConfig, mode: String) {
+        if (mode != TradingModeStore.LIVE) return
         if (!RetestStore.enabled) return
         val now = System.currentTimeMillis()
         if (now - retestScanAt < RETEST_SCAN_MS) return
@@ -1484,8 +1248,7 @@ object AutoTradeController {
         val tp = (target - price) * dir / price * 100.0
         if (!(sl > 0.0) || tp < sl) return skip("remaining reward is smaller than the risk")
         FundingFilter.refusal(side, ticker.fundingRate)?.let { if (!EntryPolicy.bypass("Funding filter")) return block(it) }
-        val busy = if (live) OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
-        else openPositions.any { it.position.symbol == symbol }
+        val busy = OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
         // Not marked as used: a later scan of the same candle may find the contract free.
         if (busy) return block("$symbol already has an open position")
 
@@ -1536,10 +1299,6 @@ object AutoTradeController {
         val invalidation = read.contractClose * (1.0 - dir * abs(signal.entry - edge) / signal.entry)
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl, invalidation)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && !live && mode != TradingModeStore.DEMO) {
-            PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
-                ?.let { reasons = listOf(it) }
-        }
         if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
         if (reasons.isNotEmpty()) return skip(reasons.joinToString(" "))
 
@@ -1561,14 +1320,6 @@ object AutoTradeController {
             if (!exec.accepted) {
                 AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] ${agent.symbol} FX retest agent: ${exec.message}")
-            } else if (!live) {
-                val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
-                    if (dir > 0) TradeSignalType.BUY else TradeSignalType.SELL, 80, "FX retest")
-                val opened = openDemo(cfg, candidate, side, capital, tp, sl)
-                add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis(), invalidationPrice = invalidation), null)
-                journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Demo", null, details, opened.id)
-                AgentActivityBus.operation(agent.symbol, "RETEST POSITION", "Demo $side on $symbol", side, CycleDecision.TRADE)
-                log("[DEMO OPEN] ${agent.symbol} FX retest agent: $symbol $side @ $price")
             } else {
                 journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Live", null, details)
                 AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
@@ -1587,6 +1338,7 @@ object AutoTradeController {
     )
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
+        if (mode != TradingModeStore.LIVE) return
         // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
         // the curated Solana ecosystem list: delisted or unsupported contracts must never become synthetic candidates.
         InstrumentRepository.sync(force = false)
@@ -1610,7 +1362,7 @@ object AutoTradeController {
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
                 (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
-                    if (live) symbol !in busy else PositionRules.refusal(openPositions, symbol, dept, departments) == null
+                    symbol !in busy
             }
             for (symbol in deptPairs.filter { it !in targets }) {
                 when {
@@ -1854,11 +1606,7 @@ object AutoTradeController {
             AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
             if (dayBot != null) {
                 val strategyId = "DEPT:DAY:${dayBot.botId}"
-                val openForBot = if (live) {
-                    OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith(strategyId) == true }
-                } else {
-                    openPositions.count { it.strategyId?.contains(dayBot.botId) == true }
-                }
+                val openForBot = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith(strategyId) == true }
                 if (openForBot >= dayBot.maxConcurrentPositions) {
                     val reason = "${openForBot}/${dayBot.maxConcurrentPositions} concurrent position limit reached."
                     AgentActivityBus.operation(symbol, "BOT RISK BLOCK", "${dayBot.displayName}: $reason", signal.side, CycleDecision.BLOCKED)
@@ -1898,29 +1646,7 @@ object AutoTradeController {
         val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
             if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
 
-        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
-            fundDemoEntry(cfg.capitalUsd)
-            val capital = PureStrategy.capital(cfg.capitalUsd, TradingModeStore.demoBalanceUsd() - openPositions.sumOf { it.position.allocatedCapitalUsd })
-            if (capital == null) {
-                if (openPositions.isEmpty()) halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Refill the Demo wallet (Assets tab) and start again.")
-                return
-            }
-            val pureDailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
-            if (pureDailyBlock != null) {
-                AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $pureDailyBlock", side, CycleDecision.BLOCKED)
-                log("[BOT DAILY LOSS BLOCK] ${dayBot?.displayName}: $pureDailyBlock")
-                Audit.refused(symbol, "${dayBot?.displayName} daily loss limit", pureDailyBlock, mode)
-                return
-            }
-            val id = PureStrategy.ID_PREFIX + "${dept.name.lowercase(Locale.US)}_${signal.botId}_" + signal.tags.joinToString("+")
-            val opened = openPure(cfg, candidate, side, capital, id, signal.tpPercent, signal.slPercent, dept, signal.botId) ?: return
-            usedSignals[key] = signal.barT
-            persist()
-            journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
-            return
-        }
-
-        // Live never exceeds the configured capital; Demo may use up to twice it for very tight stops.
+        // Live order sizing uses the configured capital.
         val sizedCapital = VolatilitySizing.capital(ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score), signal.slPercent, if (live) 1.0 else 2.0)
         // The desk may resize within x0.60..x1.15, never above the cap that already applied to this order (Live: configured capital).
         val deskVote = DeskRuntime.advise(symbol, signal.direction > 0)
@@ -1935,11 +1661,6 @@ object AutoTradeController {
         }
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && !live) {
-            val refusal = PositionRules.refusal(openPositions, symbol, dept, departments)
-                ?: if (mode == TradingModeStore.DEMO) null else PositionRules.exposureRefusal(openPositions, symbol, capital, cfg.leverage, TradingModeStore.demoBalanceUsd(), TradingSettings.risk)
-            if (refusal != null) reasons = listOf(refusal)
-        }
         if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
         if (reasons.isNotEmpty()) {
             deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
@@ -1967,12 +1688,6 @@ object AutoTradeController {
                 deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
                 if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 persist()
-            } else if (!live) {
-                val opened = openDemo(cfg, candidate.copy(price = exec.entryPrice ?: candidate.price), side, capital, signal.tpPercent, signal.slPercent)
-                add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
-                journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
-                AgentActivityBus.operation(symbol, "DEPT POSITION", "${dept.label} / ${signal.botName} [${signal.botId}] opened $side; score ${signal.score}; $why", side, CycleDecision.TRADE)
-                log("[DEMO OPEN] ${dept.label}: $symbol $side with ${String.format(Locale.US, "%.2f", capital)} USDT @ $price")
             } else {
                 persist()
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
@@ -1984,7 +1699,7 @@ object AutoTradeController {
     }
 
 
-    /** Uses only this bot's realised Demo/Live closes from the current UTC day; one bot cannot consume another's loss budget. */
+    /** Uses only this bot's realised exchange closes from the current UTC day. */
     private fun dayBotDailyLossBlock(
         bot: DayTradingBotPersona, mode: String, capitalUsd: Double, leverage: Int, stopPercent: Double
     ): String? {
@@ -1999,280 +1714,6 @@ object AutoTradeController {
             return "realised PnL today is ${String.format(Locale.US, "%.4f", realized)} USDT; daily limit is -${String.format(Locale.US, "%.4f", cap)} USDT (${bot.maxDailyLossR}R)"
         }
         return null
-    }
-
-    /**
-     * Demo Pure Strategy Test entry: the shared strategy/indicator library alone decides. No risk gateway, agent
-     * gates, session/order-flow vetoes, multi-timeframe gate or target planner. Never reachable in Live.
-     */
-    private suspend fun scanAndEnterPure(cfg: AutoConfig, scanned: List<TradableCandidate>) {
-        fundDemoEntry(cfg.capitalUsd)
-        val capital = PureStrategy.capital(cfg.capitalUsd, TradingModeStore.demoBalanceUsd() - openPositions.sumOf { it.position.allocatedCapitalUsd })
-        if (capital == null) {
-            if (openPositions.isNotEmpty()) return
-            halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Refill the Demo wallet (Assets tab) and start again.")
-            return
-        }
-        if (enterLearned(cfg, scanned, capital)) return
-        val batch = PureStrategy.window(scanned, pureCursor, PURE_BATCH)
-        pureCursor += batch.size
-        for (candidate in batch) {
-            val candles = MarketRepository.klines(candidate.symbol, candidate.broker, "5m", 250)
-                .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-            if (candles.size < 55) continue
-            val book = MarketRepository.orderBook(candidate.symbol, candidate.broker, 20)
-            val intel = AppGraph.hub.marketContext(candidate.symbol, candidate.broker).toContextInputs()
-            val result = withContext(Dispatchers.Default) {
-                val regime = InstitutionalCandleIntelligence.analyze(candles).regime
-                StrategyIndicatorLibrary.evaluate(candles, regime, SessionAmdIntelligence.evaluate(candles), OrderBookStrategy.evaluate(book, candles.last().close), intel)
-            }
-            val side = PureStrategy.side(result) ?: continue
-            val price = MarketRepository.lastPrice(candidate.symbol, candidate.broker)
-            if (price == null || !price.isFinite() || price <= 0.0) continue
-            // The user may have changed account or switched the test off while market data was loading.
-            if (!PureStrategy.isActive(PureStrategyStore.enabled, TradingModeStore.current())) return
-            if (!entriesAllowed()) return
-            val id = PureStrategy.strategyId(result, side)
-            val opened = openPure(cfg, candidate.copy(price = price), side, capital, id, cfg.tpPercent, cfg.slPercent) ?: continue
-            AgentActivityBus.operation(candidate.symbol, "PURE ENTRY", "$side from strategies: ${result.eligibleStrategies.joinToString(", ")}; confidence=${result.confidence}.", side, CycleDecision.TRADE)
-            journalEntry(candidate.symbol, side, price, "indicator library, Demo", null,
-                listOf("strategies voting: ${PureStrategy.strategiesOf(id).joinToString(", ")}", "long score ${result.longScore}, short score ${result.shortScore}", "TP ${cfg.tpPercent}% SL ${cfg.slPercent}%") +
-                    result.signals.filter { it.direction.name == side && it.score >= 55 }.map { "${it.strategyId}: ${it.explanation}" }, opened.id)
-            return
-        }
-        log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
-    }
-
-    private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): DemoClosedCosts =
-        DemoTradeAccounting.close(
-            grossRemainingUsd = grossUsd,
-            bankedUsd = m.bankedUsd,
-            initialCapitalUsd = m.initialCapitalUsd,
-            leverage = m.leverage,
-            remainingMarginUsd = m.position.allocatedCapitalUsd,
-            liquidated = liquidated
-        )
-
-    private fun close(m: ManagedPosition, grossUsd: Double, movePct: Double, exitPrice: Double, reason: String, mode: String, liquidated: Boolean) {
-        val p = m.position
-        Audit.note(p.symbol, "Position manager", AuditOutcome.EXECUTED, "Closed at $exitPrice: $reason; gross ${String.format(Locale.US, "%.4f", grossUsd)} USDT",
-            AuditStage.EXIT, mode, flowId = DecisionAudit.flowOf(p.id) ?: p.id)
-        // Remove first so the same position can never be booked twice.
-        openPositions = openPositions.filterNot { it.position.id == p.id }
-        staleLogged.remove(p.id)
-        if (m.dept != null) deptCooldown["${m.dept.name}:${p.symbol}"] = System.currentTimeMillis() + m.dept.scanEveryMs
-        val breakdown = bookRealized(m, grossUsd, liquidated)
-        // Partial TP slices were booked earlier at gross; book only the remaining net now.
-        AppGraph.riskGuardFor(mode).recordRealized(breakdown.netRemainingUsd)
-        if (mode == TradingModeStore.DEMO) TradingModeStore.recordDemoRealized(breakdown.netRemainingUsd)
-        val total = breakdown.totalNetUsd
-        val openingNotional = m.initialCapitalUsd * m.leverage
-        val netPct = if (openingNotional > 0.0) total / openingNotional * 100.0 else movePct
-        if (m.strategyId.orEmpty().startsWith(PureStrategy.ID_PREFIX)) {
-            PureStrategyStore.record(p.botName, PureStrategy.strategiesOf(m.strategyId.orEmpty()), total, breakdown.feesUsd - breakdown.fundingUsd, liquidated)
-        }
-        recordDepartment(m, total, mode)
-        recordDayStyle(m, total, mode)
-        val closedCycle = cycles.remove(p.id)
-        val rep = AppGraph.hub.onTradeClosed(p.symbol, p.broker, p.side, p.entryPrice, exitPrice, netPct, total, reason,
-            closedCycle, bookId(m.strategyId), mode, openedAtMs = m.openedAtMs, positionId = p.id,
-            grossPnlUsd = breakdown.grossRemainingUsd + m.bankedUsd, feesUsd = breakdown.feesUsd, fundingUsd = breakdown.fundingUsd)
-        log("[CLOSED NET] ${p.symbol}: gross ${String.format(Locale.US, "%+.4f", breakdown.grossRemainingUsd + m.bankedUsd)} USD, fees/charges ${String.format(Locale.US, "%.4f", breakdown.feesUsd)} USD, funding ${String.format(Locale.US, "%+.4f", breakdown.fundingUsd)} USD, net ${String.format(Locale.US, "%+.4f", total)} USD.")
-        appContext?.let { TradePositionNotifier.demoClosed(it, m, exitPrice, total, reason, mode) }
-        log("[REPORT] " + rep.notes.joinToString(" "))
-        queueIfLost(p, total, m.strategyId, closedCycle?.session?.name ?: rep.entrySession)
-        if (openPositions.isEmpty()) pickedPair = null
-        persist()
-    }
-
-    private fun recordDayStyle(m: ManagedPosition, totalUsd: Double, mode: String) {
-        val id = m.strategyId?.takeIf { DayStyle.owns(it) } ?: return
-        val notional = m.initialCapitalUsd * m.leverage
-        if (mode != TradingModeStore.DEMO || notional <= 0.0) return
-        DayStyleStore.record(id.removePrefix(DayStyle.PREFIX), totalUsd / notional * 100.0)
-    }
-
-    /** Department results receive the already net-of-costs percentage from the close ledger. */
-    private fun recordDepartment(m: ManagedPosition, totalUsd: Double, mode: String) {
-        val (dept, tags) = DeptTradeCodec.parseStrategyId(m.strategyId) ?: return
-        val notional = m.initialCapitalUsd * m.leverage
-        if (mode != TradingModeStore.DEMO || notional <= 0.0) return
-        val now = System.currentTimeMillis()
-        TelegramBridge.alert("DEMO CLOSE: ${m.position.symbol} ${m.position.side} ${String.format(Locale.US, "%+.4f", totalUsd)} USDT net")
-        DeptRecords.add(DeptTrade(now, dept, m.position.symbol, false, totalUsd / notional * 100.0, tags,
-            DeptBacktester.sessionLabel(m.openedAtMs.takeIf { it > 0L } ?: now)))
-    }
-
-    /** Books one take-profit level (an equal share of the opening capital) and locks the stop in profit behind it. */
-    private fun takeProfitLevel(m: ManagedPosition, level: Int, levels: Int, movePct: Double, live: Double): ManagedPosition {
-        val p = m.position
-        val part = (m.initialCapitalUsd / levels).coerceAtMost(p.allocatedCapitalUsd)
-        val banked = part * (movePct / 100.0) * m.leverage
-        AppGraph.riskGuardFor(TradingModeStore.DEMO).recordRealized(banked)
-        TradingModeStore.recordDemoRealized(banked)
-        val lock = TakeProfitLadder.lockStop(p.side, p.entryPrice, m.tpPercent, levels, level)
-        val stop = if (p.side == "SHORT") minOf(p.stopLossPrice, lock) else maxOf(p.stopLossPrice, lock)
-        log("[CLOSED • TP$level] ${p.symbol} ${p.side}: 1/$levels closed at $live, ${String.format(Locale.US, "%+.4f", banked)} USDT; stop locked in profit at $stop.")
-        val rest = p.copy(allocatedCapitalUsd = p.allocatedCapitalUsd - part, stopLossPrice = stop,
-            currentPrice = live, unrealizedPnlUsd = (p.allocatedCapitalUsd - part) * (movePct / 100.0) * m.leverage)
-        return m.copy(position = rest, bankedUsd = m.bankedUsd + banked, partialTaken = true, tpLevel = level,
-            trailing = m.trailing?.copy(stopPrice = if (p.side == "SHORT") minOf(m.trailing.stopPrice, stop) else maxOf(m.trailing.stopPrice, stop)))
-    }
-
-    private class Quote(val id: String, val price: Double?, val bars: List<MarketCandle>)
-
-    /** Fetches every open position's quote concurrently, then applies exits one at a time. */
-    private suspend fun managePositions(cfg: AutoConfig, mode: String) {
-        val snapshot = openPositions
-        if (snapshot.isEmpty()) return
-        val quotes = coroutineScope {
-            snapshot.map { m ->
-                async {
-                    val p = m.position
-                    val price = MarketRepository.lastPrice(p.symbol, p.broker)
-                    // Refresh ATR/structure on the timeframe the position was opened from.
-                    val interval = if (m.dept == TradingDept.DAY || m.strategyId?.startsWith("FXBR:") == true || m.strategyId?.startsWith("GOLD:") == true || DayStyle.owns(m.strategyId)) "15m" else "5m"
-                    val bars = if (price == null) emptyList() else MarketRepository.klines(p.symbol, p.broker, interval, 32)
-                        .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-                    Quote(p.id, price, bars)
-                }
-            }.awaitAll()
-        }
-        for (q in quotes) {
-            // Re-read: the user may have closed it while quotes were loading.
-            val m = openPositions.firstOrNull { it.position.id == q.id } ?: continue
-            managePosition(m, q, cfg, mode)
-        }
-        if (mode == TradingModeStore.DEMO) appContext?.let { TradePositionNotifier.demoPortfolioMarked(it, openPositions) }
-        persist()
-    }
-
-    private fun managePosition(m: ManagedPosition, quote: Quote, cfg: AutoConfig, mode: String) {
-        val pos = m.position
-        val live = quote.price?.takeIf { it.isFinite() && it > 0.0 }
-        if (live == null) {
-            if (staleLogged.add(pos.id)) {
-                AgentActivityBus.operation(pos.symbol, "QUOTE STALE", "Waiting for the next broker quote; PnL and exit decisions are not simulated.")
-                log("[MARKET DATA STALE] ${pos.symbol}: waiting for the next broker quote; PnL and exits are not simulated.")
-            }
-            return // Never fabricate a price move when the broker feed is unavailable.
-        }
-        staleLogged.remove(pos.id)
-        LiquidationRisk.view(pos.side, pos.entryPrice, live, m.leverage)?.let { v ->
-            if (LiquidationRisk.shouldAlert(pos.id, v.level)) {
-                val text = "LIQUIDATION RISK (Demo): ${pos.symbol} ${pos.side} is ${(v.usedShare * 100).toInt()}% of the way to liquidation at ${LiquidationRisk.describe(v)}."
-                log("[LIQUIDATION] $text")
-                appContext?.let { TradePositionNotifier.riskAlert(it, pos.id, "DEMO LIQUIDATION RISK • ${pos.symbol}", text) }
-                TelegramBridge.alert(text)
-            }
-        }
-        val deltaPct = if (pos.entryPrice > 0.0) {
-            val raw = (live / pos.entryPrice - 1.0) * 100.0
-            if (pos.side == "SHORT") -raw else raw
-        } else {
-            0.0
-        }
-        val pnlUsd = pos.allocatedCapitalUsd * (deltaPct / 100.0) * m.leverage
-
-        // Preserve the original risk so R does not shrink as the stop tightens.
-        var trailing = m.trailing
-        val nextTrail = if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) null else IntelligentTrailingStop.update(
-            TrailingStopInput(pos.side, pos.entryPrice, live, pos.stopLossPrice, averageTrueRange(quote.bars), quote.bars),
-            trailing
-        )
-        if (nextTrail != null) {
-            trailing = nextTrail
-            if (nextTrail.stopPrice != pos.stopLossPrice) {
-                log("[TRAILING SL] " + pos.symbol + ": " + nextTrail.stage + "; stop " + pos.stopLossPrice + " -> " + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R.")
-                AgentActivityBus.operation(pos.symbol, "TRAILING STOP", nextTrail.stage + "; stop=" + nextTrail.stopPrice + "; peak=" + String.format(Locale.US, "%.2f", nextTrail.favorableR) + "R; stop only tightens.", pos.side)
-            }
-        }
-        // One stop: the entry stop-loss trails (tightens only) and becomes a profit lock as price moves in favour.
-        val currentStop = trailing?.stopPrice?.takeIf { t -> if (pos.side == "SHORT") t <= pos.stopLossPrice else t >= pos.stopLossPrice } ?: pos.stopLossPrice
-        val hitTp = deltaPct >= NetProfitTpsl.takeProfitPct(m.tpPercent)
-        val hitProfitStop = NetProfitTpsl.hit(pos.side, live, m.profitStopPrice)
-        val hitSl = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && currentStop > 0.0 && (if (pos.side == "SHORT") live >= currentStop else live <= currentStop)
-        val hitTrailingSl = hitSl && EntryStopPolicy.isProfitLock(pos.side, pos.entryPrice, currentStop)
-        val hitTightenedSl = hitSl && !hitTrailingSl && (trailing?.stage ?: "INITIAL") != "INITIAL"
-        val liquidated = !hitSl && PureStrategy.isLiquidated(deltaPct, m.leverage)
-        // Only candles that opened after the entry can invalidate it.
-        val invalid = EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY && (quote.bars.dropLast(1).lastOrNull()?.takeIf { it.openTime >= m.openedAtMs }
-            ?.let { TakeProfitLadder.invalidated(pos.side, it.close, m.invalidationPrice) } ?: false)
-        val maxHold = m.dept?.maxHoldMs ?: TakeProfitLadder.maxHoldMs(m.strategyId)
-        val expired = maxHold != null && TakeProfitLadder.timeExitDue(m.openedAtMs, System.currentTimeMillis(), maxHold, deltaPct)
-
-        if (hitTp || hitProfitStop || hitSl || liquidated || invalid || expired) {
-            val reason = when {
-                liquidated -> "LIQUIDATED"
-                hitTp -> "TP HIT"
-                hitProfitStop -> "PROFIT SL HIT"
-                hitTrailingSl -> "TRAILING PROFIT SL HIT"
-                hitTightenedSl -> "TRAILING SL HIT (reduced loss)"
-                hitSl -> "STOP LOSS HIT"
-                invalid -> "SETUP INVALIDATED"
-                else -> "TIME EXIT IN PROFIT"
-            }
-            AgentActivityBus.operation(pos.symbol, "POSITION EXIT", "$reason; realized PnL ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT.", pos.side)
-            log("[CLOSED • $reason] ${pos.symbol} ${pos.side} | PnL: ${String.format(Locale.US, "%+.4f", pnlUsd)} USDT")
-            close(m, pnlUsd, deltaPct, live, reason, mode, liquidated)
-        } else {
-            var next = m.copy(position = pos.copy(currentPrice = live, stopLossPrice = currentStop, unrealizedPnlUsd = pnlUsd), trailing = trailing)
-            val pure = m.strategyId?.startsWith(PureStrategy.ID_PREFIX) == true
-            if (mode == TradingModeStore.DEMO && !pure && TradingSettings.livePartials) {
-                val levels = TradingSettings.takeProfitLevels
-                val level = TakeProfitLadder.due(deltaPct, m.tpPercent, levels, m.tpLevel)
-                if (level != null && m.initialCapitalUsd / levels >= MIN_PART_CAPITAL_USD) next = takeProfitLevel(next, level, levels, deltaPct, live)
-            }
-            next = next.copy(profitStopPrice = demoProfitStop(next, live))
-            openPositions = openPositions.map { if (it.position.id == pos.id) next else it }
-            appContext?.let { ctx -> OpenPositionPnl.demo(next, live)?.let { TradePositionNotifier.demoMarked(ctx, next, it) } }
-        }
-    }
-
-    private fun demoProfitStop(m: ManagedPosition, live: Double): Double? {
-        val p = m.position
-        val lock = if (m.tpLevel > 0) TakeProfitLadder.lockStop(p.side, p.entryPrice, m.tpPercent, TradingSettings.takeProfitLevels, m.tpLevel) else null
-        val stop = NetProfitTpsl.stop(p.side, p.entryPrice, live, m.profitStopPrice, m.wantedStopPrice, lock)
-        if (stop != null && stop != m.profitStopPrice) {
-            log("[PROFIT SL] ${p.symbol} ${p.side}: stop set at ${String.format(Locale.US, "%.5f", stop)}, on the net-profit side of the entry.")
-        }
-        return stop
-    }
-
-    /** The TP/SL editor for a Demo position. Null [tp] keeps the take-profit; null [stop] makes the stop automatic. */
-    suspend fun setDemoTpsl(id: String, tp: Double?, stop: Double?): String? = scope.async {
-        val target = openPositions.firstOrNull { it.position.id == id } ?: return@async "This position is no longer open."
-        val mark = MarketRepository.lastPrice(target.position.symbol, target.position.broker)?.takeIf { it.isFinite() && it > 0.0 }
-            ?: return@async "No current price for ${target.position.symbol}; nothing was changed."
-        val m = openPositions.firstOrNull { it.position.id == id } ?: return@async "This position is no longer open."
-        val p = m.position
-        val heldTp = NetProfitTpsl.price(p.side, p.entryPrice, NetProfitTpsl.takeProfitPct(m.tpPercent))
-        NetProfitTpsl.refusal(p.side, p.entryPrice, mark, tp, stop, heldTp)?.let { return@async it }
-        var next = m.copy(
-            position = if (tp == null) p else p.copy(takeProfitPrice = tp),
-            tpPercent = if (tp == null) m.tpPercent else NetProfitTpsl.pct(p.side, p.entryPrice, tp),
-            wantedStopPrice = stop
-        )
-        next = next.copy(profitStopPrice = demoProfitStop(next, mark))
-        openPositions = openPositions.map { if (it.position.id == id) next else it }
-        persist()
-        null
-    }.await()
-
-    private fun averageTrueRange(bars: List<MarketCandle>): Double {
-        if (bars.size < 2) return 0.0
-        val ranges = bars.takeLast(15).zipWithNext().map { (a, b) ->
-            maxOf(b.high - b.low, kotlin.math.abs(b.high - a.close), kotlin.math.abs(b.low - a.close))
-        }.filter { it.isFinite() && it > 0.0 }
-        return ranges.average().takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-    }
-
-    private fun add(m: ManagedPosition, cycle: CycleReport?) {
-        if (cycle != null) cycles[m.position.id] = cycle
-        openPositions = openPositions + m
-        appContext?.let { TradePositionNotifier.demoOpened(it, m) }
-        pickedPair = PickedPair(m.position.symbol, m.position.broker, m.position.entryPrice)
-        persist()
     }
 
     // ---- Helpers -----------------------------------------------------------------------------------------------------
@@ -2294,17 +1735,16 @@ object AutoTradeController {
     private fun persist(running: Boolean = isRunning) {
         val p = prefs ?: return
         try {
-            val first = openPositions.firstOrNull()
             val snap = AutoTradeSnapshot(
                 wasRunning = running,
                 config = config,
-                position = first?.position,
-                tpPercent = first?.tpPercent,
-                slPercent = first?.slPercent,
-                strategyId = first?.strategyId,
-                leverage = first?.leverage,
-                trailingState = first?.trailing,
-                positions = openPositions,
+                position = null,
+                tpPercent = null,
+                slPercent = null,
+                strategyId = null,
+                leverage = null,
+                trailingState = null,
+                positions = emptyList(),
                 usedSignals = usedSignals.toMap()
             )
             p.edit().putString(KEY_SNAPSHOT, snap.toJson()).apply()

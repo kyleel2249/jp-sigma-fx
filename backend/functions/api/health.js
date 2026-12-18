@@ -110,7 +110,7 @@ export async function onRequestGet({ env, request }) {
   const body = {
     ok: true,
     service: 'jp-sigma-fx-api',
-    tradingMode: readiness.liveMode ? 'live' : 'paper',
+    tradingMode: readiness.liveMode ? 'live' : 'disabled',
     ...readiness,
     // Never return the allowlist itself; this boolean is specific to the authenticated caller.
     liveUserAuthorized,

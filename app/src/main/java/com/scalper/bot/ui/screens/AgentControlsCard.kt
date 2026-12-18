@@ -27,7 +27,7 @@ import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 
-/** Off / Live per agent, and the Live loss limit that demotes an agent. */
+/** Off / Live per agent, and the Live loss limit that disables an agent. */
 @Composable
 fun AgentControlsCard() {
     val version = AgentControls.version
@@ -38,17 +38,17 @@ fun AgentControlsCard() {
     Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Agent permissions", color = TextPrimary, fontSize = 14.sp)
-            Text("Live allows both accounts. Switches stop new entries only; open positions are still managed.", color = TextSecondary, fontSize = 10.sp)
+            Text("Live is the only execution mode. Off prevents new entries; exchange positions remain managed.", color = TextSecondary, fontSize = 10.sp)
             OutlinedTextField(
                 value = limitText,
                 onValueChange = { limitText = it.filter { c -> c.isDigit() || c == '.' } },
-                label = { Text("Demote after this Live loss (USDT, empty = off)") },
+                label = { Text("Disable after this Live loss (USDT, empty = off)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { AgentControls.setLossLimit(limitText.toDoubleOrNull() ?: 0.0) }) { Text("Save limit") }
-                Text(if (limit > 0.0) "Active: $limit USDT" else "Automatic demotion is off", color = TextSecondary, fontSize = 10.sp)
+                Text(if (limit > 0.0) "Active: $limit USDT" else "Automatic disable is off", color = TextSecondary, fontSize = 10.sp)
             }
             TextButton(onClick = { open = !open }) { Text(if (open) "Hide agents" else "Show ${roster.size} agents") }
             if (open) roster.forEach { (id, label) ->
@@ -56,14 +56,14 @@ fun AgentControlsCard() {
                 Column(Modifier.fillMaxWidth()) {
                     Text(label, color = TextPrimary, fontSize = 12.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AgentSwitch.values().filter { it != AgentSwitch.DEMO }.forEach { option ->
+                        AgentSwitch.values().forEach { option ->
                             TextButton(onClick = { AgentControls.setSwitch(id, option) }) {
                                 Text(option.label, color = if (state.switch == option) BullCyan else TextSecondary)
                             }
                         }
-                        if (state.demoted && limit > 0.0) TextButton(onClick = { AgentControls.restore(id) }) { Text("Restore", color = BearRed) }
+                        if (state.disabledAfterLoss && limit > 0.0) TextButton(onClick = { AgentControls.restore(id) }) { Text("Restore", color = BearRed) }
                     }
-                    if (state.demoted && limit > 0.0) Text("Stopped after losing $limit USDT. It stays off until you restore it.", color = BearRed, fontSize = 10.sp)
+                    if (state.disabledAfterLoss && limit > 0.0) Text("Stopped after losing $limit USDT. It stays off until you restore it.", color = BearRed, fontSize = 10.sp)
                 }
             }
         }

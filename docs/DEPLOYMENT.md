@@ -18,12 +18,13 @@ The token needs **Account > Cloudflare Pages > Edit** and **Account > D1 > Edit*
 See `docs/D1_LEDGER.md`. Binding `LEDGER_DB` -> database `jp-sigma-fx-ledger`; schema in `backend/migrations`; CI applies it before each deploy.
 
 ## 2. Live-trading gate
-A Live order is placed only when **all** of these are true; anything else is simulated or rejected:
-1. The client explicitly sends `requestedMode: "live"` (a request without a mode is treated as paper, never Live).
+The backend supports **Live execution only**. It never simulates a successful order:
+1. The client explicitly sends `requestedMode: "live"`. Missing, Demo or paper modes are rejected with `live_mode_required`.
 2. `TRADING_MODE=live` **and** `LIVE_TRADING_ENABLED=true`.
-3. The caller runs as an identity on the `LIVE_TRADING_UIDS` allowlist. The backend is open access: every request runs as `DEFAULT_USER_ID`, and `*` in the allowlist authorizes it.
-4. The order passes server risk limits (`MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, reward-to-risk and weekend guard), and a fresh signed exchange-position query confirms current portfolio exposure is within limits.
-5. The exchange contract rules (quantity step, tick size, minimums and leverage cap) accept the order.
+3. The caller's UID must be authorized by `LIVE_TRADING_UIDS`. An empty allowlist authorizes nobody.
+4. Bitget credentials must be valid and the account must be able to read its current state and submit the requested order.
+5. Bitget's actual account and contract rules remain authoritative: account status, available margin, contract leverage, instrument status, minimum/maximum quantity, quantity step, price tick and minimum notional.
+6. Any missing configuration, invalid request, unsupported mode, failed account query or exchange rejection fails closed. No paper fill, local synthetic position or simulated order success is returned.
 
 **Who may place server Live orders:** by the owner's decision the deploy adds `*` to `LIVE_TRADING_UIDS`, so **any caller can place Live orders with the server-held exchange keys**, within the server's risk limits. List the owner's UID (the value of `DEFAULT_USER_ID`) in the repository secret or variable `LIVE_TRADING_UIDS` to keep owner-only actions. Listed UIDs are masked in workflow logs, and duplicate or malformed entries are discarded.
 
@@ -51,4 +52,4 @@ The app needs no sign-in. `AuthRepository` always holds one local session and th
 
 - With `LIVE_TRADING_UIDS=*` (owner decision, see `ASSESSMENT.md`), any caller who can reach the backend can place Live orders through the server-held Bitget keys. Limits that still apply: per-IP rate limits, symbol allow-list, risk limits, weekend and session rules.
 - To restrict later: replace `*` in `LIVE_TRADING_UIDS` with explicit UIDs and put real authentication in front of `/api`.
-- The desk's paper-trading state is backed up to the D1 table `desk_state` through `/api/desk-state` (migration `0021_desk_state.sql`).
+- The desk's research and strategy state is backed up to the D1 table `desk_state` through `/api/desk-state` (migration `0021_desk_state.sql`).

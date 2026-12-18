@@ -38,7 +38,7 @@ import java.io.File
 object AppGraph {
     @Volatile var secureStore: SecureStore? = null
         private set
-    val riskGuard: RiskGuard = RiskGuard(bypass = { PureStrategyStore.enabled }) // Demo account; gateway off during a Pure Strategy Test
+    val riskGuard: RiskGuard = RiskGuard(bypass = { PureStrategyStore.enabled }) // gateway off during a Pure Strategy Test
     val liveRiskGuard: RiskGuard = RiskGuard() // Independent Live account risk ledger
     fun riskGuardFor(mode: String): RiskGuard = if (mode == TradingModeStore.LIVE) liveRiskGuard else riskGuard
     val strategyBook: StrategyBook = StrategyBook()
@@ -91,7 +91,7 @@ object AppGraph {
             LossQueue.init(File(context.applicationContext.filesDir, "history/loss_queue.tsv"))
             TradeContexts.init(File(context.applicationContext.filesDir, "history/trade_contexts.tsv"))
             hub.attachJournal(JournalArchive(File(context.applicationContext.filesDir, "history/trade_journal.jsonl")))
-            // Once: hand the Critic every losing trade already on record, Demo and Live.
+            // Once: hand the Critic every losing trade already on record, Live.
             val backfilled = File(context.applicationContext.filesDir, "history/loss_backfill.done")
             if (!backfilled.exists()) {
                 hub.fullJournal().filter { it.pnlUsd < 0.0 }.forEach {
@@ -103,7 +103,7 @@ object AppGraph {
         // Backend health monitoring, order ledger, safety gate and the reconcile loop. Idempotent.
         ExecutionRouter.start(context)
         // Owns the autonomous trading loop so it survives tab switches, backgrounding and screen lock. Idempotent; it also
-        // restores (and resumes) a running Demo session after the process was killed, which is why this runs last and
+        // restores (and resumes) a running trading session after the process was killed, which is why this runs last and
         // is also reached from AutoTradeService when Android restarts the app with no Activity.
         AutoTradeController.init(context)
         // Intel refresh is independent of bot state and trade decisions; starts even when auto-trading is OFF.
@@ -115,7 +115,7 @@ object AppGraph {
         // Live ledger: imports Bitget fills and bills by exchange id, derives realised profit and equity, reconciles with Bitget.
         LiveAccounting.start(context)
         SessionReportCenter.start(context)
-        // Trading desk: regime detection, forward paper trading of the day-trading and scalping agents, research and lifecycle.
+        // Trading desk: regime detection, forward strategy research for the day-trading and scalping agents, research and lifecycle.
         DeskRuntime.start(context)
     }
 }

@@ -136,7 +136,7 @@ private fun floorPrice(d: Double): String =
 
 /**
  * Live view of the agent pipeline. Each node is a real agent role; a node lights up and a particle travels to it
- * when that agent actually logs a phase. Entries, exits and PnL are the real Demo trades. Idle nodes only breathe.
+ * when that agent actually logs a phase. Live order acceptance and exchange reconciliation are shown without local simulated positions.
  * Playback is paced so a cycle that computes in milliseconds is readable; every tape line shows its real time.
  */
 @Composable
@@ -164,7 +164,6 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
     var coreColor by remember { mutableStateOf(FloorDim) }
     var coreSymbol by remember { mutableStateOf("") }
     var toast by remember { mutableStateOf<Pair<String, Color>?>(null) }
-    var mark by remember { mutableStateOf<Double?>(null) }
 
     // Frame clock. Slows to ~12 fps when nothing is moving or the panel is collapsed.
     LaunchedEffect(Unit) {
@@ -174,7 +173,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 pulses.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
                 bursts.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
             }
-            val busy = pulses.isNotEmpty() || bursts.isNotEmpty() || activeRole != null || AgentActivityBus.openPosition != null || OrderLedger.all().any { it.mode == "live" && it.active }
+            val busy = pulses.isNotEmpty() || bursts.isNotEmpty() || activeRole != null || OrderLedger.all().any { it.mode == "live" && it.active }
             if (!expandedNow || !busy || !animate) delay(80)
         }
     }
@@ -278,18 +277,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         }
     }
 
-    // Real mark price for the open Demo position (no price = no PnL shown; nothing is invented).
-    val pos = AgentActivityBus.openPosition
-    val liveOrder = OrderLedger.all().lastOrNull { it.mode == "live" && it.active }
-    LaunchedEffect(pos?.id) {
-        mark = null
-        val p = pos ?: return@LaunchedEffect
-        while (true) {
-            val px = MarketRepository.lastPrice(p.symbol, p.broker)
-            if (px != null && px.isFinite() && px > 0.0) mark = px
-            delay(4000)
-        }
-    }
+    val liveOrder = OrderLedger.openLive().lastOrNull()
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(3500)
@@ -297,29 +285,16 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
         }
     }
 
-    val m = mark
-    val pnl: Double? = if (pos != null && m != null && pos.entry > 0.0) {
-        val raw = (m / pos.entry - 1.0) * 100.0
-        val d = if (pos.side == "SHORT") -raw else raw
-        pos.capitalUsd * (d / 100.0) * pos.leverage
-    } else null
-
     val running = hub.running
     val status = when {
         running -> "Cycle running\u2026"
-        pos != null -> "${pos.side} ${pos.symbol} \u2022 DEMO" + if (AgentActivityBus.openPositions.size > 1) " (+${AgentActivityBus.openPositions.size - 1} more)" else ""
         liveOrder != null -> "LIVE ${liveOrder.state} • ${liveOrder.side} ${liveOrder.symbol}"
         played.isEmpty() -> "Agents idle"
         else -> "Standing by"
     }
-    val dotColor = if (running || pos != null || liveOrder != null) BullCyan else TextSecondary
-    val coreTitle = (pos?.symbol ?: liveOrder?.symbol ?: coreSymbol.ifBlank { "AGENTS" }).take(9)
+    val dotColor = if (running || liveOrder != null) BullCyan else TextSecondary
+    val coreTitle = (liveOrder?.symbol ?: coreSymbol.ifBlank { "AGENTS" }).take(9)
     val coreSubPair: Pair<String, Color> = when {
-        pos != null -> if (pnl != null) {
-            String.format(Locale.US, "%+.4f", pnl) to (if (pnl >= 0.0) BullCyan else BearRed)
-        } else {
-            pos.side to floorSide(pos.side)
-        }
         liveOrder != null -> "${liveOrder.state} • ${liveOrder.side}" to floorSide(liveOrder.side)
         running -> "running" to FloorNeutral
         else -> "standby" to FloorDim
@@ -344,7 +319,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 Box(
                     Modifier
                         .size(8.dp)
-                        .graphicsLayer { alpha = if (animate && (running || pos != null || liveOrder != null)) pulseA else 1f }
+                        .graphicsLayer { alpha = if (animate && (running || liveOrder != null)) pulseA else 1f }
                         .clip(CircleShape)
                         .background(dotColor)
                 )
@@ -378,7 +353,6 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                         )
                     }
                 }
-                if (pos != null) FloorGauge(pos, m)
                 if (liveOrder != null) Text("LIVE ${liveOrder.state} • ${liveOrder.botName} • exchange protection ${if (liveOrder.protectionVerified) "verified" else "pending verification"}", color = BullCyan, fontSize = 10.sp)
                 Spacer(Modifier.height(6.dp))
                 val tape = played.takeLast(4).asReversed()
@@ -393,7 +367,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Data: ${hub.lastReport?.dataLabel ?: "none yet"} \u2022 Demo fills are simulated",
+                            "Data: ${hub.lastReport?.dataLabel ?: "none yet"} \u2022 Live exchange execution only",
                             color = TextSecondary, fontSize = 9.sp
                         )
                         Text("Playback is paced for readability; tape times are real.", color = TextSecondary, fontSize = 9.sp)
@@ -409,7 +383,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                                         hub.status = "No pair is selected, so nothing was analysed. Select a pair in Pairs to trade."
                                         return@launch
                                     }
-                                    hub.runCycle(selectedPair, "Bitget", 10.0, 10, "Cipher", allowSimulated = true)
+                                    hub.runCycle(selectedPair, "Bitget", 10.0, 10, "Cipher")
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {
@@ -427,41 +401,6 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun FloorGauge(pos: FloorPosition, mark: Double?) {
-    val span = pos.tp - pos.sl
-    val frac: Float? = if (mark != null && span != 0.0) ((mark - pos.sl) / span).toFloat().coerceIn(0f, 1f) else null
-    val entryFrac = if (span != 0.0) ((pos.entry - pos.sl) / span).toFloat().coerceIn(0f, 1f) else 0.5f
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(12.dp)) {
-            val w = size.width
-            val y = size.height / 2f
-            val bar = 4.dp.toPx()
-            drawRoundRect(
-                BearRed.copy(alpha = 0.45f), topLeft = Offset(0f, y - bar / 2f),
-                size = Size(w * entryFrac, bar), cornerRadius = CornerRadius(bar / 2f)
-            )
-            drawRoundRect(
-                BullCyan.copy(alpha = 0.45f), topLeft = Offset(w * entryFrac, y - bar / 2f),
-                size = Size(w * (1f - entryFrac), bar), cornerRadius = CornerRadius(bar / 2f)
-            )
-            drawLine(
-                Color.White.copy(alpha = 0.7f), Offset(w * entryFrac, y - 5.dp.toPx()),
-                Offset(w * entryFrac, y + 5.dp.toPx()), strokeWidth = 1.5.dp.toPx()
-            )
-            if (frac != null) drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(w * frac, y))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("SL ${floorPrice(pos.sl)}", color = BearRed, fontSize = 10.sp)
-            Text(
-                if (mark != null) "Mark ${floorPrice(mark)}" else "Waiting for broker quote",
-                color = TextSecondary, fontSize = 10.sp
-            )
-            Text("TP ${floorPrice(pos.tp)}", color = BullCyan, fontSize = 10.sp)
         }
     }
 }

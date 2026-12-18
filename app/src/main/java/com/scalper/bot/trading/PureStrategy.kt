@@ -1,18 +1,17 @@
 package com.scalper.bot.trading
 
 /**
- * Demo-only "Pure Strategy Test": entries come straight from [StrategyIndicatorLibrary] with no risk gateway and no
- * secondary veto layers, so the raw ability of the strategies and indicators can be measured. Pure Kotlin (no Android).
+ * Legacy strategy scoring helpers. Simulated execution is disabled; these functions cannot create or submit trades.
  */
 object PureStrategy {
     /** Marks positions opened by this mode; persisted with the position as its strategy id. */
     const val ID_PREFIX = "PURE:"
 
-    /** Estimated taker fee per side, applied to notional, so demo results are not flattered by free trading. */
+    /** Estimated taker fee per side, retained for decoding historical simulated-strategy metrics. */
     const val TAKER_FEE_RATE = 0.00055
 
-    /** The mode can only ever be active on the Demo account. */
-    fun isActive(enabled: Boolean, mode: String): Boolean = enabled && mode == "demo"
+    /** Simulated strategy execution has been retired. */
+    fun isActive(enabled: Boolean, mode: String): Boolean = false
 
     /** "LONG" / "SHORT" from the library consensus, or null when the strategies give no direction. */
     fun side(result: StrategyLibraryResult): String? {
@@ -32,12 +31,6 @@ object PureStrategy {
 
     fun strategiesOf(strategyId: String): List<String> =
         strategyId.removePrefix(ID_PREFIX).split('+').filter { it.isNotBlank() }
-
-    /** Configured capital, limited only by the money actually left in the Demo account. Null when under 1 USDT remains. */
-    fun capital(configuredUsd: Double, demoBalanceUsd: Double): Double? {
-        if (!configuredUsd.isFinite() || !demoBalanceUsd.isFinite() || demoBalanceUsd < 1.0) return null
-        return configuredUsd.coerceIn(1.0, demoBalanceUsd)
-    }
 
     /** An exchange would liquidate here: the adverse move has consumed the whole margin. */
     fun isLiquidated(movePct: Double, leverage: Int): Boolean = movePct * leverage <= -100.0

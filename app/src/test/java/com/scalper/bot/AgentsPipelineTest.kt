@@ -254,8 +254,5 @@ class AgentsPipelineTest {
         assertEquals("NO_STRATEGY", win.dataMode)
     }
 
-    @Test fun simulatedMarketIsDeterministic() {
-        assertEquals(SimulatedMarket.candles(100, 5), SimulatedMarket.candles(100, 5))
-        assertEquals(500, SimulatedMarket.candles(500, 1).size)
-    }
+
 }

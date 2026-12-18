@@ -12,27 +12,26 @@ class AgentControlBookTest {
         return closed(mode, "SOLUSDT", "LONG", pnl, 2_000_000L)
     }
 
-    @Test fun switchesLimitWhichAccountAnAgentMayUse() {
+    @Test fun switchesAreOffOrLiveOnly() {
         val book = AgentControlBook()
-        assertNull(book.refusal("Cipher", live = true)) // default keeps the earlier behaviour
-        book.setSwitch("Cipher", AgentSwitch.DEMO)
-        assertNull(book.refusal("cipher", live = false))
-        assertNotNull(book.refusal("Cipher", live = true))
+        assertNull(book.refusal("Cipher", live = true))
         book.setSwitch("Cipher", AgentSwitch.OFF)
-        assertNotNull(book.refusal("Cipher", live = false))
+        assertNotNull(book.refusal("Cipher", live = true))
+        book.setSwitch("Cipher", AgentSwitch.LIVE)
+        assertNull(book.refusal("Cipher", live = true))
         assertNull(book.refusal("Vega", live = true))
     }
 
-    @Test fun liveLossDemotesAndDemoProfitRestores() {
+    @Test fun liveLossDisablesAgentUntilManualRestore() {
         val book = AgentControlBook()
         book.setLossLimit(10.0)
         assertNull(book.trade("live", 4.0))
         assertNull(book.trade("live", -6.0))
         assertNotNull(book.trade("live", -4.0))
         assertNotNull(book.refusal("Cipher", live = true))
-        assertNull(book.refusal("Cipher", live = false))
-        assertNull(book.trade("demo", 6.0))
-        assertNotNull(book.trade("demo", 4.0))
+        assertNull(book.trade("demo", 100.0))
+        assertNotNull(book.refusal("Cipher", live = true))
+        book.restore("Cipher")
         assertNull(book.refusal("Cipher", live = true))
     }
 
@@ -50,6 +49,13 @@ class AgentControlBookTest {
         book.opened(AgentTicket("Cipher", "live", "SOLUSDT", "LONG", 1_000_000L))
         val copy = AgentControlBook().apply { decode(book.encode()) }
         assertEquals(AgentSwitch.OFF, copy.state("day_atlas").switch)
-        assertTrue(copy.closed("live", "SOLUSDT", "LONG", -5.0, 2_000_000L)!!.contains("demoted"))
+        assertTrue(copy.closed("live", "SOLUSDT", "LONG", -5.0, 2_000_000L)!!.contains("disabled"))
     }
+    @Test fun legacyDemoPermissionMigratesToOffNotLive() {
+        val book = AgentControlBook()
+        book.decode("""{"agents":{"cipher":{"switch":"DEMO","dd":5.0,"demoted":false,"rec":0.0}}}""")
+        assertEquals(AgentSwitch.OFF, book.state("cipher").switch)
+        assertNotNull(book.refusal("cipher", live = true))
+    }
+
 }

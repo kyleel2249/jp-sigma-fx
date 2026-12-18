@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Bitget CFD Forex integration
 
 JP SIGMA FX treats Bitget CFD Forex instruments as a separate market family. CFD symbols are not USDT perpetual symbols and are never passed through the crypto futures order adapter.

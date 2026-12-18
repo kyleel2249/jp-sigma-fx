@@ -8,7 +8,7 @@ import org.junit.Test
 class SafetyGateTest {
     private fun context(intent: OrderIntent) = SafetyContext(
         intent = intent,
-        mode = "demo",
+        mode = com.scalper.bot.data.TradingModeStore.LIVE,
         config = RiskConfig(),
         openPositions = 0,
         openNotionalUsd = 0.0,
@@ -24,8 +24,8 @@ class SafetyGateTest {
     )
 
     @Test fun rejectsNonFiniteTakeProfitButDoesNotRequireStopLoss() {
-        val nanTp = OrderIntent("BTCUSDT", "bitget", "LONG", 1.0, 5, Double.NaN, 0.2)
-        val infiniteSl = OrderIntent("BTCUSDT", "bitget", "LONG", 1.0, 5, 0.5, Double.POSITIVE_INFINITY)
+        val nanTp = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, Double.NaN, 0.2)
+        val infiniteSl = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, 0.5, Double.POSITIVE_INFINITY)
         val first = SafetyGate.evaluate(context(nanTp), apply = false)
         val second = SafetyGate.evaluate(context(infiniteSl), apply = false)
         assertFalse(first.allowed)
@@ -35,7 +35,7 @@ class SafetyGateTest {
     }
 
     @Test fun doesNotApplyRewardToRiskOrStopDistanceGate() {
-        val intent = OrderIntent("BTCUSDT", "bitget", "LONG", 1.0, 5, 0.1, 0.2)
+        val intent = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, 0.1, 0.2)
         val result = SafetyGate.evaluate(context(intent), apply = false)
         assertTrue(result.allowed)
     }

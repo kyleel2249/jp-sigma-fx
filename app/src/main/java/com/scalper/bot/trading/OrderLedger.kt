@@ -1,6 +1,7 @@
 package com.scalper.bot.trading
 
 import android.content.Context
+import com.scalper.bot.data.TradingModeStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -90,7 +91,12 @@ object OrderLedger {
             val f = file
             if (f != null && f.isFile) {
                 val arr = JSONArray(f.readText())
-                for (i in 0 until arr.length()) fromJson(arr.getJSONObject(i))?.let { entries += it }
+                var removedLegacyEntries = false
+                for (i in 0 until arr.length()) {
+                    val entry = fromJson(arr.getJSONObject(i)) ?: continue
+                    if (entry.mode == TradingModeStore.LIVE) entries += entry else removedLegacyEntries = true
+                }
+                if (removedLegacyEntries) persist()
             }
         } catch (_: Exception) { /* unreadable ledger starts empty; exchange reconciliation re-discovers positions */ }
     }
@@ -101,6 +107,7 @@ object OrderLedger {
         mode: String, botName: String, strategyId: String?, now: Long = System.currentTimeMillis(),
         entrySession: String? = null, strategyVersion: String? = null
     ): BeginResult {
+        require(mode == TradingModeStore.LIVE) { "Only Live exchange orders can be recorded." }
         val ex = exchange.lowercase()
         val clash = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.active }
         if (clash != null) {

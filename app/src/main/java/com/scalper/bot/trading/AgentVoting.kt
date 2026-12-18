@@ -210,17 +210,12 @@ object VoteCount {
     fun noData(reason: String) = VoteTally(VoteOutcome.NO_DATA, 0, 0, emptyList(), reason)
 }
 
-/** Where a failed vote stops an order. The default follows the rule for the other strategy checks: Demo only. */
+/** Where a failed independent vote stops an order. Only Live orders exist. */
 enum class VoteEnforcement(val label: String) {
     ADVISORY("Record only"),
-    DEMO("Stop Demo orders"),
-    DEMO_AND_LIVE("Stop Demo and Live");
+    LIVE_ONLY("Stop Live orders");
 
-    fun blocks(live: Boolean): Boolean = when (this) {
-        ADVISORY -> false
-        DEMO -> !live
-        DEMO_AND_LIVE -> true
-    }
+    fun blocks(live: Boolean): Boolean = live && this == LIVE_ONLY
 }
 
 /** One vote as recorded. [movePct] is filled in later from what price did, to score each agent. */

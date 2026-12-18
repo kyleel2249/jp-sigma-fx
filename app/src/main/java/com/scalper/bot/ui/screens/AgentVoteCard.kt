@@ -73,7 +73,7 @@ fun AgentVoteCard() {
                 val selected = AgentVoteStore.enforcement == mode
                 VoteButton(mode.label + if (selected) " (selected)" else "", selected) { AgentVoteStore.enforcement = mode }
             }
-            Text("A Demo order that is stopped is not mirrored to Live.", color = TextSecondary, fontSize = 10.sp)
+            Text("Failed votes can be recorded only or can stop a Live order, according to this setting.", color = TextSecondary, fontSize = 10.sp)
 
             Text("HOW VOTES ARE WEIGHED", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             VoteWeighting.values().forEach { w ->
@@ -107,7 +107,7 @@ fun AgentVoteCard() {
                 }
                 val key = r.fingerprint
                 Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { detail = if (detail == key) null else key }.padding(vertical = 6.dp)) {
-                    Text("${time.format(Date(r.atMs))} • ${if (r.live) "LIVE" else "DEMO"} ${r.symbol} ${if (r.side > 0) "LONG" else "SHORT"} • ${r.outcome}" +
+                    Text("${time.format(Date(r.atMs))} • ${"LIVE"} ${r.symbol} ${if (r.side > 0) "LONG" else "SHORT"} • ${r.outcome}" +
                         if (r.stopped) " • stopped" else "", color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(r.reason, color = TextSecondary, fontSize = 10.sp)
                     if (detail == key) {

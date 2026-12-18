@@ -2,9 +2,9 @@ package com.scalper.bot.agents
 
 import com.scalper.bot.AppGraph
 
-/** Used by the Trade loop. Returns null when no real candles exist (simulation only); the Agents tab can opt into simulated candles. */
+/** Used by the Trade loop and Agents tab. Returns null when real, validated candles are unavailable; synthetic candles are never substituted. */
 object AgentCycleRunner {
-    /** Dedicated FX Day Trading path; spot FX is server-simulated and never routed to Bitget live execution. */
+    /** Dedicated FX Day Trading path; requires real closed candles and sends orders only through the Live exchange execution pipeline. */
     suspend fun runForex(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? =
         ForexAgentCycleRunner.run(symbol, capitalUsd, leverage)
 
@@ -22,5 +22,5 @@ object AgentCycleRunner {
         leverage: Int,
         leadAgent: String,
         interval: String = "5m"
-    ): CycleReport? = AppGraph.hub.runCycle(symbol, broker, capitalUsd, leverage, leadAgent, interval, allowSimulated = false)
+    ): CycleReport? = AppGraph.hub.runCycle(symbol, broker, capitalUsd, leverage, leadAgent, interval)
 }

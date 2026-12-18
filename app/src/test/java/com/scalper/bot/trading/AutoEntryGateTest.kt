@@ -28,9 +28,10 @@ class AutoEntryGateTest {
     }
 
     @Test fun currencyExposureCountsSharedLegs() {
-        val open = listOf("EURUSDUSDT" to "LONG", "GBPUSD.s" to "LONG")
+        val open = listOf("EURUSDUSDT" to "LONG", "GBPUSDUSDT" to "LONG")
         assertEquals(-2, CurrencyExposure.net(open)["USD"])
-        assertTrue(CurrencyExposure.refusal(open, "AUDUSD", "LONG", 2)!!.contains("USD"))
+        // Currency concentration remains visible in analysis but no longer blocks order admission.
+        assertNull(CurrencyExposure.refusal(open, "AUDUSD", "LONG", 2))
         assertNull(CurrencyExposure.refusal(open, "AUDUSD", "SHORT", 2))
         assertNull(CurrencyExposure.refusal(open, "AUDUSD", "LONG", 0))
     }

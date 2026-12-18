@@ -26,4 +26,4 @@ These are integrity checks, not capital-protection policy. Removing them would n
 
 ## Risk disclosure
 
-A risk-on objective raises both the upside and the probability and size of losses. Wider gates let through strategies with thinner, noisier edges, and ignoring analyst vetoes means trades will be taken in crowded or risk-off conditions. Nothing in this repository guarantees profit. Only trade capital you can afford to lose, and validate behaviour in Demo mode before enabling Live mode.
+A risk-on objective raises both the upside and the probability and size of losses. Wider gates let through strategies with thinner, noisier edges, and ignoring analyst vetoes means trades will be taken in crowded or risk-off conditions. Nothing in this repository guarantees profit. There is no Demo or paper-execution mode in this app. Unit tests and market analysis do not guarantee safe execution; Live orders use real funds and can lose the full amount committed.

@@ -1,6 +1,5 @@
 package com.scalper.bot.trading
 
-import com.scalper.bot.data.TradingModeStore
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.ZoneOffset
@@ -8,9 +7,6 @@ import java.time.ZoneOffset
 /** Live auto-trading is started only by the Auto switch on this phone. These rules decide when it may act. */
 object LiveAutoPolicy {
     const val WEEKEND_REASON = "Live entries are closed on Saturday and Sunday (UTC). They reopen Monday 00:00 UTC."
-
-    /** Selecting Live while Auto is running must not start Live trading: the switch has to be turned on again. */
-    fun stopsOnSwitch(autoRunning: Boolean, to: String): Boolean = autoRunning && to == TradingModeStore.LIVE
 
     /** Same window the server applies. Orders sent from the phone never reach the server, so it is enforced here too. */
     fun weekendClosed(nowMs: Long): Boolean {

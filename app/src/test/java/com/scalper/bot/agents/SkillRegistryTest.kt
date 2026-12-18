@@ -41,12 +41,18 @@ class SkillRegistryTest {
     }
     @Test fun tradingAgentsMayPlaceOrdersAndReviewersMayNot() {
         for (agent in listOf("Cipher", "day_vega", "Oracle", "Morpheus", "execution_agent")) {
-            assertTrue(agent, SkillRegistry.canPlaceOrders(agent, live = false))
+            assertFalse(agent + " cannot place simulated orders", SkillRegistry.canPlaceOrders(agent, live = false))
             assertTrue(agent, SkillRegistry.canPlaceOrders(agent, live = true))
         }
         for (reviewer in listOf("Critic", "InternalAudit")) {
             assertFalse(SkillRegistry.canPlaceOrders(reviewer, live = false))
             assertFalse(SkillRegistry.canPlaceOrders(reviewer, live = true))
+        }
+    }
+    @Test fun noAgentReceivesDemoOrPaperOrderPermission() {
+        SkillRegistry.knownAgentIds().forEach { agent ->
+            assertFalse(agent, SkillRegistry.forAgent(agent).contains("demo-trading"))
+            assertFalse(agent, SkillRegistry.canPlaceOrders(agent, live = false))
         }
     }
     @Test fun registryIsVersioned() {
