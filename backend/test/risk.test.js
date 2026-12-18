@@ -34,40 +34,32 @@ test('legacy capital and per-order notional environment caps are ignored', () =>
 
 
 
-test('server-side portfolio exposure checks open positions, total and symbol limits', () => {
-  const current = [
-    { symbol: 'GBPUSDUSDT', size: 1, notionalUsd: 300 },
-    { symbol: 'EURUSD', size: 1, notionalUsd: 400 },
-  ];
-  const ok = validatePortfolioExposure({ ...base, capitalUsd: 10, leverage: 5 }, current, limits);
-  assert.equal(ok.ok, true);
-  const total = validatePortfolioExposure({ ...base, capitalUsd: 100, leverage: 20 }, current, limits);
-  assert.equal(total.ok, false);
-  assert.ok(total.errors.some((e) => e.includes('total exposure')));
-  const symbol = validatePortfolioExposure({ ...base, capitalUsd: 40, leverage: 20 }, current, limits);
-  assert.ok(symbol.errors.some((e) => e.includes('symbol exposure')));
-});
-
-test('portfolio exposure fails closed when an open position has unknown notional', () => {
-  const result = validatePortfolioExposure(base, [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: null }], limits);
-  assert.equal(result.ok, false);
-  assert.ok(result.errors[0].includes('unknown notional'));
-});
-
-test('portfolio exposure blocks when open-position count has reached its cap', () => {
-  const positions = Array.from({ length: limits.maxOpenPositions }, (_, i) => ({
-    symbol: `PAIR${i}USDT`, size: 1, notionalUsd: 10,
+test('application portfolio exposure and position-count limits never block valid entries', () => {
+  const current = Array.from({ length: 30 }, (_, i) => ({
+    symbol: i % 2 ? 'GBPUSDUSDT' : 'EURUSDUSDT', size: 1, notionalUsd: 100000,
   }));
-  const result = validatePortfolioExposure(base, positions, limits);
-  assert.ok(result.errors.some((e) => e.includes('position count')));
+  const result = validatePortfolioExposure({ ...base, capitalUsd: 100000, leverage: 50 }, current, limits);
+  assert.equal(result.ok, true);
+  assert.equal(result.policy, 'application_exposure_limits_disabled');
+});
+
+test('unknown portfolio exposure does not create an application-level entry block', () => {
+  const result = validatePortfolioExposure(base, [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: null }], limits);
+  assert.equal(result.ok, true);
+});
+
+test('application open-position count is not an admission limit', () => {
+  const positions = Array.from({ length: 100 }, (_, i) => ({ symbol: `PAIR${i}USDT`, size: 1, notionalUsd: 10 }));
+  assert.equal(validatePortfolioExposure(base, positions, limits).ok, true);
 });
 
 
-test('default server limits preserve leverage and portfolio integrity controls', () => {
+test('only configured leverage ceiling remains in application limits', () => {
   assert.equal(limits.maxLeverage, 50);
-  assert.equal(limits.maxOpenPositions, 8);
-  assert.equal(limits.maxTotalExposureUsd, 2500);
-  assert.equal(limits.maxSymbolExposureUsd, 1000);
+  assert.equal(Object.hasOwn(limits, 'minCapitalUsd'), false);
+  assert.equal(Object.hasOwn(limits, 'maxOpenPositions'), false);
+  assert.equal(Object.hasOwn(limits, 'maxTotalExposureUsd'), false);
+  assert.equal(Object.hasOwn(limits, 'maxSymbolExposureUsd'), false);
 });
 
 
