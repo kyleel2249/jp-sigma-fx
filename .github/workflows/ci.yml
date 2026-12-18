@@ -56,8 +56,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Android unit tests
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:testDebugUnitTest
-      - name: Compile and smoke-run the server-side department runner
-        run: ./gradlew --no-daemon :runner:run
+      - name: Compile the server-side department runner without scanning markets
+        run: ./gradlew --no-daemon :runner:classes
       - name: Build debug APK
         run: ./gradlew --no-daemon -PBACKEND_BASE_URL="$BACKEND_BASE_URL" -PAPP_VERSION_CODE=${{ github.run_number }} -PAPP_VERSION_NAME=1.1.${{ github.run_number }} :app:assembleDebug
       - name: Validate release signing credentials or create installable fallback key
