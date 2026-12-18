@@ -1,4 +1,4 @@
-import { ALL_RETEST_AGENTS, evaluateFxBreakRetest, crossSeries, retestDependencies } from '../../_lib/fx-break-retest.js';
+import { ALL_RETEST_AGENTS, RETEST_DATA_REQUIREMENTS, evaluateFxBreakRetest, crossSeries, retestDependencies, signalBarLag } from '../../_lib/fx-break-retest.js';
 import { validateCandles, closedCandles, newestBarsAligned } from '../../_lib/feed-validation.js';
 import { getFxCandles } from '../../_lib/fx-feed.js';
 import { cooldown, recordFailure, recordSuccess, shouldReport } from '../../_lib/feed-breaker.js';
@@ -77,16 +77,19 @@ async function scanAgentOnce(env, base, agent, scanAt) {
   if (!contractResponse.ok || !contract) return { agentId: agent.id, symbol: agent.symbol, error: 'contract_not_verified' };
 
   // Signal series: the agent's Bitget contract, combined with a spot rate from the provider chain for a synthetic cross.
+  // The history asked for and required comes from RETEST_DATA_REQUIREMENTS: the same windows the backtests feed the engine,
+  // and enough bars for the whole replay (a thin response would otherwise pass validation and replay only part of it).
+  const need = RETEST_DATA_REQUIREMENTS;
   const source = agent.source || { type: 'bitget' };
-  const [b15, b1h] = await Promise.all([fetchBars(env, base, agent.contract, '15m', 220, scanAt), fetchBars(env, base, agent.contract, '1H', 400, scanAt)]);
-  requireValid(b15, '15m', 40, scanAt); requireValid(b1h, '1h', 201, scanAt);
+  const [b15, b1h] = await Promise.all([fetchBars(env, base, agent.contract, '15m', need.fetchBars15m, scanAt), fetchBars(env, base, agent.contract, '1H', need.fetchBars1h, scanAt)]);
+  requireValid(b15, '15m', need.minBars15m, scanAt); requireValid(b1h, '1h', need.minBars1h, scanAt);
   let candles15m = b15, candles1h = b1h;
   if (source.type === 'cross') {
     const [f15, f1h] = await Promise.all([fxBars(env, source.pair, '15m', scanAt), fxBars(env, source.pair, '1h', scanAt)]);
     if (!newestBarsAligned(b15, f15) || !newestBarsAligned(b1h, f1h)) throw new Error('fx_bars_not_aligned');
     candles15m = crossSeries(b15, f15, source.op); candles1h = crossSeries(b1h, f1h, source.op);
   }
-  requireValid(candles15m, '15m', 40, scanAt); requireValid(candles1h, '1h', 201, scanAt);
+  requireValid(candles15m, '15m', need.minBars15m, scanAt); requireValid(candles1h, '1h', need.minBars1h, scanAt);
 
   const result = evaluateFxBreakRetest({ symbol: agent.symbol, candles15m, candles1h });
   const lastCandleAt = candles15m.at(-1)?.t || null;
@@ -96,6 +99,15 @@ async function scanAgentOnce(env, base, agent, scanAt) {
   let signalRecorded = false;
   let execution = { status: 'not_applicable' };
   if (result.decision === 'BUY' || result.decision === 'SELL') {
+    // The entry is the close of the newest bar. If more bars have closed since, that price is stale: do not journal it.
+    const lag = lastCandleAt == null ? null : signalBarLag(scanAt, lastCandleAt);
+    if (lag !== null && lag > need.maxSignalBarLag) {
+      return {
+        agentId: agent.id, symbol: agent.symbol, contract: agent.contract,
+        decision: 'NO_TRADE', reason: 'stale_signal_bar', signalBarLag: lag, signalRecorded: false,
+        execution: 'not_applicable', executionReason: null,
+      };
+    }
     const signalKey = `${agent.id}:${result.decision}:${lastCandleAt}`;
     const insert = await env.LEDGER_DB.prepare(`INSERT OR IGNORE INTO strategy_signals
       (signal_key, agent_id, symbol, decision, payload_json, created_at, execution_status)

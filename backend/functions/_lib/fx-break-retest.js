@@ -78,6 +78,29 @@ export const RETEST_DEFAULTS = Object.freeze({
 const M15 = 900_000;
 const H1 = 3_600_000;
 
+/**
+ * What the engine needs from its data, derived from RETEST_DEFAULTS so the live scan, the research jobs and the tests
+ * cannot drift apart.
+ *  - minBars15m: the full replay window (replayBars) plus the zone and impulse look-back before its first bar.
+ *  - minBars1h: the slow EMA must be warm (emaSlow bars) at the first replayed 15m bar, plus the hours the replay covers.
+ *  - fetchBars15m / fetchBars1h: the windows the backtests feed the engine (backtest-engine.js slices 260 and 400), so a
+ *    live scan sees the same amount of history as the backtest that approved the strategy.
+ *  - maxSignalBarLag: a signal is only valid on the newest closed 15m bar; once more than this many further bars have
+ *    closed since it, the entry price is stale and the signal is not journalled.
+ */
+export const RETEST_DATA_REQUIREMENTS = Object.freeze({
+  minBars15m: RETEST_DEFAULTS.replayBars + RETEST_DEFAULTS.zoneLookback + RETEST_DEFAULTS.impulseLookback + 1,
+  minBars1h: RETEST_DEFAULTS.emaSlow + Math.ceil(RETEST_DEFAULTS.replayBars * M15 / H1) + 2,
+  fetchBars15m: 260,
+  fetchBars1h: 400,
+  maxSignalBarLag: 1,
+});
+
+/** Whole bars that have closed since the bar opened at `lastBarAt` closed: 0 until one more bar has closed. */
+export function signalBarLag(now, lastBarAt, stepMs = M15) {
+  return Math.max(0, Math.floor((Number(now) - (Number(lastBarAt) + stepMs)) / stepMs));
+}
+
 function validCandles(candles) {
   if (!Array.isArray(candles)) return false;
   let previous = -1;
