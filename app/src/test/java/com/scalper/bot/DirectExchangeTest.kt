@@ -64,7 +64,7 @@ class DirectExchangeTest {
     @Test fun smallRequestedCapitalIsRaisedToTheBitgetMinimumLotAndSubmitted() = runBlocking {
         val http = FakeHttp(
             ok(leverageOk),
-            ok("{\\"code\\":\\"00000\\",\\"data\\":{\\"orderId\\":\\"77\\",\\"clientOid\\":\\"test-order-0001\\"}}")
+            ok("""{"code":"00000","data":{"orderId":"77","clientOid":"test-order-0001"}}""")
         )
         val out = DirectExchange(http).placeBitget(creds, order.copy(capitalUsd = 0.01), bitgetInst, 50000.0)
         assertEquals(DirectStatus.ACCEPTED, out.status)
