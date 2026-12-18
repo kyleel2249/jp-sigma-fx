@@ -856,16 +856,16 @@ object AutoTradeController {
             .toSet()
         for (dept in TradingDept.values()) {
             if (!departments.enabled(dept)) continue
-            // Day squad has its own Live switch; the existing Scalping Live switch remains independent.
-            if (mode == TradingModeStore.LIVE && dept == TradingDept.SCALPING && !departments.liveDepartmentStrategies) continue
+            // This application is MTF Day-only. The legacy Scalping department has no trading instruments or entry strategy.
+            if (dept != TradingDept.DAY) continue
             if (mode == TradingModeStore.LIVE && dept == TradingDept.DAY && !departments.liveDaySquadEnabled) continue
             val now = System.currentTimeMillis()
             if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
             deptScanAt[dept] = now
             val live = mode == TradingModeStore.LIVE
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
-            // GBP/USD is excluded from both departments: it trades only the GBPUSD Multi-Timeframe Strategy (see scanForexCfd).
-            val deptPairs = dept.pairs.filter { !GbpUsdStrategyLock.disabledFor(it) }
+            // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
+            val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
             val targets = deptPairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
@@ -882,7 +882,7 @@ object AutoTradeController {
             // Fresh history tests every day, so promotion never rests on an old result.
             if (live && now - ValidationRegistry.newestMs() > 20L * 3_600_000L && now - validationTriedMs > 3_600_000L) {
                 validationTriedMs = now
-                DeptRecords.runBacktests()
+                AgentCycleRunner.backtestAllForexPairs()
             }
             if (targets.isEmpty()) continue
             val paused = if (EntryPolicy.open) emptySet() else TagScorecard.paused(DeptRecords.trades, dept, now)
