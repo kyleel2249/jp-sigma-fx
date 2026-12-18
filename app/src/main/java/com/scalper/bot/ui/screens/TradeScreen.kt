@@ -126,8 +126,7 @@ fun TradeScreen(
     }
     // The current price of every pair with an open position, read here so the net figures move even while Auto is off.
     var marks by remember { mutableStateOf<Map<String, Double>>(emptyMap()) }
-    val markedPairs = (AutoTradeController.openPositions.map { it.position.symbol to it.position.broker } +
-        openLiveOrders.map { it.symbol to it.exchange }).distinctBy { it.first }
+    val markedPairs = openLiveOrders.map { it.symbol to it.exchange }.distinctBy { it.first }
     LaunchedEffect(markedPairs) {
         while (markedPairs.isNotEmpty()) {
             val fresh = markedPairs.mapNotNull { (symbol, broker) ->
