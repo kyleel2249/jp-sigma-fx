@@ -14,7 +14,7 @@ enum class Segment(val label: String) { HISTORICAL("Historical"), VALIDATION("Va
 data class Expectation(val trades: Int, val averagePct: Double, val winRatePct: Double, val stdevPct: Double)
 
 /**
- * Outcome of testing one strategy on history. [allowedRegimes] is descriptive performance attribution by market condition only.
+ * Outcome of testing one strategy on history. [profitableRegimes] is descriptive performance attribution by market condition only.
  */
 enum class StrategyEvidenceClass {
     INSUFFICIENT_EVIDENCE, TECHNICAL_INCONCLUSIVE, GENUINE_FAILURE, PROMISING
@@ -29,7 +29,7 @@ data class ValidationReport(
     val atMs: Long,
     val passed: Boolean,
     val reasons: List<String>,
-    val allowedRegimes: Set<MarketRegime>,
+    val profitableRegimes: Set<MarketRegime>,
     val expectation: Expectation?,
     val lines: List<String>,
     /** The failed checks with their numbers, split into thin history and measured failure. */
@@ -289,13 +289,18 @@ object ValidationRegistry {
             StrategyPerformanceStatus.VALIDATED -> "Strategy performance: VALIDATED"
             StrategyPerformanceStatus.FAILED -> "Strategy performance: FAILED (${r.reasons.firstOrNull() ?: "measured failure"})"
         }
-        return "$head • ${fwd.message}"
+        val marketAttribution = if (r.profitableRegimes.isEmpty()) "Market conditions: attribution not yet available"
+            else "Profitable market conditions: ${r.profitableRegimes.map { it.name }.sorted().joinToString()}"
+        return "$head • $marketAttribution • ${fwd.message}"
     }
 
     internal fun encode(list: Collection<ValidationReport>): String = JSONArray().also { a ->
         list.forEach { r ->
             a.put(JSONObject().put("dept", r.dept.name).put("symbol", r.symbol).put("at", r.atMs).put("passed", r.passed)
-                .put("reasons", JSONArray(r.reasons)).put("f", Evidence.encode(r.findings)).put("regimes", JSONArray(r.allowedRegimes.map { it.name })).put("lines", JSONArray(r.lines))
+                .put("reasons", JSONArray(r.reasons)).put("f", Evidence.encode(r.findings))
+                .put("profitableRegimes", JSONArray(r.profitableRegimes.map { it.name }))
+                .put("regimes", JSONArray(r.profitableRegimes.map { it.name }))
+                .put("lines", JSONArray(r.lines))
                 .put("exp", r.expectation?.let { JSONObject().put("n", it.trades).put("avg", it.averagePct).put("win", it.winRatePct).put("sd", it.stdevPct) }))
         }
     }.toString()
@@ -308,8 +313,9 @@ object ValidationRegistry {
                 fun strings(name: String) = o.getJSONArray(name).let { j -> (0 until j.length()).map { j.getString(it) } }
                 val dept = TradingDept.valueOf(o.getString("dept"))
                 val exp = o.optJSONObject("exp")?.let { Expectation(it.getInt("n"), it.getDouble("avg"), it.getDouble("win"), it.getDouble("sd")) }
+                val regimeNames = if (o.has("profitableRegimes")) strings("profitableRegimes") else strings("regimes")
                 ValidationReport(dept, o.getString("symbol"), o.getLong("at"), o.getBoolean("passed"), strings("reasons"),
-                    strings("regimes").map { MarketRegime.valueOf(it) }.toSet(), exp, strings("lines"), Evidence.decode(o.optJSONArray("f")))
+                    regimeNames.map { MarketRegime.valueOf(it) }.toSet(), exp, strings("lines"), Evidence.decode(o.optJSONArray("f")))
             }.getOrNull()
         }.associateBy { key(it.dept, it.symbol) }
     }.getOrNull()
