@@ -188,15 +188,24 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   if (!(rawSize > 0) || !(multiplier > 0) || !Number.isInteger(volumePlace) || volumePlace < 0 || volumePlace > 12) {
     return { ok: false, status: 422, error: 'bitget_contract_size_rules_invalid' };
   }
-  const roundedSize = floorSize(rawSize, multiplier, volumePlace);
-  const size = roundedSize.toFixed(volumePlace);
   const minSize = Number(contract.minTradeNum);
   const maxMarketSize = Number(contract.maxMarketOrderQty);
   const minNotional = Number(contract.minTradeUSDT);
-  if (!(roundedSize > 0) || (Number.isFinite(minSize) && roundedSize < minSize) ||
-      (Number.isFinite(maxMarketSize) && maxMarketSize > 0 && roundedSize > maxMarketSize) ||
-      (Number.isFinite(minNotional) && minNotional > 0 && roundedSize * price < minNotional)) {
-    return { ok: false, status: 422, error: 'bitget_order_size_outside_contract_limits' };
+  const requiredSize = Math.max(
+    rawSize,
+    Number.isFinite(minSize) && minSize > 0 ? minSize : 0,
+    Number.isFinite(minNotional) && minNotional > 0 ? minNotional / price : 0,
+  );
+  // Round UP to the first valid exchange lot when the requested notional is below Bitget's minimum.
+  // This deliberately replaces stop-distance/risk-budget sizing; Bitget still validates actual margin on submission.
+  const units = Math.ceil(requiredSize / multiplier - 1e-10);
+  const roundedSize = Number((units * multiplier).toFixed(volumePlace));
+  const size = roundedSize.toFixed(volumePlace);
+  if (!(roundedSize > 0) ||
+      (Number.isFinite(maxMarketSize) && maxMarketSize > 0 && roundedSize > maxMarketSize)) {
+    return { ok: false, status: 422, error: 'bitget_order_size_outside_contract_limits',
+      requestedNotionalUsd: order.positionNotionalUsd, requiredMinimumNotionalUsd: minNotional || null,
+      resultingNotionalUsd: roundedSize * price, maximumQuantity: maxMarketSize || null };
   }
   const isLong = order.side === 'LONG';
   const pricePlace = Number(contract.pricePlace);
