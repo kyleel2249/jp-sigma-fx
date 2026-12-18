@@ -12,36 +12,27 @@ test('Forex contract risk sizing remains deterministic on weekend timestamps', (
 test('bad fields collected', () => {
   const r = validateOrder({ ...base, symbol: 'btc usdt', side: 'X', capitalUsd: 0.5, leverage: 100, slPercent: 9 }, limits, weekday);
   assert.equal(r.ok, false);
-  assert.ok(r.errors.length >= 5);
+  assert.ok(r.errors.length >= 4);
 });
-test('reward-to-risk enforced', () => assert.equal(validateOrder({ ...base, tpPercent: 0.1 }, limits, weekday).ok, false));
-test('structural stop determines risk-budget position size', () => {
-  const result = validateOrder(base, limits, weekday);
+test('no stop-loss or reward-to-risk amount is required for sizing', () => assert.equal(validateOrder({ ...base, tpPercent: 0.1, slPercent: 0 }, limits, weekday).ok, true));
+test('requested notional determines position size without a risk budget', () => {
+  const result = validateOrder({ ...base, slPercent: 0 }, limits, weekday);
   assert.equal(result.ok, true);
-  assert.equal(result.order.riskBudgetUsd, 0.1);
-  assert.equal(result.order.positionNotionalUsd, 50);
-  assert.ok(result.order.positionNotionalUsd * (base.slPercent / 100) <= result.order.riskBudgetUsd + 1e-9);
+  assert.equal(result.order.positionNotionalUsd, 100);
+  assert.equal(Object.hasOwn(result.order, 'riskBudgetUsd'), false);
 });
-test('risk-based size is bounded by leverage, configured notional, and per-trade risk', () => {
-  const tight = validateOrder({ ...base, slPercent: 0.05 }, limits, weekday).order;
-  assert.equal(tight.positionNotionalUsd, 100);
-  const wide = validateOrder({ ...base, slPercent: 2 }, limits, weekday).order;
-  assert.equal(wide.positionNotionalUsd, 5);
-  const custom = limitsFromEnv({ RISK_PER_TRADE_PERCENT: '0.5' });
-  assert.equal(validateOrder(base, custom, weekday).order.riskBudgetUsd, 0.05);
+test('no stop-distance sizing or fixed per-order notional cap is applied', () => {
+  const wide = validateOrder({ ...base, capitalUsd: 30, leverage: 20, slPercent: 0 }, limits, weekday);
+  assert.equal(wide.ok, true);
+  assert.equal(wide.order.positionNotionalUsd, 600);
 });
 test('non-object body rejected', () => assert.equal(validateOrder(null, limits, weekday).ok, false));
-test('env limits override defaults', () => {
-  const l = limitsFromEnv({ MAX_CAPITAL_USD: '5' });
-  assert.equal(validateOrder(base, l, weekday).ok, false);
+test('legacy capital and per-order notional environment caps are ignored', () => {
+  const l = limitsFromEnv({ MAX_CAPITAL_USD: '5', MAX_ORDER_NOTIONAL_USD: '5' });
+  assert.equal(validateOrder(base, l, weekday).ok, true);
 });
 
 
-test('server-side per-order notional ceiling is enforced', () => {
-  const tooLarge = { ...base, capitalUsd: 30, leverage: 20 };
-  assert.equal(validateOrder(tooLarge, limits, weekday).ok, false);
-  assert.ok(validateOrder(tooLarge, limits, weekday).errors.some((e) => e.includes('order notional')));
-});
 
 test('server-side portfolio exposure checks open positions, total and symbol limits', () => {
   const current = [
@@ -72,11 +63,8 @@ test('portfolio exposure blocks when open-position count has reached its cap', (
 });
 
 
-test('default server limits permit the profit-first scalping profile', () => {
+test('default server limits preserve leverage and portfolio integrity controls', () => {
   assert.equal(limits.maxLeverage, 50);
-  assert.equal(limits.maxSlPercent, 2.5);
-  assert.equal(limits.riskPerTradePercent, 1);
-  assert.equal(limits.maxOrderNotionalUsd, 500);
   assert.equal(limits.maxOpenPositions, 8);
   assert.equal(limits.maxTotalExposureUsd, 2500);
   assert.equal(limits.maxSymbolExposureUsd, 1000);
