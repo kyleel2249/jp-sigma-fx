@@ -45,7 +45,7 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDT', side: 'SHORT', session: 'LONDON',
     sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'SHORT' }
   };
-  assert.equal(validateForexContractSession(body, now).ok, true);
+  assert.equal(validateForexContractSession(body, now).ok, true);\n  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDUSDT' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
