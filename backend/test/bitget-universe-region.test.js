@@ -38,15 +38,20 @@ test('only the Forex default passes server risk validation, and only on Bitget',
   for (const exchange of ['bybit', 'mt5']) assert.equal(validateOrder({ ...order, exchange }, limits).ok, false, exchange);
 });
 
-test('the order endpoint refuses other symbols and exchanges in every mode without calling Bitget', async () => {
-  for (const requestedMode of ['live', undefined]) {
-    const symbol = await send({ ...order, symbol: 'XRPUSDT', requestedMode });
-    assert.equal(symbol.body.error, 'symbol_not_in_trading_universe');
-    assert.equal(symbol.calls.length, 0);
-    const exchange = await send({ ...order, exchange: 'bybit', requestedMode });
-    assert.equal(exchange.body.error, 'unsupported_exchange');
-    assert.equal(exchange.calls.length, 0);
-  }
+test('the order endpoint refuses other symbols and exchanges in Live without calling Bitget', async () => {
+  const symbol = await send({ ...order, symbol: 'XRPUSDT', requestedMode: 'live' });
+  assert.equal(symbol.body.error, 'symbol_not_in_trading_universe');
+  assert.equal(symbol.calls.length, 0);
+  const exchange = await send({ ...order, exchange: 'bybit', requestedMode: 'live' });
+  assert.equal(exchange.body.error, 'unsupported_exchange');
+  assert.equal(exchange.calls.length, 0);
+});
+
+test('the order endpoint refuses missing execution mode instead of simulating an order', async () => {
+  const result = await send({ ...order, requestedMode: undefined });
+  assert.equal(result.status, 400);
+  assert.equal(result.body.error, 'live_mode_required');
+  assert.equal(result.calls.length, 0);
 });
 
 test('a blocked backend reports the block and posts nothing to Bitget', async () => {
