@@ -8,17 +8,20 @@ export function canonicalSymbol(symbol) {
 }
 export const MAX_SELECTED_SYMBOLS = 1;
 export const FOREX_FIAT_BASES = Object.freeze(['USD','EUR','GBP','JPY','CHF','CAD','AUD','NZD','SGD','HKD','CNH','CNY','TRY','MXN','ZAR','BRL','PLN','SEK','NOK','DKK','HUF','CZK','RON','THB']);
+const CONTEXT_CONTRACT_ALIASES = Object.freeze({ EURUSDT: 'EURUSDUSDT', BRLUSDT: 'USDBRLUSDT' });
 export function isForexPerpetualSymbol(symbol) { return canonicalSymbol(symbol) === ONLY_TRADING_SYMBOL; }
 export const CONTEXT_SYMBOLS = Object.freeze(['EUR/USD', 'GBP/USD', 'USD/JPY', 'AUD/USD', 'USD/CHF', 'USD/CAD', 'NZD/USD']);
 function isContextForexPerpetual(symbol) {
-  const value = canonicalSymbol(symbol);
+  const raw = String(symbol ?? '').trim().toUpperCase();
+  const value = CONTEXT_CONTRACT_ALIASES[raw] || canonicalSymbol(raw);
   if (!value.endsWith('USDT')) return false;
   const pair = value.slice(0, -4);
   return pair.length === 6 && pair.slice(0, 3) !== pair.slice(3) &&
     FOREX_FIAT_BASES.includes(pair.slice(0, 3)) && FOREX_FIAT_BASES.includes(pair.slice(3));
 }
 export function toMarketSymbol(contract) {
-  const text = canonicalSymbol(contract);
+  const raw = String(contract ?? '').trim().toUpperCase();
+  const text = CONTEXT_CONTRACT_ALIASES[raw] || canonicalSymbol(raw);
   if (FORMAT.test(text) && (FOREX_FIAT_BASES.includes(text.slice(0, -4)) || isContextForexPerpetual(text))) {
     const base = text.slice(0, -4);
     return base.length === 6 ? `${base.slice(0, 3)}/${base.slice(3)}` : `${base}/USD`;
