@@ -57,7 +57,7 @@ test('ranking sanitizer accepts only the canonical GBPUSD MTF strategy and perpe
   }, MONDAY);
   assert.equal(valid.eligible.length, 1);
   assert.equal(valid.eligible[0].strategyId, 'FOREX:MTF_BREAK_RETEST');
-  assert.equal(valid.benched.length, 1);
+  assert.equal(valid.benched.length, 0, 'UNPROVEN must not be published as a strategy rejection');
   const invalid = sanitizeRankings({
     eligible: [
       { strategyId: 'fx-break-retest', symbol: 'GBPUSDUSDT', score: 90 },
