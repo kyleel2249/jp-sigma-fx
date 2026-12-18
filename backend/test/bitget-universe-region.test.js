@@ -13,7 +13,7 @@ const authorization = 'Bearer open-access';
 
 const env = {
   DEFAULT_USER_ID: 'u1', TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
-  BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', PORTFOLIO_RISK_MODE: 'enforce',
+  BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', PORTFOLIO_RISK_MODE: 'enforce', STRATEGY_GOVERNANCE_MODE: 'self_approve',
 };
 const order = {
   clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'GBPUSDUSDT', side: 'LONG',
@@ -51,7 +51,7 @@ test('only the Forex default passes server risk validation, and only on Bitget',
 
 test('the order endpoint refuses other symbols and exchanges in Live without calling Bitget', async () => {
   const symbol = await send({ ...order, symbol: 'XRPUSDT', requestedMode: 'live' });
-  assert.equal(symbol.body.error, 'symbol_not_in_trading_universe');
+  assert.equal(symbol.body.error, 'dedicated_gbpusdusdt_perpetual_required');
   assert.equal(symbol.calls.length, 0);
   const exchange = await send({ ...order, exchange: 'bybit', requestedMode: 'live' });
   assert.equal(exchange.body.error, 'unsupported_exchange');
