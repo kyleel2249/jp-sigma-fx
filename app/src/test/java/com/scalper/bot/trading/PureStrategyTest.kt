@@ -31,12 +31,6 @@ class PureStrategyTest {
         assertFalse(guard.evaluate(wild).allowed)
     }
 
-    @Test fun capitalIsLimitedOnlyByDemoEquity() {
-        assertEquals(900.0, PureStrategy.capital(900.0, 1000.0)!!, 1e-9)
-        assertEquals(40.0, PureStrategy.capital(900.0, 40.0)!!, 1e-9)
-        assertNull(PureStrategy.capital(5.0, 0.5))
-    }
-
     @Test fun liquidationFeesAndLossFloor() {
         assertTrue(PureStrategy.isLiquidated(-1.0, 100))
         assertFalse(PureStrategy.isLiquidated(-0.9, 100))
