@@ -570,91 +570,9 @@ object AutoTradeController {
 
     private class RetestRead(val agent: RetestAgent, val decision: RetestDecision, val contractClose: Double)
 
-    private suspend fun scanRetest(cfg: AutoConfig, mode: String) {
-        if (mode != TradingModeStore.LIVE) return
-        if (!RetestStore.enabled) return
-        val now = System.currentTimeMillis()
-        if (now - retestScanAt < RETEST_SCAN_MS) return
-        retestScanAt = now
-        val cache = HashMap<String, FeedRead>()
-        for (agent in RetestAgent.values()) {
-            if (!RetestStore.agentOn(agent)) continue
-            // Selected pairs only: an agent whose own pair is not selected downloads and analyses nothing.
-            if (!SelectedPairs.allowsRetestAgent(agent)) {
-                RetestStore.status[agent] = "NOT ANALYSED: ${agent.symbol} is not in your selected pairs"
-                continue
-            }
-            // GBP/USD trades only the GBPUSD Multi-Timeframe Strategy; this break-and-retest agent is disabled for it.
-            if (GbpUsdStrategyLock.disabledFor(agent.symbol) || GbpUsdStrategyLock.disabledFor(agent.contract)) {
-                RetestStore.status[agent] = "DISABLED: GBPUSD trades only the ${GbpUsdStrategyLock.STRATEGY_NAME}"
-                continue
-            }
-            // A feed that failed moments ago is not asked again until its cooldown ends: no request, no repeated error.
-            val agentKey = "fxbr:${agent.id}"
-            val waitMs = FeedBreaker.waitMs(agentKey, now)
-            if (waitMs > 0L) {
-                RetestStore.status[agent] = "DATA UNAVAILABLE: ${FeedBreaker.reason(agentKey)}. Retrying in ${(waitMs + 999) / 1000}s."
-                continue
-            }
-            val read = try {
-                readRetest(agent, cache, now)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                RetestStore.status[agent] = "DATA UNAVAILABLE: ${e.message ?: e.javaClass.simpleName}"
-                null
-            }
-            if (read == null) {
-                // Missing data is a technical failure, reported once per streak. It is never recorded as "no opportunity".
-                val why = RetestStore.status[agent] ?: "DATA UNAVAILABLE"
-                FeedBreaker.failure(agentKey, why.removePrefix("DATA UNAVAILABLE: ").take(160), now)
-                val (report, repeats) = FeedBreaker.shouldReport(agentKey, now)
-                if (report) {
-                    Audit.broken(agent.contract, "FX retest agent ${agent.id}", if (repeats > 0) "$why ($repeats identical failures suppressed)" else why, mode, stage = AuditStage.EVALUATION)
-                    AgentActivityBus.operation(agent.symbol, "RETEST DATA UNAVAILABLE", why)
-                }
-                continue
-            }
-            FeedBreaker.success(agentKey)
-            Audit.note(agent.contract, "FX retest agent ${agent.id}", when {
-                read.decision.signal != null -> AuditOutcome.PASSED
-                read.decision.note.contains("insufficient_history") -> AuditOutcome.TECHNICAL_FAILURE
-                read.decision.note.contains(Regex("too_deep|no_longer_aligned|expired|invalid")) -> AuditOutcome.REJECTED
-                else -> AuditOutcome.NO_OPPORTUNITY
-            }, "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}", AuditStage.EVALUATION, mode)
-            val note = "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}"
-            if (RetestStore.status[agent] != note) {
-                RetestStore.status[agent] = note
-                AgentActivityBus.operation(agent.symbol, "RETEST ${read.decision.phase}", "${agent.id}: ${read.decision.note}")
-            }
-            val signal = read.decision.signal ?: continue
-            if (usedSignals["FXBR:${agent.id}"] == signal.barT) continue
-            val signalOnly = when {
-                !agent.ordersContract -> "synthetic crosses report signals only"
-                mode == TradingModeStore.LIVE && !RetestPolicy.LIVE_ORDERS -> RetestPolicy.LIVE_REFUSAL
-                !TradingUniverse.allows(agent.contract) -> TradingUniverse.rejection(agent.contract)
-                else -> null
-            }
-            if (signalOnly != null) {
-                usedSignals["FXBR:${agent.id}"] = signal.barT
-                persist()
-                log("[RETEST SIGNAL] ${agent.symbol} ${signal.side}: confirmed, not ordered. $signalOnly")
-                Audit.refused(agent.contract, "Retest order switch", "${agent.symbol} ${signal.side} confirmed: $signalOnly", mode, null)
-                continue
-            }
-            if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
-            if (mode == TradingModeStore.LIVE && System.currentTimeMillis() < liveCooldownUntilMs) return
-            enterRetest(cfg, mode, read, signal)
-        }
-    }
+    /** Legacy 15m/1h retest-agent scanning is retired; the only entry engine is GBPUSD MTF H4/H1/M5. */
+    private suspend fun scanRetest(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig, @Suppress("UNUSED_PARAMETER") mode: String) = Unit
 
-    /** A validated feed, or the reason it cannot be used. Never an empty success. */
-    private class FeedRead(val series: Series?, val reason: String?)
-
-    /**
-     * Closed Bitget candles for the agent contract, validated before any agent may use them. A failing feed is cached for the
-     * scan and backs off between scans, so it is not requested again on every pass.
-     */
     private suspend fun closedRetest(symbol: String, interval: String, barMs: Long, minBars: Int, limit: Int, maxStaleBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
         val key = "$symbol:$interval"
         cache[key]?.let { return it }
