@@ -98,15 +98,12 @@ object AutoTradeController {
     private const val PREFS = "jp_sigma_autotrade"
     private const val KEY_SNAPSHOT = "snapshot"
     private const val TICK_MS = 3000L
-    private const val RETEST_SCAN_MS = 30_000L
-    private const val RETEST_MAX_DRIFT_ATR = 0.25
     private const val MAX_CONSECUTIVE_ERRORS = 10
     private const val MAX_LOG_LINES = 500
     private const val MIN_PART_CAPITAL_USD = 0.05
     private const val PURE_BATCH = 8
     /** A book this wide is refused in both entry policies. */
     private const val MAX_OPEN_SPREAD_BPS = 25.0
-    private const val OPEN_RETEST_MAX_DRIFT_ATR = 0.75
 
     /** After a process restart, Live positions remain exchange-managed and are reconciled from Bitget. */
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
@@ -289,7 +286,6 @@ object AutoTradeController {
         unavailableLogged.clear()
         deptScanAt.clear()
         dayBotActivity.clear()
-        retestScanAt = 0L
         liveCooldownUntilMs = 0L
         candleRotation.clear()
         isRunning = true
@@ -397,7 +393,6 @@ object AutoTradeController {
             Audit.note("MARKET", "News calendar", AuditOutcome.REJECTED, "No new entries: $blackout", AuditStage.SYSTEM, mode)
             return
         }
-        scanRetest(cfg, mode)
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
@@ -566,7 +561,6 @@ object AutoTradeController {
 
     // ---- FX break-and-retest agents ---------------------------------------------------------------------------------
 
-    private var retestScanAt = 0L
 
     // Legacy 15m/1h retest-agent data and entry pipeline removed; GBPUSD MTF is the sole strategy.
 
