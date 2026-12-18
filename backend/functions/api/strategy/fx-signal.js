@@ -1,6 +1,9 @@
 import { corsHeaders, error, json, rateLimit, clientKey } from '../../_lib/http.js';
 import { FX_RETEST_AGENTS, evaluateFxBreakRetest } from '../../_lib/fx-break-retest.js';
 import { isValidSymbol, normalizeBitgetKlines } from '../../_lib/exchanges.js';
+import { requireUser } from '../../_lib/auth.js';
+import { allowedSymbolsFor } from '../../_lib/trading-universe.js';
+import { isAgentSelected } from '../../_lib/selected-scope.js';
 
 export async function onRequestPost({ request, env }) {
   const cors = corsHeaders(request, env);
@@ -11,6 +14,14 @@ export async function onRequestPost({ request, env }) {
   const agent = FX_RETEST_AGENTS.find(x => x.symbol === symbol);
   if (!agent) return error(400, 'unsupported_fx_agent');
   if (!isValidSymbol(symbol)) return error(400, 'invalid_symbol');
+
+  // Only a pair the caller has selected may be analysed. Nothing is fetched or evaluated for any other pair.
+  const user = await requireUser(request, env);
+  const allowed = await allowedSymbolsFor(env, user?.uid);
+  if (!isAgentSelected(agent, allowed)) {
+    return json({ ok: false, error: 'symbol_not_in_trading_universe', symbol, allowedSymbols: allowed,
+      message: `${symbol} is not selected, so it is not analysed. Selected: ${allowed.join(', ') || 'none'}.` }, 422, cors);
+  }
 
   const contract = agent.contract;
   const base = env.BITGET_PUBLIC_BASE_URL || 'https://api.bitget.com';
