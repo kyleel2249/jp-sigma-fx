@@ -21,6 +21,9 @@ enum class StrategyEvidenceClass {
     INSUFFICIENT_EVIDENCE, TECHNICAL_INCONCLUSIVE, GENUINE_FAILURE, PROMISING
 }
 
+/** Strategy performance is an evidence lifecycle, not a description of current market conditions. */
+enum class StrategyPerformanceStatus { UNPROVEN, PROMISING, VALIDATED, FAILED }
+
 data class ValidationReport(
     val dept: TradingDept,
     val symbol: String,
@@ -54,6 +57,16 @@ data class ValidationReport(
         }
         return StrategyEvidenceClass.GENUINE_FAILURE
     }
+
+    /** Market regime is deliberately excluded from this performance classification. */
+    val performanceStatus: StrategyPerformanceStatus
+        get() = when {
+            evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE -> StrategyPerformanceStatus.FAILED
+            passed -> StrategyPerformanceStatus.VALIDATED
+            expectation != null && expectation.trades >= StrategyValidation.MIN_SEGMENT_TRADES &&
+                expectation.averagePct > 0.0 -> StrategyPerformanceStatus.PROMISING
+            else -> StrategyPerformanceStatus.UNPROVEN
+        }
 }
 
 /** Conventional compounded peak-to-trough drawdown on the out-of-sample trade sequence. */
@@ -150,23 +163,17 @@ object StrategyValidation {
                     "unseen average ${fmt(unseen.averagePct)}% fades from ${fmt(historical.averagePct)}%", fitFreeJudged)
         }
 
-        // Normal-cost out-of-sample profitability is assessed above using realized fees, spread and slippage.
-        // Market regimes: a pair is only allowed to trade in the conditions where it demonstrably earns.
+        // Market conditions are descriptive dimensions, not strategy performance gates.
+        // Record the regime attached to each historical trade for attribution, but never fail a strategy
+        // because a regime has too few samples or because the strategy has not yet proved itself there.
         val regimes = if (report.regimes.size == trades.size) trades.indices.groupBy { report.regimes[it] }.mapValues { (_, idx) -> TradeStats.of(idx.map { trades[it].netPct }) } else emptyMap()
         val allowed = HashSet<MarketRegime>()
         regimes.toSortedMap().forEach { (regime, s) ->
-            lines += "${regime.name.lowercase(Locale.US).replace('_', ' ')}: ${s.describe()}"
+            lines += "market condition ${regime.name.lowercase(Locale.US).replace('_', ' ')}: ${s.describe()}"
             val regimePf = s.profitFactor
             if (s.trades >= MIN_REGIME_TRADES && s.netPct > 0.0 && (regimePf == null || regimePf >= REGIME_MIN_PROFIT_FACTOR)) allowed += regime
         }
-        if (regimes.isEmpty()) {
-            findings += Finding("market regimes", FindingKind.EVIDENCE_SHORTFALL, 0.0, null, trades.size, "market regimes could not be classified")
-            reasons += "market regimes could not be classified"
-        } else if (allowed.size < MIN_ALLOWED_REGIMES) {
-            val detail = "only ${allowed.size} profitable market regimes, $MIN_ALLOWED_REGIMES needed"
-            if (regimes.values.count { it.trades >= MIN_REGIME_TRADES } >= MIN_ALLOWED_REGIMES) bad("repeatable regime", allowed.size.toDouble(), MIN_ALLOWED_REGIMES.toDouble(), overall.trades, detail)
-            else short("market regimes with enough trades", regimes.values.count { it.trades >= MIN_REGIME_TRADES }, MIN_ALLOWED_REGIMES, "$detail; too few trades per regime to judge")
-        }
+        if (regimes.isEmpty()) lines += "market condition attribution unavailable; this does not determine strategy performance status"
 
         val expectation = if (fitFree.isEmpty()) null else {
             val mean = fitFreeStats.averagePct
@@ -181,7 +188,7 @@ object StrategyValidation {
         // Measured failures are listed first, so the headline reason is never a shortfall when the strategy actually failed.
         val failedDetails = findings.filter { it.kind == FindingKind.PERFORMANCE_FAILURE }.map { it.detail }.toSet()
         val ordered = reasons.sortedBy { if (it in failedDetails) 0 else 1 }
-        return ValidationReport(report.dept, report.symbol, nowMs, ordered.isEmpty(), ordered, if (ordered.isEmpty()) allowed else emptySet(), expectation, lines, findings)
+        return ValidationReport(report.dept, report.symbol, nowMs, ordered.isEmpty(), ordered, allowed, expectation, lines, findings)
     }
 }
 
@@ -249,42 +256,39 @@ object ValidationRegistry {
 
     @Synchronized fun clear() { reports = emptyMap() }
 
-    /** Why this pair is not validated for Live, or null when it is. */
+    /**
+     * Strategy status is not a pre-trade veto while evidence is UNPROVEN or PROMISING.
+     * Current market-data, setup, session, exchange and execution gates remain mandatory elsewhere.
+     * Only a measured strategy failure or a sufficiently sampled adverse Live forward result can suspend it.
+     */
     fun refusal(trades: List<DeptTrade>, dept: TradingDept, symbol: String, nowMs: Long): String? {
-        val r = get(dept, symbol) ?: return "not validated yet: the backtest runs daily and after each session"
-        if (nowMs - r.atMs > MAX_AGE_MS) return "validation is older than 3 days; waiting for a fresh backtest"
-        if (!r.passed) return when (r.evidenceClass) {
-            StrategyEvidenceClass.INSUFFICIENT_EVIDENCE -> "insufficient evidence: ${r.reasons.first()}; continue controlled Demo forward testing, Live promotion remains unavailable"
-            StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE -> "technical validation incomplete: ${r.reasons.first()}; repair data and rerun before judging strategy performance"
-            else -> "validation failed: ${r.reasons.first()}"
+        val r = get(dept, symbol) ?: return null // UNPROVEN: collect controlled Live evidence.
+        if (r.performanceStatus == StrategyPerformanceStatus.FAILED) {
+            return "strategy performance FAILED: ${r.reasons.firstOrNull() ?: "measured validation failure"}"
         }
-        // Only post-validation Demo outcomes count; incomplete forward evidence must not pass Live promotion.
-        val forward = trades.filter { it.dept == dept && it.symbol == symbol && !it.live && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60)
+        val forward = trades.filter { it.dept == dept && it.symbol == symbol && it.live && it.atMs >= r.atMs }
+            .sortedBy { it.atMs }.takeLast(60)
+        if (forward.size < ForwardCheck.MIN_TRADES) return null // Still UNPROVEN/PROMISING; gather Live observations.
         val check = ForwardCheck.compare(r.expectation, forward.map { it.netPct })
         return when (check.state) {
-            ForwardState.PENDING -> "forward Demo evidence incomplete: ${check.message}; ${ForwardCheck.MIN_TRADES} post-validation closed trades required"
-            ForwardState.DIVERGING -> "forward test diverges from validation: ${check.message}"
-            ForwardState.ON_TRACK -> null
+            ForwardState.PENDING, ForwardState.ON_TRACK -> null
+            ForwardState.DIVERGING -> "Live forward evidence is diverging: ${check.message}"
         }
     }
 
-    /** Live entries only in the market conditions where the strategy earned money; null when allowed or not yet judged. */
-    fun regimeRefusal(dept: TradingDept, symbol: String, regime: MarketRegime?): String? {
-        val r = get(dept, symbol) ?: return null
-        if (!r.passed) return null
-        if (regime == null || regime == MarketRegime.UNKNOWN) return "market regime is unavailable; a validated strategy cannot trade without a confirmed allowed regime"
-        return if (regime in r.allowedRegimes) null
-            else "market is ${regime.name.lowercase(Locale.US).replace('_', ' ')}; this strategy earned only in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
-    }
+    /** Market condition attribution never changes the independent strategy performance status. */
+    fun regimeRefusal(@Suppress("UNUSED_PARAMETER") dept: TradingDept,
+                      @Suppress("UNUSED_PARAMETER") symbol: String,
+                      @Suppress("UNUSED_PARAMETER") regime: MarketRegime?): String? = null
 
     fun describe(trades: List<DeptTrade>, dept: TradingDept, symbol: String): String {
         val r = get(dept, symbol) ?: return "Validation: not run yet"
         val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
-        val head = when (r.evidenceClass) {
-            StrategyEvidenceClass.PROMISING -> "Validation: PROMISING in ${r.allowedRegimes.joinToString { it.name.lowercase(Locale.US).replace('_', ' ') }}"
-            StrategyEvidenceClass.INSUFFICIENT_EVIDENCE -> "Validation: INSUFFICIENT EVIDENCE (not a strategy failure: ${r.reasons.first()})"
-            StrategyEvidenceClass.TECHNICAL_INCONCLUSIVE -> "Validation: TECHNICAL / DATA INCONCLUSIVE (${r.reasons.first()})"
-            StrategyEvidenceClass.GENUINE_FAILURE -> "Validation: GENUINE FAILURE (${r.reasons.first()})"
+        val head = when (r.performanceStatus) {
+            StrategyPerformanceStatus.UNPROVEN -> "Strategy performance: UNPROVEN (eligible to collect controlled Live evidence)"
+            StrategyPerformanceStatus.PROMISING -> "Strategy performance: PROMISING"
+            StrategyPerformanceStatus.VALIDATED -> "Strategy performance: VALIDATED"
+            StrategyPerformanceStatus.FAILED -> "Strategy performance: FAILED (${r.reasons.firstOrNull() ?: "measured failure"})"
         }
         return "$head • ${fwd.message}"
     }
