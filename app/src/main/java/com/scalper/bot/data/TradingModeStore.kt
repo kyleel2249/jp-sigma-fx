@@ -30,11 +30,11 @@ object TradingModeStore {
     @Synchronized
     fun purgeLegacySimulationState(): Boolean {
         val p = prefs ?: return false
-        val hadLegacyState = p.contains(LEGACY_WALLET_KEY) || p.contains(LEGACY_BALANCE_KEY) || p.getString(LEGACY_MODE_KEY, null) != LIVE
+        val hadLegacyState = p.contains(LEGACY_SIM_WALLET_KEY) || p.contains(LEGACY_SIM_BALANCE_KEY) || p.getString(LEGACY_MODE_KEY, null) != LIVE
         p.edit()
             .putString(LEGACY_MODE_KEY, LIVE)
-            .remove(LEGACY_WALLET_KEY)
-            .remove(LEGACY_BALANCE_KEY)
+            .remove(LEGACY_SIM_WALLET_KEY)
+            .remove(LEGACY_SIM_BALANCE_KEY)
             .remove(LEGACY_MIRROR_KEY)
             .commit()
         return hadLegacyState
