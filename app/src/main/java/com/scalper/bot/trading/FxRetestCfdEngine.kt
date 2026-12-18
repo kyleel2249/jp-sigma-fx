@@ -120,23 +120,9 @@ object FxRetestCfdEngine {
     private var catalogAt = 0L
     private var catalog: List<ForexCfdInstrument> = emptyList()
 
-    /** Idempotent. Called by the keep-alive service while auto-trading runs; the loop ends by itself when it stops. */
+    /** Retired compatibility entry point: the dedicated system does not start CFD scanners. */
     @Synchronized
-    fun ensure(@Suppress("UNUSED_PARAMETER") context: Context) {
-        // The CFD retest engine is retired in the GBPUSDUSDT perpetual-only system.
-        return
-        if (prefs == null) {
-            val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            prefs = p
-            for ((key, value) in p.all) {
-                if (value !is Long) continue
-                if (key.startsWith("bar:")) usedBar[key.removePrefix("bar:")] = value
-                if (key.startsWith("ord:")) lastOrderAt[key.removePrefix("ord:")] = value
-            }
-        }
-        if (job?.isActive == true) return
-        job = scope.launch { loop() }
-    }
+    fun ensure(@Suppress("UNUSED_PARAMETER") context: Context) = Unit
 
     private suspend fun loop() {
         while (AutoTradeController.isRunning) {
