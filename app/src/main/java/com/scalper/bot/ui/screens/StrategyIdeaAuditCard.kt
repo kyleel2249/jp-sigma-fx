@@ -94,6 +94,7 @@ fun StrategyIdeaAuditCard() {
                         }
                         append(". Co-failure diagnostics are review-only; no gates are automatically relaxed.")
                     }
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Exception) {
