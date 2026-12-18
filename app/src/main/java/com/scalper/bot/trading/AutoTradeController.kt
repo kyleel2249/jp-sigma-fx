@@ -401,7 +401,7 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
-            BitgetStream.ensure(departments.activePairs().filter { TradingUniverse.allows(it) } + OrderFlowHub.tracked())
+            BitgetStream.ensure((departments.activePairs().filter { TradingUniverse.allows(it) } + OrderFlowHub.tracked()).toSet())
             scanDepartments(cfg, mode, departments)
         } else {
             // Agents still need real prints and depth for the symbols they are analysing.
@@ -464,6 +464,27 @@ object AutoTradeController {
     /** Generic strategy rewrites are retired; the dedicated MTF rule set is not auto-mutated after a loss. */
     private suspend fun reviseNextLoss() = Unit
 
+    /** Preserve the existing Live portfolio, same-symbol and correlation checks for the dedicated MTF entry path. */
+    internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
+        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
+        if (!verdict.allowed) return verdict.reasons.joinToString(" ")
+        if (OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == intent.symbol }) {
+            return "${intent.symbol} already has a Live order or position open"
+        }
+        DayTradingBotPersona.values().firstOrNull { it.botId == agent }
+            ?.let { dayBotDailyLossBlock(it, TradingModeStore.LIVE, intent.capitalUsd, intent.leverage, intent.slPercent) }
+            ?.let { return it }
+        val liveOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
+        CurrencyExposure.refusal(liveOpen, intent.symbol, intent.side, TradingSettings.maxPerCurrency)?.let { return it }
+        return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
+    }
+
+    private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
+        val open = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
+            .map { Exposure(it.symbol, it.side, it.notionalUsd) }
+        return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
+    }
+
     private fun queueIfLost(pos: ActiveScalpPosition, realized: Double, strategyId: String?, entrySession: String) {
         if (realized >= 0.0) return
         val id = strategyId?.removePrefix(PureStrategy.ID_PREFIX)
@@ -487,39 +508,8 @@ object AutoTradeController {
     /** The generic multi-strategy entry loop is retired; only the dedicated Forex Day MTF path may open entries. */
     private suspend fun scanAndEnter(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig, @Suppress("UNUSED_PARAMETER") mode: String) = Unit
 
-    private suspend fun scanDayStyle(cfg: AutoConfig) {
-        val enabled = DayStyleStore.enabled
-        val now = System.currentTimeMillis()
-        if (enabled.isEmpty() || now - dayStyleScanAt < TradingDept.DAY.scanEveryMs) return
-        dayStyleScanAt = now
-        val mode = TradingModeStore.LIVE
-        for (symbol in TradingDept.DAY.pairs.filter { !GbpUsdStrategyLock.disabledFor(it) }) {
-            val checks = try {
-                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, TradingDept.DAY.interval, TradingDept.DAY.candles)
-                if (klines.size < 3 || System.currentTimeMillis() - klines.last().t > 30 * 60_000L) {
-                    Audit.broken(symbol, "Day-style market data", "No fresh 15m candles", mode, stage = AuditStage.EVALUATION)
-                    continue
-                }
-                val closed = Series.from(klines).let { it.slice(0, it.size - 1) }
-                withContext(Dispatchers.Default) { DayStyle.evaluate(closed, enabled) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Audit.broken(symbol, "Day-style market data", e.message ?: e.javaClass.simpleName, mode, stage = AuditStage.EVALUATION)
-                continue
-            }
-            for (check in checks) {
-                val outcome = when {
-                    check.signal != null -> AuditOutcome.PASSED
-                    check.refused -> AuditOutcome.REJECTED
-                    else -> AuditOutcome.NO_OPPORTUNITY
-                }
-                Audit.note(symbol, "Day style [${check.botId}]", outcome, check.reason, AuditStage.EVALUATION, mode,
-                    check.conditions.map { AuditCondition(it.first, it.second) })
-                enterDayStyle(cfg, symbol, check.botId, check.signal ?: continue)
-            }
-        }
-    }
+    /** Legacy multi-strategy DayStyle bots are disabled; only GBPUSD MTF is eligible. */
+    private suspend fun scanDayStyle(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig) = Unit
 
     private suspend fun enterDayStyle(cfg: AutoConfig, symbol: String, botId: String, signal: DayStyleSignal) {
         val mode = TradingModeStore.LIVE
