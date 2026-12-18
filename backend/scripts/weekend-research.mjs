@@ -71,7 +71,7 @@ async function main() {
     if (!env.BACKEND_BASE_URL || !env.DEPT_RUNNER_TOKEN) {
       throw new Error('PUBLISH_RANKINGS needs BACKEND_BASE_URL and DEPT_RUNNER_TOKEN');
     }
-    const response = await fetch(`${env.BACKEND_BASE_URL.replace(/\\/+$/, '')}/api/strategy/rankings`, {
+    const response = await fetch(`${env.BACKEND_BASE_URL.replace(/\/+$/, '')}/api/strategy/rankings`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-gold-scheduler-token': env.DEPT_RUNNER_TOKEN },
       body: JSON.stringify({ periodDays: 0, eligible: [], benched: [] }),
