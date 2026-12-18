@@ -34,8 +34,10 @@ class ForexBacktesterTest {
         assertTrue(report.trades.isEmpty())
     }
 
-    @Test fun usdbrlIsIncludedInIndependentForexValidationCoverage() {
-        assertTrue(com.scalper.bot.agents.ForexValidationRunner.backtestPairs().contains("USDBRL"))
+    @Test fun validationCoverageContainsOnlyExplicitlySelectedForexPairs() {
+        val selected = com.scalper.bot.agents.ForexValidationRunner.selectedForexPairs().distinct().sorted()
+        assertEquals(selected, com.scalper.bot.agents.ForexValidationRunner.backtestPairs())
+        if ("USDBRL" !in selected) assertTrue("Unselected USDBRL must not enter validation coverage", "USDBRL" !in com.scalper.bot.agents.ForexValidationRunner.backtestPairs())
     }
     @Test fun executionCostsAreExplicit() {
         assertEquals(0.18, ForexBacktester.ROUND_TRIP_COST_PCT, 1e-9)
