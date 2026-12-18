@@ -1,8 +1,7 @@
 package com.scalper.bot.trading
 
 /**
- * Demo-only "Pure Strategy Test": entries come straight from [StrategyIndicatorLibrary] with no risk gateway and no
- * secondary veto layers, so the raw ability of the strategies and indicators can be measured. Pure Kotlin (no Android).
+ * Legacy strategy scoring helpers. Simulated execution is disabled; these functions cannot create or submit trades.
  */
 object PureStrategy {
     /** Marks positions opened by this mode; persisted with the position as its strategy id. */
@@ -11,8 +10,8 @@ object PureStrategy {
     /** Estimated taker fee per side, applied to notional, so demo results are not flattered by free trading. */
     const val TAKER_FEE_RATE = 0.00055
 
-    /** The mode can only ever be active on the Demo account. */
-    fun isActive(enabled: Boolean, mode: String): Boolean = enabled && mode == "demo"
+    /** Simulated strategy execution has been retired. */
+    fun isActive(enabled: Boolean, mode: String): Boolean = false
 
     /** "LONG" / "SHORT" from the library consensus, or null when the strategies give no direction. */
     fun side(result: StrategyLibraryResult): String? {
