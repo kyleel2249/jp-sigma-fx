@@ -14,8 +14,7 @@ enum class Segment(val label: String) { HISTORICAL("Historical"), VALIDATION("Va
 data class Expectation(val trades: Int, val averagePct: Double, val winRatePct: Double, val stdevPct: Double)
 
 /**
- * Outcome of testing one department pair on history. [allowedRegimes] are the market conditions in which it earned money
- * after costs; Live entries outside them are refused.
+ * Outcome of testing one strategy on history. [allowedRegimes] is descriptive performance attribution by market condition only.
  */
 enum class StrategyEvidenceClass {
     INSUFFICIENT_EVIDENCE, TECHNICAL_INCONCLUSIVE, GENUINE_FAILURE, PROMISING
@@ -196,7 +195,7 @@ enum class ForwardState { PENDING, ON_TRACK, DIVERGING }
 
 data class ForwardComparison(val state: ForwardState, val expectedPct: Double?, val actualPct: Double?, val trades: Int, val message: String)
 
-/** Compares what testing promised with what Demo trading on live prices delivered. */
+/** Compares the expected outcome with actual closed Live trades after validation. */
 object ForwardCheck {
     const val MIN_TRADES = 20
     /** One-sided 95% limit: actual may sit this many standard errors under the expectation before it counts as a miss. */
@@ -241,7 +240,7 @@ object ValidationRegistry {
 
     @Synchronized fun record(r: ValidationReport) {
         // Only a sufficiently evidenced performance failure becomes a sticky rejection.
-        // Thin samples and technical/data failures remain eligible for controlled Demo investigation.
+        // Thin samples and technical/data failures remain eligible for controlled Live evidence collection.
         if (r.evidenceClass == StrategyEvidenceClass.GENUINE_FAILURE) {
             val why = r.findings.firstOrNull { it.kind == FindingKind.PERFORMANCE_FAILURE }?.detail ?: r.reasons.first()
             RejectedRegistry.reject(RejectedRegistry.pairKey(r.dept, r.symbol), why, "${r.dept.label} validation", liveOnly = true, nowMs = r.atMs)
@@ -283,7 +282,7 @@ object ValidationRegistry {
 
     fun describe(trades: List<DeptTrade>, dept: TradingDept, symbol: String): String {
         val r = get(dept, symbol) ?: return "Validation: not run yet"
-        val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && !it.live && it.symbol == symbol && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
+        val fwd = ForwardCheck.compare(r.expectation, trades.filter { it.dept == dept && it.live && it.symbol == symbol && it.atMs >= r.atMs }.sortedBy { it.atMs }.takeLast(60).map { it.netPct })
         val head = when (r.performanceStatus) {
             StrategyPerformanceStatus.UNPROVEN -> "Strategy performance: UNPROVEN (eligible to collect controlled Live evidence)"
             StrategyPerformanceStatus.PROMISING -> "Strategy performance: PROMISING"
