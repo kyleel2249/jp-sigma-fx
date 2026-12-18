@@ -233,7 +233,7 @@ object ForexAgentCycleRunner {
                     else -> "TRENDING"
                 }
                 put("marketCondition", marketCondition)
-                put("sessionGateAllowed", session in setOf("LONDON", "NEW_YORK"))
+                put("sessionGateAllowed", session == "LONDON" || session == "NEW_YORK")
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
