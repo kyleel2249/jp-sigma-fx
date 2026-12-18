@@ -1,10 +1,6 @@
 package com.scalper.bot.data
 
 import android.content.Context
-import com.scalper.bot.history.EventType
-import com.scalper.bot.history.JournalEvent
-import com.scalper.bot.history.ModeTimeline
-import com.scalper.bot.history.TradeHistory
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** Live-only execution mode. Legacy simulated-account preferences are purged during startup. */
@@ -62,11 +58,6 @@ object TradingModeStore {
         require(mode == LIVE) { "Live is the only supported execution mode" }
         val previous = current()
         prefs?.edit()?.putString(LEGACY_MODE_KEY, LIVE)?.commit()
-        if (previous != mode) {
-            TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.ACTIVITY, "MARKET", ModeTimeline.summary(previous, mode)))
-            for (listener in listeners) {
-                try { listener(previous, mode) } catch (_: Exception) { /* one failing listener must not block the others */ }
-            }
-        }
+        if (previous != mode) listeners.forEach { listener -> runCatching { listener(previous, mode) } }
     }
 }
