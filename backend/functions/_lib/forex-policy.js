@@ -51,7 +51,7 @@ export function withRequiredForexCfdPairs(list) {
 export function validateAutomatedForexOrder(body, currentSession) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
-  if (!isForexCurrencyPairContract(symbol)) return { ok: false, error: 'automated_forex_instrument_required' };
+  if (!isForexCurrencyPairContract(symbol) && !(symbol === 'GBPUSDT' && body?.strategyId === FOREX_STRATEGY_ID)) return { ok: false, error: 'automated_forex_instrument_required' };
   if (isDedicatedGbpPair(symbol) && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
   if (!['ASIA', 'LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
