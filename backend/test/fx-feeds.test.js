@@ -162,7 +162,9 @@ const fxScan = async (env, fetchImpl, nowMs) => {
   const original = globalThis.fetch;
   globalThis.fetch = fetchImpl;
   try {
-    const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}), all: async () => ({ results: [] }) }), all: async () => ({ results: [] }) }) };
+    // Every agent's pair is selected here: the scan analyses selected pairs only.
+    const selected = JSON.stringify(['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT', 'USDBRLUSDT', 'EURGBPUSDT', 'EURJPYUSDT']);
+    const db = { prepare: () => ({ bind: () => ({ first: async () => null, run: async () => ({}), all: async () => ({ results: [] }) }), all: async () => ({ results: [{ symbols_json: selected }] }) }) };
     const request = new Request('https://x/api/strategy/fx-scan', { method: 'POST', headers: { 'x-gold-scheduler-token': token } });
     return await (await goldScan({ request, env: { GOLD_SCHEDULER_TOKEN: token, LEDGER_DB: db, ...env }, nowMs })).json();
   } finally { globalThis.fetch = original; }
