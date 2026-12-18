@@ -29,10 +29,9 @@ export function isRetestAgentOrder(body) {
 /** Every live entry must carry its structural stop on the exchange at submission. */
 export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
 
-/** Returns "live" only when BOTH flags are explicitly set; anything else is paper. */
+/** Live is the only supported execution mode. Disabled configuration never falls back to simulation. */
 export function tradingMode(env, requestedMode) {
-  if (requestedMode === 'live') return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
-  return env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'paper';
+  return requestedMode === 'live' && env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'disabled';
 }
 
 /** UID allowlist for Live orders (comma-separated LIVE_TRADING_UIDS). A `*` entry authorizes any caller (open access). */
@@ -45,8 +44,8 @@ export function liveTradingUids(env) {
  * flags must be set. Live access requires the caller's UID in LIVE_TRADING_UIDS, or a `*` entry (any signed-in user); an empty list authorizes nobody.
  */
 export function resolveExecution(env, requestedMode, uid) {
-  if (requestedMode !== 'live') return { mode: 'paper' };
-  if (tradingMode(env, 'live') !== 'live') {
+  if (requestedMode !== 'live') return { mode: 'disabled', denied: 'live_mode_required', status: 400, message: 'Live is the only supported execution mode. Submit requestedMode=live.' };
+  if (tradingMode(env, requestedMode) !== 'live') {
     return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server.' };
   }
   const allowed = liveTradingUids(env);
@@ -510,12 +509,6 @@ export async function onRequestPost({ request, env }) {
       }
     }
   }
-  if (mode === 'paper') {
-    log('order_paper', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side });
-    return json({ ok: true, mode, exchangeOrderId: null,
-      message: 'Paper mode: order validated and simulated; nothing was sent to an exchange.' }, 200, cors);
-  }
-
   // Application exposure, position-count and duplicate-position restrictions are disabled.
   // Bitget validates actual available margin and contract constraints when the order is submitted.
 
