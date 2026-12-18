@@ -318,6 +318,7 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
+  const selfApprove = String(env.STRATEGY_GOVERNANCE_MODE || '').toLowerCase() === 'self_approve';
   const automated = isAutomatedOrderIntent(body);
   // This check applies before any execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
