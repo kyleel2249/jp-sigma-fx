@@ -3,20 +3,11 @@ import assert from 'node:assert/strict';
 import { onRequestPost as orders } from '../functions/api/orders.js';
 import { onRequestGet as history } from '../functions/api/positions/history.js';
 
-// A real RS256 token verified against a stubbed Google key set; every outgoing request is recorded.
-const PID = 'demo-project';
-const b64u = (v) => Buffer.from(v).toString('base64url');
-const pair = await crypto.subtle.generateKey(
-  { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
-const jwk = { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' };
-const sec = Math.floor(Date.now() / 1000);
-const head = b64u(JSON.stringify({ alg: 'RS256', kid: 'k1' }));
-const claims = b64u(JSON.stringify({ aud: PID, iss: `https://securetoken.google.com/${PID}`, sub: 'u1', iat: sec - 10, exp: sec + 3600 }));
-const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(`${head}.${claims}`));
-const authorization = `Bearer ${head}.${claims}.${b64u(signature)}`;
+// Open access: any bearer value runs as the identity configured in DEFAULT_USER_ID.
+const authorization = 'Bearer open-access';
 
 const env = {
-  FIREBASE_PROJECT_ID: PID, TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
+  DEFAULT_USER_ID: 'u1', TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
   BYBIT_API_KEY: 'k', BYBIT_API_SECRET: 's', BYBIT_BASE_URL: 'https://api-testnet.bybit.com',
   BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p',
 };
@@ -26,7 +17,7 @@ async function withFetch(run) {
   const calls = [];
   globalThis.fetch = async (url) => {
     calls.push(String(url));
-    const body = String(url).includes('googleapis') ? { keys: [jwk] } : { code: '00000', data: { list: [] } };
+    const body = { code: '00000', data: { list: [] } };
     return new Response(JSON.stringify(body), { status: 200 });
   };
   try { return await run(calls); } finally { globalThis.fetch = real; }

@@ -93,7 +93,7 @@ test('listOrders is per-user, newest first, and paginates', async () => {
 });
 
 test('middleware adds CORS/security headers, passes unauthenticated orders through untouched and never records them', async () => {
-  const env = { LEDGER_DB: fakeD1(), ALLOWED_ORIGINS: 'https://app.example', FIREBASE_PROJECT_ID: 'p' };
+  const env = { LEDGER_DB: fakeD1(), ALLOWED_ORIGINS: 'https://app.example' };
   const request = new Request('https://x/api/orders', { method: 'POST', headers: { origin: 'https://app.example' }, body: JSON.stringify({ ...order, symbol: 'GBPUSDUSDT', side: 'LONG' }) });
   const res = await middleware({ request, env, next: async () => new Response('{"ok":false,"error":"missing_bearer_token"}', { status: 401 }) });
   assert.equal(res.status, 401);
@@ -115,28 +115,17 @@ test('health reports the ledger state without leaking anything', async () => {
   assert.equal(k.ledger, 'not_bound');
 });
 
-test('middleware records intent and outcome for an authenticated order (real RS256 token)', async () => {
-  const { resetJwksCache } = await import('../functions/_lib/auth.js');
-  const { publicKey, privateKey } = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
-  const jwk = { ...(await crypto.subtle.exportKey('jwk', publicKey)), kid: 'k1', alg: 'RS256' };
-  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const now = Math.floor(Date.now() / 1000);
-  const head = b64({ alg: 'RS256', kid: 'k1' });
-  const claims = b64({ aud: 'proj', iss: 'https://securetoken.google.com/proj', sub: 'user-1', iat: now, exp: now + 600 });
-  const sig = Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', privateKey, new TextEncoder().encode(`${head}.${claims}`))).toString('base64url');
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
-  resetJwksCache();
-  try {
-    const env = { LEDGER_DB: fakeD1(), FIREBASE_PROJECT_ID: 'proj' };
+test('middleware records intent and outcome for an order (open access, owner identity)', async () => {
+  {
+    const env = { LEDGER_DB: fakeD1(), DEFAULT_USER_ID: 'user-1' };
     const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'GBPUSDUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'paper' };
-    const request = new Request('https://x/api/orders', { method: 'POST', headers: { authorization: `Bearer ${head}.${claims}.${sig}` }, body: JSON.stringify(body) });
+    const request = new Request('https://x/api/orders', { method: 'POST', headers: { authorization: 'Bearer open-access' }, body: JSON.stringify(body) });
     const pending = [];
     const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"paper","exchangeOrderId":null}', { status: 200 }) });
     await Promise.all(pending);
     assert.equal(res.status, 200);
     const pairs = await import('../functions/api/settings/pairs.js');
-    const auth = { authorization: `Bearer ${head}.${claims}.${sig}` };
+    const auth = { authorization: 'Bearer open-access' };
     const saved = await pairs.onRequestPost({ env, request: new Request('https://x/api/settings/pairs', { method: 'POST', headers: auth, body: '{"symbols":["BTCUSDT"]}' }) });
     assert.equal(saved.status, 400, 'non-Forex symbols cannot be saved');
     const post = (symbol) => middleware({ env, waitUntil: () => {}, next: async () => new Response('{"ok":true}', { status: 200 }),
@@ -146,9 +135,6 @@ test('middleware records intent and outcome for an authenticated order (real RS2
     const row = env.LEDGER_DB.raw.prepare("SELECT * FROM order_ledger WHERE client_order_id = 'abcd-1234-efgh'").get();
     // The selected Forex-linked contract intent is recorded in the ledger.
     assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'paper', 'simulated', 'paper', 200]);
-  } finally {
-    globalThis.fetch = realFetch;
-    resetJwksCache();
   }
 });
 

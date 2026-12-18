@@ -5,18 +5,10 @@ import { onRequestGet as fills } from '../functions/api/history/fills.js';
 import { onRequestGet as bills } from '../functions/api/history/bills.js';
 import { onRequestGet as account } from '../functions/api/history/account.js';
 
-const PID = 'demo-project';
-const b64u = (v) => Buffer.from(v).toString('base64url');
-const pair = await crypto.subtle.generateKey(
-  { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
-const jwk = { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' };
-const sec = Math.floor(Date.now() / 1000);
-const head = b64u(JSON.stringify({ alg: 'RS256', kid: 'k1' }));
-const claims = b64u(JSON.stringify({ aud: PID, iss: `https://securetoken.google.com/${PID}`, sub: 'u1', iat: sec - 10, exp: sec + 3600 }));
-const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, new TextEncoder().encode(`${head}.${claims}`));
-const authorization = `Bearer ${head}.${claims}.${b64u(signature)}`;
+// Open access: any bearer value runs as the identity configured in DEFAULT_USER_ID.
+const authorization = 'Bearer open-access';
 const env = {
-  FIREBASE_PROJECT_ID: PID, TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
+  DEFAULT_USER_ID: 'u1', TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
   BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p',
 };
 const get = (url, e = env, auth = authorization) => new Request(url, { headers: auth ? { authorization: auth } : {} });
@@ -26,7 +18,7 @@ async function withFetch(bitgetBody, run) {
   const calls = [];
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), init });
-    return new Response(JSON.stringify(String(url).includes('googleapis') ? { keys: [jwk] } : bitgetBody), { status: 200 });
+    return new Response(JSON.stringify(bitgetBody), { status: 200 });
   };
   try { return await run(calls); } finally { globalThis.fetch = real; }
 }
