@@ -63,10 +63,10 @@ export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpP
  const digits=Number(i?.digits),lev=Math.min(Number(i?.leverage),Number(a?.leverage)),capital=Number(capitalUsd),tp=Number(tpPercent);
  const rate=Number(long?i?.initialMarginRateBuy:i?.initialMarginRateSell);
  if(!['LONG','SHORT'].includes(String(side).toUpperCase()))errors.push('invalid_side');
- if(!(price>0&&balance>0&&free>0))errors.push('account_or_quote_unavailable');
+ if(!(price>0&&free>0))errors.push('account_or_quote_unavailable');
  if(!(step>0&&min>0&&max>=min&&contract>0&&tick>0&&conversion>0&&marginConversion>0&&rate>0))errors.push('instrument_execution_metadata_incomplete');
  if(!Number.isInteger(digits)||digits<0||digits>10||!(lev>0))errors.push('instrument_precision_or_leverage_invalid');
- if(!(capital>0&&capital<=balance))errors.push('capital_exceeds_cfd_balance');
+ if(!(capital>0))errors.push('capital_must_be_positive');
  if(!(tp>0&&tp<=10))errors.push('invalid_take_profit');
  if(errors.length)return {ok:false,errors};
  const target=price*(1+(long?1:-1)*tp/100);
