@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Only selected pairs may be analysed: a retest agent whose own pair is not selected reads and evaluates nothing. */
+/** The dedicated system analyses only the GBP/USD market and opens only its perpetual contract. */
 class SelectedPairsScopeTest {
     private fun select(perpetuals: List<String>, cfds: List<String>) {
         TradingUniverse.select(PairSelection(perpetuals, perpetuals))
@@ -12,41 +12,35 @@ class SelectedPairsScopeTest {
     }
 
     @Test
-    fun nothingSelectedAnalysesNoRetestAgent() {
+    fun selectionIsPinnedToGbpUsdPerpetualEvenWhenOldPreferencesAreEmpty() {
         select(emptyList(), emptyList())
-        RetestAgent.values().forEach { assertFalse("${it.id} must not be analysed", SelectedPairs.allowsRetestAgent(it)) }
+        assertTrue(TradingUniverse.symbols == listOf("GBPUSDUSDT"))
+        assertTrue(SelectedPairs.all() == listOf("GBPUSDUSDT"))
+        assertTrue(SelectedPairs.allowsRetestAgent(RetestAgent.GBPUSD))
+        RetestAgent.values().filter { it != RetestAgent.GBPUSD }.forEach {
+            assertFalse("${it.id} must not be analysed", SelectedPairs.allowsRetestAgent(it))
+        }
     }
 
     @Test
-    fun perpetualSelectionAllowsOnlyItsOwnAgent() {
-        select(listOf("EURUSDUSDT"), emptyList())
-        assertTrue(SelectedPairs.allowsRetestAgent(RetestAgent.EURUSD))
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.GBPUSD))
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.USDJPY))
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.EURGBP))
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.EURJPY))
+    fun oldMultiPairAndCfdPreferencesCannotWidenTheUniverse() {
+        select(listOf("EURUSDUSDT", "USDJPYUSDT", "GBPUSDUSDT"), listOf("EURGBP.pro", "GBPUSD.s"))
+        assertTrue(TradingUniverse.symbols == listOf("GBPUSDUSDT"))
+        assertTrue(SelectedPairs.all() == listOf("GBPUSDUSDT"))
+        assertFalse(SelectedPairs.allowsPair("EURGBP.pro"))
+        assertFalse(SelectedPairs.allowsPair("GBPUSD.s"))
+        assertTrue(SelectedPairs.allowsPair("GBPUSDUSDT"))
+        assertTrue(SelectedPairs.allowsPair("GBPUSD"))
     }
 
     @Test
-    fun crossIsNotAnalysedBecauseItsLegsAreSelected() {
-        select(listOf("EURUSDUSDT", "USDJPYUSDT", "GBPUSDUSDT"), emptyList())
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.EURJPY))
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.EURGBP))
-    }
-
-    @Test
-    fun cfdSelectionAllowsThatPairWhateverTheAccountSuffix() {
-        select(emptyList(), listOf("EURGBP.pro"))
-        assertTrue(SelectedPairs.allowsRetestAgent(RetestAgent.EURGBP))
-        assertFalse(SelectedPairs.allowsRetestAgent(RetestAgent.EURUSD))
-        assertTrue(SelectedPairs.allowsPair("EURGBP.s"))
-        assertFalse(SelectedPairs.allowsPair("AUDCAD.s"))
-    }
-
-    @Test
-    fun blankSymbolIsNeverAllowed() {
-        select(listOf("EURUSDUSDT"), emptyList())
-        assertFalse(SelectedPairs.allowsPair(null))
-        assertFalse(SelectedPairs.allowsPair("  "))
+    fun tradeEligibilityRequiresTheExactPerpetualContract() {
+        assertTrue(SelectedPairs.allows("GBPUSDUSDT"))
+        assertTrue(SelectedPairs.allows("GBPUSDT"))
+        for (symbol in listOf("GBPUSD", "GBPUSD.s", "EURUSDUSDT", "USDJPYUSDT", "BTCUSDT", "XAUTUSDT")) {
+            assertFalse(symbol, SelectedPairs.allows(symbol))
+        }
+        assertFalse(SelectedPairs.allows(null))
+        assertFalse(SelectedPairs.allows("  "))
     }
 }
