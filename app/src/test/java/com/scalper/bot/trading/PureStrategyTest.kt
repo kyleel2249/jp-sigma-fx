@@ -11,8 +11,9 @@ import org.junit.Test
 class PureStrategyTest {
     private val wild = OrderIntent("BTCUSDT", "Bitget", "LONG", 5000.0, 125, 0.1, 10.0)
 
-    @Test fun onlyDemoCanActivate() {
-        assertTrue(PureStrategy.isActive(true, "demo"))
+    @Test fun simulatedExecutionCannotActivateInAnyMode() {
+        assertFalse(PureStrategy.isActive(true, "demo"))
+        assertFalse(PureStrategy.isActive(true, "paper"))
         assertFalse(PureStrategy.isActive(true, "live"))
         assertFalse(PureStrategy.isActive(false, "demo"))
     }
