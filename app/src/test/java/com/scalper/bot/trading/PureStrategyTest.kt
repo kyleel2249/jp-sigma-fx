@@ -18,9 +18,9 @@ class PureStrategyTest {
         assertFalse(PureStrategy.isActive(false, "demo"))
     }
 
-    @Test fun bypassRemovesLimitsAndDefaultGuardKeepsThem() {
+    @Test fun neitherGuardAddsApplicationCapitalOrLeverageCeilings() {
         assertTrue(RiskGuard(bypass = { true }).evaluate(wild).allowed)
-        assertFalse(RiskGuard().evaluate(wild).allowed)
+        assertTrue(RiskGuard().evaluate(wild).allowed)
     }
 
     @Test fun bypassStillRejectsNonsenseAndHonoursKillSwitch() {
