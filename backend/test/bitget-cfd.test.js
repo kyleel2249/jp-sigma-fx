@@ -30,6 +30,11 @@ test('CFD volume rounds down and notional sizing attaches take-profit only',()=>
  assert.ok(Number(p.takeProfit)>p.entryPrice);
  assert.ok(p.marginRequiredUsd<=9000);
 });
+test('capital may exceed account balance when exchange minimum margin is actually available',()=>{
+ const p=cfdRiskPlan({instrument,ticker:normaliseCfdTicker(ticker),account:{balance:'10',marginFree:'100000',leverage:'100',status:'normal'},side:'LONG',capitalUsd:1000,tpPercent:.6});
+ assert.equal(p.ok,true);
+ assert.ok(p.marginRequiredUsd<=100000);
+});
 test('notional sizing fails closed without instrument execution metadata',()=>{
  const p=cfdRiskPlan({instrument:{...instrument,stepVolume:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
  assert.equal(p.ok,false);
