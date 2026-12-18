@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Execution routing, failover and reconnection
 
 Live orders normally go through the backend (`/api/orders`). When the backend cannot carry an order, the app can place it
