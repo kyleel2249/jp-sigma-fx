@@ -16,7 +16,7 @@ class StrategyValidationTest {
     /** Spreads [nets] evenly across the span; regimes cycle through [regimes]. */
     private fun report(nets: List<Double>, regimes: List<MarketRegime>): BacktestReport {
         val trades = nets.mapIndexed { i, n -> DeptTrade(span * (i + 1) / (nets.size + 1), day, symbol, false, n, listOf("forex_mtf_break_retest"), "LONDON") }
-        return BacktestReport(day, symbol, 1000, trades, regimes.indices.flatMap { emptyList<MarketRegime>() }.let { nets.indices.map { regimes[it % regimes.size] } }, 0L, span)
+        return BacktestReport(day, symbol, 1000, trades, nets.indices.map { regimes[it % regimes.size] }, 0L, span)
     }
 
     private val steady = List(75) { if (it % 4 == 3) -0.2 else 0.6 }
