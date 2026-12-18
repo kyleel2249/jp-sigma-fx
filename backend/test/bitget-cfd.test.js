@@ -35,6 +35,12 @@ test('capital may exceed account balance when exchange minimum margin is actuall
  assert.equal(p.ok,true);
  assert.ok(p.marginRequiredUsd<=100000);
 });
+test('CFD minimum volume is rounded up to a valid quantity increment',()=>{
+ const oddLot={...instrument,minVolume:'0.015',stepVolume:'0.01'};
+ const p=cfdRiskPlan({instrument:oddLot,ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1,tpPercent:.6});
+ assert.equal(p.ok,true);
+ assert.equal(p.qty,'0.02');
+});
 test('notional sizing fails closed without instrument execution metadata',()=>{
  const p=cfdRiskPlan({instrument:{...instrument,stepVolume:'0'},ticker:normaliseCfdTicker(ticker),account,side:'LONG',capitalUsd:1000,tpPercent:.6,slPercent:.2});
  assert.equal(p.ok,false);
