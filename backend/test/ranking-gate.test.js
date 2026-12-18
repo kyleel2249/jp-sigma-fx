@@ -53,7 +53,7 @@ test('rankings remain advisory for the one approved GBPUSD MTF strategy', () => 
 test('ranking sanitizer accepts only the canonical GBPUSD MTF strategy and perpetual', () => {
   const valid = sanitizeRankings({
     eligible: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', score: 90 }],
-    benched: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', reasons: ['unproven'] }],
+    benched: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', status: 'UNPROVEN', reasons: [] }],
   }, MONDAY);
   assert.equal(valid.eligible.length, 1);
   assert.equal(valid.eligible[0].strategyId, 'FOREX:MTF_BREAK_RETEST');
