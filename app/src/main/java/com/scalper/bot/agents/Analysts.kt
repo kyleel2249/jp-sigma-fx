@@ -145,11 +145,11 @@ object OracleAnalyst : Analyst {
     override fun assess(i: AnalystInput): AnalystNote {
         val market = i.market
         if (market.oracleMarketStatus != "ok") return AnalystNote(name, Stance.ABSTAIN, false,
-            listOf("Twelve Data market context is unavailable or stale; currency strength is unknown. Scheduled economic events are not supplied by Twelve Data."))
+            listOf("Bitget market context is unavailable or stale; currency strength is unknown."))
         val legs = ForexMarketUniverse.legs(i.symbol)
         val gap = legs?.let { CurrencyStrength.bias(market.correlatedMarkets, it.first, it.second) }
         if (legs == null || gap == null) return AnalystNote(name, Stance.ABSTAIN, false,
-            listOf("Twelve Data is reachable, but strength for both currencies was not returned. ${calendarNote(market)}"))
+            listOf("Bitget returned no 24h change for one of the currencies. ${calendarNote(market)}"))
         val withSide = gap * i.side
         val shown = "${legs.first} minus ${legs.second} strength ${"%+.2f".format(Locale.US, gap)}%. ${calendarNote(market)}"
         return when {
@@ -188,7 +188,7 @@ object MeridianAnalyst : Analyst {
         if (market.financialNewsStatus != "ok" && market.financialNewsStatus != "unknown") context += "FinancialJuice status: ${market.financialNewsStatus}; headline coverage is incomplete."
 
         if (change == null) return AnalystNote(name, Stance.ABSTAIN, false,
-            listOf("Twelve Data did not return a daily change for $pair.") + context)
+            listOf("Bitget did not return a daily change for $pair.") + context)
         val withSide = change * i.side
         val shown = "%+.2f%%".format(Locale.US, change)
         return when {

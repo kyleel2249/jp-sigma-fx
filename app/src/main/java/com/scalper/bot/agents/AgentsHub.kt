@@ -118,7 +118,6 @@ class AgentsHub(
                 val root = JSONObject(response.body)
                 blocked = false
                 calendarStatus = root.optJSONObject("economicEvents")?.optString("status", "unknown") ?: "unknown"
-                eventStatus = root.optJSONObject("oracleMarketContext")?.optString("status", "unavailable") ?: "unavailable"
                 val macroRows = root.optJSONObject("economicEvents")?.optJSONArray("events")
                 if (macroRows != null) for (i in 0 until minOf(macroRows.length(), 40)) {
                     val item = macroRows.optJSONObject(i) ?: continue
@@ -136,19 +135,22 @@ class AgentsHub(
                     val title = item.optString("title").trim()
                     if (title.isNotEmpty()) financialHeadlines += title
                 }
-                val rows = root.optJSONObject("correlatedMarkets")?.optJSONArray("instruments")
-                if (rows != null) for (i in 0 until rows.length()) {
-                    val item = rows.optJSONObject(i) ?: continue
-                    if (item.optString("status") != "ok") continue
-                    val key = item.optString("symbol")
-                    val value = if (item.has("value")) item.optDouble("value", Double.NaN) else item.optDouble("price", Double.NaN)
-                    val fresh = item.optString("status") == "ok"
-                    if (key.isNotBlank() && fresh && value.isFinite()) correlated[key] = value
-                    val change = item.optDouble("changePercent", Double.NaN)
-                    if (key.isNotBlank() && fresh && change.isFinite()) correlated["${key}_CHANGE_PCT"] = change
-                }
             }
-        } catch (_: Exception) { eventStatus = "unavailable" }
+        } catch (_: Exception) { }
+        // Oracle and Meridian read Bitget only: 24h changes of Bitget forex contracts give the pair move and currency strength.
+        for (tk in all) {
+            val legs = com.scalper.bot.data.ForexMarketUniverse.legs(tk.symbol) ?: continue
+            val ch = tk.change24hPct ?: continue
+            if (ch.isFinite()) correlated["${legs.first}/${legs.second}_CHANGE_PCT"] = ch
+        }
+        com.scalper.bot.data.ForexMarketUniverse.legs(symbol)?.let { legs ->
+            val key = "${legs.first}/${legs.second}_CHANGE_PCT"
+            if (key !in correlated) {
+                val d = try { MarketRepository.klines(symbol, broker, "1D", 3) } catch (_: Exception) { emptyList() }
+                if (d.size >= 2 && d[d.size - 2].c > 0.0) correlated[key] = (d.last().c / d[d.size - 2].c - 1.0) * 100.0
+            }
+        }
+        eventStatus = if (correlated.keys.any { it.endsWith("_CHANGE_PCT") }) "ok" else "unavailable"
         return MarketContext(t?.fundingRate, t?.change24hPct, breadth, LocalDate.now(ZoneOffset.UTC).dayOfWeek.value, blocked, eventStatus, correlated, symbol, economicEventSummaries, financialHeadlines, financialNewsStatus, calendarStatus)
     }
 
