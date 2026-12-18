@@ -174,6 +174,11 @@ export async function onRequestPost({ request, env, nowMs }) {
   const base = 'https://api.bitget.com';
   // nowMs is injected by tests only; Pages never sets it.
   const scanAt = typeof nowMs === 'number' ? nowMs : Date.now();
+  // The legacy 15m/1h retest agents are not the approved GBPUSD H4/H1/M5 strategy.
+  // Keep the endpoint for compatibility, but do not spend market-data requests or journal alternate strategy signals.
+  return json({ ok: true, scannedAt: scanAt, results: [], selectedPairs: ['GBPUSDUSDT'],
+    phase: 'weekday_trading', mode: 'disabled', reason: 'dedicated_mtf_strategy_only',
+    note: 'The GBPUSDUSDT perpetual is evaluated only by GBPUSD Multi-Timeframe Strategy (H4/H1/M5).' });
   if (weekendResearchWindow(new Date(scanAt))) {
     return json({ ok: true, scannedAt: scanAt, results: [], phase: 'weekend_research', mode: 'observation',
       reason: 'fx_market_closed_weekend', note: 'The FX market is closed, so nothing was scanned.' });
