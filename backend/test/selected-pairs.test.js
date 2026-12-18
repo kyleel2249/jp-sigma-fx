@@ -5,9 +5,10 @@ import { parseSymbols, resolveSelectedSymbols } from '../scripts/selected-pairs.
 const TOKEN = 'x'.repeat(40);
 const reply = (body, status = 200) => async () => ({ ok: status < 400, status, json: async () => body });
 
-test('a manual RESEARCH_SYMBOLS list is used as given', async () => {
-  const out = await resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'usdbrlusdt, GBPUSDUSDT,GBPUSDUSDT' });
-  assert.deepEqual(out.symbols, ['USDBRLUSDT', 'GBPUSDUSDT']);
+test('manual research selection is pinned to GBPUSDUSDT', async () => {
+  const out = await resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'gbpusdusdt,GBPUSDUSDT' });
+  assert.deepEqual(out.symbols, ['GBPUSDUSDT']);
+  await assert.rejects(() => resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'EURUSDUSDT,GBPUSDUSDT' }), /restricted to GBPUSDUSDT/);
 });
 
 test('an invalid manual contract is refused', async () => {
@@ -20,8 +21,9 @@ test('without a selection source it refuses instead of assuming a universe', asy
 
 test('the backend selection is read and an empty one means nothing to analyse', async () => {
   const env = { BACKEND_BASE_URL: 'https://example.test/', DEPT_RUNNER_TOKEN: TOKEN };
-  const full = await resolveSelectedSymbols(env, reply({ ok: true, symbols: ['EURUSDUSDT'] }));
-  assert.deepEqual(full.symbols, ['EURUSDUSDT']);
+  const full = await resolveSelectedSymbols(env, reply({ ok: true, symbols: ['GBPUSDUSDT'] }));
+  assert.deepEqual(full.symbols, ['GBPUSDUSDT']);
+  await assert.rejects(() => resolveSelectedSymbols(env, reply({ ok: true, symbols: ['EURUSDUSDT'] })), /violated the GBPUSDUSDT-only/);
   const empty = await resolveSelectedSymbols(env, reply({ ok: true, symbols: [] }));
   assert.deepEqual(empty.symbols, []);
 });
