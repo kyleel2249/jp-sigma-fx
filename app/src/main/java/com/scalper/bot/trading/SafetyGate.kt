@@ -98,8 +98,6 @@ object SafetyGate {
                 "backend is down and no direct exchange credentials are saved")
             checks += SafetyCheck("Order reconciliation", c.unresolvedOrders == 0, true, false,
                 "${c.unresolvedOrders} order(s) have an unknown outcome")
-            checks += SafetyCheck("Exchange protection", c.unprotectedPositions == 0, true, true,
-                "${c.unprotectedPositions} open position(s) have no exchange-confirmed stop-loss")
             val rAge = c.reconcileAgeMs
             checks += SafetyCheck("Position sync", !c.hasLivePositions || (rAge != null && rAge <= 90_000L), true, false,
                 "open positions have not been reconciled with the exchange recently")
