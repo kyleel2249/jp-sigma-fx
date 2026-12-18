@@ -43,15 +43,10 @@ object TradingSettings {
         get() = prefs?.getBoolean("device_execution", false) ?: false
         set(v) { prefs?.edit()?.putBoolean("device_execution", v)?.apply() }
 
-    /**
-     * Owner decision: an order an agent places on the Demo account is also sent to Live. The mirrored Live order goes through
-     * the normal Live gates (the agent's own Live switch, the forex-only and market-hours policy, the risk limits and the
-     * backend), so it can be refused while the Demo order still fills. On by default once the settings are loaded; this is
-     * the kill switch. Off before [init], so unit tests and early start-up never mirror.
-     */
+    /** Demo mirroring has been permanently removed; this legacy accessor is inert for older callers. */
     var mirrorDemoToLive: Boolean
-        get() = prefs?.getBoolean("mirror_demo_to_live", true) ?: false
-        set(v) { prefs?.edit()?.putBoolean("mirror_demo_to_live", v)?.apply() }
+        get() = false
+        set(@Suppress("UNUSED_PARAMETER") v) { prefs?.edit()?.remove("mirror_demo_to_live")?.apply() }
 
     /** Legacy compatibility: currency concentration no longer blocks an otherwise valid entry. */
     var maxPerCurrency: Int
