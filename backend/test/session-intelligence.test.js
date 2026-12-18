@@ -216,7 +216,7 @@ test("legacy perpetual Day Trader universe is empty by default under Forex-only 
 
 test("scheduled signals from every bot reject symbols outside the trading universe",()=>{
  const now=Date.now();
- const base={symbol:"GBPUSDUSDT",side:"LONG",botId:"day_atlas",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4};
+ const base={symbol:"GBPUSDUSDT",side:"LONG",botId:"day_vector",barT:now-1000,score:80,tpPercent:0.8,slPercent:0.4,tags:["forex_mtf_break_retest"]};
  assert.ok(validateSignal(base,now));
  for(const botId of ["day_atlas","bot_vega"]) assert.equal(validateSignal({...base,symbol:"BTCUSDT",botId},now),null);
 });
