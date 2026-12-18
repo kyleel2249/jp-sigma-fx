@@ -459,16 +459,14 @@ object AutoTradeController {
     /** Generic strategy rewrites are retired; the dedicated MTF rule set is not auto-mutated after a loss. */
     private suspend fun reviseNextLoss() = Unit
 
-    /** Preserve the existing Live portfolio, same-symbol and correlation checks for the dedicated MTF entry path. */
-    internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
+    /**
+     * Live pre-order checks for the dedicated MTF entry path: the kill switch and order-parameter validity.
+     * Position-count, same-symbol and per-bot daily-loss restrictions are removed; correlation and currency
+     * concentration remain analytical only.
+     */
+    internal fun liveMirrorRefusal(intent: OrderIntent, @Suppress("UNUSED_PARAMETER") agent: String): String? {
         val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
         if (!verdict.allowed) return verdict.reasons.joinToString(" ")
-        if (OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == intent.symbol }) {
-            return "${intent.symbol} already has a Live order or position open"
-        }
-        DayTradingBotPersona.values().firstOrNull { it.botId == agent }
-            ?.let { dayBotDailyLossBlock(it, TradingModeStore.LIVE, intent.capitalUsd, intent.leverage, intent.slPercent) }
-            ?.let { return it }
         val liveOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
         CurrencyExposure.refusal(liveOpen, intent.symbol, intent.side, TradingSettings.maxPerCurrency)?.let { return it }
         return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
@@ -521,14 +519,10 @@ object AutoTradeController {
         }
         val capital = cfg.capitalUsd
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
-        val ownOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active && DeptTradeCodec.parseStrategyId(it.strategyId)?.first == TradingDept.DAY && it.strategyId?.contains(":$botId:") == true }
-        val refusal = when {
-            ownOpen.any { it.symbol == symbol } -> "This bot already holds a Live day order on $symbol"
-            ownOpen.size >= DayStyle.MAX_OPEN -> "Day-style position limit reached (${ownOpen.size}/${DayStyle.MAX_OPEN}) for this bot"
-            else -> liveMirrorRefusal(intent, botId)
-        }
+        // No per-bot or per-symbol position limit: only the shared pre-order checks apply.
+        val refusal = liveMirrorRefusal(intent, botId)
         if (refusal != null) {
-            Audit.refused(symbol, "$agent position limits", refusal, mode, null)
+            Audit.refused(symbol, "$agent pre-order checks", refusal, mode, null)
             return
         }
         if (!isRunning || TradingModeStore.current() != mode) return
@@ -591,20 +585,18 @@ object AutoTradeController {
             if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
             deptScanAt[dept] = now
             val live = mode == TradingModeStore.LIVE
-            val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
             val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
+            // An open position on a pair no longer excludes it from scanning: positions are not capped.
             val targets = deptPairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
-                (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now &&
-                    symbol !in busy
+                (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now
             }
             for (symbol in deptPairs.filter { it !in targets }) {
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
                     (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
-                    else -> Audit.refused(symbol, "Position rules", "${dept.label}: the pair already has a position or the position limit is reached", mode, null)
                 }
             }
             // Fresh history tests every day, so promotion never rests on an old result.
@@ -821,7 +813,6 @@ object AutoTradeController {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
         val live = mode == TradingModeStore.LIVE
-        val dayBot = if (dept == TradingDept.DAY) DayTradingBotPersona.values().firstOrNull { it.botId == signal.botId } else null
         Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
             signal.tags.map { AuditCondition(it, true) } + listOfNotNull(ictFib?.let {
                 AuditCondition("ICT/Fibonacci confluence", true,
@@ -842,17 +833,6 @@ object AutoTradeController {
         }
         if (dept == TradingDept.DAY) {
             AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
-            if (dayBot != null) {
-                val strategyId = "DEPT:DAY:${dayBot.botId}"
-                val openForBot = OrderLedger.all().count { it.mode == TradingModeStore.LIVE && it.active && it.strategyId?.startsWith(strategyId) == true }
-                if (openForBot >= dayBot.maxConcurrentPositions) {
-                    val reason = "${openForBot}/${dayBot.maxConcurrentPositions} concurrent position limit reached."
-                    AgentActivityBus.operation(symbol, "BOT RISK BLOCK", "${dayBot.displayName}: $reason", signal.side, CycleDecision.BLOCKED)
-                    log("[BOT RISK BLOCK] ${dayBot.displayName}: $reason")
-                    Audit.refused(symbol, "${dayBot.displayName} position limit", reason, mode)
-                    return
-                }
-            }
         }
         val ticker = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)
         val price = ticker?.last
@@ -890,13 +870,7 @@ object AutoTradeController {
         val deskVote = DeskRuntime.advise(symbol, signal.direction > 0)
         val capital = minOf(cfg.capitalUsd * (if (live) 1.0 else 2.0), sizedCapital * deskVote.sizeFactor)
         AgentActivityBus.operation(symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
-        val dailyBlock = if (live) dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) } else null
-        if (dailyBlock != null) {
-            AgentActivityBus.operation(symbol, "BOT DAILY LOSS BLOCK", "${dayBot?.displayName}: $dailyBlock", side, CycleDecision.BLOCKED)
-            log("[BOT DAILY LOSS BLOCK] ${dayBot?.displayName}: $dailyBlock")
-            Audit.refused(symbol, "${dayBot?.displayName} daily loss limit", dailyBlock, mode)
-            return
-        }
+        // No per-bot position limit or per-bot daily loss cap: neither is evaluated before an order.
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
         if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
@@ -937,24 +911,6 @@ object AutoTradeController {
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
         }
-    }
-
-
-    /** Uses only this bot's realised exchange closes from the current UTC day. */
-    private fun dayBotDailyLossBlock(
-        bot: DayTradingBotPersona, mode: String, capitalUsd: Double, leverage: Int, stopPercent: Double
-    ): String? {
-        val now = System.currentTimeMillis()
-        val dayStartUtc = now / 86_400_000L * 86_400_000L
-        val strategyNeedle = bot.botId
-        val realized = AppGraph.hub.fullJournal().asSequence()
-            .filter { it.strategyId?.contains(strategyNeedle) == true && it.executionMode.equals(mode, ignoreCase = true) && it.atMs >= dayStartUtc }
-            .sumOf { it.pnlUsd }
-        val cap = DayBotRiskPolicy.dailyLossCapUsd(capitalUsd, leverage, stopPercent, bot.maxDailyLossR)
-        if (DayBotRiskPolicy.blocks(realized, cap)) {
-            return "realised PnL today is ${String.format(Locale.US, "%.4f", realized)} USDT; daily limit is -${String.format(Locale.US, "%.4f", cap)} USDT (${bot.maxDailyLossR}R)"
-        }
-        return null
     }
 
     // ---- Helpers -----------------------------------------------------------------------------------------------------
