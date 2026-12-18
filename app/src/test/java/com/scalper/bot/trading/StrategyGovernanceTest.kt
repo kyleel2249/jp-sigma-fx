@@ -94,6 +94,8 @@ class StrategyGovernanceTest {
                 "Validation period has 2 trades; need at least 3", "validation", 2L, true),
             Rejection(RejectedRegistry.pairKey(TradingDept.DAY, "EURUSDUSDT"),
                 "market regimes could not be classified", "validation", 3L, true),
+            Rejection(RejectedRegistry.pairKey(TradingDept.DAY, "USDJPYUSDT"),
+                "RANGING regime was unprofitable", "validation", 3L, true),
             Rejection(RejectedRegistry.pairKey(TradingDept.DAY, "BTCUSDT"),
                 "not profitable after costs on a sufficient sample", "validation", 4L, true)
         )
@@ -103,6 +105,7 @@ class StrategyGovernanceTest {
         assertNull(RejectedRegistry.get(key))
         assertNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.SCALPING, "GBPUSDUSDT")))
         assertNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.DAY, "EURUSDUSDT")))
+        assertNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.DAY, "USDJPYUSDT")))
         assertNotNull(RejectedRegistry.get(RejectedRegistry.pairKey(TradingDept.DAY, "BTCUSDT")))
         assertTrue(migrated.isNotBlank())
     }
