@@ -84,7 +84,7 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
 /**
  * Process-wide owner of the autonomous trading loop.
  *
- * The loop used to live inside the Trade screen's composition, so it stopped (and its open Demo position and settings were
+ * The loop used to live inside the Trade screen's composition, so it stopped (and its open-position state and settings were
  * lost) whenever the user switched tabs, and Android froze it when the app was backgrounded or the phone was locked.
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
@@ -120,10 +120,10 @@ object AutoTradeController {
     // ---- Observable state (Compose reads these directly) -------------------------------------------------------------
     var isRunning by mutableStateOf(false)
         private set
-    /** Every open Demo position. Live positions are tracked by the [OrderLedger]. */
+    /** Legacy local position buffer; Live positions are tracked by the [OrderLedger]. */
     var openPositions by mutableStateOf<List<ManagedPosition>>(emptyList())
         private set
-    /** The oldest open Demo position, or null when flat. */
+    /** The oldest legacy local position, or null when flat. */
     val activePosition: ActiveScalpPosition? get() = openPositions.firstOrNull()?.position
     var pickedPair by mutableStateOf<PickedPair?>(null)
         private set
@@ -239,7 +239,7 @@ object AutoTradeController {
 
     /**
      * Moves every agent and bot to the newly selected account at once. Entries follow the account that is selected when the
-     * order is sent; Demo positions stay Demo and Live orders are only ever sent while Live is selected.
+     * order is sent; only Live orders are submitted to the exchange.
      */
     private fun onModeSwitched(from: String, to: String) {
         liveCooldownUntilMs = 0L
@@ -248,7 +248,7 @@ object AutoTradeController {
         retestScanAt = 0L
         pickedPair = openPositions.firstOrNull()?.position?.let { PickedPair(it.symbol, it.broker, it.entryPrice) }
         if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
-            stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Open Demo positions are managed again once it is on.")
+            stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Exchange positions are managed from Bitget when Auto is on.")
         }
         val text = "Live is the only supported execution mode. Auto-trading must be explicitly started by the user."
         log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
@@ -332,7 +332,7 @@ object AutoTradeController {
         job = scope.launch { runLoop(gen) }
     }
 
-    /** Turn auto-trading off. An open Demo position stays recorded; nothing is closed implicitly. */
+    /** Turn auto-trading off. An open exchange position is not closed implicitly. */
     fun stop(reason: String? = null) {
         AgentActivityBus.operation(stage = "BOT STOPPED", detail = reason ?: "Autonomous loop stopped by user.")
         if (reason != null) log(reason)
@@ -993,7 +993,7 @@ object AutoTradeController {
                     )
                     val opened = AutonomousTradeEngine.openScalpPosition(state, plannedCandidate.copy(price = exec.entryPrice ?: plannedCandidate.price), side)
                     add(ManagedPosition(opened, tp, sl, cycle.chosen?.spec?.id, cfg.leverage, openedAtMs = System.currentTimeMillis()), cycle)
-                    AgentActivityBus.operation(picked.symbol, "DEMO POSITION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
+                    AgentActivityBus.operation(picked.symbol, "LEGACY SIMULATION", "${opened.botName} opened $side; capital=${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)} USDT.", side, CycleDecision.TRADE)
                     journalEntry(opened.symbol, side, opened.entryPrice, "agent loop, Demo", cycle.chosen?.spec, listOf("TP $tp% SL $sl% from structural levels", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"), opened.id)
                     log("[DEMO OPEN] ${opened.botName} picked ${opened.symbol} (${opened.broker}) $side with ${String.format(Locale.US, "%.2f", opened.allocatedCapitalUsd)}")
                 }
@@ -1818,7 +1818,7 @@ object AutoTradeController {
         if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) {
             val capital = PureStrategy.capital(cfg.capitalUsd, 0.0 - openPositions.sumOf { it.position.allocatedCapitalUsd })
             if (capital == null) {
-                if (openPositions.isEmpty()) halt("[PURE TEST OVER] Demo equity is below 1 USDT: the strategies lost the account. Refill the Demo wallet (Assets tab) and start again.")
+                if (openPositions.isEmpty()) halt("[PURE TEST OVER] Simulated strategy execution is disabled; no simulated order was created.")
                 return
             }
             val pureDailyBlock = dayBot?.let { dayBotDailyLossBlock(it, mode, capital, cfg.leverage, signal.slPercent) }
