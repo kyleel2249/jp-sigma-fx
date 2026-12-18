@@ -10,7 +10,7 @@ const base = { clientOrderId: 'abcd-1234-efgh', symbol: 'GBPUSDUSDT', exchange: 
 test('valid order passes', () => assert.equal(validateOrder(base, limits, weekday).ok, true));
 test('Forex contract risk sizing remains deterministic on weekend timestamps', () => assert.equal(validateOrder(base, limits, saturday).ok, true));
 test('bad fields collected', () => {
-  const r = validateOrder({ ...base, symbol: 'btc usdt', side: 'X', capitalUsd: 0.5, leverage: 100, slPercent: 9 }, limits, weekday);
+  const r = validateOrder({ ...base, symbol: 'btc usdt', side: 'X', capitalUsd: 0, leverage: 0, tpPercent: 0, slPercent: 9 }, limits, weekday);
   assert.equal(r.ok, false);
   assert.ok(r.errors.length >= 4);
 });
