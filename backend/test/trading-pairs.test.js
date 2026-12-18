@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { allowedSymbolsFor, normalizeSymbols, TRADING_SYMBOLS, isForexPerpetualSymbol } from '../functions/_lib/trading-universe.js';
+import { allowedSymbolsFor, allowedSymbolsForSignals, normalizeSymbols, TRADING_SYMBOLS, isForexPerpetualSymbol } from '../functions/_lib/trading-universe.js';
 import { onRequestPost, onRequestGet } from '../functions/api/settings/pairs.js';
 import { validateOrder, limitsFromEnv } from '../functions/_lib/risk.js';
 import { isTradableSymbol } from '../functions/_lib/trading-universe.js';
-import { validateSignal } from '../functions/api/strategy/dept-run.js';
+import { validateSignal, onRequestGet as selectedPairsGet } from '../functions/api/strategy/dept-run.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync(new URL('../migrations/0010_trading_pairs.sql', import.meta.url), 'utf8'));
-  return { raw: db, prepare: (sql) => ({ bind: (...a) => ({ first: async () => db.prepare(sql).get(...a) ?? null, run: async () => db.prepare(sql).run(...a) }) }) };
+  return { raw: db, prepare: (sql) => ({ bind: (...a) => ({ first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => db.prepare(sql).run(...a) }) }) };
 }
 
 test('selection is validated; an empty one means trade nothing', () => {
@@ -40,6 +40,28 @@ test('the pairs endpoint needs no sign-in and reports an unavailable database', 
   const request = new Request('https://x/api/settings/pairs', { method: 'POST', body: '{"symbols":["GBPUSDUSDT"]}' });
   assert.equal((await onRequestPost({ request, env: {} })).status, 503);
   assert.equal((await onRequestGet({ request: new Request('https://x/api/settings/pairs'), env: {} })).status, 200);
+});
+
+
+test('signal research universe contains only explicitly selected pairs and never injects defaults', async () => {
+  const env = { LEDGER_DB: d1() };
+  assert.deepEqual(await allowedSymbolsForSignals(env), []);
+  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["EURUSDUSDT"]');
+  assert.deepEqual(await allowedSymbolsForSignals(env), ['EURUSDUSDT']);
+  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 2)').run('u2', '["GBPUSDUSDT"]');
+  assert.deepEqual((await allowedSymbolsForSignals(env)).sort(), ['EURUSDUSDT', 'GBPUSDUSDT']);
+});
+
+test('runner bootstrap endpoint requires its token and returns only selected pairs', async () => {
+  const env = { DEPT_RUNNER_TOKEN: 'x'.repeat(40), LEDGER_DB: d1() };
+  const denied = await selectedPairsGet({ request: new Request('https://x/api/strategy/dept-run'), env });
+  assert.equal(denied.status, 401);
+  const request = new Request('https://x/api/strategy/dept-run', { headers: { 'x-dept-runner-token': env.DEPT_RUNNER_TOKEN } });
+  const empty = await selectedPairsGet({ request, env });
+  assert.deepEqual((await empty.json()).symbols, []);
+  env.LEDGER_DB.raw.prepare('INSERT INTO user_trading_pairs VALUES (?, ?, 1)').run('u1', '["EURUSDUSDT"]');
+  const populated = await selectedPairsGet({ request, env });
+  assert.deepEqual((await populated.json()).symbols, ['EURUSDUSDT']);
 });
 
 test('runner signals follow the owner selection and are forex-only', () => {

@@ -123,6 +123,20 @@ export async function runGuard(env, fetchImpl = fetch) {
  * POST /api/strategy/dept-run, called by the scheduled runner. Journals Day squad signals, alerts the owner and runs the
  * position guardian. It places no entry orders: automated Live entries must pass the session approval gate in /api/orders.
  */
+/** Internal runner bootstrap: return only the selected symbol union; an empty selection means scan nothing. */
+export async function onRequestGet({ request, env }) {
+  const expected = env.DEPT_RUNNER_TOKEN;
+  const supplied = request.headers.get('x-dept-runner-token') || '';
+  if (!expected || expected.length < 32 || !safeEqual(supplied, expected)) return json({ ok: false, error: 'unauthorized_runner' }, 401);
+  if (!env.LEDGER_DB?.prepare) return json({ ok: false, error: 'strategy_state_database_unavailable' }, 503);
+  try {
+    const symbols = await allowedSymbolsForSignals(env);
+    return json({ ok: true, symbols });
+  } catch {
+    return json({ ok: false, error: 'selected_pairs_unavailable' }, 502);
+  }
+}
+
 export async function onRequestPost({ request, env }) {
   const expected = env.DEPT_RUNNER_TOKEN;
   const supplied = request.headers.get('x-dept-runner-token') || '';

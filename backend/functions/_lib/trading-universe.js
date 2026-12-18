@@ -73,7 +73,8 @@ export async function allowedSymbolsFor(env, uid) {
  * It places no orders; each order route still checks the ordering user's own selection.
  */
 export async function allowedSymbolsForSignals(env) {
-  const out = new Set(TRADING_SYMBOLS);
+  // The signal runner may inspect only pairs explicitly selected by an account. No default pair is injected.
+  const out = new Set();
   try {
     const { results } = await env.LEDGER_DB.prepare('SELECT symbols_json FROM user_trading_pairs LIMIT 500').all();
     for (const row of results || []) {

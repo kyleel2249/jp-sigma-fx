@@ -11,6 +11,7 @@ import com.scalper.bot.trading.QuoteEvidence
 import com.scalper.bot.trading.VoteCount
 import com.scalper.bot.trading.VotingAgents
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.TradingUniverse
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,8 +26,10 @@ private val client: HttpClient = HttpClient.newBuilder().connectTimeout(Duration
 
 private fun send(request: HttpRequest): HttpResponse<String> = client.send(request, HttpResponse.BodyHandlers.ofString())
 
-private fun get(url: String): String? {
-    val response = send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20)).GET().build())
+private fun get(url: String, runnerToken: String? = null): String? {
+    val builder = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20)).GET()
+    if (!runnerToken.isNullOrBlank()) builder.header("x-dept-runner-token", runnerToken)
+    val response = send(builder.build())
     if (response.statusCode() != 200) println("GET $url -> HTTP ${response.statusCode()}")
     return if (response.statusCode() == 200) response.body() else null
 }
@@ -45,12 +48,13 @@ private fun writeStepSummary(rows: List<ScanRow>, read: Int, signalCount: Int) {
 }
 
 /** Scans the Day Trading pairs once on closed candles with the app's squad and returns the signals found. */
-private fun scan(nowMs: Long): Pair<JSONArray, Int> {
+private fun scan(nowMs: Long, selectedPairs: List<String>): Pair<JSONArray, Int> {
     val signals = JSONArray()
     val rows = mutableListOf<ScanRow>()
     var read = 0
     val dept = TradingDept.DAY
-    for (symbol in dept.pairs) {
+    // The runner is a separate process: its only authority is the server-synced selected-pair list.
+    for (symbol in TradingUniverse.clean(selectedPairs)) {
         try {
             // The configured name first, then the exchange's alternate name for the same market.
             val bars = ForexMarketUniverse.contractCandidates(symbol).firstNotNullOfOrNull { candidate ->
@@ -102,18 +106,28 @@ private fun scan(nowMs: Long): Pair<JSONArray, Int> {
 }
 
 fun main() {
-    // Same entry policy as the app: OPEN unless ENTRY_POLICY=STRICT is set for this run.
-    EntryPolicy.attach(System.getenv("ENTRY_POLICY")?.trim()?.uppercase()) {}
-    println("Entry policy: ${EntryPolicy.mode}")
-    val (signals, read) = scan(System.currentTimeMillis())
-    println("Scanned $read pair(s); ${signals.length()} signal(s).")
-    if (read == 0) exitProcess(1)
     val base = System.getenv("BACKEND_BASE_URL")?.trim()?.trimEnd('/').orEmpty()
     val token = System.getenv("DEPT_RUNNER_TOKEN").orEmpty()
     if (!base.startsWith("https://") || token.length < 32) {
-        println("Dry run: set BACKEND_BASE_URL and DEPT_RUNNER_TOKEN (32+ characters) to report to the backend.")
+        println("No authenticated selected-pair source; refusing to scan an assumed/default universe.")
+        exitProcess(1)
+    }
+    val selectionBody = get("$base/api/strategy/dept-run", token)
+        ?: run { println("Selected-pair lookup failed; refusing to scan."); exitProcess(1) }
+    val selectionJson = JSONObject(selectionBody)
+    if (!selectionJson.optBoolean("ok")) { println("Selected-pair lookup rejected; refusing to scan."); exitProcess(1) }
+    val selected = selectionJson.optJSONArray("symbols") ?: JSONArray()
+    val selectedPairs = (0 until selected.length()).map { selected.getString(it) }
+    if (selectedPairs.isEmpty()) {
+        println("No trading pairs are selected. Nothing will be analysed or scanned.")
         return
     }
+    // Same entry policy as the app: OPEN unless ENTRY_POLICY=STRICT is set for this run.
+    EntryPolicy.attach(System.getenv("ENTRY_POLICY")?.trim()?.uppercase()) {}
+    println("Entry policy: ${EntryPolicy.mode}; selected pairs: ${selectedPairs.joinToString()}")
+    val (signals, read) = scan(System.currentTimeMillis(), selectedPairs)
+    println("Scanned $read selected pair(s); ${signals.length()} signal(s).")
+    if (read == 0) exitProcess(1)
     val body = JSONObject().put("signals", signals).toString()
     val response = send(HttpRequest.newBuilder(URI.create("$base/api/strategy/dept-run")).timeout(Duration.ofSeconds(60))
         .header("content-type", "application/json").header("x-dept-runner-token", token)
