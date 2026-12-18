@@ -18,7 +18,7 @@ The existing high-impact-only, traded-currency matching policy should remain eve
 A failed calendar feed is represented as unknown/stale, never as a clean calendar. The default degraded policy permits an entry only after all non-calendar requirements pass; confirmed high-impact events still block. ENTRY_POLICY=strict is an explicit owner override that blocks when every calendar provider is unavailable. A last-good calendar is retained for at most six hours and is visibly marked stale; it is not represented as current. News headlines are not substitutes for scheduled release timestamps.
 
 ## Strategy qualification
-Insufficient OOS trades means insufficient evidence, not a failed strategy. Keep the existing paper/live qualification thresholds, sealed holdout, 2x-cost, drawdown, regime, execution and owner-approval gates. Candidates should collect independent paper-forward evidence until they can be judged; do not convert a low sample into terminal rejection or bypass full Live qualification.
+Insufficient OOS trades means insufficient evidence, not a failed strategy. Keep the existing forward/live qualification thresholds, sealed holdout, 2x-cost, drawdown, regime, execution and owner-approval gates. Candidates should collect independent forward-forward evidence until they can be judged; do not convert a low sample into terminal rejection or bypass full Live qualification.
 
 ## Market-data and provider-quota alternatives
 

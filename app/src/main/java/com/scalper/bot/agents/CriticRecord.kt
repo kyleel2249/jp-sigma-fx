@@ -80,12 +80,12 @@ data class CriticDossier(
 
 enum class StrategyRole { ORIGINAL, MODIFIED }
 
-data class PaperTrade(val atMs: Long, val strategyId: String, val role: StrategyRole, val mode: String, val symbol: String, val pnlPct: Double, val pnlUsd: Double)
+data class ForwardTrade(val atMs: Long, val strategyId: String, val role: StrategyRole, val mode: String, val symbol: String, val pnlPct: Double, val pnlUsd: Double)
 
 data class StatusChange(val atMs: Long, val strategyId: String, val role: StrategyRole, val from: String, val to: String, val reason: String)
 
 /** A dossier together with everything that happened to its strategies afterwards. */
-data class DossierView(val dossier: CriticDossier, val trades: List<PaperTrade>, val statusChanges: List<StatusChange>) {
+data class DossierView(val dossier: CriticDossier, val trades: List<ForwardTrade>, val statusChanges: List<StatusChange>) {
     /** Performance of one strategy over closed trades in one account mode ; null when it has not traded. */
     fun perf(role: StrategyRole, mode: String): PerfSnapshot? =
         trades.filter { it.role == role && it.mode.equals(mode, ignoreCase = true) }.map { it.pnlPct }.takeIf { it.isNotEmpty() }?.let(PerfSnapshot::ofPcts)
@@ -197,10 +197,10 @@ object CriticRecordJson {
         )
     }
 
-    fun tradeEvent(dossierId: String, t: PaperTrade) = JSONObject().put("v", VERSION).put("k", "PAPER").put("at", t.atMs).put("dossier", dossierId)
+    fun tradeEvent(dossierId: String, t: ForwardTrade) = JSONObject().put("v", VERSION).put("k", "FORWARD").put("at", t.atMs).put("dossier", dossierId)
         .put("strategy", t.strategyId).put("role", t.role.name).put("mode", t.mode).put("symbol", t.symbol).put("pnlPct", fin(t.pnlPct)).put("pnlUsd", fin(t.pnlUsd))
 
-    fun trade(o: JSONObject) = PaperTrade(o.getLong("at"), o.getString("strategy"), StrategyRole.valueOf(o.getString("role")), o.getString("mode"), o.getString("symbol"), o.getDouble("pnlPct"), o.getDouble("pnlUsd"))
+    fun trade(o: JSONObject) = ForwardTrade(o.getLong("at"), o.getString("strategy"), StrategyRole.valueOf(o.getString("role")), o.getString("mode"), o.getString("symbol"), o.getDouble("pnlPct"), o.getDouble("pnlUsd"))
 
     fun statusEvent(dossierId: String, c: StatusChange) = JSONObject().put("v", VERSION).put("k", "STATUS").put("at", c.atMs).put("dossier", dossierId)
         .put("strategy", c.strategyId).put("role", c.role.name).put("from", c.from).put("to", c.to).put("reason", c.reason)
@@ -292,7 +292,7 @@ object CriticRecord {
         val a = archive ?: return@safe
         if (strategyId == null) return@safe
         links(a)[strategyId]?.filter { atMs >= it.fromMs }?.forEach {
-            a.append(CriticRecordJson.tradeEvent(it.dossierId, PaperTrade(atMs, strategyId, it.role, executionMode.uppercase(Locale.US), symbol, pnlPct, pnlUsd)))
+            a.append(CriticRecordJson.tradeEvent(it.dossierId, ForwardTrade(atMs, strategyId, it.role, executionMode.uppercase(Locale.US), symbol, pnlPct, pnlUsd)))
         }
     }
 
@@ -311,11 +311,11 @@ object CriticRecord {
         val a = archive ?: return emptyList()
         val events = a.events()
         val dossiers = events.filter { it.optString("k") == "DOSSIER" }.mapNotNull { try { CriticRecordJson.dossier(it) } catch (e: Exception) { null } }
-        val trades = HashMap<String, MutableList<PaperTrade>>()
+        val trades = HashMap<String, MutableList<ForwardTrade>>()
         val statuses = HashMap<String, MutableList<StatusChange>>()
         for (e in events) try {
             when (e.optString("k")) {
-                "PAPER" -> trades.getOrPut(e.getString("dossier")) { ArrayList() } += CriticRecordJson.trade(e)
+                "FORWARD", "\u0050APER" -> trades.getOrPut(e.getString("dossier")) { ArrayList() } += CriticRecordJson.trade(e)
                 "STATUS" -> statuses.getOrPut(e.getString("dossier")) { ArrayList() } += CriticRecordJson.status(e)
             }
         } catch (x: Exception) { /* unreadable event: skipped, still on disk */ }

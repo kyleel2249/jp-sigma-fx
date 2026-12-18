@@ -207,7 +207,7 @@ object ForwardCheck {
         if (n < MIN_TRADES) return ForwardComparison(ForwardState.PENDING, expectation.averagePct, null, n, "$n/$MIN_TRADES forward trades")
         val actual = forwardNetPcts.average()
         val sd = if (n > 1) sqrt(forwardNetPcts.sumOf { (it - actual) * (it - actual) } / (n - 1)) else 0.0
-        // A zero-variance or near-zero-variance paper sample must not turn a tiny mean difference into an infinite z-score.
+        // A zero-variance or near-zero-variance forward sample must not turn a tiny mean difference into an infinite z-score.
         // Keep a 5% expectation / 0.01 percentage-point floor while retaining the measured standard error when larger.
         val seFloor = max(0.01, kotlin.math.abs(expectation.averagePct) * 0.05)
         val se = max(sd / sqrt(n.toDouble()), seFloor)

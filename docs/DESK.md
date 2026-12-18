@@ -47,7 +47,7 @@ An agent needs 20 verified trades to be ranked (ordered by t-statistic).
 `TradingDesk.scan` posts every agent signal to a shared board (`intelligence(symbol)`) and returns weighted consensus per
 department and overall (needs 2+ ACTIVE voters and 60% of the weight on one side).
 
-## Forward paper trading (how agents earn verified results)
+## Forward forward trading (how agents earn verified results)
 
 `ShadowBook` trades each PROBATION and ACTIVE agent's signals on a simulated book using live candles, with the backtester's
 conventions and costs: entry at the open of the candle after the signal, stop assumed first when one bar touches both
@@ -57,8 +57,8 @@ Signals use only closed candles (the forming candle supplies only the entry open
 ## Runtime and storage
 
 `DeskRuntime` starts from `AppGraph.init`. Every 60 seconds it reads 1000 Bitget 5m candles for the department pair (GBPUSDUSDT, the only instrument),
-runs `DeskCycle.step` per symbol (finish trades, judge agents, read regime and signals, open new paper trades), saves state to
-`files/desk/desk.tsv` (agents, outcomes, events and open paper trades), and publishes a `DeskView` to the Home panel.
+runs `DeskCycle.step` per symbol (finish trades, judge agents, read regime and signals, open new forward trades), saves state to
+`files/desk/desk.tsv` (agents, outcomes, events and open forward trades), and publishes a `DeskView` to the Home panel.
 Research runs on the GBPUSDUSDT window for agents that are UNPROVEN or SUSPENDED, at most every 6 hours (or on "Re-run research"),
 so repeated attempts cannot be used to fish for a lucky sealed result. Outcomes are capped at 3000 and events at 500.
 Promotions, activations, re-qualifications and suspensions are also posted to the Trading Floor activity feed.
@@ -66,18 +66,18 @@ Promotions, activations, re-qualifications and suspensions are also posted to th
 ## Status
 
 - Implemented and unit tested (44 desk tests, run on the JVM): regime detection, the ten agents, lab, performance, lifecycle,
-  forward paper trading, persistence codecs.
+  forward forward trading, persistence codecs.
 - Wired: background runtime, on-device storage, Home panel (regimes, consensus, departments, agent standings, failure
   investigations, activity log, manual research button).
 - **Not connected to order execution, by design.** The desk never places an order and its consensus is advisory. Bot and
   agent trades closed by the existing execution path are not attributed to desk agents, so they are not in these results.
   Letting desk consensus influence real entries is a separate decision that should follow weeks of verified forward results.
 - Not verified on a device: the Compose panel and the runtime loop compile-checked only through CI; no run on a handset yet.
-- Forward results are paper results on public candles. They exclude real exchange effects such as partial fills and queue position.
+- Forward results are forward results on public candles. They exclude real exchange effects such as partial fills and queue position.
 
 ## Verification upgrades and live integration
 
-**Realistic paper fills** (`Fills.kt`). Each paper trade is costed from the live Bitget order book: half the spread plus the price impact of walking the book for a simulated 1,000 USDT, and funding for every candle held (the exchange's live rate when the ticker has one, otherwise an assumed 0.01% per 8h, labelled as assumed). A quote can only make a fill worse than the backtester default, never better.
+**Realistic forward fills** (`Fills.kt`). Each forward trade is costed from the live Bitget order book: half the spread plus the price impact of walking the book for a simulated 1,000 USDT, and funding for every candle held (the exchange's live rate when the ticker has one, otherwise an assumed 0.01% per 8h, labelled as assumed). A quote can only make a fill worse than the backtester default, never better.
 
 **Multiple-testing guard** (`LabConfig.requiredSealedPf`). The sealed-test profit factor an agent must reach rises by 0.03 per natural-log unit of the total variants it has tried across all research rounds (`DeskAgent.trials`). Promotion also needs the rules not to lose money on the sealed slice of other symbols (cross-symbol confirmation).
 
@@ -96,7 +96,7 @@ Promotions, activations, re-qualifications and suspensions are also posted to th
 
 **Replay** (`DeskReplay`). Re-runs the desk over the last 1000 candles on a copy, faster than real time. It is in-sample (parameters were tuned on part of that history) and is labelled so.
 
-**Desk tab, notifications, cloud backup.** The Desk tab shows regimes over time, every agent's verified equity curve, rules, capital weight, the paper-trade journal and replay. Promotions, activations, suspensions and demotions raise notifications, plus a daily report. When the backend is configured, state (not open trades) is backed up to the D1 table `desk_state` through `/api/desk-state`; the cloud copy replaces the local one only if it holds strictly more verified evidence (`DeskSync`).
+**Desk tab, notifications, cloud backup.** The Desk tab shows regimes over time, every agent's verified equity curve, rules, capital weight, the forward-trade journal and replay. Promotions, activations, suspensions and demotions raise notifications, plus a daily report. When the backend is configured, state (not open trades) is backed up to the D1 table `desk_state` through `/api/desk-state`; the cloud copy replaces the local one only if it holds strictly more verified evidence (`DeskSync`).
 
 ## Sizing the lab to forex
 

@@ -70,8 +70,8 @@ class SessionBundleTest {
 
     @Test fun anOrderIsOnlyAcceptedInLiveMode() {
         assertNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("live", "live"))
-        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("paper", "paper"))
-        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("live", "paper"))
-        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("paper", "live"))
+        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("forward", "forward"))
+        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("live", "forward"))
+        assertNotNull(com.scalper.bot.data.ExecutionRepository.accountMismatch("forward", "live"))
     }
 }

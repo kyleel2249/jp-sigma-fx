@@ -22,13 +22,13 @@ class CombinedPdfTest {
             PdfSection("Trade logs") { it.line("log one"); it.line("log two") },
             PdfSection("Trade journal") { it.line("journal (x) \\ one") },
             PdfSection("Hypothesis Ledger") { },
-            PdfSection("Desk paper journal") { it.line("desk one") },
+            PdfSection("Desk forward journal") { it.line("desk one") },
             PdfSection("Trade session reports") { it.line("--- London ---"); it.pageBreak(); it.line("--- Asia ---") }
         )
         val text = PdfTextReader.lines(pdf)
         assertTrue(String(pdf, Charsets.ISO_8859_1).startsWith("%PDF-1.4"))
         assertTrue(String(pdf, Charsets.ISO_8859_1).trimEnd().endsWith("%%EOF"))
-        val order = listOf("1. TRADE LOGS", "log one", "2. TRADE JOURNAL", "journal (x) \\ one", "3. HYPOTHESIS LEDGER", "(no records in this period)", "4. DESK PAPER JOURNAL", "desk one", "5. TRADE SESSION REPORTS", "--- London ---", "--- Asia ---")
+        val order = listOf("1. TRADE LOGS", "log one", "2. TRADE JOURNAL", "journal (x) \\ one", "3. HYPOTHESIS LEDGER", "(no records in this period)", "4. DESK FORWARD JOURNAL", "desk one", "5. TRADE SESSION REPORTS", "--- London ---", "--- Asia ---")
         var at = -1
         order.forEach { marker ->
             val i = text.indexOfFirst { it == marker }

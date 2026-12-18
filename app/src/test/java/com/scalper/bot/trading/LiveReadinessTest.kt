@@ -32,7 +32,7 @@ class LiveReadinessTest {
 
     @Test fun eachMissingRequirementBlocks() {
         listOf(
-            evaluate(accountLive = false), evaluate(serverMode = "paper"), evaluate(serverMode = null),
+            evaluate(accountLive = false), evaluate(serverMode = "forward"), evaluate(serverMode = null),
             evaluate(serverBlocker = "Bitget authentication failed"), evaluate(hasKeys = false),
             evaluate(suspension = "unprotected position"), evaluate(nowMs = saturday)
         ).forEach { r ->

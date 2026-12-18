@@ -21,9 +21,9 @@ class BackendHealthMonitorTest {
     // --- probe classification ---------------------------------------------------------------------------------------
 
     @Test fun healthyJsonAnswerIsOkAndCarriesTradingMode() {
-        val o = classifyProbe(200, "{\"ok\":true,\"service\":\"jp-bots-api\",\"tradingMode\":\"paper\"}")
+        val o = classifyProbe(200, "{\"ok\":true,\"service\":\"jp-bots-api\",\"tradingMode\":\"forward\"}")
         assertTrue(o.ok)
-        assertEquals("paper", o.mode)
+        assertEquals("forward", o.mode)
     }
 
     @Test fun openAccessNeverBlocksOnCallerAuthorization() {
@@ -119,18 +119,18 @@ class BackendHealthMonitorTest {
         BackendHealthMonitor.onReconnect = { calls++ }
         BackendHealthMonitor.applyFailure("down")
         BackendHealthMonitor.applyFailure("down")
-        BackendHealthMonitor.applySuccess(120, "paper")
+        BackendHealthMonitor.applySuccess(120, "forward")
         assertEquals(BackendState.ONLINE, state.state)
         assertEquals(1, state.reconnects)
         assertEquals(1, calls)
         assertNotNull(state.lastReconnectAt)
         assertEquals(0, state.consecutiveFailures)
-        assertEquals("paper", state.backendMode)
+        assertEquals("forward", state.backendMode)
 
         BackendHealthMonitor.applySuccess(90, null)
         assertEquals(1, calls)
         assertEquals(1, state.reconnects)
-        assertEquals("paper", state.backendMode) // a probe without a mode keeps the last known one
+        assertEquals("forward", state.backendMode) // a probe without a mode keeps the last known one
     }
 
     @Test fun aSingleBlipIsNotAReconnect() {

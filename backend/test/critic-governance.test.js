@@ -111,10 +111,10 @@ test("live order without a ballot, or with too few families, is refused and stil
   assert.equal(db.st.reviews[0][8], "refused");
 });
 
-test("a rejected version is refused in Live and Paper until the owner reinstates it", async () => {
+test("a rejected version is refused in Live until the owner reinstates it", async () => {
   const db = fakeDb();
   db.st.rejections.push({ uid: "u", session: "LONDON", sid: "S1", ver: "v1", at: 10 });
-  for (const mode of ["live", "paper"]) {
+  for (const mode of ["live"]) {
     const r = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode, body: body(), order });
     assert.equal(r.allowed, false, mode);
     assert.equal(r.error, "strategy_permanently_rejected");
@@ -127,12 +127,8 @@ test("a rejected version is refused in Live and Paper until the owner reinstates
   assert.equal((await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body(), order })).allowed, false);
 });
 
-test("Paper records the vote without blocking on it, and Live fails closed when the store is down", async () => {
+test("Live fails closed when the store is down", async () => {
   const db = fakeDb();
-  const paper = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "paper", body: body({ evidenceFamilies: undefined }), order });
-  assert.equal(paper.allowed, true);
-  assert.equal(paper.enforced, false);
-  assert.equal(db.st.reviews[0][8], "observed");
   const live = await reviewOrderIntent({ LEDGER_DB: fakeDb({ down: true }) }, { uid: "u", mode: "live", body: body(), order });
   assert.equal(live.allowed, false);
   assert.equal(live.status, 503);

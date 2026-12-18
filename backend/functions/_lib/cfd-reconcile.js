@@ -35,7 +35,6 @@ export async function findCfdLedgerRow(env, uid, clientOrderId) {
 export async function reconcileCfdOrder(env, uid, record, { request = bitgetCfdRequest, now = Date.now() } = {}) {
   if (record.status === 'accepted') return settled('accepted', 'recorded_as_accepted', record.exchange_order_id);
   if (record.status === 'rejected' || record.status === 'failed') return settled('rejected', record.error || 'recorded_as_rejected');
-  if (record.status === 'simulated') return settled('simulated', 'simulated_order');
 
   const order = { symbol: record.symbol, side: record.side, qty: Number(parse(record.details_json).qty) || 0 };
   const createdAt = Number(record.created_at);

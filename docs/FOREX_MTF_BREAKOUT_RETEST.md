@@ -21,7 +21,7 @@ Dedicated instrument: the Bitget `GBPUSDUSDT` perpetual only (`GBPUSDT` is a leg
 - Short: bearish H4 bias, H1 close below H4 support, M5 retest and bearish rejection.
 
 ## Execution boundary
-The Kotlin evaluator emits a Day signal attributed to `day_vector`; existing central approvals remain mandatory. Market-data availability does not prove broker execution support. GBPUSD and other spot-FX pairs remain paper/research-only until an FX-capable execution adapter, symbol metadata, sizing and server-side order validation exist. GBPUSDT may route to a USDT perpetual only after the exchange confirms that exact contract is listed and tradable. Backtest and forward-test each pair/session independently before live promotion.
+The Kotlin evaluator emits a Day signal attributed to `day_vector`; existing central approvals remain mandatory. Market-data availability does not prove broker execution support. GBPUSD and other spot-FX pairs remain forward/research-only until an FX-capable execution adapter, symbol metadata, sizing and server-side order validation exist. GBPUSDT may route to a USDT perpetual only after the exchange confirms that exact contract is listed and tradable. Backtest and forward-test each pair/session independently before live promotion.
 
 ## Assignments
 | Existing bot | ID | Responsibility |

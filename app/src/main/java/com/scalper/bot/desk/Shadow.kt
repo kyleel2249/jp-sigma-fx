@@ -6,7 +6,7 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.ProfitLockExit
 import com.scalper.bot.trading.TakeProfitLadder
 
-/** One open forward paper trade of one desk agent. Closed by later candles only; nothing here touches an exchange. */
+/** One open forward forward trade of one desk agent. Closed by later candles only; nothing here touches an exchange. */
 data class ShadowPosition(
     val agentId: String,
     val symbol: String,
@@ -34,13 +34,13 @@ data class ShadowPosition(
 )
 
 /**
- * Forward paper trading on live candles. Agents that passed the lab (PROBATION and ACTIVE) trade a simulated book with the same
+ * Forward forward trading on live candles. Agents that passed the lab (PROBATION and ACTIVE) trade a simulated book with the same
  * conventions and costs as the backtester, so they earn verified shadow results without any order reaching an exchange.
  * Entry is at the open of the candle after the signal candle. Exits follow live execution ([ProfitLockExit]): structural stop-loss
  * at entry; a trade ends on its profit-lock trailing stop, target, holding limit or a simulated liquidation. Pure Kotlin; single-threaded use by the desk loop.
  */
 class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
-    /** Taker fee charged per side on paper trades; the runtime sets the exchange's quoted rate. */
+    /** Taker fee charged per side on forward trades; the runtime sets the exchange's quoted rate. */
     var feePctPerSide: Double = cfg.feePctPerSide
 
     private val positions = LinkedHashMap<String, ShadowPosition>()
@@ -89,7 +89,7 @@ class ShadowBook(private val cfg: BacktestConfig = BacktestConfig()) {
     }
 
     /**
-     * Opens a paper trade for each agent signal on the latest closed candle, at the open of the forming candle. One trade per agent
+     * Opens a forward trade for each agent signal on the latest closed candle, at the open of the forming candle. One trade per agent
      * per symbol at a time, and a signal candle is acted on once. Returns the trades opened.
      */
     fun open(

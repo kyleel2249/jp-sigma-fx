@@ -115,7 +115,7 @@ class EvidenceSeparationTest {
         book.review()
         assertEquals(StrategyStatus.PROBATION, book.get(spec.id)!!.status) // profit alone never opens Live
         book.register(spec, result)
-        assertEquals(StrategyStatus.PAPER_APPROVED, book.get(spec.id)!!.status)
+        assertEquals(StrategyStatus.APPROVED, book.get(spec.id)!!.status)
         repeat(StrategyBook.MAX_PROBATION) { assertTrue(book.registerProbation(spec.copy(id = "p$it"), result)) }
         assertFalse(book.registerProbation(spec.copy(id = "one-too-many"), result))
     }

@@ -12,10 +12,10 @@ class PureStrategyTest {
     private val wild = OrderIntent("BTCUSDT", "Bitget", "LONG", 5000.0, 125, 0.1, 10.0)
 
     @Test fun simulatedExecutionCannotActivateInAnyMode() {
-        assertFalse(PureStrategy.isActive(true, "paper"))
-        assertFalse(PureStrategy.isActive(true, "paper"))
+        assertFalse(PureStrategy.isActive(true, "forward"))
+        assertFalse(PureStrategy.isActive(true, "forward"))
         assertFalse(PureStrategy.isActive(true, "live"))
-        assertFalse(PureStrategy.isActive(false, "paper"))
+        assertFalse(PureStrategy.isActive(false, "forward"))
     }
 
     @Test fun neitherGuardAddsApplicationCapitalOrLeverageCeilings() {

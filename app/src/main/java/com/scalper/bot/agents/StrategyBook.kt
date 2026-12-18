@@ -8,7 +8,7 @@ import com.scalper.bot.strategy.StrategySpec
 import java.util.concurrent.ConcurrentHashMap
 
 /** PROBATION: too little data to pass, nothing measured against it. until it passes the gates. */
-enum class StrategyStatus { PAPER_APPROVED, PROVEN, DEMOTED, PROBATION }
+enum class StrategyStatus { APPROVED, PROVEN, DEMOTED, PROBATION }
 
 class BookEntry(val spec: StrategySpec, var status: StrategyStatus, val backtestMaxDd: Double) {
     val outcomes: MutableList<Double> = ArrayList()
@@ -34,9 +34,9 @@ class StrategyBook(
 
     @Synchronized
     fun register(spec: StrategySpec, backtest: BacktestResult): BookEntry =
-        entries.getOrPut(spec.id) { BookEntry(spec, StrategyStatus.PAPER_APPROVED, backtest.maxDrawdownPct) }.also {
+        entries.getOrPut(spec.id) { BookEntry(spec, StrategyStatus.APPROVED, backtest.maxDrawdownPct) }.also {
             // Passing the gates and the Breaker ends a probation. Its realised trades stay on record.
-            if (it.status == StrategyStatus.PROBATION) it.status = StrategyStatus.PAPER_APPROVED
+            if (it.status == StrategyStatus.PROBATION) it.status = StrategyStatus.APPROVED
         }
 
     /** Admits an under-sampled strategy to controlled forward testing. False when the probation places are full. */
@@ -63,7 +63,7 @@ class StrategyBook(
         if (RejectedRegistry.get(RejectedRegistry.specKey(StrategyCodec.fingerprint(e.spec))) != null) return false
         return when (e.status) {
             StrategyStatus.DEMOTED -> false
-            StrategyStatus.PAPER_APPROVED, StrategyStatus.PROBATION -> !requireProven
+            StrategyStatus.APPROVED, StrategyStatus.PROBATION -> !requireProven
             StrategyStatus.PROVEN -> true
         }
     }
@@ -86,7 +86,7 @@ class StrategyBook(
                 val reason = "realised PF ${"%.2f".format(r.profitFactor)}, DD ${"%.2f".format(r.maxDrawdownPct)}% over $n trades"
                 changes += BookChange(e.spec.id, e.status, StrategyStatus.DEMOTED, reason)
                 e.status = StrategyStatus.DEMOTED
-            } else if (e.status == StrategyStatus.PAPER_APPROVED && n >= provenMinTrades && r.profitFactor >= provenMinPf && r.netPct > 0) {
+            } else if (e.status == StrategyStatus.APPROVED && n >= provenMinTrades && r.profitFactor >= provenMinPf && r.netPct > 0) {
                 changes += BookChange(e.spec.id, e.status, StrategyStatus.PROVEN, "realised PF ${"%.2f".format(r.profitFactor)} over $n trades")
                 e.status = StrategyStatus.PROVEN
             }

@@ -21,11 +21,10 @@ const SESSIONS = ["NEW_YORK", "LONDON", "ASIA"];
 
 /**
  * @returns {{allowed:boolean, enforced:boolean, checks:{name:string,passed:boolean,detail:string}[], reasons:string[], ballotHash:string, ballot:object, status:number, error?:string}}
- * Live is enforced and fails closed. Paper (non-executing) mode records the vote and the review, and only a
- * rejected strategy version is refused.
+ * Live is enforced and fails closed.
  */
 export async function reviewOrderIntent(env, { uid, mode, body, order, now = Date.now(), governance = "enforce" }) {
-  const live = mode === "live";
+  const live = true;
   // self_approve: the review and ballot are still stored for audit, but a failed check no longer refuses the order.
   const observe = governance === "self_approve";
   const session = SESSIONS.includes(String(body.session || "").toUpperCase()) ? String(body.session).toUpperCase() : "UNKNOWN";
@@ -52,8 +51,8 @@ export async function reviewOrderIntent(env, { uid, mode, body, order, now = Dat
   if (live && !observe && !error && !(hasBallot && ballot.allowed)) error = "evidence_family_vote_failed";
 
   const reasons = checks.filter((c) => !c.passed).map((c) => `${c.name}: ${c.detail}`);
-  // Paper is observational except for rejected versions; Live needs every check.
-  const allowed = observe ? true : live ? reasons.length === 0 : !rejection;
+  // Live needs every check.
+  const allowed = observe ? true : reasons.length === 0;
   if (!allowed && !error) error = "critic_refused";
   const ballotJson = JSON.stringify(ballot.normalized);
   const ballotHash = await sha256Hex(`${direction}|${session}|${ballotJson}`);

@@ -69,7 +69,6 @@ test('ledger failures are swallowed so they can never block an order', async () 
 
 test('outcomeFromResponse maps responses to statuses', () => {
   assert.equal(outcomeFromResponse(200, { ok: true, mode: 'live', exchangeOrderId: 'x' }).status, 'accepted');
-  assert.equal(outcomeFromResponse(200, { ok: true, mode: 'paper' }).status, 'simulated');
   assert.equal(outcomeFromResponse(422, { ok: false, error: 'risk' }).status, 'rejected');
   assert.equal(outcomeFromResponse(502, { ok: false, error: 'exchange_unreachable' }).status, 'ambiguous');
   assert.equal(outcomeFromResponse(504, { ok: false, error: 'gateway_timeout' }).status, 'ambiguous');
@@ -80,8 +79,8 @@ test('outcomeFromResponse maps responses to statuses', () => {
 
 test('listOrders is per-user, newest first, and paginates', async () => {
   const env = { LEDGER_DB: fakeD1() };
-  for (let i = 0; i < 5; i++) await recordIntent(env, 'u1', { ...order, clientOrderId: `order-000${i}-xx` }, 'paper', 1000 + i);
-  await recordIntent(env, 'u2', { ...order, clientOrderId: 'other-0000-xx' }, 'paper', 9000);
+  for (let i = 0; i < 5; i++) await recordIntent(env, 'u1', { ...order, clientOrderId: `order-000${i}-xx` }, 'live', 1000 + i);
+  await recordIntent(env, 'u2', { ...order, clientOrderId: 'other-0000-xx' }, 'live', 9000);
   const p1 = await listOrders(env, 'u1', { limit: 2 });
   assert.equal(p1.orders.length, 2);
   assert.ok(p1.orders.every((o) => o.uid === 'u1'));
@@ -117,10 +116,10 @@ test('health reports the ledger state without leaking anything', async () => {
 test('middleware records intent and outcome for an order (open access, owner identity)', async () => {
   {
     const env = { LEDGER_DB: fakeD1(), DEFAULT_USER_ID: 'user-1' };
-    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'GBPUSDUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'paper' };
+    const body = { clientOrderId: 'abcd-1234-efgh', symbol: 'GBPUSDUSDT', exchange: 'bitget', side: 'LONG', capitalUsd: 10, leverage: 10, tpPercent: 0.4, slPercent: 0.2, requestedMode: 'live' };
     const request = new Request('https://x/api/orders', { method: 'POST', headers: { authorization: 'Bearer open-access' }, body: JSON.stringify(body) });
     const pending = [];
-    const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"paper","exchangeOrderId":null}', { status: 200 }) });
+    const res = await middleware({ request, env, waitUntil: (p) => pending.push(p), next: async () => new Response('{"ok":true,"mode":"live","exchangeOrderId":null}', { status: 200 }) });
     await Promise.all(pending);
     assert.equal(res.status, 200);
     const pairs = await import('../functions/api/settings/pairs.js');
@@ -133,7 +132,7 @@ test('middleware records intent and outcome for an order (open access, owner ide
     assert.equal((await post('BTCUSDT')).status, 422, 'non-Forex pairs are refused');
     const row = env.LEDGER_DB.raw.prepare("SELECT * FROM order_ledger WHERE client_order_id = 'abcd-1234-efgh'").get();
     // The selected Forex-linked contract intent is recorded in the ledger.
-    assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'paper', 'simulated', 'paper', 200]);
+    assert.deepEqual([row.uid, row.requested_mode, row.status, row.mode, row.http_status], ['user-1', 'live', 'accepted', 'live', 200]);
   }
 });
 

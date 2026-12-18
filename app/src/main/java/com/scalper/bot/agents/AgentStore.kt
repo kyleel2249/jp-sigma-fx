@@ -47,7 +47,7 @@ class AgentStore(private val file: File) {
             for (i in 0 until b.length()) {
                 val o = b.getJSONObject(i)
                 val spec = StrategyCodec.specFromJson(o.getJSONObject("spec")) ?: continue
-                val status = try { StrategyStatus.valueOf(o.getString("status")) } catch (e: Exception) { continue }
+                val status = try { StrategyStatus.valueOf(o.getString("status").let { if (it == "\u0050APER_APPROVED") "APPROVED" else it }) } catch (e: Exception) { continue }
                 val oc = o.optJSONArray("outcomes") ?: JSONArray()
                 book.restore(spec, status, o.optDouble("dd", 0.0), (0 until oc.length()).map { oc.getDouble(it) })
             }

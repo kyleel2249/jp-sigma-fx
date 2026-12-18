@@ -30,7 +30,7 @@ class DeviceOrderGuardsTest {
         assertFalse(useDepartmentDeviceRoute(false, "bitget", true, true, "live"))
         assertFalse(useDepartmentDeviceRoute(true, "bitget", false, true, "live"))
         assertFalse(useDepartmentDeviceRoute(true, "bitget", true, false, "live"))
-        assertFalse(useDepartmentDeviceRoute(true, "bitget", true, true, "paper"))
+        assertFalse(useDepartmentDeviceRoute(true, "bitget", true, true, "forward"))
     }
 
     @Test fun egressRefusalIsMarkedSoTheDeviceRouteCanTakeOver() {

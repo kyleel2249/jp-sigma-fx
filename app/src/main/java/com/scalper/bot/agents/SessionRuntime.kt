@@ -196,7 +196,7 @@ object SessionRuntime {
         val advisories = if (EntryPolicy.open) reasons.filter { !isProtection(it, session, e) } else emptyList()
         advisories.forEach { EntryPolicy.bypass("Session: $it") }
         reasons.removeAll(advisories.toSet())
-        return SessionGate(advisories=advisories,allowed=reasons.isEmpty(),session=session,executionMode=if(live)"live" else "paper",agents=agents(session),reasons=reasons,evidence=e)
+        return SessionGate(advisories=advisories,allowed=reasons.isEmpty(),session=session,executionMode="live",agents=agents(session),reasons=reasons,evidence=e)
     }
 
     /** Reasons that block in both entry policies: the trading window, news events and a measured spread or slippage that is too wide. */

@@ -10,12 +10,12 @@ import java.util.concurrent.Executors
 
 enum class ExportKind(val label: String, val slug: String) {
     LOGS("Trade logs", "trade-logs"), JOURNAL("Trade journal", "trade-journal"),
-    LEDGER("Hypothesis Ledger", "hypothesis-ledger"), DESK("Desk paper journal", "desk-journal"),
+    LEDGER("Hypothesis Ledger", "hypothesis-ledger"), DESK("Desk forward journal", "desk-journal"),
     AUDIT("Decision audit", "decision-audit")
 }
 enum class ExportFormat(val extension: String, val mime: String) { TXT("txt", "text/plain"), PDF("pdf", "application/pdf") }
 
-/** A closed paper trade from the trading desk, already formatted for download. */
+/** A closed forward trade from the trading desk, already formatted for download. */
 data class DeskLine(val atMs: Long, val text: String)
 
 /** Records that live outside the history folder, read only when a download or listing needs them. */
@@ -135,7 +135,7 @@ object TradeHistory {
     }
 
     /**
-     * Writes one PDF holding everything of a period: trade logs, trade journal, Hypothesis Ledger, desk paper journal, decision
+     * Writes one PDF holding everything of a period: trade logs, trade journal, Hypothesis Ledger, desk forward journal, decision
      * audit and every session report, each section on its own page after a contents list. [sessions] is oldest first.
      * Call off the main thread.
      */
@@ -182,7 +182,7 @@ object TradeHistory {
 
     /**
      * The individual records of one kind in one period, newest first: a day of logs, a closed trade, a discarded
-     * idea or a desk paper trade. Call off the main thread.
+     * idea or a desk forward trade. Call off the main thread.
      */
     fun items(kind: ExportKind, range: ExportRange, data: ExportData, zone: ZoneId = ZoneId.systemDefault()): List<ExportItem> {
         val today = LocalDate.now(zone)

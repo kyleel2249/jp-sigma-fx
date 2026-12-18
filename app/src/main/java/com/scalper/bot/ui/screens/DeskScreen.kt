@@ -185,7 +185,7 @@ fun DeskScreen() {
                 if (v.fills.isNotEmpty()) {
                     val f = v.fills.values
                     Text(
-                        String.format(Locale.US, "Paper fills use the live book: avg slippage %.3f%%, funding %.3f%% per 8h (%d symbols).", f.map { it.slipPct }.average(), f.map { it.fundingPctPer8h }.average(), f.size),
+                        String.format(Locale.US, "Forward fills use the live book: avg slippage %.3f%%, funding %.3f%% per 8h (%d symbols).", f.map { it.slipPct }.average(), f.map { it.fundingPctPer8h }.average(), f.size),
                         color = TextSecondary, fontSize = 9.sp
                     )
                 }
@@ -194,9 +194,9 @@ fun DeskScreen() {
         items(v.board, key = { it.agent.id }) { AgentCard(it) }
         item {
             Card {
-                Text("PAPER TRADE JOURNAL (newest first)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("FORWARD TRADE JOURNAL (newest first)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 PeriodChips(period) { period = it; shown = 25; journalStatus = "" }
-                if (journal.isEmpty()) Text("No closed paper trades for ${period.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 10.sp)
+                if (journal.isEmpty()) Text("No closed forward trades for ${period.label.lowercase(Locale.US)}.", color = TextSecondary, fontSize = 10.sp)
                 else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("${journal.size} trades", color = TextSecondary, fontSize = 10.sp)
                     ExportFormat.values().forEach { format ->

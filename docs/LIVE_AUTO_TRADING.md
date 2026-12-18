@@ -7,7 +7,7 @@ Live auto entries are placed only by the Android app while its **Auto** switch i
 | Component | Places Live entries? |
 |---|---|
 | App Auto loop (agent, Gold and department bots) | Yes, while Auto is on in Live |
-| Server scheduler | Does not place a simulated or paper order; exchange entries are Live-only |
+| Server scheduler | Does not place a simulated or forward order; exchange entries are Live-only |
 | Server department runner | No: it journals signals, alerts and tightens stops |
 | Telegram remote control | No: it can stop or pause, and lift a pause, but cannot start |
 

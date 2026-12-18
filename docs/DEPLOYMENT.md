@@ -23,7 +23,7 @@ The backend supports **Live execution only**. It never simulates a successful or
 3. The caller's UID must be authorized by `LIVE_TRADING_UIDS`. An empty allowlist authorizes nobody.
 4. Bitget credentials must be valid and the account must be able to read its current state and submit the requested order.
 5. Bitget's actual account and contract rules remain authoritative: account status, available margin, contract leverage, instrument status, minimum/maximum quantity, quantity step, price tick and minimum notional.
-6. Any missing configuration, invalid request, unsupported mode, failed account query or exchange rejection fails closed. No paper fill, local synthetic position or simulated order success is returned.
+6. Any missing configuration, invalid request, unsupported mode, failed account query or exchange rejection fails closed. No forward fill, local synthetic position or simulated order success is returned.
 
 **Who may place server Live orders:** by the owner's decision the deploy adds `*` to `LIVE_TRADING_UIDS`, so **any caller can place Live orders with the server-held exchange keys**, within the server's risk limits. List the owner's UID (the value of `DEFAULT_USER_ID`) in the repository secret or variable `LIVE_TRADING_UIDS` to keep owner-only actions. Listed UIDs are masked in workflow logs, and duplicate or malformed entries are discarded.
 

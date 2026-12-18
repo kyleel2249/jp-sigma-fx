@@ -5,7 +5,7 @@ import com.scalper.bot.strategy.Series
 data class BookLevel(val price: Double, val qty: Double)
 
 /**
- * What a paper trade should cost, taken from the live order book and funding rate: half the spread plus the price impact of
+ * What a forward trade should cost, taken from the live order book and funding rate: half the spread plus the price impact of
  * walking the book for the trade's size, and funding for as long as the trade is held.
  */
 data class FillQuote(

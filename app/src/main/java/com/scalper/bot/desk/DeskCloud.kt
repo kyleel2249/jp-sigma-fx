@@ -10,7 +10,7 @@ import org.json.JSONObject
 /**
  * Optional backup of the desk state (agents, verified outcomes, events) to the backend's D1 database through
  * `/api/desk-state`, so a reinstall or second device keeps weeks of results. Degrades to a no-op when the backend is not
- * configured. Open paper trades stay local: they are short-lived and tied to this device's candles.
+ * configured. Open forward trades stay local: they are short-lived and tied to this device's candles.
  */
 object DeskCloud {
     private const val TAG = "DeskCloud"

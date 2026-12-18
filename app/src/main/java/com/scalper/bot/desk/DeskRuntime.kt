@@ -41,8 +41,8 @@ data class DeskView(
     val allocations: Map<String, Double> = emptyMap(),
     /** Cumulative verified net percent per agent, oldest first. */
     val curves: Map<String, List<Double>> = emptyMap(),
-    /** Most recent closed paper trades, newest first. */
-    val journal: List<Outcome> = emptyList(),   // every verified closed paper trade, newest first
+    /** Most recent closed forward trades, newest first. */
+    val journal: List<Outcome> = emptyList(),   // every verified closed forward trade, newest first
     val regimeTimeline: Map<String, List<RegimeStamp>> = emptyMap(),
     /** Symbols the desk refused to use this pass, with the reason. */
     val quality: Map<String, String> = emptyMap(),
@@ -53,7 +53,7 @@ data class DeskView(
 )
 
 /**
- * Runs the trading desk in the background on real Bitget candles: reads the regime, collects agent signals, forward paper trades
+ * Runs the trading desk in the background on real Bitget candles: reads the regime, collects agent signals, forward forward trades
  * them (see [ShadowBook]), judges the agents on those verified results, and re-researches agents that are unproven or
  * suspended. Read-only market data; it never places an order, so it cannot affect Live execution or their risk limits.
  * State survives restarts in the app's private files directory.
@@ -61,7 +61,7 @@ data class DeskView(
 object DeskRuntime {
     val SYMBOLS: List<String> get() = TradingDept.allPairs
 
-    /** Which departments' agents may paper trade a symbol. */
+    /** Which departments' agents may forward trade a symbol. */
     fun departmentsFor(symbol: String): Set<Department> = buildSet {
         if (symbol in TradingDept.SCALPING.pairs) add(Department.SCALPING)
         if (symbol in TradingDept.DAY.pairs) add(Department.DAY_TRADING)
@@ -80,7 +80,7 @@ object DeskRuntime {
     private const val PASS_MS = 60_000L
     /** Research looks at a fresh window at most this often, so repeated attempts cannot be used to fish for a lucky sealed result. */
     private const val RESEARCH_MS = 6 * 60 * 60_000L
-    /** Paper trades are costed as if this many USDT of notional went through the live book. */
+    /** Forward trades are costed as if this many USDT of notional went through the live book. */
     private const val SIM_NOTIONAL_USD = 1_000.0
     private const val CLOUD_PUSH_MS = 15 * 60_000L
     private const val ADVICE_CACHE_MS = 30_000L
@@ -121,7 +121,7 @@ object DeskRuntime {
         file = File(dir, "desk.tsv")
         try {
             val text = file?.takeIf { it.exists() }?.readText()
-            // The file holds the desk (agents, outcomes, events) and, after a divider line, the open paper trades.
+            // The file holds the desk (agents, outcomes, events) and, after a divider line, the open forward trades.
             val parts = text.orEmpty().split(DIVIDER, limit = 2)
             desk = DeskCodec.decode(parts.getOrNull(0))
             book = ShadowBook.decode(parts.getOrNull(1))

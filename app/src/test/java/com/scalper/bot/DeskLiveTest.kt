@@ -91,7 +91,7 @@ class DeskLiveTest {
     private fun roundTrip(fill: FillQuote?): Double {
         val book = ShadowBook()
         val a = mapOf(agent.id to agent)
-        val sig = AgentSignal(agent.id, agent.style, Department.DAY_TRADING, 1, 60, 1.0, SignalMode.PAPER_ONLY, MarketRegime.TRENDING)
+        val sig = AgentSignal(agent.id, agent.style, Department.DAY_TRADING, 1, 60, 1.0, SignalMode.FORWARD_ONLY, MarketRegime.TRENDING)
         book.open("BTCUSDT", listOf(sig), a, 0L, 100.0, 300_000L, 1L, fill)
         val flat = Series(LongArray(5) { (1 + it) * 300_000L }, DoubleArray(5) { 100.0 }, DoubleArray(5) { if (it == 4) 100.6 else 100.3 }, DoubleArray(5) { 99.8 },
             // The last close is in profit: the holding limit only closes winning trades.
@@ -99,7 +99,7 @@ class DeskLiveTest {
         return book.resolve("BTCUSDT", flat).single().pct
     }
 
-    @Test fun liveQuotesAndFundingOnlyMakePaperResultsWorse() {
+    @Test fun liveQuotesAndFundingOnlyMakeForwardResultsWorse() {
         val base = roundTrip(null)
         val costly = roundTrip(FillQuote(0.05, 0.05, 0.01, "test"))
         assertTrue("wider spread must cost more", costly < base)
@@ -113,7 +113,7 @@ class DeskLiveTest {
 
     @Test fun fillCostsSurviveARestart() {
         val book = ShadowBook()
-        val sig = AgentSignal(agent.id, agent.style, Department.DAY_TRADING, 1, 60, 1.0, SignalMode.PAPER_ONLY, MarketRegime.TRENDING)
+        val sig = AgentSignal(agent.id, agent.style, Department.DAY_TRADING, 1, 60, 1.0, SignalMode.FORWARD_ONLY, MarketRegime.TRENDING)
         book.open("BTCUSDT", listOf(sig), mapOf(agent.id to agent), 0L, 100.0, 300_000L, 1L, FillQuote(0.04, 0.03, 0.02, "t"))
         val back = ShadowBook.decode(book.encode()).openPositions().single()
         assertEquals(0.07, back.slipPct, 1e-12)
@@ -379,9 +379,9 @@ class DeskLiveTest {
         desk.record(Outcome(agent.id, now - 5 * DeskReport.DAY_MS, 5.0, "TP", MarketRegime.TRENDING, OutcomeSource.SHADOW), now)
         val ev = listOf(com.scalper.bot.desk.DeskEvent(now - 10, "day_trend", "SUSPENDED", "x"), com.scalper.bot.desk.DeskEvent(now - 3 * DeskReport.DAY_MS, "old", "PROMOTED", "x"))
         val text = DeskReport.daily(now, desk.leaderboard(), desk.departments(), ev, desk.outcomes())
-        assertTrue(text, text.contains("1 paper trades closed"))
+        assertTrue(text, text.contains("1 forward trades closed"))
         assertTrue(text.contains("day_trend suspended"))
         assertFalse(text.contains("old promoted"))
-        assertTrue(DeskReport.daily(now, emptyList(), emptyList(), emptyList(), emptyList()).contains("No verified paper trades"))
+        assertTrue(DeskReport.daily(now, emptyList(), emptyList(), emptyList(), emptyList()).contains("No verified forward trades"))
     }
 }

@@ -97,11 +97,11 @@ class StrategyRejectionFixTest {
 
     @Test fun aJudgedPairYieldsToOthersUntilTheCandleCloses() {
         val r = CandleRotation()
-        r.judged("paper:EURUSDT", 1_000L)
-        assertFalse(r.due("paper:EURUSDT", 2_000L))
-        assertTrue(r.due("paper:GBPUSDT", 2_000L))
+        r.judged("forward:EURUSDT", 1_000L)
+        assertFalse(r.due("forward:EURUSDT", 2_000L))
+        assertTrue(r.due("forward:GBPUSDT", 2_000L))
         assertTrue(r.due("live:EURUSDT", 2_000L))
-        assertEquals(1, r.waiting("paper", 2_000L))
-        assertTrue(r.due("paper:EURUSDT", 15 * 60_000L))
+        assertEquals(1, r.waiting("forward", 2_000L))
+        assertTrue(r.due("forward:EURUSDT", 15 * 60_000L))
     }
 }

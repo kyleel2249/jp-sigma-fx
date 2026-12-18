@@ -1,7 +1,7 @@
 // Order ledger on Cloudflare D1 (binding LEDGER_DB). Best-effort audit trail: every function here
 // swallows storage errors so a ledger problem can never block, delay or duplicate an order.
 
-const STATUSES = new Set(['pending', 'simulated', 'accepted', 'rejected', 'failed', 'ambiguous']);
+const STATUSES = new Set(['pending', 'accepted', 'rejected', 'failed', 'ambiguous']);
 
 export function ledgerBound(env) {
   return Boolean(env && env.LEDGER_DB && typeof env.LEDGER_DB.prepare === 'function');
@@ -77,7 +77,7 @@ export function outcomeFromResponse(httpStatus, payload) {
     return { status: 'ambiguous', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
   }
   if (httpStatus >= 200 && httpStatus < 300 && p.ok === true) {
-    return { status: p.mode === 'live' ? 'accepted' : 'simulated', mode: p.mode, httpStatus, exchangeOrderId: p.exchangeOrderId };
+    return { status: 'accepted', mode: p.mode, httpStatus, exchangeOrderId: p.exchangeOrderId };
   }
   return { status: 'rejected', mode: p.mode, httpStatus, error: p.error || `http_${httpStatus}` };
 }

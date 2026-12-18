@@ -51,7 +51,7 @@ data class AnalystInput(
     val inSample: BacktestResult,
     val outOfSample: BacktestResult,
     val siblingFailures: Int,            // ledger: same-family ideas that failed recently here
-    val realised: BacktestResult?,       // live/paper results of this strategy so far, if any
+    val realised: BacktestResult?,       // live/forward results of this strategy so far, if any
     val symbol: String = ""
 )
 

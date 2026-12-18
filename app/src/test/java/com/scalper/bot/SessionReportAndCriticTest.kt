@@ -69,14 +69,14 @@ class SessionReportAndCriticTest {
 
     @Test fun reportCoversTradesRewritesAndDiscards() {
         val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
-        val trades = listOf(trade(ms("2026-12-03T02:00:00Z"), "PAPER", 2.0), trade(ms("2026-12-03T03:00:00Z"), "LIVE", -1.0))
+        val trades = listOf(trade(ms("2026-12-03T02:00:00Z"), "FORWARD", 2.0), trade(ms("2026-12-03T03:00:00Z"), "LIVE", -1.0))
         val events = listOf(
             JournalEvent(ms("2026-12-03T04:00:00Z"), EventType.REWRITE, "BTCUSDT", "Critic rewrote a rule", listOf("rewritten rule: x")),
             JournalEvent(ms("2026-12-03T05:00:00Z"), EventType.DISCARDED, "BTCUSDT", "Discarded idea", emptyList())
         )
         val text = SessionReport.lines(window, trades, events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
         assertTrue(text.contains("ASIA SESSION REPORT"))
-        assertTrue(text.contains("PAPER: 1 trades, 1 wins"))
+        assertTrue(text.contains("FORWARD: 1 trades, 1 wins"))
         assertTrue(text.contains("LIVE: 1 trades, 0 wins"))
         assertTrue(text.contains("strategies voting: ema_trend"))
         assertTrue(text.contains("CRITIC REWRITES (1)"))
@@ -85,12 +85,12 @@ class SessionReportAndCriticTest {
         assertTrue(!SessionReport.hasContent(window, emptyList(), emptyList()))
     }
 
-    @Test fun criticSeesPaperAndLiveTrades() {
-        val all = listOf(trade(10L, "PAPER", -1.0, opened = 5L), trade(20L, "LIVE", -2.0, opened = 15L), trade(30L, "LIVE", 3.0, "ETHUSDT"))
+    @Test fun criticSeesForwardAndLiveTrades() {
+        val all = listOf(trade(10L, "FORWARD", -1.0, opened = 5L), trade(20L, "LIVE", -2.0, opened = 15L), trade(30L, "LIVE", 3.0, "ETHUSDT"))
         val brief = CriticDesk.brief(all, "BTCUSDT", null)
         assertEquals(listOf(15L, 5L), brief.losingEntryTimes)
         assertTrue(brief.lines.first().contains("3 trades (2 Live); related: 2"))
-        val nyTrade = trade(40L, "PAPER", 5.0, "BTCUSDT").copy(entrySession = "NEW_YORK")
+        val nyTrade = trade(40L, "FORWARD", 5.0, "BTCUSDT").copy(entrySession = "NEW_YORK")
         val nyOnly = CriticDesk.brief(all + nyTrade, "BTCUSDT", null, session = "NEW_YORK")
         assertEquals("NEW_YORK", nyOnly.session)
         assertTrue(nyOnly.lines.none { it.contains("ASIA entries") })

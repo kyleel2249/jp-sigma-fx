@@ -35,8 +35,8 @@ class MarketParsersTest {
     }
 
     @Test fun parsesOrderResult() {
-        val ok = MarketParsers.parseOrderResult("""{"ok":true,"mode":"paper","message":"simulated","exchangeOrderId":null}""")
-        assertTrue(ok.accepted); assertEquals("paper", ok.mode); assertNull(ok.exchangeOrderId)
+        val ok = MarketParsers.parseOrderResult("""{"ok":true,"mode":"forward","message":"simulated","exchangeOrderId":null}""")
+        assertTrue(ok.accepted); assertEquals("forward", ok.mode); assertNull(ok.exchangeOrderId)
         val bad = MarketParsers.parseOrderResult("""{"ok":false,"error":"risk"}""")
         assertFalse(bad.accepted); assertEquals("risk", bad.message)
     }

@@ -57,7 +57,7 @@ class AgentActivityBusTest {
     @Test
     fun closingClearsThePositionAndRecordsPnl() {
         AgentActivityBus.positionOpened("p1", "ETHUSDT", "Bitget", "LONG", 3000.0, 3010.0, 2995.0, 5.0, 10)
-        AgentActivityBus.positionClosed("ETHUSDT", "LONG", 0.1234, 0.25, "TP HIT", "PAPER")
+        AgentActivityBus.positionClosed("ETHUSDT", "LONG", 0.1234, 0.25, "TP HIT", "FORWARD")
         assertNull(AgentActivityBus.openPosition)
         val last = AgentActivityBus.events.last()
         assertEquals(FloorEventKind.POSITION_CLOSED, last.kind)

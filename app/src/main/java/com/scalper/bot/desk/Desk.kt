@@ -24,7 +24,7 @@ data class DeskAgent(
 
 data class DeskEvent(val atMs: Long, val agentId: String, val kind: String, val detail: String)
 
-enum class SignalMode { LIVE_ELIGIBLE, PAPER_ONLY }
+enum class SignalMode { LIVE_ELIGIBLE, FORWARD_ONLY }
 
 data class AgentSignal(
     val agentId: String,
@@ -252,7 +252,7 @@ class TradingDesk(
                             muted += "${agent.id}: depth gate: ${gate.reason}"
                         } else {
                             val t = Performance.of(agent.id, verified).tStat.coerceIn(0.0, 3.0)
-                            val mode = if (agent.status == AgentStatus.ACTIVE) SignalMode.LIVE_ELIGIBLE else SignalMode.PAPER_ONLY
+                            val mode = if (agent.status == AgentStatus.ACTIVE) SignalMode.LIVE_ELIGIBLE else SignalMode.FORWARD_ONLY
                             val confidence = ((50 + 10 * t).toInt() + (gate?.confidenceDelta ?: 0)).coerceIn(1, 100)
                             signals += AgentSignal(agent.id, agent.style, agent.style.department, direction, confidence, 0.5 + t, mode, reading.regime, params)
                             builders[agent.id] = build

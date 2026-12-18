@@ -47,7 +47,7 @@ class HistoryTest {
 
     @Test fun journalTextTotalsTrades() {
         val text = ReportFormat.journal(listOf(report("a", 2.0), report("b", -1.0)), emptyList(), ZoneOffset.UTC).joinToString("\n")
-        assertTrue(text.contains("PAPER: 2 trades, 1 wins (50.0%), net 1.0000 USDT"))
+        assertTrue(text.contains("FORWARD: 2 trades, 1 wins (50.0%), net 1.0000 USDT"))
     }
 
     @Test fun pdfPaginatesAndHasValidOffsets() {

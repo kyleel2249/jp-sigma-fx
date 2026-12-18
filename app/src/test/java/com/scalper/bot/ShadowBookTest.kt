@@ -26,7 +26,7 @@ class ShadowBookTest {
     private val agents = mapOf(agent.id to agent)
 
     private fun signal(direction: Int) =
-        AgentSignal(agent.id, agent.style, Department.DAY_TRADING, direction, 60, 1.0, SignalMode.PAPER_ONLY, MarketRegime.TRENDING)
+        AgentSignal(agent.id, agent.style, Department.DAY_TRADING, direction, 60, 1.0, SignalMode.FORWARD_ONLY, MarketRegime.TRENDING)
 
     /** Bars at 5 minute spacing starting at index [from]; each row is open, high, low, close. */
     private fun bars(from: Int, vararg rows: DoubleArray): Series {

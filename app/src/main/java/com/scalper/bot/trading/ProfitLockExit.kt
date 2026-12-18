@@ -2,7 +2,7 @@ package com.scalper.bot.trading
 
 /**
  * Bar-by-bar exit model shared by every simulator (strategy Backtester, desk lab, shadow book, department backtester), so
- * that research, validation and paper trading match Live execution ([EntryStopPolicy]):
+ * that research, validation and forward trading match Live execution ([EntryStopPolicy]):
  *
  *  - One stop-loss, placed at [riskDistance] from the entry on the first bar, is a trailing profit stop-loss: it
  *    ratchets behind the best close at the initial risk distance (so risk shrinks with every favourable close), then

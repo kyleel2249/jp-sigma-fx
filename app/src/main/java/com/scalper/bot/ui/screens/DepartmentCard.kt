@@ -98,7 +98,7 @@ fun DepartmentCard() {
     }
 }
 
-/** Separate Day Trading squad roster, execution gate and forward-paper performance records. */
+/** Separate Day Trading squad roster, execution gate and forward-forward performance records. */
 @Composable
 fun DayTradingSquadCard() {
     val cfg = DepartmentStore.config

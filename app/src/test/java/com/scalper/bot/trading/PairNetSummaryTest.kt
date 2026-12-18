@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PairNetSummaryTest {
-    private fun row(symbol: String, gross: Double?, fees: Double?, funding: Double?, net: Double, mode: String = "PAPER", prov: Boolean = false) =
+    private fun row(symbol: String, gross: Double?, fees: Double?, funding: Double?, net: Double, mode: String = "FORWARD", prov: Boolean = false) =
         ClosedCost(symbol, mode, gross, fees, funding, net, prov)
 
     @Test fun netIsGrossMinusFeesPlusFundingPerPair() {
@@ -16,18 +16,18 @@ class PairNetSummaryTest {
             row("EURUSDUSDT", 0.30, 0.05, 0.0, 0.25)
         )
         val s = PairNetSummary.summarize(rows)
-        val gbp = PairNetSummary.forPair(s, "gbpusdusdt", "paper")!!
+        val gbp = PairNetSummary.forPair(s, "gbpusdusdt", "forward")!!
         assertEquals(2, gbp.trades); assertEquals(1, gbp.wins)
         assertEquals(0.50, gbp.gross, 1e-9); assertEquals(0.20, gbp.fees, 1e-9); assertEquals(-0.01, gbp.funding, 1e-9)
         assertEquals(0.29, gbp.net, 1e-9)
         assertEquals(gbp.gross - gbp.fees + gbp.funding, gbp.net, 1e-9)
-        assertEquals(0.25, PairNetSummary.forPair(s, "EURUSDUSDT", "PAPER")!!.net, 1e-9)
+        assertEquals(0.25, PairNetSummary.forPair(s, "EURUSDUSDT", "FORWARD")!!.net, 1e-9)
     }
 
-    @Test fun paperAndLiveLedgersStaySeparate() {
-        val s = PairNetSummary.summarize(listOf(row("GBPUSDUSDT", 1.0, 0.1, 0.0, 0.9, "PAPER"), row("GBPUSDUSDT", 2.0, 0.2, 0.0, 1.8, "LIVE")))
+    @Test fun forwardAndLiveLedgersStaySeparate() {
+        val s = PairNetSummary.summarize(listOf(row("GBPUSDUSDT", 1.0, 0.1, 0.0, 0.9, "FORWARD"), row("GBPUSDUSDT", 2.0, 0.2, 0.0, 1.8, "LIVE")))
         assertEquals(2, s.size)
-        assertEquals(0.9, PairNetSummary.forPair(s, "GBPUSDUSDT", "PAPER")!!.net, 1e-9)
+        assertEquals(0.9, PairNetSummary.forPair(s, "GBPUSDUSDT", "FORWARD")!!.net, 1e-9)
         assertEquals(1.8, PairNetSummary.forPair(s, "GBPUSDUSDT", "LIVE")!!.net, 1e-9)
         assertNull(PairNetSummary.forPair(s, "USDJPYUSDT", "LIVE"))
     }

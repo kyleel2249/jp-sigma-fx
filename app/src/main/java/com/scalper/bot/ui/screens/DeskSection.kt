@@ -204,12 +204,12 @@ fun TradingDeskSection() {
                     }
                     Text("${clock(e.atMs)}  ${e.kind}  ${e.agentId}: ${e.detail}", color = c, fontSize = 10.sp)
                 }
-                Text("${v.openTrades} open paper trade(s)", color = TextSecondary, fontSize = 10.sp)
+                Text("${v.openTrades} open forward trade(s)", color = TextSecondary, fontSize = 10.sp)
             }
 
             DeskChip(if (expanded) "Show less" else "Show all agents and activity", TextPrimary) { expanded = !expanded }
             Text(
-                "Agents forward paper trade on live Bitget 5m candles; only those results are ranked. The desk places no orders and its consensus is advisory.",
+                "Agents forward forward trade on live Bitget 5m candles; only those results are ranked. The desk places no orders and its consensus is advisory.",
                 color = TextSecondary, fontSize = 9.sp
             )
         }

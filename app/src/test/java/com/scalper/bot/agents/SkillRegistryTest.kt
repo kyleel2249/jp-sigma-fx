@@ -49,9 +49,9 @@ class SkillRegistryTest {
             assertFalse(SkillRegistry.canPlaceOrders(reviewer, live = true))
         }
     }
-    @Test fun noAgentReceivesPaperOrderPermission() {
+    @Test fun noAgentReceivesForwardOrderPermission() {
         SkillRegistry.knownAgentIds().forEach { agent ->
-            assertFalse(agent, SkillRegistry.forAgent(agent).contains("paper-trading"))
+            assertFalse(agent, SkillRegistry.forAgent(agent).contains("forward-trading"))
             assertFalse(agent, SkillRegistry.canPlaceOrders(agent, live = false))
         }
     }

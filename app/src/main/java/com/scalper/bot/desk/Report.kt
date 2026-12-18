@@ -22,8 +22,8 @@ object DeskReport {
         val recent = outcomes.filter { it.source.verified && it.atMs >= since }
         val wins = recent.count { it.pct > 0 }
         val lines = ArrayList<String>()
-        lines += if (recent.isEmpty()) "No verified paper trades closed in the last 24 hours."
-        else String.format(Locale.US, "%d paper trades closed: %d wins, net %+.2f%%.", recent.size, wins, recent.sumOf { it.pct })
+        lines += if (recent.isEmpty()) "No verified forward trades closed in the last 24 hours."
+        else String.format(Locale.US, "%d forward trades closed: %d wins, net %+.2f%%.", recent.size, wins, recent.sumOf { it.pct })
         departments.forEach {
             lines += if (it.verifiedTrades == 0) "${it.department.label}: no verified trades yet (${it.active} active)"
             else String.format(Locale.US, "%s: %d trades, net %+.2f%%, %d active, %d suspended", it.department.label, it.verifiedTrades, it.netPct, it.active, it.suspended)
