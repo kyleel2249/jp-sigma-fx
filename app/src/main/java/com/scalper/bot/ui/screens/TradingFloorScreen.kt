@@ -404,7 +404,12 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                         modifier = Modifier.clickable(enabled = !running) {
                             scope.launch {
                                 try {
-                                    hub.runCycle(com.scalper.bot.trading.TradingUniverse.symbols.firstOrNull() ?: "GBPUSDUSDT", "Bitget", 10.0, 10, "Cipher", allowSimulated = true)
+                                    val selectedPair = com.scalper.bot.trading.TradingUniverse.symbols.firstOrNull()
+                                    if (selectedPair == null) {
+                                        hub.status = "No pair is selected, so nothing was analysed. Select a pair in Pairs to trade."
+                                        return@launch
+                                    }
+                                    hub.runCycle(selectedPair, "Bitget", 10.0, 10, "Cipher", allowSimulated = true)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

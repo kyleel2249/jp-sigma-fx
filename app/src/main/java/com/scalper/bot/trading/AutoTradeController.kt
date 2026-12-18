@@ -305,8 +305,13 @@ object AutoTradeController {
     private fun reportLiveReadiness() {
         scope.launch {
             val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ExchangePolicy.ONLY_EXCHANGE) == true }
+            val probeSymbol = TradingUniverse.symbols.firstOrNull()
+            if (probeSymbol == null) {
+                log("[LIVE CHECK] No perpetual pair is selected, so no market data was read and no perpetual order can be sent. Select a pair in Pairs to trade.")
+                return@launch
+            }
             val marketOk = try {
-                AppGraph.hub.marketContext(TradingUniverse.symbols.firstOrNull() ?: "GBPUSDUSDT", ExchangePolicy.LABEL).oracleMarketStatus == "ok"
+                AppGraph.hub.marketContext(probeSymbol, ExchangePolicy.LABEL).oracleMarketStatus == "ok"
             } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
             val blockers = LiveAutoPolicy.blockers(System.currentTimeMillis(), TradingSettings.deviceExecution, hasKeys, marketOk)
             if (blockers.isEmpty()) log("[LIVE CHECK] Auto is on and Live orders are allowed. Orders are sent when a signal passes the strategy and risk checks.")
@@ -1312,6 +1317,11 @@ object AutoTradeController {
         val cache = HashMap<String, FeedRead>()
         for (agent in RetestAgent.values()) {
             if (!RetestStore.agentOn(agent)) continue
+            // Selected pairs only: an agent whose own pair is not selected downloads and analyses nothing.
+            if (!SelectedPairs.allowsRetestAgent(agent)) {
+                RetestStore.status[agent] = "NOT ANALYSED: ${agent.symbol} is not in your selected pairs"
+                continue
+            }
             // GBP/USD trades only the GBPUSD Multi-Timeframe Strategy; this break-and-retest agent is disabled for it.
             if (GbpUsdStrategyLock.disabledFor(agent.symbol) || GbpUsdStrategyLock.disabledFor(agent.contract)) {
                 RetestStore.status[agent] = "DISABLED: GBPUSD trades only the ${GbpUsdStrategyLock.STRATEGY_NAME}"

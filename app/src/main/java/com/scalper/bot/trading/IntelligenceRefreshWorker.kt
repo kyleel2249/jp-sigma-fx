@@ -72,16 +72,24 @@ object IntelligenceRefreshWorker {
         if (refreshJob?.isActive == true) return
         refreshJob = scope.launch {
             val attemptAt = System.currentTimeMillis()
+            // Selected pairs only: the viewed instrument counts only when it is a selected perpetual; otherwise the first
+            // selected perpetual is used, and with none selected nothing is read.
+            val symbolToAnalyse = preferredSymbol?.takeIf { TradingUniverse.allows(TradingUniverse.canonical(it)) }
+                ?: TradingUniverse.symbols.firstOrNull()
+            if (symbolToAnalyse == null) {
+                status = status.copy(state = "NO PAIR", message = "No perpetual pair is selected, so nothing is analysed. Select a pair in Pairs to trade.", lastAttemptAt = attemptAt)
+                return@launch
+            }
             status = status.copy(state = "FETCHING", message = "Refreshing live candles, order book and peer markets.", lastAttemptAt = attemptAt)
             try {
                 val payload = withContext(Dispatchers.IO) {
                     val universe = PerpetualUniverseScanner.scan(forceRefresh = true)
-                    val wantedSymbol = preferredSymbol
+                    val wantedSymbol: String? = symbolToAnalyse
                     val wantedExchange = preferredExchange
                     val selected = if (wantedSymbol != null && wantedExchange != null) {
                         universe.firstOrNull { it.symbol == wantedSymbol && it.broker.equals(wantedExchange, true) }
                     } else null
-                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: "GBPUSDUSDT"
+                    val symbol = wantedSymbol ?: selected?.symbol ?: universe.firstOrNull()?.symbol ?: symbolToAnalyse
                     val exchange = wantedExchange ?: selected?.broker ?: universe.firstOrNull()?.broker ?: "Bitget"
                     val candles = MarketRepository.klines(symbol, exchange, "5m", 300)
                         .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }

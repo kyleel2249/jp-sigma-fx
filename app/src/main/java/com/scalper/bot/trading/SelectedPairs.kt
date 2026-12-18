@@ -21,6 +21,19 @@ object SelectedPairs {
     /** Keeps only the selected pairs, in their original order. */
     fun <T> filter(items: Iterable<T>, symbolOf: (T) -> String?): List<T> = items.filter { allows(symbolOf(it)) }
 
+    /** Selected pairs as plain six-letter pairs, so EURUSDUSDT, EURUSD.s and EURUSD all read as EURUSD. */
+    fun plainPairs(): Set<String> = all().map { ForexMarketUniverse.canonicalForexPair(it) }.toSet()
+
+    /** True when [symbol], in any naming (perpetual, CFD with account suffix, plain pair), is a selected pair. */
+    fun allowsPair(symbol: String?): Boolean =
+        !symbol.isNullOrBlank() && ForexMarketUniverse.canonicalForexPair(symbol) in plainPairs()
+
+    /**
+     * A retest agent may be analysed only when its own pair is selected. A synthetic cross (EURGBP) is never analysed
+     * because one of its legs (EURUSD) is selected. Mirrors backend/functions/_lib/selected-scope.js.
+     */
+    fun allowsRetestAgent(agent: RetestAgent): Boolean = allowsPair(agent.symbol)
+
     fun describe(): String = all().joinToString(", ").ifEmpty { "no pairs (none selected)" }
 
     private fun cfdSelection(): List<String> = try { ForexPairStore.selection.all } catch (_: RuntimeException) { emptyList() }
