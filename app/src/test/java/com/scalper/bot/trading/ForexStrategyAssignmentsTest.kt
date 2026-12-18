@@ -12,19 +12,26 @@ class ForexStrategyAssignmentsTest {
     }
 
     @Test fun whitelistIsForexScoped() {
-        assertTrue(ForexStrategyAssignments.supports("GBPUSD"))
-        assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("GBPUSD"))
+        assertFalse(ForexStrategyAssignments.supports("GBPUSDT"))
         assertTrue(ForexStrategyAssignments.supports("GBPUSDUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("EURUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("AUDUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("JPYUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("EURUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("AUDUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("JPYUSDT"))
         assertFalse(ForexStrategyAssignments.supports("BTCUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("EURUSD"))
+        assertFalse(ForexStrategyAssignments.supports("EURUSD"))
         assertFalse(ForexStrategyAssignments.supports("XAUTUSDT"))
     }
 
+    @Test fun onlyTheDedicatedMtfStrategyIsEligibleForThePerpetual() {
+        assertEquals("FOREX:MTF_BREAK_RETEST", ForexMultiTimeframeBreakRetest.STRATEGY_ID)
+        assertEquals("forex_mtf_break_retest", ForexMultiTimeframeBreakRetest.TAG)
+        assertEquals(setOf("GBPUSDUSDT"), ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS)
+    }
+
     @Test fun gbpUsdFamilyIsDedicatedToTheMtfStrategy() {
-        for (s in listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "GBPUSD.s", "gbpusd.pro")) assertTrue(s, ForexStrategyAssignments.isDedicatedPair(s))
+        for (s in listOf("GBPUSD", "GBPUSDT", "GBPUSD.s", "gbpusd.pro")) assertFalse(s, ForexStrategyAssignments.isDedicatedPair(s))
+        assertTrue(ForexStrategyAssignments.isDedicatedPair("GBPUSDUSDT"))
         for (s in listOf("EURUSD", "EURUSDT", "GBPJPY", "EURGBP", "BTCUSDT")) assertFalse(s, ForexStrategyAssignments.isDedicatedPair(s))
     }
 }

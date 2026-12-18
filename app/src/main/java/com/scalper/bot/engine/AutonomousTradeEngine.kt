@@ -1,6 +1,7 @@
 package com.scalper.bot.engine
 
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.trading.TradingUniverse
 import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.max
@@ -64,7 +65,7 @@ object AutonomousTradeEngine {
         rng: Random = Random.Default
     ): TradableCandidate? {
         val favorable = candidates.filter {
-            it.spreadScoreOk && it.regimeFavorable && it.signal != TradeSignalType.NONE
+            TradingUniverse.allows(it.symbol) && it.spreadScoreOk && it.regimeFavorable && it.signal != TradeSignalType.NONE
         }
         if (favorable.isEmpty()) return null
         return favorable[rng.nextInt(favorable.size)]
@@ -75,6 +76,7 @@ object AutonomousTradeEngine {
         candidate: TradableCandidate,
         side: String
     ): ActiveScalpPosition {
+        require(TradingUniverse.allows(candidate.symbol)) { TradingUniverse.rejection(candidate.symbol) }
         val safeCapital = max(1.0, state.selectedCapitalUsd)
         val tpFactor = state.tpPercent / 100.0
         val slFactor = state.slPercent / 100.0

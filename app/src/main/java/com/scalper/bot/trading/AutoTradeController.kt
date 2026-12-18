@@ -401,7 +401,7 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
-            BitgetStream.ensure(departments.activePairs() + OrderFlowHub.tracked())
+            BitgetStream.ensure((departments.activePairs().filter { TradingUniverse.allows(it) } + OrderFlowHub.tracked()).toSet())
             scanDepartments(cfg, mode, departments)
         } else {
             // Agents still need real prints and depth for the symbols they are analysing.
@@ -450,103 +450,39 @@ object AutoTradeController {
             SessionStore.opportunities.map { "watching ${it.symbol} (${it.broker}): ${it.note}" }))
     }
 
-    /** One pair per step during the hour before a session: research, code, test and review without placing orders. */
-    private suspend fun study(status: SessionStatus, cfg: AutoConfig) {
-        val key = status.studying.joinToString("+") { "${it.name}@${SessionSchedule.nextOpen(it, System.currentTimeMillis())}" }
-        if (key != studyKey) {
-            studyKey = key
-            studied.clear()
-            SessionStore.clear()
-        }
-        if (studied.size >= STUDY_PAIRS) return
-        val candidate = inUniverse(PerpetualUniverseScanner.scan())
-            .sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
-            .firstOrNull { "${it.broker}:${it.symbol}" !in studied } ?: return
-        studied += "${candidate.broker}:${candidate.symbol}"
-        val report = AgentCycleRunner.run(candidate.symbol, candidate.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName)
+    /** Pre-session study uses only the dedicated GBPUSD H4/H1/M5 backtester. */
+    private suspend fun study(@Suppress("UNUSED_PARAMETER") status: SessionStatus, @Suppress("UNUSED_PARAMETER") cfg: AutoConfig) {
+        val report = AgentCycleRunner.backtestAllForexPairs().singleOrNull()
         if (report == null) {
-            log("[STUDY] ${candidate.symbol}: no fresh candles.")
+            log("[MTF STUDY] GBPUSDUSDT: dedicated validation report unavailable.")
             return
         }
-        val chosen = report.chosen
-        val summary = "regime ${report.research?.regime ?: "unknown"}, decision ${report.decision}" +
-            (chosen?.let { ", strategy ${it.spec.id} (design PF ${String.format(Locale.US, "%.2f", it.score)})" } ?: ", no validated edge")
-        if (chosen != null) SessionStore.add(Opportunity(candidate.symbol, candidate.broker, chosen.spec.id, report.side, summary))
-        log("[STUDY ${studied.size}/$STUDY_PAIRS] ${candidate.symbol} for ${status.studying.joinToString(" + ") { it.label }}: $summary")
-        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.STUDY, candidate.symbol, summary,
-            report.phases.map { "${it.role.label}: ${it.text}" } + listOfNotNull(chosen?.let { "strategy rules: ${RuleText.describe(it.spec)}" })))
+        log("[MTF STUDY] GBPUSDUSDT " + report.status + ": trades=" + report.trades.size +
+            ", expectancy=" + String.format(Locale.US, "%.4f", report.expectancyPct) + "%, PF=" + report.profitFactor + ".")
     }
 
-    /** Critic: rewrites the rules behind a queued losing trade and records every version tried. */
-    private suspend fun reviseNextLoss() {
-        val loss = LossQueue.take() ?: return
-        var settled = false
-        try {
-            val klines = MarketRepository.klines(loss.symbol, ExchangePolicy.LABEL, "15m", 600)
-            if (klines.size < 200) return
-            val series = Series.from(klines)
-            val brief = withContext(Dispatchers.IO) { CriticDesk.brief(AppGraph.hub.fullJournal(), loss.symbol, loss.strategyId, session = loss.entrySession.takeIf { it != "UNKNOWN" }) }
-            val own = loss.strategyId?.let { AppGraph.strategyBook.get(it)?.spec }
-            val adopted = withContext(Dispatchers.Default) {
-                // The losing strategy first, then fresh ideas for this market if it cannot be repaired.
-                val specs = (listOfNotNull(own) + CriticLab.seeds(series, session = loss.entrySession)).distinctBy { it.id }.take(1)
-                var found: StrategySpec? = null
-                for (spec in specs) {
-                    val discarded = ArrayList<String>()
-                    val result = CriticLab.improve(series, spec, loss.symbol, AppGraph.strategyBook, AppGraph.ledger, System.currentTimeMillis(),
-                        realLossTimes = brief.losingEntryTimes, rejected = { discarded += it }, session = loss.entrySession.takeIf { it != "UNKNOWN" })
-                    if (discarded.isNotEmpty()) TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, loss.symbol,
-                        "Critic discarded ${discarded.size} rule variants of ${spec.id}", discarded))
-                    result.attempts.forEach { AppGraph.hub.observer?.rewritten(loss.symbol, it.change, it.adopted, it.verdict) }
-                    val sessionName = loss.entrySession.takeIf { it in setOf("NEW_YORK", "LONDON", "ASIA") }
-                    val token = AuthRepository.idToken()
-                    if (sessionName != null && token != null) {
-                        fun version(candidate: StrategySpec): String = java.security.MessageDigest.getInstance("SHA-256")
-                            .digest(StrategyCodec.fingerprint(candidate).toByteArray(Charsets.UTF_8))
-                            .joinToString("") { "%02x".format(it) }
-                        for (attempt in result.attempts) {
-                            val candidateVersion = version(attempt.change.newSpec)
-                            val payload = JSONObject()
-                                .put("before", attempt.change.before)
-                                .put("after", attempt.change.after)
-                                .put("adopted", attempt.adopted)
-                                .put("verdict", attempt.verdict)
-                                .put("strategyRules", RuleText.describe(attempt.change.newSpec))
-                                .put("reviewedAtMs", System.currentTimeMillis())
-                            val audit = JSONObject()
-                                .put("action", "experiment")
-                                .put("session", sessionName)
-                                .put("strategyId", spec.id)
-                                .put("strategyVersion", candidateVersion)
-                                .put("parentVersion", version(spec))
-                                .put("stage", if (attempt.adopted) "validation" else "reject")
-                                .put("reason", if (attempt.adopted) JSONObject.NULL else attempt.verdict)
-                                .put("payload", payload)
-                            try { ApiClient.postJson("/api/critic", audit.toString(), token) }
-                            catch (_: Exception) { /* local rejection ledger remains authoritative until backend reconnects */ }
-                        }
-                    }
-                    TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.REWRITE, loss.symbol, "Critic review after a loss: ${result.note}",
-                        listOf("losing trade used: ${loss.strategyId ?: "manual or unrecorded"}", "worked on: ${RuleText.describe(spec)}",
-                            "rewrites tried: ${result.attempts.size}", "review number ${loss.tries + 1}") +
-                            result.attempts.map { "rewritten rule: ${it.change.before} -> ${it.change.after}; ${if (it.adopted) "adopted" else "discarded"}; " +
-                                "real losing trades avoided ${it.change.realLossesAvoided}; ${it.verdict}" } + brief.lines))
-                    found = result.adopted
-                    if (found != null) break
-                }
-                found
-            }
-            AppGraph.hub.saveMemory()
-            if (adopted != null) {
-                settled = true
-                SessionStore.add(Opportunity(loss.symbol, loss.broker, adopted.id, null, "rewritten by Critic after a loss: ${adopted.id}"))
-                log("[CRITIC] ${loss.symbol}: rewritten strategy adopted: ${RuleText.describe(adopted)}")
-            } else {
-                log("[CRITIC] ${loss.symbol}: no rewrite passed yet.")
-            }
-        } finally {
-            if (!settled && !LossQueue.retry(loss)) log("[CRITIC] ${loss.symbol}: ${loss.tries + 1} reviews without a passing rewrite; it stays queued.")
+    /** Generic strategy rewrites are retired; the dedicated MTF rule set is not auto-mutated after a loss. */
+    private suspend fun reviseNextLoss() = Unit
+
+    /** Preserve the existing Live portfolio, same-symbol and correlation checks for the dedicated MTF entry path. */
+    internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
+        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
+        if (!verdict.allowed) return verdict.reasons.joinToString(" ")
+        if (OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == intent.symbol }) {
+            return "${intent.symbol} already has a Live order or position open"
         }
+        DayTradingBotPersona.values().firstOrNull { it.botId == agent }
+            ?.let { dayBotDailyLossBlock(it, TradingModeStore.LIVE, intent.capitalUsd, intent.leverage, intent.slPercent) }
+            ?.let { return it }
+        val liveOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
+        CurrencyExposure.refusal(liveOpen, intent.symbol, intent.side, TradingSettings.maxPerCurrency)?.let { return it }
+        return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
+    }
+
+    private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
+        val open = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
+            .map { Exposure(it.symbol, it.side, it.notionalUsd) }
+        return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
     }
 
     private fun queueIfLost(pos: ActiveScalpPosition, realized: Double, strategyId: String?, entrySession: String) {
@@ -569,449 +505,11 @@ object AutoTradeController {
         TradeHistory.event(JournalEvent(now, EventType.ENTRY, symbol, "$side entry @ $price ($how)", all))
     }
 
-    private suspend fun scanAndEnter(cfg: AutoConfig, mode: String) {
-        val live = mode == TradingModeStore.LIVE
-        if (!live) return
-        if (live && System.currentTimeMillis() < liveCooldownUntilMs) return
-        // Refresh the complete cached Bitget USDT perpetual universe. The scanner returns ranked
-        // candidates from the exchange catalogues; entries are then limited to the trading universe.
-        AgentActivityBus.operation(stage = "SCAN", detail = "Refreshing cached Bitget USDT perpetual universe; mode=$mode.")
-        val scanned = inUniverse(PerpetualUniverseScanner.scan())
-        AgentActivityBus.operation(stage = "UNIVERSE", detail = "${PerpetualUniverseScanner.status.instruments} instruments, ${PerpetualUniverseScanner.status.tickers} tickers, ${PerpetualUniverseScanner.status.eligible} eligible; source=${PerpetualUniverseScanner.status.source}.")
-        val busy = if (live) OrderLedger.all()
-            .filter { it.mode == TradingModeStore.LIVE && it.active }
-            .map { it.exchange.lowercase(Locale.US) to it.symbol }.toSet() else emptySet()
-        val pool = scanned.filter { candidate ->
-            val ex = candidate.broker.lowercase(Locale.US)
-            ExchangePolicy.allowed(ex) && (ex to candidate.symbol) !in busy &&
-                candidate.spreadScoreOk && (EntryPolicy.open ||
-                    candidate.signal != TradeSignalType.NONE && candidate.confidence >= ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE)
-        }.filter { candleRotation.due("$mode:${it.symbol}", System.currentTimeMillis()) }
-        val waiting = candleRotation.waiting(mode, System.currentTimeMillis())
-        val ranked = pool.sortedByDescending { ProfitFirstScalpingPolicy.candidateScore(it) }
-        val briefed = briefedFirst(ranked)
-        // Do not let one stale top-ranked quote starve every other candidate.
-        // Pick the highest-ranked candidate that still has a fresh executable price.
-        val picked = briefed.firstNotNullOfOrNull { candidate ->
-            MarketRepository.lastPrice(candidate.symbol, candidate.broker)
-                ?.takeIf { it.isFinite() && it > 0.0 }
-                ?.let { price -> candidate.copy(price = price) }
-        }
-        if (PerpetualUniverseScanner.status.warning != null) {
-            log("[SCANNER] ${PerpetualUniverseScanner.status.warning}")
-        }
-        log("[SCANNER] universe=${PerpetualUniverseScanner.status.instruments}, tickers=${PerpetualUniverseScanner.status.tickers}, eligible=${PerpetualUniverseScanner.status.eligible}, source=${PerpetualUniverseScanner.status.source}")
-        if (picked == null) {
-            val spreadRejected = scanned.count { !it.spreadScoreOk }
-            val noSignal = scanned.count { it.signal == TradeSignalType.NONE }
-            val lowConfidence = scanned.count { it.confidence < ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE }
-            val noExecutablePrice = briefed.size
-            if (ranked.isEmpty() && waiting > 0) {
-                AgentActivityBus.operation(stage = "WAITING", detail = "$waiting pair(s) already analysed on this 15m candle; they are re-checked when it closes.")
-                return
-            }
-            val detail = "No executable candidate. universe=${scanned.size}, ranked=${ranked.size}, briefed=${briefed.size}, spreadRejected=$spreadRejected, noSignal=$noSignal, lowConfidence=$lowConfidence, missingFreshPrice=$noExecutablePrice."
-            AgentActivityBus.operation(stage = "NO CANDIDATE", detail = detail)
-            if (scanned.isEmpty() || (ranked.isNotEmpty() && briefed.isNotEmpty())) {
-                Audit.broken("MARKET", "Market scanner", detail + (PerpetualUniverseScanner.status.warning?.let { " $it" } ?: ""), mode, stage = AuditStage.EVALUATION)
-            } else {
-                Audit.note("MARKET", "Market scanner", AuditOutcome.NO_OPPORTUNITY, detail, AuditStage.EVALUATION, mode, listOf(
-                    AuditCondition("Spread acceptable", spreadRejected == 0, "$spreadRejected rejected"),
-                    AuditCondition("Has a signal", noSignal == 0, "$noSignal without one"),
-                    AuditCondition("Confidence floor ${ProfitFirstScalpingPolicy.MIN_CANDIDATE_CONFIDENCE}", lowConfidence == 0, "$lowConfidence below it")))
-            }
-            log("[SCAN] $detail Re-scanning on the next tick.")
-            return
-        }
-        AgentActivityBus.operation(picked.symbol, "CANDIDATE", "Selected ${picked.symbol} on ${picked.broker} at ${picked.price}; confidence ${picked.confidence}.")
-        // Agent cycle: research -> code -> test -> trade -> review. Runs on every pick.
-        val cycle = AgentCycleRunner.run(picked.symbol, picked.broker, cfg.capitalUsd, cfg.leverage, cfg.bot.botName, interval = "15m")
-        if (cycle == null) {
-            AgentActivityBus.operation(picked.symbol, "DATA BLOCK", "No fresh broker 15m candles; this candidate was skipped and no order was attempted.")
-            log("[AGENTS] No fresh broker candles for ${picked.symbol}; entry blocked. Live requires live market data.")
-            Audit.broken(picked.symbol, "Market data", "No fresh broker candles; no order was attempted", mode)
-            return
-        }
-        cycle.phases.asReversed().forEach { log("[${it.role.label.uppercase()}] ${it.text}") }
-        // The strategy verdict cannot change until the next 15m candle closes, so the next pass tries another pair.
-        if (cycle.decision != CycleDecision.TRADE) candleRotation.judged("$mode:${picked.symbol}", System.currentTimeMillis())
-        AgentActivityBus.operation(picked.symbol, "AGENT DECISION", "Agent cycle returned ${cycle.decision}; side=${cycle.side ?: "none"}.", cycle.side, cycle.decision)
-        if (cycle.decision != CycleDecision.TRADE) {
-            val idea = cycle.chosen?.spec
-            if (idea != null && cycle.decision != CycleDecision.HOLD) {
-                TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, picked.symbol, "Discarded trade idea: ${cycle.decision}",
-                    listOf("rules: ${RuleText.describe(idea)}") + cycle.phases.map { "${it.role.label}: ${it.text}" }))
-            }
-            return
-        }
+    /** The generic multi-strategy entry loop is retired; only the dedicated Forex Day MTF path may open entries. */
+    private suspend fun scanAndEnter(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig, @Suppress("UNUSED_PARAMETER") mode: String) = Unit
 
-        // Independent candle-intelligence confirmation is applied after the agent cycle and before any order intent
-        // is constructed. Both 5m and 15m feeds must agree; 1h may be neutral but may not contradict them.
-        val candles5m = MarketRepository.klines(picked.symbol, picked.broker, "5m", 600)
-            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-        val candles15m = MarketRepository.klines(picked.symbol, picked.broker, "15m", 200)
-            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-        val candles1h = MarketRepository.klines(picked.symbol, picked.broker, "1h", 100)
-            .map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-
-        // Intel analytics are refreshed independently of trade decisions by IntelligenceRefreshWorker.
-
-        val intelligence5m = InstitutionalCandleIntelligence.analyze(candles5m)
-        val intelligence15m = InstitutionalCandleIntelligence.analyze(candles15m)
-        val intelligence1h = InstitutionalCandleIntelligence.analyze(candles1h)
-
-        // Session AMD and live order-book intelligence participate in every bot entry decision.
-        val amd = SessionAmdIntelligence.evaluate(candles5m)
-        val liveBook = MarketRepository.orderBook(picked.symbol, picked.broker, 20)
-        val orderFlow = OrderBookStrategy.evaluate(liveBook, picked.price)
-        val checkAt = System.currentTimeMillis()
-        OrderFlowHub.track(picked.symbol, checkAt)
-        OrderFlowHub.onPolledTrades(picked.symbol, MarketRepository.recentTrades(picked.symbol, picked.broker), checkAt, liveBook)
-        val tapeReading = OrderFlowHub.tapeReading(picked.symbol, checkAt)
-        val structural = SessionRuntime.analyze(candles15m, candles15m.size >= 25 && liveBook != null &&
-            SessionRuntime.candlesCurrent(candles15m, 15 * 60_000L))
-        val institutional15m = InstitutionalCandleIntelligence.analyze(candles15m)
-        val fvgGap15m = institutional15m.bullishFvg ?: institutional15m.bearishFvg
-        val marketContext = AppGraph.hub.marketContext(picked.symbol, picked.broker)
-        val isLongBias = structural.bias == "long"
-        val isShortBias = structural.bias == "short"
-        val biasDir = if (isLongBias) 1 else if (isShortBias) -1 else 0
-        val cvdOk = tapeReading?.cvdConfirms(biasDir) ?: false
-        val tapeOk = tapeReading?.aggressionConfirms(biasDir) ?: false
-        val slip = orderFlow.spreadBps?.let { spread -> if (orderFlow.depthUsd > 0.0) spread + (cfg.capitalUsd * cfg.leverage / orderFlow.depthUsd) * 10.0 else null }
-        val finalEvidence = structural.copy(
-            cvdConfirmed = cvdOk, tapeAggressionConfirmed = tapeOk, spreadBps = orderFlow.spreadBps,
-            flowLong = tapeReading?.let { it.cvdConfirms(1) && it.aggressionConfirms(1) } ?: false,
-            flowShort = tapeReading?.let { it.cvdConfirms(-1) && it.aggressionConfirms(-1) } ?: false,
-            expectedSlippageBps = slip, marketIntelligenceAvailable = marketContext.oracleMarketStatus == "ok",
-            bosConfirmed = structural.bosConfirmed || institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
-            fvgLower = structural.fvgLower ?: fvgGap15m?.lower, fvgUpper = structural.fvgUpper ?: fvgGap15m?.upper
-        )
-        val finalGate = SessionRuntime.evaluate(cycle.session, finalEvidence, cycle.chosen?.spec?.family ?: "", live, marketContext.economicEventBlocked, cycle.side)
-        AppGraph.hub.lastReport = cycle.copy(sessionGate = finalGate)
-        if (cycle.session == null || cycle.session != SessionRuntime.current() || !finalGate.allowed) {
-            val reasons = finalGate.reasons.joinToString("; ")
-            AgentActivityBus.operation(picked.symbol, "SESSION POLICY VETO", "Final pre-order validation failed: $reasons", decision = CycleDecision.BLOCKED)
-            log("[SESSION POLICY BLOCK] ${picked.symbol}: $reasons; no order was sent.")
-            Audit.refused(picked.symbol, "Session policy", reasons.ifBlank { "the session changed during analysis" }, mode, null)
-            return
-        }
-        AgentActivityBus.operation(picked.symbol, "SESSION AMD", "${amd.session} • ${amd.phase} • ${amd.direction} • confidence=${amd.confidence}; ${amd.explanation}")
-        AgentActivityBus.operation(picked.symbol, "ORDER FLOW", "imbalance=${String.format(Locale.US, "%+.1f", orderFlow.imbalancePct)}%, spread=${orderFlow.spreadBps?.let { String.format(Locale.US, "%.2f", it) } ?: "n/a"} bps, depth=${String.format(Locale.US, "%.0f", orderFlow.depthUsd)} USDT, quality=${orderFlow.quality}/100.")
-        if (amd.phase == AmdPhase.MANIPULATION && !EntryPolicy.bypass("AMD manipulation wait")) {
-            AgentActivityBus.operation(picked.symbol, "AMD WAIT", "Manipulation/opening range detected. Wait for post-sweep displacement before entry.", decision = CycleDecision.BLOCKED)
-            log("[AMD WAIT] ${picked.symbol}: ${amd.explanation} No order sent until distribution is confirmed.")
-            Audit.refused(picked.symbol, "Session AMD intelligence", "Waiting out manipulation phase: ${amd.explanation}", mode, null)
-            return
-        }
-        if (amd.direction != SetupDirection.NEUTRAL && amd.phase == AmdPhase.DISTRIBUTION && amd.direction != intelligence5m.direction &&
-            !EntryPolicy.bypass("AMD direction conflict")) {
-            AgentActivityBus.operation(picked.symbol, "AMD VETO", "Session distribution direction conflicts with 5m candle intelligence.", decision = CycleDecision.BLOCKED)
-            log("[AMD VETO] ${picked.symbol}: session distribution ${amd.direction} conflicts with candle direction ${intelligence5m.direction}.")
-            Audit.refused(picked.symbol, "Session AMD intelligence", "Distribution ${amd.direction} conflicts with 5m candle direction ${intelligence5m.direction}", mode, null)
-            return
-        }
-        if (!orderFlow.executable && ((orderFlow.spreadBps ?: 0.0) > MAX_OPEN_SPREAD_BPS || !EntryPolicy.bypass("Order-book quality"))) {
-            AgentActivityBus.operation(picked.symbol, "ORDER FLOW VETO", orderFlow.warning, decision = CycleDecision.BLOCKED)
-            log("[ORDER FLOW BLOCK] ${picked.symbol}: ${orderFlow.warning} No order was sent.")
-            Audit.refused(picked.symbol, "Order-flow agent", orderFlow.warning, mode, null)
-            return
-        }
-        if (OrderBookStrategy.conflicts(orderFlow, intelligence5m.direction) && !EntryPolicy.bypass("Order-book imbalance")) {
-            AgentActivityBus.operation(picked.symbol, "ORDER FLOW VETO", "Strong order-book imbalance opposes the candle direction.", decision = CycleDecision.BLOCKED)
-            log("[ORDER FLOW BLOCK] ${picked.symbol}: strong ${orderFlow.direction} imbalance opposes ${intelligence5m.direction}.")
-            Audit.refused(picked.symbol, "Order-flow agent", "Strong ${orderFlow.direction} imbalance opposes ${intelligence5m.direction}", mode, null)
-            return
-        }
-        val minScore = ProfitFirstScalpingPolicy.MIN_MTF_SCORE
-        val intelligenceDecision = MultiTimeframeIntelligenceGate.evaluate(
-            intelligence5m, intelligence15m, intelligence1h, minScore
-        )
-        val intel = AppGraph.hub.marketContext(picked.symbol, picked.broker).toContextInputs()
-        val strategies5m = StrategyIndicatorLibrary.evaluate(candles5m, intelligence5m.regime, amd, orderFlow, intel)
-        val strategies15m = StrategyIndicatorLibrary.evaluate(candles15m, intelligence15m.regime)
-        val strategies1h = StrategyIndicatorLibrary.evaluate(candles1h, intelligence1h.regime)
-        if ((!strategies5m.indicators.valid || !strategies15m.indicators.valid || !strategies1h.indicators.valid) &&
-            !EntryPolicy.bypass("Indicator history")) {
-            AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Indicator history invalid or insufficient; no order was sent.", decision = CycleDecision.BLOCKED)
-            log("[STRATEGY LIBRARY BLOCK] ${picked.symbol}: indicator history invalid or insufficient; no order was sent.")
-            Audit.broken(picked.symbol, "Strategy library", "Indicator history invalid or insufficient", mode)
-            return
-        }
-        val sessionFamilyConfirmed = when (cycle.session) {
-            com.scalper.bot.agents.TradingSession.NEW_YORK ->
-                strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT }
-            com.scalper.bot.agents.TradingSession.LONDON ->
-                strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.MEAN_REVERSION }
-            com.scalper.bot.agents.TradingSession.ASIA ->
-                strategies5m.signals.any { it.family == StrategyFamily.TREND_FOLLOWING || it.family == StrategyFamily.MOMENTUM || it.family == StrategyFamily.BREAKOUT ||
-                    (it.family == StrategyFamily.MEAN_REVERSION && it.direction == strategies5m.direction) }
-            null -> false
-        }
-        val structuralConfirmation = when (cycle.session) {
-            com.scalper.bot.agents.TradingSession.ASIA ->
-                strategies5m.signals.any { it.strategyId == "bollinger_rsi_reversion" && it.direction == strategies5m.direction } ||
-                    strategies5m.signals.any {
-                        it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction
-                    }
-            else -> strategies5m.signals.any {
-                it.strategyId in setOf("smc_fvg_sweep_bos", "session_amd_accumulation_manipulation_distribution", "order_block_structure_confirmation") && it.direction == strategies5m.direction
-            }
-        }
-        val strategyAligned = strategies5m.direction != SetupDirection.NEUTRAL &&
-            strategies5m.direction == strategies15m.direction &&
-            strategies5m.direction == intelligenceDecision.direction &&
-            strategies5m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE && strategies15m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE &&
-            sessionFamilyConfirmed && structuralConfirmation &&
-            (strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction)
-
-        val strategyChecks = listOf(
-            AuditCondition("5m has a direction", strategies5m.direction != SetupDirection.NEUTRAL, "${strategies5m.direction}"),
-            AuditCondition("15m agrees with 5m", strategies5m.direction == strategies15m.direction, "${strategies15m.direction}"),
-            AuditCondition("Candle intelligence agrees", strategies5m.direction == intelligenceDecision.direction, "${intelligenceDecision.direction}"),
-            AuditCondition("5m confidence at least ${ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE}", strategies5m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE, "${strategies5m.confidence}"),
-            AuditCondition("15m confidence at least ${ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE}", strategies15m.confidence >= ProfitFirstScalpingPolicy.MIN_STRATEGY_CONFIDENCE, "${strategies15m.confidence}"),
-            AuditCondition("Session strategy family present", sessionFamilyConfirmed, "${cycle.session}"),
-            AuditCondition("Structural confirmation", structuralConfirmation),
-            AuditCondition("1h does not oppose", strategies1h.direction == SetupDirection.NEUTRAL || strategies1h.direction == strategies5m.direction, "${strategies1h.direction}")
-        ) + strategies5m.eligibleStrategies.map { AuditCondition("5m strategy $it", true) } + strategies5m.rejectedStrategies.map { AuditCondition("5m strategy", false, it) }
-        Audit.note(picked.symbol, "Multi-timeframe strategy consensus", if (strategyAligned) AuditOutcome.PASSED else AuditOutcome.REJECTED,
-            if (strategyAligned) "5m, 15m and 1h agree ${strategies5m.direction}" else "Multi-timeframe strategy conflict", AuditStage.EVALUATION, mode, strategyChecks)
-        if (!strategyAligned && !EntryPolicy.bypass("Multi-timeframe consensus")) {
-            AgentActivityBus.operation(picked.symbol, "STRATEGY VETO", "Multi-timeframe strategy conflict; no order was sent.", decision = CycleDecision.BLOCKED)
-            log("[STRATEGY CONFLICT] ${picked.symbol}: 5m strategy=${strategies5m.direction}/${strategies5m.confidence}, " +
-                "15m strategy=${strategies15m.direction}/${strategies15m.confidence}, 1h strategy=${strategies1h.direction}/${strategies1h.confidence}, SMC=${intelligence5m.direction}. " +
-                "Eligible 5m=${strategies5m.eligibleStrategies.joinToString(",")}; rejected=${strategies5m.rejectedStrategies.joinToString("; ")}. No order was sent.")
-            return
-        }
-        AgentActivityBus.operation(picked.symbol, "STRATEGY CONSENSUS", "5m/15m/1h validation passed; direction=${strategies5m.direction}, confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
-        log("[STRATEGY CONSENSUS] ${picked.symbol}: ${strategies5m.eligibleStrategies.joinToString(", ")} " +
-            "agree ${strategies5m.direction}; indicators=${strategies5m.indicators.values.size}; " +
-            "5m/15m/1h confidence=${strategies5m.confidence}/${strategies15m.confidence}/${strategies1h.confidence}.")
-        if (!intelligenceDecision.allowed && !EntryPolicy.bypass("Candle intelligence gate")) {
-            Audit.refused(picked.symbol, "Candle intelligence gate", intelligenceDecision.reasons.joinToString("; "), mode, null)
-            AgentActivityBus.operation(picked.symbol, "INTELLIGENCE VETO", intelligenceDecision.reasons.joinToString("; "), decision = CycleDecision.BLOCKED)
-            log("[INTELLIGENCE BLOCK] ${picked.symbol}: " + intelligenceDecision.reasons.joinToString("; ") +
-                ". 5m=${intelligence5m.direction}/${intelligence5m.score}, " +
-                "15m=${intelligence15m.direction}/${intelligence15m.score}, 1h=${intelligence1h.direction}/${intelligence1h.score}. " +
-                "No order was sent.")
-            return
-        }
-        // In OPEN the strategy that signalled decides the side; the candle intelligence reading is advisory.
-        val side = (if (EntryPolicy.open) cycle.side?.uppercase(Locale.US) else null)
-            ?: if (intelligenceDecision.direction == SetupDirection.LONG) "LONG" else "SHORT"
-        val direction = if (side == "LONG") SetupDirection.LONG else SetupDirection.SHORT
-        Audit.signal(picked.symbol, "Agent loop (${cfg.bot.botName})", "$side signal agreed by the agent cycle, strategy consensus and candle intelligence", mode, strategyChecks)
-        val combinedConfidence = (minOf(strategies5m.confidence, strategies15m.confidence) * 0.8 + orderFlow.quality * 0.2).toInt().coerceIn(0, 100)
-        val baseCapitalUsd = ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, combinedConfidence)
-        // The trading desk (verified agents only) can resize this trade within hard bounds, never above the configured capital.
-        // It cannot veto or delay an order; the risk guard below still evaluates the final size.
-        val deskVote = DeskRuntime.advise(picked.symbol, side == "LONG")
-        // A strategy on controlled forward testing keeps its reduced size whatever the confidence or desk vote say.
-        val tradeCapitalUsd = minOf(cfg.capitalUsd, baseCapitalUsd * deskVote.sizeFactor) * cycle.sizeFactor
-        if (cycle.sizeFactor < 1.0) log("[FORWARD TEST] ${picked.symbol}: under-sampled strategy, size reduced to ${(cycle.sizeFactor * 100).toInt()}%.")
-        AgentActivityBus.operation(picked.symbol, "DESK VOTE", "${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.", side)
-        Audit.note(picked.symbol, "Trading desk", AuditOutcome.PASSED, "${deskVote.note}; size x${deskVote.sizeFactor} (sizes only, cannot veto)", mode = mode, flowId = DecisionAudit.flowFor(picked.symbol))
-        log("[DESK VOTE] ${picked.symbol} $side: ${deskVote.note}; size x${String.format(Locale.US, "%.2f", deskVote.sizeFactor)}.")
-        log("[PROFIT-FIRST SIZING] ${String.format(Locale.US, "%.2f", tradeCapitalUsd)} USDT allocated from configured ${String.format(Locale.US, "%.2f", cfg.capitalUsd)} USDT; strategy/book confidence=${combinedConfidence}%.")
-        if (cycle.side != null && !cycle.side.equals(side, ignoreCase = true)) {
-            log("[INTELLIGENCE VETO] Agent cycle direction ${cycle.side} conflicts with candle intelligence ${side}; no order was sent.")
-            Audit.refused(picked.symbol, "Candle intelligence gate", "Agent cycle direction ${cycle.side} conflicts with $side", mode)
-            return
-        }
-        AgentActivityBus.operation(picked.symbol, "INTELLIGENCE APPROVED", "Direction=$side, score=${intelligence5m.score}/100, regime=${intelligence5m.regime}.", side, CycleDecision.TRADE)
-        log("[INTELLIGENCE APPROVED] ${picked.symbol} ${side} score=${intelligence5m.score}/100; " +
-            "regime=${intelligence5m.regime}; 5m/15m aligned; 1h=${intelligence1h.direction}. " +
-            intelligence5m.reasons.joinToString("; "))
-        // Build executable TP/SL from opposing liquidity and auction levels, not arbitrary fixed percentages.
-        val entryPrice = MarketRepository.lastPrice(picked.symbol, picked.broker)
-        if (entryPrice == null || !entryPrice.isFinite() || entryPrice <= 0.0) {
-            log("[TARGET PLAN BLOCK] ${picked.symbol}: no fresh executable entry price; no order was sent.")
-            Audit.broken(picked.symbol, "Target planner", "No fresh executable entry price", mode, DecisionAudit.flowFor(picked.symbol))
-            return
-        }
-        val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles5m)
-        val targetResult = InstitutionalTargetPlanner.plan(
-            candles = candles5m,
-            auction = auctionSnapshot,
-            direction = direction,
-            entryPrice = entryPrice,
-            maxStopLossPercent = ProfitFirstScalpingPolicy.MAX_STRUCTURAL_STOP_PERCENT,
-            minRewardToRisk = ProfitFirstScalpingPolicy.MIN_REWARD_TO_RISK
-        )
-        val targetPlan = targetResult.plan
-        // OPEN falls back to the signalling strategy's own stop and target when no structural plan exists.
-        val fallback = cycle.intent?.takeIf { targetPlan == null && EntryPolicy.bypass("Structural target planner") }
-        if (targetPlan == null && fallback == null) {
-            log("[TARGET PLAN BLOCK] ${picked.symbol}: ${targetResult.reason}. No order was sent.")
-            Audit.refused(picked.symbol, "Target planner", targetResult.reason, mode)
-            return
-        }
-        val tp = targetPlan?.tpPercent ?: fallback!!.tpPercent
-        val sl = targetPlan?.slPercent ?: fallback!!.slPercent
-        val plannedCandidate = picked.copy(price = entryPrice)
-        if (cycle.intent != null && (cycle.intent.tpPercent != tp || cycle.intent.slPercent != sl)) {
-            log("[TARGET PLAN] Agent percentage targets were superseded by structural liquidity/auction levels.")
-        }
-        AgentActivityBus.operation(picked.symbol, "TARGET PLAN", "${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.", side)
-        log("[TARGET PLAN] ${picked.symbol}: ${targetResult.reason}; TP=${String.format(Locale.US, "%.4f", tp)}%, SL=${String.format(Locale.US, "%.4f", sl)}%.")
-
-        pickedPair = PickedPair(picked.symbol, picked.broker, entryPrice)
-
-        val intent = OrderIntent(
-            symbol = picked.symbol,
-            broker = picked.broker,
-            side = side,
-            capitalUsd = tradeCapitalUsd,
-            leverage = cfg.leverage,
-            tpPercent = tp,
-            slPercent = sl
-        )
-        val verdict = AppGraph.riskGuardFor(mode).evaluate(intent)
-        if (!verdict.allowed) {
-            pickedPair = null
-            Audit.refused(picked.symbol, "Risk guard", verdict.reasons.joinToString(" "), mode)
-            if (live) {
-                // Live keeps running after a policy veto; no daily-loss or loss-streak stop is configured.
-                liveCooldownUntilMs = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
-                AgentActivityBus.operation(picked.symbol, "RISK VETO", verdict.reasons.joinToString(" ") + " Live remains enabled; retry after cooldown.", side, CycleDecision.BLOCKED)
-                log("[RISK BLOCKED] " + verdict.reasons.joinToString(" ") + " Live auto-trading stays on and re-checks in ${LIVE_RISK_BLOCK_COOLDOWN_MS / 1000}s.")
-            } else {
-                halt("[RISK BLOCKED] " + verdict.reasons.joinToString(" "))
-            }
-            return
-        }
-
-        val blocked = correlationRefusal(mode, picked.symbol, side, tradeCapitalUsd * cfg.leverage)
-            ?: FundingFilter.refusal(side, MarketRepository.ticker(picked.symbol, picked.broker)?.fundingRate)
-        if (blocked != null) {
-            pickedPair = null
-            if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-            log("[RISK BLOCKED] ${picked.symbol}: $blocked.")
-            Audit.refused(picked.symbol, "Correlation and funding filter", blocked, mode)
-            return
-        }
-
-        if (!entriesAllowed()) {
-            pickedPair = null
-            log("[SESSION] ${picked.symbol}: the session closed during analysis; no order was sent.")
-            Audit.refused(picked.symbol, "Session clock", "The session closed during analysis", mode)
-            return
-        }
-        // The analysis above takes many network calls. If the account was switched meanwhile, this pass belongs to the
-        // old account and must not send an order: the next pass runs on the newly selected one.
-        if (TradingModeStore.current() != mode) {
-            pickedPair = null
-            log("[MODE] ${picked.symbol}: the account was switched to ${TradingModeStore.current().uppercase(Locale.US)} during analysis; no order was sent from the ${mode.uppercase(Locale.US)} pass.")
-            Audit.refused(picked.symbol, "Account guard", "You switched the account during analysis; the old pass sends nothing", mode)
-            return
-        }
-
-        // The order and the bookkeeping that records it must not be torn apart by a stop request: a Live order whose
-        // outcome was never recorded would be an unreconciled position.
-        withContext(NonCancellable) {
-            val ev = cycle.sessionGate?.evidence
-            OrderBallots.put(picked.symbol, EvidenceFamilies.fromSession("Agent cycle ${cycle.chosen?.spec?.id ?: "(no strategy)"}",
-                structure = ev != null && (ev.bias != null || ev.bosConfirmed), liquidity = ev != null && ((ev.sweep && ev.reclaim) || ev.liquidityRejection),
-                momentum = ev != null && ev.displacement && ev.fvg, orderFlow = ev != null && ev.cvdConfirmed && ev.tapeAggressionConfirmed,
-                executionOk = ev?.spreadBps != null && ev.expectedSlippageBps != null, riskOk = cycle.sessionGate?.allowed == true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = cycle.chosen?.spec?.id, agent = cfg.bot.botName)
-            when {
-                !exec.accepted -> {
-                    AgentActivityBus.operation(picked.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
-                    log("[ORDER REJECTED] ${exec.message}")
-                    pickedPair = null
-                    if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-                }
-                else -> {
-                    val summary = "${picked.symbol} $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}"
-                    pickedPair = null
-                    // The order ledger tracks it and ExecutionRouter reconciles it against the exchange in the background;
-                    // the exchange-side TP/SL closes it. No synthetic local position or PnL is created for Live orders.
-                    liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-                    AgentActivityBus.operation(picked.symbol, "LIVE ORDER ACCEPTED", "$summary. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
-                    journalEntry(picked.symbol, side, entryPrice, "agent loop, Live", cycle.chosen?.spec, listOf("TP $tp% SL $sl%", "strategies voting: ${voters(strategies5m, side)}", "desk: ${deskVote.note}"))
-                    log("[LIVE ORDER ACCEPTED] $summary. ${EntryStopPolicy.entryProtection} Auto-trading continues scanning.")
-                }
-            }
-        }
-    }
-
-    private fun voters(result: StrategyLibraryResult, side: String): String =
-        result.signals.filter { it.direction.name == side && it.score >= 55 }.joinToString(", ") { it.strategyId }.ifEmpty { "none" }
-
-    /** Rotates through studied opportunities, alternating with the live ranking so fresh movers are still seen. */
-    private fun briefedFirst(ranked: List<TradableCandidate>): List<TradableCandidate> {
-        val watch = SessionStore.opportunities
-        briefCursor++
-        if (watch.isEmpty() || ranked.isEmpty()) return ranked
-        if (briefCursor % 2 == 0) return PureStrategy.window(ranked, briefCursor / 2, ranked.size)
-        val target = watch[Math.floorMod(briefCursor / 2, watch.size)]
-        val match = ranked.firstOrNull { it.symbol == target.symbol && it.broker == target.broker } ?: return ranked
-        return listOf(match) + (ranked - match)
-    }
-
-    // ---- Departments -------------------------------------------------------------------------------------------------
-
-    /** Same-direction correlated positions are assessed against the current exchange portfolio. */
-    /** Live-only checks applied to each agent order before exchange submission. */
-    internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
-        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
-        if (!verdict.allowed) return verdict.reasons.joinToString(" ")
-        if (OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == intent.symbol }) {
-            return "${intent.symbol} already has a Live order or position open"
-        }
-        DayTradingBotPersona.values().firstOrNull { it.botId == agent }
-            ?.let { dayBotDailyLossBlock(it, TradingModeStore.LIVE, intent.capitalUsd, intent.leverage, intent.slPercent) }
-            ?.let { return it }
-        val liveOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
-        CurrencyExposure.refusal(liveOpen, intent.symbol, intent.side, TradingSettings.maxPerCurrency)?.let { return it }
-        return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
-    }
-
-    private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
-        val open = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { Exposure(it.symbol, it.side, it.notionalUsd) }
-        return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
-    }
-
-    // ---- Day versions of the scalping bots (Live) -------------------------------------------------------------------
-
-    private var dayStyleScanAt = 0L
-
-    /** Every order here is a Live order, sent through the same department route and Live risk checks as the other bots. */
-    private suspend fun scanDayStyle(cfg: AutoConfig) {
-        val enabled = DayStyleStore.enabled
-        val now = System.currentTimeMillis()
-        if (enabled.isEmpty() || now - dayStyleScanAt < TradingDept.DAY.scanEveryMs) return
-        dayStyleScanAt = now
-        val mode = TradingModeStore.LIVE
-        for (symbol in TradingDept.DAY.pairs.filter { !GbpUsdStrategyLock.disabledFor(it) }) {
-            val checks = try {
-                val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, TradingDept.DAY.interval, TradingDept.DAY.candles)
-                if (klines.size < 3 || System.currentTimeMillis() - klines.last().t > 30 * 60_000L) {
-                    Audit.broken(symbol, "Day-style market data", "No fresh 15m candles", mode, stage = AuditStage.EVALUATION)
-                    continue
-                }
-                val closed = Series.from(klines).let { it.slice(0, it.size - 1) }
-                withContext(Dispatchers.Default) { DayStyle.evaluate(closed, enabled) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Audit.broken(symbol, "Day-style market data", e.message ?: e.javaClass.simpleName, mode, stage = AuditStage.EVALUATION)
-                continue
-            }
-            for (check in checks) {
-                val outcome = when {
-                    check.signal != null -> AuditOutcome.PASSED
-                    check.refused -> AuditOutcome.REJECTED
-                    else -> AuditOutcome.NO_OPPORTUNITY
-                }
-                Audit.note(symbol, "Day style [${check.botId}]", outcome, check.reason, AuditStage.EVALUATION, mode,
-                    check.conditions.map { AuditCondition(it.first, it.second) })
-                enterDayStyle(cfg, symbol, check.botId, check.signal ?: continue)
-            }
-        }
-    }
+    /** Legacy multi-strategy DayStyle bots are disabled; only GBPUSD MTF is eligible. */
+    private suspend fun scanDayStyle(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig) = Unit
 
     private suspend fun enterDayStyle(cfg: AutoConfig, symbol: String, botId: String, signal: DayStyleSignal) {
         val mode = TradingModeStore.LIVE
@@ -1070,263 +568,7 @@ object AutoTradeController {
 
     private var retestScanAt = 0L
 
-    private class RetestRead(val agent: RetestAgent, val decision: RetestDecision, val contractClose: Double)
-
-    private suspend fun scanRetest(cfg: AutoConfig, mode: String) {
-        if (mode != TradingModeStore.LIVE) return
-        if (!RetestStore.enabled) return
-        val now = System.currentTimeMillis()
-        if (now - retestScanAt < RETEST_SCAN_MS) return
-        retestScanAt = now
-        val cache = HashMap<String, FeedRead>()
-        for (agent in RetestAgent.values()) {
-            if (!RetestStore.agentOn(agent)) continue
-            // Selected pairs only: an agent whose own pair is not selected downloads and analyses nothing.
-            if (!SelectedPairs.allowsRetestAgent(agent)) {
-                RetestStore.status[agent] = "NOT ANALYSED: ${agent.symbol} is not in your selected pairs"
-                continue
-            }
-            // GBP/USD trades only the GBPUSD Multi-Timeframe Strategy; this break-and-retest agent is disabled for it.
-            if (GbpUsdStrategyLock.disabledFor(agent.symbol) || GbpUsdStrategyLock.disabledFor(agent.contract)) {
-                RetestStore.status[agent] = "DISABLED: GBPUSD trades only the ${GbpUsdStrategyLock.STRATEGY_NAME}"
-                continue
-            }
-            // A feed that failed moments ago is not asked again until its cooldown ends: no request, no repeated error.
-            val agentKey = "fxbr:${agent.id}"
-            val waitMs = FeedBreaker.waitMs(agentKey, now)
-            if (waitMs > 0L) {
-                RetestStore.status[agent] = "DATA UNAVAILABLE: ${FeedBreaker.reason(agentKey)}. Retrying in ${(waitMs + 999) / 1000}s."
-                continue
-            }
-            val read = try {
-                readRetest(agent, cache, now)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                RetestStore.status[agent] = "DATA UNAVAILABLE: ${e.message ?: e.javaClass.simpleName}"
-                null
-            }
-            if (read == null) {
-                // Missing data is a technical failure, reported once per streak. It is never recorded as "no opportunity".
-                val why = RetestStore.status[agent] ?: "DATA UNAVAILABLE"
-                FeedBreaker.failure(agentKey, why.removePrefix("DATA UNAVAILABLE: ").take(160), now)
-                val (report, repeats) = FeedBreaker.shouldReport(agentKey, now)
-                if (report) {
-                    Audit.broken(agent.contract, "FX retest agent ${agent.id}", if (repeats > 0) "$why ($repeats identical failures suppressed)" else why, mode, stage = AuditStage.EVALUATION)
-                    AgentActivityBus.operation(agent.symbol, "RETEST DATA UNAVAILABLE", why)
-                }
-                continue
-            }
-            FeedBreaker.success(agentKey)
-            Audit.note(agent.contract, "FX retest agent ${agent.id}", when {
-                read.decision.signal != null -> AuditOutcome.PASSED
-                read.decision.note.contains("insufficient_history") -> AuditOutcome.TECHNICAL_FAILURE
-                read.decision.note.contains(Regex("too_deep|no_longer_aligned|expired|invalid")) -> AuditOutcome.REJECTED
-                else -> AuditOutcome.NO_OPPORTUNITY
-            }, "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}", AuditStage.EVALUATION, mode)
-            val note = "${read.decision.phase}: ${read.decision.note.replace('_', ' ')}"
-            if (RetestStore.status[agent] != note) {
-                RetestStore.status[agent] = note
-                AgentActivityBus.operation(agent.symbol, "RETEST ${read.decision.phase}", "${agent.id}: ${read.decision.note}")
-            }
-            val signal = read.decision.signal ?: continue
-            if (usedSignals["FXBR:${agent.id}"] == signal.barT) continue
-            val signalOnly = when {
-                !agent.ordersContract -> "synthetic crosses report signals only"
-                mode == TradingModeStore.LIVE && !RetestPolicy.LIVE_ORDERS -> RetestPolicy.LIVE_REFUSAL
-                !TradingUniverse.allows(agent.contract) -> TradingUniverse.rejection(agent.contract)
-                else -> null
-            }
-            if (signalOnly != null) {
-                usedSignals["FXBR:${agent.id}"] = signal.barT
-                persist()
-                log("[RETEST SIGNAL] ${agent.symbol} ${signal.side}: confirmed, not ordered. $signalOnly")
-                Audit.refused(agent.contract, "Retest order switch", "${agent.symbol} ${signal.side} confirmed: $signalOnly", mode, null)
-                continue
-            }
-            if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
-            if (mode == TradingModeStore.LIVE && System.currentTimeMillis() < liveCooldownUntilMs) return
-            enterRetest(cfg, mode, read, signal)
-        }
-    }
-
-    /** A validated feed, or the reason it cannot be used. Never an empty success. */
-    private class FeedRead(val series: Series?, val reason: String?)
-
-    /**
-     * Closed Bitget candles for the agent contract, validated before any agent may use them. A failing feed is cached for the
-     * scan and backs off between scans, so it is not requested again on every pass.
-     */
-    private suspend fun closedRetest(symbol: String, interval: String, barMs: Long, minBars: Int, limit: Int, maxStaleBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
-        val key = "$symbol:$interval"
-        cache[key]?.let { return it }
-        val breakerKey = "bitget:$key"
-        val read = if (FeedBreaker.waitMs(breakerKey, now) > 0L) {
-            FeedRead(null, "$key ${FeedBreaker.reason(breakerKey) ?: "cooling_down"}")
-        } else {
-            val closed = FeedValidator.closed(MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, limit), barMs, now)
-            val verdict = FeedValidator.validate(closed, barMs, minBars, now, maxStaleBars)
-            if (verdict.ok) { FeedBreaker.success(breakerKey); FeedRead(Series.from(closed), null) }
-            else { FeedBreaker.failure(breakerKey, verdict.reason, now); FeedRead(null, "$key ${verdict.reason}") }
-        }
-        cache[key] = read
-        return read
-    }
-
-    private suspend fun fxRead(pair: String, interval: String, now: Long): Pair<List<Kline>?, String?> =
-        when (val feed = FxRepository.klines(pair, interval, now)) {
-            is FxFeed.Ok -> feed.klines to null
-            is FxFeed.Unavailable -> null to "$pair $interval ${feed.reason}"
-        }
-
-    private suspend fun readRetest(agent: RetestAgent, cache: HashMap<String, FeedRead>, now: Long): RetestRead? {
-        // Bitget is asked only for the agent contract. Every feed is validated before the agent may decide.
-        // The history and freshness the strategy was backtested on (RetestDataRequirements), not a thinner feed.
-        val m15 = closedRetest(agent.contract, "15m", 15 * 60_000L, RetestDataRequirements.MIN_BARS_15M, RetestDataRequirements.FETCH_BARS_15M, RetestDataRequirements.MAX_STALE_BARS_15M, cache, now)
-        val h1 = closedRetest(agent.contract, "1h", 60 * 60_000L, RetestDataRequirements.MIN_BARS_1H, RetestDataRequirements.FETCH_BARS_1H, 3, cache, now)
-        if (m15.series == null || h1.series == null) {
-            RetestStore.status[agent] = "DATA UNAVAILABLE: ${m15.reason ?: h1.reason}"
-            return null
-        }
-        var signal15: Series = m15.series
-        var signal1h: Series = h1.series
-        val pair = agent.fxPair
-        if (pair != null) {
-            val (fx15, why15) = fxRead(pair, "15m", now)
-            val (fx1h, why1h) = fxRead(pair, "1h", now)
-            if (fx15 == null || fx1h == null) {
-                RetestStore.status[agent] = "DATA UNAVAILABLE: ${why15 ?: why1h} (no approved provider answered)"
-                return null
-            }
-            signal15 = FxBreakoutRetest.cross(m15.series, Series.from(fx15), agent.op)
-            signal1h = FxBreakoutRetest.cross(h1.series, Series.from(fx1h), agent.op)
-            // The newest contract bar must have a matching rate bar.
-            if (signal15.size == 0 || signal15.t[signal15.size - 1] != m15.series.t[m15.series.size - 1]) {
-                RetestStore.status[agent] = "DATA UNAVAILABLE: $pair bars are not aligned with ${agent.contract}"
-                return null
-            }
-        }
-        returns[agent.contract] = CorrelationGuard.returns(m15.series.c.copyOfRange(maxOf(0, m15.series.size - 120), m15.series.size))
-        val decision = withContext(Dispatchers.Default) { FxBreakoutRetest.evaluate(signal15, signal1h) }
-        return RetestRead(agent, decision, m15.series.c[m15.series.size - 1])
-    }
-
-    private suspend fun enterRetest(cfg: AutoConfig, mode: String, read: RetestRead, signal: RetestSignal) {
-        val agent = read.agent
-        val symbol = agent.contract
-        val live = mode == TradingModeStore.LIVE
-        val key = "FXBR:${agent.id}"
-        val side = signal.side
-        val dir = signal.direction
-        Audit.signal(symbol, "FX retest agent ${agent.id}", "$side break-and-retest confirmed", mode)
-        fun block(why: String) {
-            if (AuditClassifier.outcome(why) == AuditOutcome.TECHNICAL_FAILURE) Audit.broken(symbol, "Retest entry checks", why, mode, DecisionAudit.flowFor(symbol))
-            else Audit.refused(symbol, "Retest entry checks (${agent.id})", why, mode)
-            AgentActivityBus.operation(agent.symbol, "RETEST BLOCKED", why, side, CycleDecision.BLOCKED)
-            log("[RISK BLOCKED] ${agent.symbol} FX retest agent: $why")
-        }
-        /** Drops the setup for good, so the same candle is not retried every scan. */
-        fun skip(why: String) {
-            usedSignals[key] = signal.barT
-            persist()
-            block(why)
-        }
-        val ticker = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)
-        val price = ticker?.last
-        if (price == null || !price.isFinite() || price <= 0.0) return block("no fresh executable price")
-        // The user may have stopped the bot or switched account while the price was loading.
-        if (!isRunning || TradingModeStore.current() != mode || !RetestStore.enabled || !RetestStore.agentOn(agent)) return
-        // Exits keep the structural distances, anchored to the contract's close on the signal candle.
-        val stop = read.contractClose * (1.0 - dir * signal.slPercent / 100.0)
-        val target = read.contractClose * (1.0 + dir * signal.tpPercent / 100.0)
-        val atrPct = signal.atr / signal.entry
-        val maxDrift = if (EntryPolicy.open) OPEN_RETEST_MAX_DRIFT_ATR else RETEST_MAX_DRIFT_ATR
-        if (abs(price - read.contractClose) / read.contractClose > atrPct * maxDrift) {
-            return skip("price moved more than $maxDrift ATR from the confirmation close")
-        }
-        val sl = (price - stop) * dir / price * 100.0
-        val tp = (target - price) * dir / price * 100.0
-        if (!(sl > 0.0) || tp < sl) return skip("remaining reward is smaller than the risk")
-        FundingFilter.refusal(side, ticker.fundingRate)?.let { if (!EntryPolicy.bypass("Funding filter")) return block(it) }
-        val busy = OrderLedger.all().any { it.mode == TradingModeStore.LIVE && it.active && it.symbol == symbol }
-        // Not marked as used: a later scan of the same candle may find the contract free.
-        if (busy) return block("$symbol already has an open position")
-
-        val capital = VolatilitySizing.capital(cfg.capitalUsd, sl, 1.0)
-        // FX retest agents pass the same closed-15m institutional/session gate as the main agent cycle.
-        val activeSession = SessionRuntime.current()
-        val retestMarket = AppGraph.hub.marketContext(symbol, ExchangePolicy.LABEL)
-        val m15 = MarketRepository.klines(symbol, ExchangePolicy.LABEL, "15m", 120)
-        val closedM15 = m15.filter { it.t + 15 * 60_000L <= System.currentTimeMillis() }
-        val m15Candles = closedM15.map { MarketCandle(it.t, it.o, it.h, it.l, it.c, it.v) }
-        val retestBook = MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
-        val bookFlow = OrderBookStrategy.evaluate(retestBook, price)
-        val nowMs = System.currentTimeMillis()
-        OrderFlowHub.track(symbol, nowMs)
-        OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), nowMs, retestBook)
-        val tapeReading = OrderFlowHub.tapeReading(symbol, nowMs)
-        val structural = SessionRuntime.analyze(m15Candles, closedM15.size >= 25 && retestBook != null && price > 0.0 &&
-            SessionRuntime.candlesCurrent(m15Candles, 15 * 60_000L))
-        val institutional15m = InstitutionalCandleIntelligence.analyze(m15Candles)
-        val gap = institutional15m.bullishFvg ?: institutional15m.bearishFvg
-        val cvdConfirmed = tapeReading?.cvdConfirms(dir) ?: false
-        val tapeConfirmed = tapeReading?.aggressionConfirms(dir) ?: false
-        val notional = capital * cfg.leverage
-        val slippageEstimate = bookFlow.spreadBps?.let { spread -> if (bookFlow.depthUsd > 0.0) spread + (notional / bookFlow.depthUsd) * 10.0 else null }
-        val retestEvidence = structural.copy(
-            cvdConfirmed = cvdConfirmed,
-            tapeAggressionConfirmed = tapeConfirmed,
-            flowLong = tapeReading?.let { it.cvdConfirms(1) && it.aggressionConfirms(1) } ?: false,
-            flowShort = tapeReading?.let { it.cvdConfirms(-1) && it.aggressionConfirms(-1) } ?: false,
-            spreadBps = bookFlow.spreadBps,
-            expectedSlippageBps = slippageEstimate,
-            marketIntelligenceAvailable = retestMarket.oracleMarketStatus == "ok",
-            bosConfirmed = institutional15m.bullishBreakOfStructure || institutional15m.bearishBreakOfStructure,
-            fvgLower = gap?.lower,
-            fvgUpper = gap?.upper
-        )
-        val sessionGate = SessionRuntime.evaluate(activeSession, retestEvidence, "trend", live, retestMarket.economicEventBlocked, side)
-        if (live && !sessionGate.allowed) return skip("session policy: " + sessionGate.reasons.joinToString("; "))
-        if (live) {
-            val strategyVersion = java.security.MessageDigest.getInstance("SHA-256")
-                .digest("FxBreakoutRetest-v1|${agent.id}|${RetestParams()}".toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-            val approvedSession = sessionGate.session ?: return skip("Retest session unavailable")
-            RetestSessionApprovals.put(symbol, RetestSessionApproval(approvedSession, sessionGate, strategyVersion, nowMs))
-        }
-        // A 15m close back inside the broken zone ends the setup (expressed in the ordered contract's prices).
-        val edge = if (dir > 0) signal.zone.high else signal.zone.low
-        val invalidation = read.contractClose * (1.0 - dir * abs(signal.entry - edge) / signal.entry)
-        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, tp, sl, invalidation)
-        var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
-        if (reasons.isNotEmpty()) return skip(reasons.joinToString(" "))
-
-        val details = listOf("agent: ${agent.id}", "signal market: ${agent.symbol}, ordered contract: $symbol",
-            "zone ${String.format(Locale.US, "%.4f", signal.zone.low)} - ${String.format(Locale.US, "%.4f", signal.zone.high)}",
-            "15m close outside the zone, retest, rejection; 1h EMA trend aligned",
-            "TP ${String.format(Locale.US, "%.3f", tp)}% SL ${String.format(Locale.US, "%.3f", sl)}%")
-        val strategyId = "FXBR:${agent.symbol}"
-        // The analysis above made several network calls; an account switched meanwhile belongs to the next pass, not this order.
-        if (!isRunning || TradingModeStore.current() != mode) return
-        // An order and its bookkeeping must not be torn apart by a stop request.
-        withContext(NonCancellable) {
-            usedSignals[key] = signal.barT
-            persist()
-            val sharedRetestOrderId = "fxbr-${symbol}-${signal.barT}-${if (dir > 0) "BUY" else "SELL"}"
-            OrderBallots.put(symbol, EvidenceFamilies.fromTags("FX retest agent ${agent.id}", listOf("htf_bias_1h_trend", "close_outside_breakout", "shallow_retest"), true, true))
-            val exec = ExecutionRepository.placeOrder(intent, clientOrderId = sharedRetestOrderId, requestedMode = mode, strategyId = strategyId, agent = agent.id)
-            if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-            if (!exec.accepted) {
-                AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
-                log("[ORDER REJECTED] ${agent.symbol} FX retest agent: ${exec.message}")
-            } else {
-                journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Live", null, details)
-                AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
-                log("[LIVE ORDER ACCEPTED] ${agent.symbol} FX retest agent: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
-            }
-        }
-    }
+    // Legacy 15m/1h retest-agent data and entry pipeline removed; GBPUSD MTF is the sole strategy.
 
     private var validationTriedMs = 0L
 
@@ -1348,16 +590,16 @@ object AutoTradeController {
             .toSet()
         for (dept in TradingDept.values()) {
             if (!departments.enabled(dept)) continue
-            // Day squad has its own Live switch; the existing Scalping Live switch remains independent.
-            if (mode == TradingModeStore.LIVE && dept == TradingDept.SCALPING && !departments.liveDepartmentStrategies) continue
+            // This application is MTF Day-only. The legacy Scalping department has no trading instruments or entry strategy.
+            if (dept != TradingDept.DAY) continue
             if (mode == TradingModeStore.LIVE && dept == TradingDept.DAY && !departments.liveDaySquadEnabled) continue
             val now = System.currentTimeMillis()
             if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
             deptScanAt[dept] = now
             val live = mode == TradingModeStore.LIVE
             val busy = if (live) OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol }.toSet() else emptySet()
-            // GBP/USD is excluded from both departments: it trades only the GBPUSD Multi-Timeframe Strategy (see scanForexCfd).
-            val deptPairs = dept.pairs.filter { !GbpUsdStrategyLock.disabledFor(it) }
+            // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
+            val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
             val targets = deptPairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
@@ -1374,7 +616,7 @@ object AutoTradeController {
             // Fresh history tests every day, so promotion never rests on an old result.
             if (live && now - ValidationRegistry.newestMs() > 20L * 3_600_000L && now - validationTriedMs > 3_600_000L) {
                 validationTriedMs = now
-                DeptRecords.runBacktests()
+                AgentCycleRunner.backtestAllForexPairs()
             }
             if (targets.isEmpty()) continue
             val paused = if (EntryPolicy.open) emptySet() else TagScorecard.paused(DeptRecords.trades, dept, now)
@@ -1434,7 +676,7 @@ object AutoTradeController {
         }
     }
 
-    /** Runs the separately selected Bitget CFD Forex universes without mixing CFD symbols into USDT-perpetual scans. */
+    /** Runs the dedicated GBPUSDUSDT MTF perpetual path; legacy spot/CFD selections are ignored. */
     private suspend fun scanForexCfd(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
         val selected = ForexPairStore.selection
         val now = System.currentTimeMillis()
@@ -1458,8 +700,7 @@ object AutoTradeController {
         }
         if (departments.enabled(TradingDept.DAY) &&
             (mode != TradingModeStore.LIVE || departments.liveDaySquadEnabled)) {
-            // GBPUSD (CFD) and GBPUSDT / GBPUSDUSDT (perpetual) always get a turn and run only the GBPUSD Multi-Timeframe Strategy.
-            // The perpetual is read from the Day pair selection, so selecting GBPUSDT there is what enables it.
+            // Only GBPUSDUSDT perpetual is eligible; the legacy GBPUSDT alias is normalized before execution.
             val gbpUsd = (selected.day + TradingUniverse.selection.day).filter { GbpUsdStrategyLock.isGbpUsd(it) }
                 .map { GbpUsdStrategyLock.canonicalSymbol(it) }.distinct()
             val others = selected.day.filter { !GbpUsdStrategyLock.isGbpUsd(it) }
@@ -1550,10 +791,11 @@ object AutoTradeController {
     }
 
     /**
-     * Day squad read of a Bitget USDT forex perpetual (GBPUSDUSDT, EURUSDUSDT, ...): the H4 / H1 / M5 break-and-retest council
-     * on closed candles only. The forming candle is dropped, then the usual entry, risk and governance path takes over.
+     * Dedicated GBPUSDUSDT perpetual scan: closed H4/H1/M5 candles are evaluated only by the GBPUSD MTF strategy.
+     * H4 candles are reconstructed from complete UTC H1 groups to preserve the strategy's existing data architecture.
      */
     private suspend fun evaluateForexPerpetual(symbol: String, paused: Set<String>): Evaluated {
+        if (!TradingUniverse.allows(symbol)) return Evaluated(symbol, DeptDecision(null, TradingUniverse.rejection(symbol)))
         val h1 = MarketRepository.forexKlines(symbol, "1h", 420)
         val m5 = MarketRepository.forexKlines(symbol, "5m", 300)
         if (h1.size < 4 || m5.size < 4) {
@@ -1569,7 +811,9 @@ object AutoTradeController {
         val closedH1 = Series.from(h1).let { it.slice(0, it.size - 1) }
         val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
         returns[symbol] = CorrelationGuard.returns(closedH1.c.copyOfRange(maxOf(0, closedH1.size - 120), closedH1.size))
-        val decision = withContext(Dispatchers.Default) { DayTradingSquad.evaluateForex(symbol, closedH1, closedM5, paused) }
+        val decision = withContext(Dispatchers.Default) {
+            ForexMultiTimeframeBreakRetest.evaluateFromH1(symbol, closedH1, closedM5, paused)
+        }
         val ictFib = decision.signal?.let { signal ->
             withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closedM5, signal.direction) }
         }
@@ -1677,11 +921,14 @@ object AutoTradeController {
         }
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
+            val orderStrategyId = if (ForexMultiTimeframeBreakRetest.TAG in signal.tags)
+                ForexMultiTimeframeBreakRetest.STRATEGY_ID
+            else DeptTradeCodec.strategyId(dept, signal.botId, signal.tags)
             if (live) SessionRuntime.current()?.let { session ->
-                DeptApprovals.put(symbol, DeptApproval(DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), side, session, System.currentTimeMillis()))
+                DeptApprovals.put(symbol, DeptApproval(orderStrategyId, side, session, System.currentTimeMillis()))
             }
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), agent = signal.botId)
+            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = orderStrategyId, agent = signal.botId)
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")

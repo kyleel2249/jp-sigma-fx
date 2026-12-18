@@ -170,16 +170,15 @@ const fxScan = async (env, fetchImpl, nowMs) => {
   } finally { globalThis.fetch = original; }
 };
 
-test('the scan reports a dead feed as unavailable data, never as no opportunity, and sends no order', async () => {
+test('the legacy FX retest scanner is disabled and makes no market-data requests', async () => {
   reset();
-  const dead = async (url, init) => {
-    assert.notEqual(init?.method, 'POST');
-    return new Response(JSON.stringify({ code: '40404', msg: 'not found', data: [] }), { status: 200 });
-  };
-  const out = await fxScan({}, dead, NOW);
-  assert.equal(out.results.length, 6);
-  assert.ok(out.results.every((r) => r.dataStatus === 'data_unavailable'));
-  assert.equal(out.dataHealth.agentsWithData, 0);
+  let calls = 0;
+  const noFetch = async () => { calls++; throw new Error('retired scanner must not fetch'); };
+  const out = await fxScan({}, noFetch, NOW);
+  assert.equal(out.results.length, 0);
+  assert.equal(out.reason, 'dedicated_mtf_strategy_only');
+  assert.deepEqual(out.selectedPairs, ['GBPUSDUSDT']);
+  assert.equal(calls, 0);
 });
 
 import { onRequestGet as feedsEndpoint } from '../functions/api/market/feeds.js';
@@ -193,16 +192,15 @@ test('feed health reports blocked agents up front and cooling feeds without call
   try {
     const body = await (await feedsEndpoint({ request: new Request('https://x/api/market/feeds'), env: {} })).json();
     assert.equal(calls, 0, 'health makes no provider requests');
-    assert.deepEqual(body.bitgetSymbols, ['EURUSDUSDT', 'GBPUSDUSDT', 'USDJPYUSDT', 'USDBRLUSDT']);
+    assert.deepEqual(body.bitgetSymbols, ['GBPUSDUSDT']);
+    assert.deepEqual(body.referenceSymbols, ['GBP/USD']);
+    assert.deepEqual(body.agents, []);
+    assert.equal(body.retiredAgentCount, 0);
     assert.equal(body.fx.anyProviderConfigured, false);
-    const by = Object.fromEntries(body.agents.map((a) => [a.agentId, a.state]));
-    assert.equal(by['fx-eurusd'], 'ready_to_scan');
-    assert.equal(by['fx-eurgbp'], 'blocked_no_provider');
     recordFailure('fxbr:fx-eurgbp', 'fx_data_unavailable');
     const after = await (await feedsEndpoint({ request: new Request('https://x/api/market/feeds'), env: { TWELVE_DATA_API_KEY: 'k' } })).json();
-    const aud = after.agents.find((a) => a.agentId === 'fx-eurgbp');
-    assert.equal(aud.state, 'data_unavailable'); assert.equal(aud.reason, 'fx_data_unavailable'); assert.ok(aud.retryInMs > 0);
-    assert.equal(after.agents.find((a) => a.agentId === 'fx-eurjpy').state, 'ready_to_scan');
+    assert.deepEqual(after.agents, []);
+    assert.equal(after.fx.anyProviderConfigured, true);
     assert.equal(fxFeedHealth({ TWELVE_DATA_API_KEY: 'k' }).providers[0].configured, true);
     assert.equal(fxFeedHealth({}).providers.length, 3);
   } finally { globalThis.fetch = original; }

@@ -178,13 +178,14 @@ export async function onRequestPost({ request, env, nowMs }) {
     return json({ ok: true, scannedAt: scanAt, results: [], phase: 'weekend_research', mode: 'observation',
       reason: 'fx_market_closed_weekend', note: 'The FX market is closed, so nothing was scanned.' });
   }
+  // No legacy 15m/1h retest agent is part of the approved H4/H1/M5 GBPUSD strategy.
   const selected = await allowedSymbolsForSignals(env);
-  const agents = selectedAgents(ALL_RETEST_AGENTS, selected);
-  const skippedUnselected = unselectedAgents(ALL_RETEST_AGENTS, selected).map((a) => agentSelectionKey(a));
+  const agents = selectedAgents(ALL_RETEST_AGENTS, []);
+  const skippedUnselected = unselectedAgents(ALL_RETEST_AGENTS, []).map((a) => agentSelectionKey(a));
   if (!agents.length) {
-    return json({ ok: true, scannedAt: scanAt, results: [], phase: 'weekday_trading', mode: 'observation',
-      reason: 'no_selected_pairs_to_scan', selectedPairs: selected, skippedUnselected,
-      note: 'No retest agent matches a selected pair, so nothing was analysed.' });
+    return json({ ok: true, scannedAt: scanAt, results: [], phase: 'weekday_trading', mode: 'disabled',
+      reason: 'dedicated_mtf_strategy_only', selectedPairs: selected, skippedUnselected,
+      note: 'The GBPUSDUSDT perpetual is evaluated only by GBPUSD Multi-Timeframe Strategy (H4/H1/M5).' });
   }
   const results = [];
   for (const agent of agents) results.push(await scanAgent(env, base, agent, scanAt));

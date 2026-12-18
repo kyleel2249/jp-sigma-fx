@@ -68,7 +68,6 @@ class AutoTradeService : Service() {
         acquireWakeLock()
         acquireWifiLock()
         startHeartbeat()
-        FxRetestCfdEngine.ensure(applicationContext)
         PhoneWatchdog.beat(force = true)
         return START_STICKY
     }
@@ -98,7 +97,6 @@ class AutoTradeService : Service() {
                 }
                 acquireWakeLock() // renew; the lock is time-limited so a crash can never leave it held forever
                 acquireWifiLock() // no-op while held; re-takes it if the system dropped it
-                FxRetestCfdEngine.ensure(applicationContext) // no-op while its loop is alive; restarts it after a failure
                 PhoneWatchdog.beat()
                 (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification())
             }

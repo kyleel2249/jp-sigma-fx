@@ -136,9 +136,20 @@ object RejectedRegistry {
     fun isInconclusive(reason: String): Boolean =
         reason.substringAfter("BREAKER: ").startsWith("inconclusive:") && "drawdown " !in reason.substringAfter(';', "")
 
-    /** Pair bans older builds recorded when validation had too little history to judge anything. */
-    private fun thinDataPairBan(r: Rejection) = r.key.startsWith("PAIR:") &&
-        (r.reason.startsWith("no candle history") || Regex("^only \\d+ historical trades").containsMatchIn(r.reason))
+    /** Pair bans from thin, unclassified or technical evidence are not genuine performance failures. */
+    private fun thinDataPairBan(r: Rejection): Boolean {
+        if (!r.key.startsWith("PAIR:")) return false
+        val reason = r.reason.lowercase()
+        return reason.startsWith("no candle history") ||
+            Regex("^only \\d+ historical trades").containsMatchIn(reason) ||
+            Regex("(historical|validation|unseen|out-of-sample) period has \\d+ trades").containsMatchIn(reason) ||
+            reason.contains("insufficient evidence") || reason.contains("too few trades") ||
+            reason.contains("not enough trades") || reason.contains("regime coverage") ||
+            reason.contains("market regimes could not be classified") ||
+            Regex("(trending|ranging|volatile) regime").containsMatchIn(reason) ||
+            reason.contains("insufficient regimes") || reason.contains("market condition") ||
+            reason.contains("technical/data") || reason.contains("data unavailable")
+    }
 
     fun specKey(fingerprint: String) = "SPEC:$fingerprint"
     fun pairKey(dept: TradingDept, symbol: String) = "PAIR:${dept.name}:$symbol"

@@ -4,7 +4,7 @@ import { onRequestGet as health, liveReadiness } from '../functions/api/health.j
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
 import {
   onRequestPost as orders, tradingMode, placeBitgetLiveOrder, resolveBitgetBaseUrl,
-  resolveExecution, liveTradingUids, floorToStep, roundToTick, reconcileBitgetOrder, normalizeBitgetClientOid,
+  resolveExecution, liveTradingUids, hasRequiredStrategyMetadata, floorToStep, roundToTick, reconcileBitgetOrder, normalizeBitgetClientOid,
 } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 import { requireUser, defaultUserId } from '../functions/_lib/auth.js';
@@ -60,6 +60,16 @@ test('Demo, paper and missing execution modes are rejected instead of simulated'
   const off = resolveExecution({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'false' }, 'live', 'anyone');
   assert.equal(off.denied, 'live_execution_not_enabled');
   assert.equal(off.status, 403);
+});
+
+test('UNPROVEN MTF needs strategy identity but not a sealed-holdout promotion approval to collect Live evidence', () => {
+  assert.equal(hasRequiredStrategyMetadata({ strategyId: 'FOREX:MTF_BREAK_RETEST' }), true);
+  assert.equal(hasRequiredStrategyMetadata({
+    strategyId: 'FOREX:MTF_BREAK_RETEST', strategyVersion: undefined,
+    holdoutFingerprint: undefined, strategyApproval: undefined
+  }), true);
+  assert.equal(hasRequiredStrategyMetadata({ strategyId: 'fx-break-retest' }), false);
+  assert.equal(hasRequiredStrategyMetadata({}), false);
 });
 
 test('Live requires a UID allowlist; an explicit * entry (owner decision) authorizes any caller', () => {

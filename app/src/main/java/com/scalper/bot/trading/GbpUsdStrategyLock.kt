@@ -4,14 +4,13 @@ package com.scalper.bot.trading
  * GBP/USD runs one strategy only: the GBPUSD Multi-Timeframe Strategy ([ForexStrategyAssignments.STRATEGY_ID], the
  * H4 bias/zones -> H1 close break -> M5 retest/rejection model in [ForexMultiTimeframeBreakRetest]).
  *
- * Every other strategy is disabled for these symbols, whatever route it comes from: the 15m strategy cycle, the Day and
- * Scalping departments, the FX break-and-retest agents, the CFD retest engine and the Forex scalp runner. The other
- * strategies stay in the code and keep trading every other pair; only the GBP/USD pair is locked to the one strategy.
+ * Every other strategy and every other instrument is disabled for this dedicated system: the 15m strategy cycle, the Day
+ * and Scalping departments, the FX break-and-retest agents, the CFD retest engine and the Forex scalp runner cannot open
+ * exposure. Retired strategy implementations may remain in source for migration compatibility but are not executable.
  *
- * The lock names the market, not the contract spelling: "GBPUSD" (spot/CFD, with or without a Bitget account suffix such
- * as ".s"), "GBPUSDT" (the legacy alias) and "GBPUSDUSDT" (the exchange's real perpetual) are the same market.
- * A null strategy id is the owner's manual order and is never limited. The server applies the same rule in
- * backend/functions/_lib/forex-policy.js (gbpUsdStrategyRefusal).
+ * GBPUSD spot may be used only as contextual price data. GBPUSDT is a legacy alias for the GBPUSDUSDT perpetual;
+ * it is never a second trading instrument. All execution and backtest paths require the canonical perpetual.
+ * The server applies the same instrument and strategy boundary in backend/functions/_lib/forex-policy.js.
  */
 object GbpUsdStrategyLock {
     const val STRATEGY_ID = ForexStrategyAssignments.STRATEGY_ID
@@ -25,25 +24,22 @@ object GbpUsdStrategyLock {
     fun isGbpUsd(symbol: String?): Boolean =
         symbol != null && symbol.trim().uppercase().substringBefore('.') in MARKET_NAMES
 
-    /** True when [strategyId] may open a position on [symbol]. Non-GBP/USD symbols and manual orders are never limited here. */
+    /** Only the canonical perpetual paired with the approved MTF strategy can create a new entry. */
     fun allows(symbol: String?, strategyId: String?): Boolean =
-        !isGbpUsd(symbol) || strategyId == null || strategyId == STRATEGY_ID
+        symbol != null && canonicalSymbol(symbol).trim().uppercase() == PERPETUAL && strategyId == STRATEGY_ID
 
-    /**
-     * True when a scanner/strategy that is NOT the GBPUSD Multi-Timeframe Strategy must stay away from [symbol].
-     * Use at the top of every other strategy's per-symbol loop so it neither evaluates nor spends a request on GBP/USD.
-     */
-    fun disabledFor(symbol: String?): Boolean = isGbpUsd(symbol)
+    /** Every non-target symbol is outside this application's tradable universe. */
+    fun disabledFor(symbol: String?): Boolean =
+        symbol == null || canonicalSymbol(symbol).trim().uppercase() != PERPETUAL
 
     fun refusal(symbol: String?, strategyId: String?): String? =
         if (allows(symbol, strategyId)) null
-        else "${symbol?.take(24)} trades only the $STRATEGY_NAME; strategy ${strategyId?.take(40)} is disabled for GBPUSD and GBPUSDT."
+        else "${symbol?.take(24) ?: "Unknown symbol"} is not eligible. JP SIGMA FX trades only $PERPETUAL using $STRATEGY_NAME."
 
-    /** Same rule for an automated order that carries an agent but no strategy id (an agent order must name the one strategy). */
+    /** Automated orders must name the one allowed instrument and strategy. */
     fun automatedRefusal(symbol: String?, strategyId: String?, automated: Boolean): String? =
-        if (!isGbpUsd(symbol) || !automated) null
-        else if (strategyId == STRATEGY_ID) null
-        else "${symbol?.take(24)} trades only the $STRATEGY_NAME; automated orders without that strategy are disabled for GBPUSD and GBPUSDT."
+        if (!automated || allows(symbol, strategyId)) null
+        else "${symbol?.take(24) ?: "Unknown symbol"} is not eligible. Automated entries require $PERPETUAL and $STRATEGY_NAME."
 
     /** The contract to use for exchange calls: the legacy "GBPUSDT" alias is the GBPUSDUSDT perpetual; everything else is unchanged. */
     fun canonicalSymbol(symbol: String): String =

@@ -8,7 +8,7 @@ const ask = async (query) => {
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => { seen.push(String(url)); return new Response(JSON.stringify({ code: '00000', data: [['1000', '1', '1.1', '0.9', '1', '5', '5']] }), { status: 200 }); };
   try {
-    const response = await klines({ request: new Request(`https://x/api/market/klines?exchange=bitget&symbol=EURUSDUSDT&interval=15m&${query}`), env: {} });
+    const response = await klines({ request: new Request(`https://x/api/market/klines?exchange=bitget&symbol=GBPUSDUSDT&interval=15m&${query}`), env: {} });
     return { status: response.status, seen };
   } finally { globalThis.fetch = original; }
 };

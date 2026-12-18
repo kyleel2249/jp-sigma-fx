@@ -7,20 +7,20 @@ import org.junit.Test
 
 class ForexValidationRunnerSelectionTest {
     @Test
-    fun backtestsOnlyPairsSelectedInEitherDepartment() {
+    fun researchAlwaysTargetsTheDedicatedPerpetual() {
         ForexPairStore.update(ForexPairSelection(listOf("EURUSD.s"), listOf("AUDCAD.s")))
-        assertEquals(listOf("AUDCAD", "EURUSD"), ForexValidationRunner.backtestPairs())
+        assertEquals(listOf("GBPUSDUSDT"), ForexValidationRunner.backtestPairs())
     }
 
     @Test
-    fun emptySelectionMeansNoForexResearchPairs() {
+    fun emptyLegacyCfdSelectionDoesNotDisableDedicatedPerpetualResearch() {
         ForexPairStore.update(ForexPairSelection(emptyList(), emptyList()))
-        assertEquals(emptyList<String>(), ForexValidationRunner.backtestPairs())
+        assertEquals(listOf("GBPUSDUSDT"), ForexValidationRunner.backtestPairs())
     }
 
     @Test
-    fun duplicatePairSelectedByBothDepartmentsIsTestedOnce() {
+    fun legacySelectionsCannotWidenOrDuplicateTheResearchUniverse() {
         ForexPairStore.update(ForexPairSelection(listOf("EURUSD.s"), listOf("EURUSD.pro")))
-        assertEquals(listOf("EURUSD"), ForexValidationRunner.backtestPairs())
+        assertEquals(listOf("GBPUSDUSDT"), ForexValidationRunner.backtestPairs())
     }
 }

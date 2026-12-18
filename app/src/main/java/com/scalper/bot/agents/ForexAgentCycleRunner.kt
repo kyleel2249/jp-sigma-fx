@@ -6,6 +6,7 @@ import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import com.scalper.bot.trading.InstitutionalCandleIntelligence
 import com.scalper.bot.trading.TrendAnalysisEngine
+import com.scalper.bot.trading.TrendState
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderBook
@@ -13,9 +14,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.DeptDecision
-import com.scalper.bot.trading.ForexCfdGovernance
 import com.scalper.bot.trading.ForexEntryFilters
-import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.IctFibonacciConfluence
 import com.scalper.bot.trading.toJson
 import org.json.JSONObject
@@ -35,8 +34,8 @@ data class ForexCycleReport(
 )
 
 /**
- * Dedicated FX Day squad runner. Runs the five-agent council on validated candles; Bitget CFDs use the server's
- * account-aware CFD route, and a selected pair whose venue feed is empty is read from Twelve Data instead.
+ * Dedicated GBPUSDUSDT Day squad runner. Runs the existing MTF council on validated closed candles and submits
+ * entries only through the Bitget USDT-perpetual order route. No spot or CFD execution is supported.
  */
 object ForexAgentCycleRunner {
     private const val H1_MS = 60L * 60L * 1000L
@@ -129,7 +128,7 @@ object ForexAgentCycleRunner {
     suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): ForexCycleReport? {
         // "GBPUSDT" is the legacy name of the GBPUSDUSDT perpetual: the exchange has no GBPUSDT contract, so name it correctly.
         val pair = com.scalper.bot.trading.GbpUsdStrategyLock.canonicalSymbol(ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol))
-        if (!ForexMarketUniverse.isForexStrategyPair(pair)) return null
+        if (pair != TradingUniverse.ONLY_SYMBOL) return null
         // Selected pairs only: nothing is downloaded or analysed for a pair the user has not selected.
         if (!com.scalper.bot.trading.SelectedPairs.allowsPair(symbol) && !com.scalper.bot.trading.SelectedPairs.allowsPair(pair)) {
             return ForexCycleReport(pair, DeptDecision(null, "$pair is not a selected pair"), null, "PAIR_NOT_SELECTED",
@@ -141,7 +140,7 @@ object ForexAgentCycleRunner {
                 session, "WAITING", "FX market closed", 0, 0)
         }
         val dataNow = System.currentTimeMillis()
-        // Filter the currently-forming candle from every timeframe before the strategy or council can inspect it.
+        // Filter the currently-forming candle from every timeframe before the MTF strategy or council can inspect it.
         val h1 = closedKlines(MarketRepository.forexKlines(pair, "1h", 420), H1_MS, dataNow)
         val m15 = closedKlines(MarketRepository.forexKlines(pair, "15m", 300), M15_MS, dataNow)
         val m5 = closedKlines(MarketRepository.forexKlines(pair, "5m", 300), M5_MS, dataNow)
@@ -219,53 +218,6 @@ object ForexAgentCycleRunner {
         com.scalper.bot.trading.DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return ForexCycleReport(pair, decision, session, "NEWS_BLACKOUT", "Oracle: $it", h1.size, m5.size)
         }
-        if (ForexMarketUniverse.isBitgetForexCfd(pair)) {
-            if (pair !in ForexPairStore.selection.day) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
-                "$pair is not enabled in the Forex Day selector.", h1.size, m5.size)
-            val book = MarketRepository.orderBook(pair, "Bitget", 20)
-            val measuredExecution = executionEvidence(book, signal.side, capitalUsd * leverage)
-            val evidence = JSONObject().apply {
-                put("observedAtMs", System.currentTimeMillis())
-                put("setupType", "forex_mtf_break_retest")
-                put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
-                put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
-                put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
-                put("h1CloseBreakout", h1CloseBreakoutConfirmed)
-                put("m5Retest", m5RetestConfirmed)
-                put("m5Rejection", m5RejectionConfirmed)
-                put("m5RejectionDirection", signal.side)
-                put("intelligenceDirection", intelligenceDirection)
-                put("intelligenceScore", intelligenceScore)
-                put("intelligenceApproved", h4h1Aligned)
-                put("m15ContextDirection", intelligence15m.direction.name)
-                put("m15ContextScore", intelligence15m.score)
-                put("m5TriggerContextDirection", intelligence5m.direction.name)
-                put("m5TriggerContextScore", intelligence5m.score)
-                put("trendAnalysis", trendEvidence(trend))
-                put("ictFibonacci", ictFib.toJson())
-                measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
-            }
-            ForexCfdGovernance.attach(pair,"FOREX:MTF_BREAK_RETEST",
-                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
-                "M5 retest and rejection of the broken H4 structural zone",
-                "Directional H1 close plus M5 rejection confirms momentum")
-            val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
-            val mode = TradingModeStore.current()
-            if (gbpUsd) handledSignals[pair] = signal.barT
-            val result = ExecutionRepository.placeForexCfdOrder(
-                intent, requestedMode = mode, botName = signal.botName, botId = signal.botId,
-                strategyId = "FOREX:MTF_BREAK_RETEST", session = session ?: "CLOSED",
-                sessionEvidence = evidence, agent = "forex"
-            )
-            if (gbpUsd && !result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handledSignals.remove(pair, signal.barT)
-            val status = when {
-                result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
-                result.accepted -> "LIVE_ACCEPTED"
-                result.message.contains("uncertain", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
-                else -> "SERVER_REJECTED"
-            }
-            return ForexCycleReport(pair, decision, session, status, result.message, h1.size, m5.size)
-        }
         if (ForexMarketUniverse.isBitgetForexPerpetual(pair)) {
             if (!TradingUniverse.allows(pair)) return ForexCycleReport(pair, decision, session, "PAIR_NOT_SELECTED",
                 "$pair is an exchange contract and must be enabled in the Day Trading pair selection.", h1.size, m5.size)
@@ -275,6 +227,13 @@ object ForexAgentCycleRunner {
             val evidence = JSONObject().apply {
                 put("observedAtMs", System.currentTimeMillis())
                 put("setupType", "forex_mtf_break_retest")
+                val marketCondition = when {
+                    trend.timeframes.any { (it.atrPercent ?: 0.0) >= 2.5 } -> "VOLATILE"
+                    trend.timeframes.any { it.state == TrendState.SIDEWAYS } -> "RANGING"
+                    else -> "TRENDING"
+                }
+                put("marketCondition", marketCondition)
+                put("sessionGateAllowed", session == "LONDON" || session == "NEW_YORK")
                 put("h4Bias", trend.timeframes.getOrNull(0)?.direction?.name ?: "NEUTRAL")
                 put("h1Bias", trend.timeframes.getOrNull(1)?.direction?.name ?: "NEUTRAL")
                 put("m5Bias", trend.timeframes.getOrNull(2)?.direction?.name ?: "NEUTRAL")
@@ -294,10 +253,6 @@ object ForexAgentCycleRunner {
                 measuredExecution.keys().forEach { put(it, measuredExecution.get(it)) }
             }
             val mode = TradingModeStore.current()
-            ForexCfdGovernance.attach(pair, "FOREX:MTF_BREAK_RETEST",
-                "H4 EMA20/EMA50 directional structure and H1 close-confirmed breakout",
-                "M5 retest and rejection of the broken H4 structural zone",
-                "Directional H1 close plus M5 rejection confirms momentum")
             if (gbpUsd) handledSignals[pair] = signal.barT
             val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "forex",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",

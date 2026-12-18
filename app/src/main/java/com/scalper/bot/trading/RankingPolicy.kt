@@ -12,7 +12,7 @@ import org.json.JSONObject
  * Execution, session, evidence-family and server-side risk gates remain authoritative.
  */
 object RankingPolicy {
-    const val RETEST_STRATEGY = "fx-break-retest"
+    const val RETEST_STRATEGY = "FOREX:MTF_BREAK_RETEST"
     const val MAX_AGE_MS = 14L * 24 * 60 * 60 * 1000
     private const val REFRESH_MS = 5L * 60 * 1000
 
@@ -23,7 +23,7 @@ object RankingPolicy {
 
     /** The ranked strategy a phone strategy id belongs to, or null when that strategy is not ranked. */
     fun rankedStrategy(strategyId: String?): String? =
-        if (strategyId != null && strategyId.startsWith("FXBR:")) RETEST_STRATEGY else null
+        if (strategyId == RETEST_STRATEGY) RETEST_STRATEGY else null
 
     /** Ranking never vetoes an otherwise valid entry; null means continue through normal execution gates. */
     fun decide(s: Snapshot?, symbol: String, nowMs: Long): String? = null

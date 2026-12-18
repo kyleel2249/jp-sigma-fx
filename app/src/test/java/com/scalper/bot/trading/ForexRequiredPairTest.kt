@@ -16,13 +16,13 @@ class ForexRequiredPairTest {
     @Test fun noPairIsForcedIntoASelection() {
         assertEquals(emptyList<String>(), ForexPairStore.REQUIRED)
         assertEquals(emptyList<String>(), ForexPairStore.withRequired(emptyList()))
-        assertEquals(listOf("EURUSD.s"), ForexPairStore.withRequired(listOf("EURUSD.s")))
+        assertEquals(emptyList<String>(), ForexPairStore.withRequired(listOf("EURUSD.s")))
         assertFalse("AUDCAD.s" in ForexPairStore.withRequired(listOf("EURUSD.s")))
     }
 
     @Test fun selectedPairIsKeptAndOrderPreserved() {
-        assertEquals(listOf("AUDCAD.s", "EURUSD.s"), ForexPairStore.withRequired(listOf("AUDCAD.s", "EURUSD.s")))
-        assertEquals(listOf("AUDCAD.s"), ForexPairStore.withRequired(listOf("AUDCAD.s", "AUDCAD.s")))
+        assertEquals(emptyList<String>(), ForexPairStore.withRequired(listOf("AUDCAD.s", "EURUSD.s")))
+        assertEquals(emptyList<String>(), ForexPairStore.withRequired(listOf("AUDCAD.s", "AUDCAD.s")))
     }
 
     @Test fun suffixCaseIsPreserved() {

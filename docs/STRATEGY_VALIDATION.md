@@ -1,42 +1,64 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+# GBPUSDUSDT strategy validation and performance status
 
-# Strategy validation and promotion
+JP SIGMA FX trades one contract only: **Bitget GBPUSDUSDT USDT perpetual**. The only permitted entry strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`).
 
-A department pair reaches Live only after every step below. Each step uses real candles and prices; nothing is simulated except fills.
+## Keep market conditions and strategy performance separate
 
-1. **Defined conditions.** Each strategy is a fixed rule set. Its market regime (trending, ranging, volatile, low liquidity) is recorded for every trade it makes.
-2. **Historical test.** `DeptBacktester` replays up to 10,000 1-minute (about 7 days) or 6,000 15-minute candles (about 62 days) with Bitget fees (0.06% a side), half the spread (0.01%) and slippage (0.02%) on every fill.
-3. **Unseen data.** Trades are split by time: first 60% historical, next 20% validation, last 20% unseen. The last two are the "not chosen on" data. Fade rule: the unseen average must keep at least 40% of the historical average.
-4. **Market regimes.** Results are grouped by regime. A regime is allowed only with 3+ trades, a positive net and profit factor of 1.1 or more. At least two profitable regimes are required for Live eligibility.
-5. **Pass rules.** At least 30 combined validation-plus-unseen trades (the 40% fit-free portion of the chronological split), 3+ trades in each segment, overall and unseen profit factor at least 1.10, positive validation and unseen net results, at least two allowed regimes, and a compounded out-of-sample maximum drawdown no greater than 20%. The unseen average must retain at least 40% of the historical average after ordinary modeled transaction costs.
-6. **Forward test.** At least 20 closed Demo trades on live prices, no capital at risk.
-7. **Expected versus actual.** Forward average per trade is compared with the expectation from step 3 at a one-sided 95% limit. Below it, or not profitable, counts as diverging.
-8. **Promotion.** Live always requires a validation under 3 days old that passed, at least 20 post-validation closed Demo trades that remain on-track, and the current regime among the allowed ones. The server additionally requires at least 30 independent OOS trades, OOS PF at least 1.10 after ordinary modeled costs, drawdown at most 20%, two profitable regimes, Critic score at least 80, recomputed metrics, an owner approval row and no permanent rejection. The evidence-family ballot is checked on every Live order.
+These are two independent dimensions and must never be merged into one status.
 
-The backtest runs after each session (council) and at least daily while Live is on. Results appear under each pair on the Departments screen.
+### Market condition (what the market is doing now)
 
-## Pair-specific validation and promotion safeguards
-- GBPUSD and EURUSD use the same canonical Live thresholds above; no pair-specific lower sample or profit-factor threshold can grant Live eligibility.
-- USDBRL is tested independently with both the existing H4/H1/M5 breakout-retest model and the regime-aware router. The router uses a conservative 0.40% round-trip research cost assumption because archived historical Bitget spread/fee snapshots are not available; this is not a claim about current venue costs.
-- USDBRL retest evidence (`UsdBrlRetest`) is added to both USDBRL replays: a cost ladder at 0.18%, 0.40%, 0.60% and 0.80% round trip with the break-even cost, four chronological time slices, a bootstrap range for the average trade, reshuffled-order drawdown, probabilistic Sharpe, and a verdict (`DATA_UNAVAILABLE`, `INSUFFICIENT_SAMPLE`, `FAILS_RETEST` or `PASSES_RETEST_REQUIRES_FORWARD_TEST`; 30 trades minimum). Entries are limited to a 13:31-20:58 UTC weekday window taken from the Bitget catalogue trade time. When the CFD feed returns no candles, the same market is tested on the public `USDBRLUSDT` perpetual history and the source is named in the report. A passing retest never promotes a strategy; the Demo forward sample is still required. Bitget's `USDBRL.s` CFD listing had no tick size or tick value at the last probe, so the backend marks it not tradable; the retest is research only.
-- Regime candidates are separated: trend continuation for trending markets, mean reversion for ranges, volume-confirmed breakout for volatility expansion. Low-liquidity and unknown regimes are always no-trade states.
-- USDJPY Bot Pulse requires trend alignment, a closed eight-bar breakout, relative volume expansion and RSI confirmation. USDJPY mean reversion is restricted to a ranging regime and requires statistical extension, RSI exhaustion and a reversal close.
-- Forward promotion counts only closed Demo outcomes timestamped at or after the validation run. At least 20 such trades must be on-track; fewer trades remain pending and cannot satisfy the Live promotion gate.
-- Scalping and Day Trading journals are persisted independently under `departments/scalping_journal.tsv` and `departments/day_trading_journal.tsv`; the legacy combined journal is retained as a compatibility view and migrated on first launch.
-- Live accounting does not overwrite journal P&L with fee-incomplete provisional fill totals. The dashboard reports pending fee reconciliation until the exchange supplies complete fee detail.
-## History and coverage
-- Every backtest (Department, Strategy Lab, Trade Council, daily validation) reads the same history through `BacktestData`:
-  the 1000 newest candles, then older pages of 200 from Bitget's history endpoint. Downloads are saved on the phone, so
-  later runs ask only for new candles. If current candles cannot be read, the pair is skipped.
-- A venue may keep less history than requested. The report's **Coverage** line shows what was actually tested.
-- Each report also shows profitable time slices (of 5), a 90% range for the average trade and, when the sample is small,
-  the number of trades needed. These are information only; the pass rules are unchanged.
-- Risk lines (information only): the drawdown of the running total when the same trades are reshuffled 2,000 times
-  (typical and 1-in-20 bad case, plus the share of reshuffles ending in profit), and the probabilistic Sharpe ratio: the
-  chance the true average per trade is positive, allowing for sample size, skew and fat tails.
-- Pooled lines add a selection check: with several pairs tested, the best pair's Sharpe ratio is compared with what the
-  best of that many unrelated pairs would show by luck (deflated Sharpe ratio).
-- The Forex multi-timeframe backtest (Departments > Backtest) uses up to 6,000 5-minute candles per pair, London and New
-  York entries, a 0.18% round-trip cost and no news blackout.
+- `TRENDING`
+- `RANGING`
+- `VOLATILE`
 
-Limits: scalping history has no order book or tape, so its figures are indicative.
+The market-condition detector describes current GBP/USD price behaviour. It may be recorded against each trade and used by the MTF setup/evidence logic. A regime label is not a strategy-performance verdict and must not permanently reject the strategy.
+
+### Strategy performance (what the evidence says about the strategy)
+
+| Status | Meaning | Trading treatment |
+|---|---|---|
+| `UNPROVEN` | No reliable or sufficient performance sample yet. | Eligible to collect controlled Live evidence. Not a rejection. |
+| `PROMISING` | Early positive evidence, but full validation is incomplete. | Eligible to continue controlled Live evidence collection. |
+| `VALIDATED` | Historical, out-of-sample and required forward evidence satisfy the configured validation criteria. | Eligible under the normal execution and exchange gates. |
+| `FAILED` | Sufficient measured evidence demonstrates genuine strategy failure. | Strategy is suspended/rejected until an explicit review and release. |
+
+Low trade counts, absent historical coverage, missing research snapshots, stale validation reports, and missing weekend rankings do not establish that the strategy has failed. They must be reported as `UNPROVEN` or technical/data status, not `FAILED`.
+
+## Approved strategy rules
+
+1. **H4:** determine directional bias and structural support/resistance zones using closed candles.
+2. **H1:** require a candle close beyond the H4 structural zone. A wick-only break is insufficient.
+3. **M5:** require a retest of the broken zone followed by a closed directional rejection candle.
+4. **Entry:** submit only for GBPUSDUSDT after the setup is rechecked by the existing execution and server approval paths.
+5. **Sessions:** London and New York only.
+
+Spot GBPUSD or correlated FX quotes may be used as contextual market data where explicitly configured. They are not tradable instruments and cannot create an order intent.
+
+## Validation and controlled Live evidence
+
+The Android `ForexBacktester` replays the same H4/H1/M5 strategy on GBPUSDUSDT perpetual candles. It uses closed candles, next-M5-open entries, the existing configured transaction-cost assumptions, and London/New York entry sessions.
+
+A low or missing backtest sample does not block the strategy from collecting controlled Live observations. The app records closed Live outcomes against the strategy after validation. A sufficiently sampled adverse Live forward result can suspend the strategy; an incomplete sample remains `UNPROVEN` or `PROMISING`.
+
+Only an evidence-backed, sufficiently sampled performance failure is added to the sticky rejected registry. Market regime counts are retained for attribution but are not a strategy pass/fail requirement and are not a standalone live-entry veto.
+
+## Execution controls remain mandatory
+
+Allowing an `UNPROVEN` or `PROMISING` strategy to collect evidence does not bypass:
+- GBPUSDUSDT perpetual-only instrument validation;
+- explicit Live mode and account UID authorization;
+- Bitget contract availability, minimum/maximum quantity, tick precision and leverage limits;
+- account/margin acceptance and exchange order validation;
+- current quote freshness, spread/slippage and exchange connectivity;
+- closed-candle H4/H1/M5 setup confirmation;
+- London/New York session policy;
+- existing Critic/audit, order idempotency, ambiguous-order reconciliation and position-management controls.
+
+A missing exchange requirement or failed execution-integrity check still blocks that order. Strategy-performance status does not override these controls.
+
+## Research and ranking
+
+The old backend 15m/1h retest research model is not the approved MTF strategy and is retired from strategy scoring. Its results must never be relabelled as GBPUSD MTF evidence. The weekend compatibility report publishes no eligible or benched strategy; rankings remain advisory and cannot veto a valid MTF signal.
+
+The performance status is derived from the dedicated MTF validation and Live outcome records. The market-condition label is stored and reported separately.

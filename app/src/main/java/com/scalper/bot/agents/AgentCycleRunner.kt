@@ -1,6 +1,7 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.AppGraph
+import com.scalper.bot.trading.TradingUniverse
 
 /** Used by the Trade loop and Agents tab. Returns null when real, validated candles are unavailable; synthetic candles are never substituted. */
 object AgentCycleRunner {
@@ -9,12 +10,13 @@ object AgentCycleRunner {
         ForexAgentCycleRunner.run(symbol, capitalUsd, leverage)
 
     /** Independent candle-confirmed Bitget CFD Forex Scalp department. */
-    suspend fun runForexScalp(symbol: String, capitalUsd: Double, leverage: Int): ForexScalpCycleReport? =
-        ForexScalpCycleRunner.run(symbol, capitalUsd, leverage)
+    suspend fun runForexScalp(@Suppress("UNUSED_PARAMETER") symbol: String, @Suppress("UNUSED_PARAMETER") capitalUsd: Double, @Suppress("UNUSED_PARAMETER") leverage: Int): ForexScalpCycleReport? = null
 
     suspend fun backtestAllForexPairs() = ForexValidationRunner.backtestAll()
     suspend fun forwardTestAllForexPairs() = ForexValidationRunner.forwardTestAll()
 
+    /** Legacy generic multi-strategy cycle is disabled; new entries use runForex() and the GBPUSD MTF strategy only. */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun run(
         symbol: String,
         broker: String,
@@ -22,5 +24,5 @@ object AgentCycleRunner {
         leverage: Int,
         leadAgent: String,
         interval: String = "5m"
-    ): CycleReport? = AppGraph.hub.runCycle(symbol, broker, capitalUsd, leverage, leadAgent, interval)
+    ): CycleReport? = null
 }

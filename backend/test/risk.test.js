@@ -67,10 +67,11 @@ test('application leverage ceiling is removed; exchange validates contract lever
 
 test('legacy FX aliases normalize to the exact Bitget contract before validation', () => {
   const selected = { ...limits, allowedSymbols: ['GBPUSDT', 'EURUSDT', 'BRLUSDT'] };
+  const gbp = validateOrder({ ...base, symbol: 'GBPUSDT' }, selected, weekday);
   const eur = validateOrder({ ...base, symbol: 'EURUSDT' }, selected, weekday);
   const brl = validateOrder({ ...base, symbol: 'BRLUSDT' }, selected, weekday);
-  assert.equal(eur.ok, true);
-  assert.equal(eur.order.symbol, 'EURUSDUSDT');
-  assert.equal(brl.ok, true);
-  assert.equal(brl.order.symbol, 'USDBRLUSDT');
+  assert.equal(gbp.ok, true);
+  assert.equal(gbp.order.symbol, 'GBPUSDUSDT');
+  assert.equal(eur.ok, false);
+  assert.equal(brl.ok, false);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
-import { strategyEligibility } from '../functions/_lib/strategy-rankings.js';
+import { strategyEligibility, sanitizeRankings } from '../functions/_lib/strategy-rankings.js';
 
 const MONDAY = Date.UTC(2026, 11, 7, 10);
 
@@ -40,10 +40,29 @@ test('legacy Gold orders are refused by the Forex-only instrument boundary', asy
 });
 
 
-test('weekend rankings are advisory: unranked and stale strategies remain eligible for risk/evidence review', () => {
-  const fresh = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'fx-break-retest', symbol: 'EURUSDUSDT', score: 90 }], benched: [] };
-  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'GBPUSDUSDT', MONDAY).allowed, true);
-  assert.equal(strategyEligibility({ ...fresh, generatedAt: MONDAY - 30 * 86_400_000 }, 'fx-break-retest', 'EURUSDUSDT', MONDAY).allowed, true);
-  assert.equal(strategyEligibility(null, 'fx-break-retest', 'EURUSDUSDT', MONDAY).allowed, true);
-  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'NOT-A-FOREX', MONDAY).allowed, false);
+test('rankings remain advisory for the one approved GBPUSD MTF strategy', () => {
+  const fresh = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', score: 90 }], benched: [] };
+  assert.equal(strategyEligibility(fresh, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility({ ...fresh, generatedAt: MONDAY - 30 * 86_400_000 }, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility(null, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'GBPUSDUSDT', MONDAY).allowed, false);
+  assert.equal(strategyEligibility(fresh, 'FOREX:MTF_BREAK_RETEST', 'EURUSDUSDT', MONDAY).allowed, false);
+});
+
+
+test('ranking sanitizer accepts only the canonical GBPUSD MTF strategy and perpetual', () => {
+  const valid = sanitizeRankings({
+    eligible: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', score: 90 }],
+    benched: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', status: 'UNPROVEN', reasons: [] }],
+  }, MONDAY);
+  assert.equal(valid.eligible.length, 1);
+  assert.equal(valid.eligible[0].strategyId, 'FOREX:MTF_BREAK_RETEST');
+  assert.equal(valid.benched.length, 0, 'UNPROVEN must not be published as a strategy rejection');
+  const invalid = sanitizeRankings({
+    eligible: [
+      { strategyId: 'fx-break-retest', symbol: 'GBPUSDUSDT', score: 90 },
+      { strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'EURUSDUSDT', score: 90 },
+    ], benched: [],
+  }, MONDAY);
+  assert.deepEqual(invalid.eligible, []);
 });

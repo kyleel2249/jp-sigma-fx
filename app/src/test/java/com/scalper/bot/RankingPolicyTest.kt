@@ -12,13 +12,14 @@ class RankingPolicyTest {
     private val day = 86_400_000L
 
     @Test fun onlyRetestStrategyIdsAreRanked() {
-        assertEquals(RankingPolicy.RETEST_STRATEGY, RankingPolicy.rankedStrategy("FXBR:EURUSDUSDT"))
+        assertEquals(RankingPolicy.RETEST_STRATEGY, RankingPolicy.rankedStrategy("FOREX:MTF_BREAK_RETEST"))
+        assertNull(RankingPolicy.rankedStrategy("FXBR:EURUSDUSDT"))
         assertNull(RankingPolicy.rankedStrategy("momentum-v1"))
         assertNull(RankingPolicy.rankedStrategy(null))
     }
 
     @Test fun noRankingYetDoesNotBlock() {
-        assertNull(RankingPolicy.decide(Snapshot(true, 0L, emptySet()), "EURUSDUSDT", now))
+        assertNull(RankingPolicy.decide(Snapshot(true, 0L, emptySet()), "GBPUSDUSDT", now))
     }
 
     @Test fun rankingsAreAdvisoryAndDoNotBenchUnrankedSymbols() {

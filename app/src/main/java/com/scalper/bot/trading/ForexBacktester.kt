@@ -35,6 +35,8 @@ object ForexBacktester {
     const val USDBRL_ROUND_TRIP_COST_PCT = 0.40
     private const val M5_MS = 5L * 60_000L
     private const val H1_MS = 60L * 60_000L
+    private fun allowedSession(at: Long): Boolean =
+        SessionSchedule.status(at).open.any { it.name.uppercase() in setOf("LONDON", "NEW_YORK") }
     /** The same amount of history the live evaluation reads. */
     const val H1_WINDOW = 420
     const val M5_WINDOW = 300
@@ -53,45 +55,28 @@ object ForexBacktester {
         return null
     }
 
-    /** Independent chronological replay of regime-specific candidates; entries occur at the next candle open. */
+    /** Retired: the regime router is not the approved GBPUSD MTF strategy and cannot create research trades. */
+    @Suppress("UNUSED_PARAMETER")
     fun runRegimeAware(symbol: String, candles: List<Kline>, sessionsOnly: Boolean = false,
-        roundTripCostPct: Double = if (symbol.equals("USDBRL", true)) USDBRL_ROUND_TRIP_COST_PCT else ROUND_TRIP_COST_PCT,
-        entryAllowed: (Long) -> Boolean = { true }
-    ): ForexBacktestReport {
-        val trades = ArrayList<ForexBacktestTrade>()
-        var i = ForexRegimeStrategies.MIN_BARS - 1
-        while (i < candles.size - 1) {
-            if ((sessionsOnly && !SessionSchedule.status(candles[i + 1].t).canTrade) || !entryAllowed(candles[i + 1].t)) { i++; continue }
-            val candidate = ForexRegimeStrategies.evaluate(symbol, Series.from(candles.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1)))
-            if (candidate == null) { i++; continue }
-            val entryBar = candles[i + 1]; val dir = candidate.direction; val entry = entryBar.o
-            val stop = entry * (1.0 - dir * candidate.stopPct / 100.0)
-            val target = entry * (1.0 + dir * candidate.targetPct / 100.0)
-            val exit = exitOf(dir, stop, target, candles, i + 1) ?: break
-            val gross = dir * (exit.price / entry - 1.0) * 100.0
-            trades += ForexBacktestTrade(symbol, if (dir > 0) "LONG" else "SHORT", entryBar.t, candles[exit.index].t, entry, exit.price, gross, gross - roundTripCostPct, exit.result)
-            i = exit.index + 1
-        }
-        val wins = trades.count { it.netPct > 0.0 }; val losses = trades.count { it.netPct <= 0.0 }
-        val positive = trades.filter { it.netPct > 0.0 }.sumOf { it.netPct }
-        val negative = -trades.filter { it.netPct < 0.0 }.sumOf { it.netPct }
-        var equity = 0.0; var peak = 0.0; var drawdown = 0.0
-        trades.forEach { equity += it.netPct; peak = max(peak, equity); drawdown = max(drawdown, peak - equity) }
-        val expectancy = trades.map { it.netPct }.average().takeIf { it.isFinite() } ?: 0.0
-        val pf = if (negative > 0.0) positive / negative else if (positive > 0.0) Double.POSITIVE_INFINITY else 0.0
-        val status = if (trades.size < 30) "INSUFFICIENT_SAMPLE" else if (expectancy > 0.0 && pf >= 1.2 && drawdown <= 10.0) "PROMISING_REQUIRES_FORWARD_TEST" else "NOT_PROMISING"
-        val notes = listOf("Independent regime-router replay; next-candle entries and stop-first same-bar handling.",
-            "Round-trip cost assumption: $roundTripCostPct%; venue spread/fee snapshots are required before promotion.",
-            "Low-liquidity and unknown regimes are no-trade states.")
-        return ForexBacktestReport(symbol, 0, candles.size, trades, wins, losses, if (trades.isEmpty()) 0.0 else wins.toDouble() / trades.size * 100.0,
-            pf, expectancy, trades.sumOf { it.netPct }, drawdown, candles.firstOrNull()?.t ?: 0L, candles.lastOrNull()?.t ?: 0L, status,
-            if (trades.isEmpty()) 0.0 else trades.sumOf { it.grossPct } / trades.size, roundTripCostPct, "FOREX:REGIME_ROUTER", notes)
-    }
+        roundTripCostPct: Double = ROUND_TRIP_COST_PCT, entryAllowed: (Long) -> Boolean = { true }
+    ): ForexBacktestReport = ForexBacktestReport(
+        symbol, 0, candles.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        candles.firstOrNull()?.t ?: 0L, candles.lastOrNull()?.t ?: 0L, "DISABLED_NON_APPROVED_STRATEGY",
+        strategyId = "DISABLED:FOREX:REGIME_ROUTER",
+        validationNotes = listOf("Only FOREX:MTF_BREAK_RETEST on GBPUSDUSDT perpetual is enabled.")
+    )
+
+    private fun disabledReport(symbol: String, h1: List<Kline>, m5: List<Kline>) =
+        ForexBacktestReport(symbol, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L, "DISABLED_NON_TARGET_INSTRUMENT",
+            validationNotes = listOf("Only GBPUSDUSDT perpetual may be backtested for trading."))
+
     fun run(
         symbol: String, h1: List<Kline>, m5: List<Kline>,
         sessionsOnly: Boolean = false, roundTripCostPct: Double = ROUND_TRIP_COST_PCT,
         entryAllowed: (Long) -> Boolean = { true }
     ): ForexBacktestReport {
+        if (symbol.trim().uppercase() != "GBPUSDUSDT") return disabledReport(symbol, h1, m5)
         val trades = ArrayList<ForexBacktestTrade>()
         var i = 60
         var closedH1 = 0
@@ -99,7 +84,7 @@ object ForexBacktester {
             val closeAt = m5[i].t + M5_MS
             while (closedH1 < h1.size && h1[closedH1].t + H1_MS <= closeAt) closedH1++
             if (closedH1 < ForexMultiTimeframeBreakRetest.MIN_H4_BARS * 4 ||
-                (sessionsOnly && !SessionSchedule.status(m5[i + 1].t).canTrade) || !entryAllowed(m5[i + 1].t)) { i++; continue }
+                (sessionsOnly && !allowedSession(m5[i + 1].t)) || !entryAllowed(m5[i + 1].t)) { i++; continue }
             val decision = ForexMultiTimeframeBreakRetest.evaluateFromH1(
                 symbol,
                 Series.from(h1.subList(maxOf(0, closedH1 - H1_WINDOW), closedH1)),
@@ -129,7 +114,7 @@ object ForexBacktester {
         trades.forEach { t -> equity += t.netPct; peak = max(peak, equity); drawdown = max(drawdown, peak - equity) }
         val expectancy = trades.map { it.netPct }.average().takeIf { it.isFinite() } ?: 0.0
         val pf = if (negative > 0.0) positive / negative else if (positive > 0.0) Double.POSITIVE_INFINITY else 0.0
-        val isCoreMajor = symbol.equals("GBPUSD", true) || symbol.equals("EURUSD", true)
+        val isCoreMajor = symbol.equals("GBPUSD", true) || symbol.equals("GBPUSDT", true) || symbol.equals("GBPUSDUSDT", true)
         val firstAt = m5.firstOrNull()?.t ?: 0L
         val span = (m5.lastOrNull()?.t ?: 0L) - firstAt
         val validationStart = firstAt + (span * 0.60).toLong()
@@ -150,10 +135,10 @@ object ForexBacktester {
             if (unseenNet <= 0.0 || unseenPf < 1.05) validationNotes += "unseen segment fails net-profit/profit-factor gate"
         }
         val status = when {
-            trades.size < 30 -> "INSUFFICIENT_SAMPLE"
-            isCoreMajor && validationNotes.isNotEmpty() -> "MAJOR_VALIDATION_FAILED"
-            expectancy > 0 && pf >= 1.2 && drawdown <= 10.0 -> "PROMISING_REQUIRES_FORWARD_TEST"
-            else -> "NOT_PROMISING"
+            trades.size >= 30 && validationNotes.isEmpty() && expectancy > 0 && pf >= 1.2 && drawdown <= 10.0 -> "VALIDATED"
+            trades.size >= 30 && (expectancy <= 0.0 || pf < 1.0 || validationNotes.any { it.contains("not profitable") || it.contains("fails net-profit") }) -> "FAILED"
+            expectancy > 0.0 -> "PROMISING"
+            else -> "UNPROVEN"
         }
         return ForexBacktestReport(symbol, h1.size, m5.size, trades, wins, losses,
             if (trades.isEmpty()) 0.0 else wins.toDouble() / trades.size * 100.0,

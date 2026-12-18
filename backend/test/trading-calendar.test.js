@@ -35,14 +35,17 @@ test('legacy non-Forex contracts are blocked before weekend/session routing', as
   }
 });
 
-test('strategy eligibility: bootstrapping, best-only, and stale rankings', () => {
+test('UNPROVEN GBPUSD MTF remains eligible without a ranking; all other strategies and instruments are rejected', () => {
   const now = Date.UTC(2026, 11, 7, 9);
-  assert.equal(strategyEligibility(null, 'fx-break-retest', 'XAUTUSDT', now).allowed, false);
-  const ranking = { generatedAt: now - 3_600_000, eligible: [{ strategyId: 'fx-break-retest', symbol: 'XAUTUSDT', score: 2 }] };
-  assert.equal(strategyEligibility(ranking, 'fx-break-retest', 'XAUTUSDT', now).allowed, false);
-  assert.equal(strategyEligibility(ranking, 'fx-break-retest', 'SOLUSDT', now).reason, 'non_forex_instrument');
+  const strategy = 'FOREX:MTF_BREAK_RETEST';
+  assert.equal(strategyEligibility(null, strategy, 'GBPUSDUSDT', now).allowed, true);
+  const ranking = { generatedAt: now - 3_600_000, eligible: [{ strategyId: strategy, symbol: 'GBPUSDUSDT', score: 2 }] };
+  assert.equal(strategyEligibility(ranking, strategy, 'GBPUSDUSDT', now).allowed, true);
+  assert.equal(strategyEligibility(ranking, 'fx-break-retest', 'GBPUSDUSDT', now).reason, 'strategy_not_allowed');
+  assert.equal(strategyEligibility(ranking, strategy, 'EURUSDUSDT', now).reason, 'non_dedicated_instrument');
   const stale = { ...ranking, generatedAt: now - RANKING_MAX_AGE_MS - 1 };
-  assert.equal(strategyEligibility(stale, 'fx-break-retest', 'XAUTUSDT', now).reason, 'non_forex_instrument');
+  assert.equal(strategyEligibility(stale, strategy, 'GBPUSDUSDT', now).allowed, true,
+    'stale ranking is advisory and cannot veto UNPROVEN evidence collection');
 });
 
 test('posted rankings are sanitised: universe only, server-side timestamp', () => {
@@ -50,15 +53,16 @@ test('posted rankings are sanitised: universe only, server-side timestamp', () =
   const out = sanitizeRankings({
     generatedAt: 1,
     eligible: [
-      { strategyId: 'fx-break-retest', symbol: 'XAUTUSDT', score: 1.5 },
-      { strategyId: 'fx-break-retest', symbol: 'BTCUSDT', score: 9 },
+      { strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', score: 1.5 },
+      { strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'BTCUSDT', score: 9 },
+      { strategyId: 'fx-break-retest', symbol: 'GBPUSDUSDT', score: 1 },
       { strategyId: 'Bad Id!', symbol: 'SOLUSDT', score: 1 },
     ],
-    benched: [{ strategyId: 'fx-break-retest', symbol: 'SOPHUSDT', reasons: ['too_few_trades'] }],
+    benched: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', reasons: ['unproven'] }],
   }, now);
   assert.equal(out.generatedAt, now);
-  assert.deepEqual(out.eligible.map((e) => e.symbol), []);
-  assert.equal(out.benched.length, 0);
+  assert.deepEqual(out.eligible.map((e) => e.symbol), ['GBPUSDUSDT']);
+  assert.equal(out.benched.length, 0, 'UNPROVEN is not a genuine failure and cannot be benched');
   assert.equal(sanitizeRankings({}, now), null);
   assert.equal(sanitizeRankings(null, now), null);
 });

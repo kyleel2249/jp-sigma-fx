@@ -57,6 +57,7 @@ export async function onRequestPost({request,env}) {
  const symbol=String(body?.symbol||'').trim(),side=String(body?.side||'').trim().toUpperCase(),clientOrderId=String(body?.clientOrderId||'');
  if(!/^[A-Z]{6}(?:\.[A-Z0-9]{1,6})?$/i.test(symbol)||!['LONG','SHORT'].includes(side)||!/^[A-Za-z0-9-]{8,36}$/.test(clientOrderId))
   return json({ok:false,mode,error:'invalid_forex_cfd_order'},422,cors);
+ return json({ok:false,mode,error:'instrument_not_in_dedicated_perpetual_universe',message:'JP SIGMA FX accepts only the GBPUSDUSDT Bitget perpetual; Forex CFDs are disabled.'},403,cors);
  if(!env.LEDGER_DB)return json({ok:false,mode,error:'ledger_not_configured'},503,cors);
  let selected;
  try{selected=await env.LEDGER_DB.prepare('SELECT scalp_json,day_json FROM user_forex_pair_selection WHERE uid=?1').bind(auth.uid).first();}

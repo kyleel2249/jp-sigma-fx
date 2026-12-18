@@ -4,9 +4,9 @@ import { RANKABLE_SYMBOLS, sanitizeRankings, strategyEligibility } from '../func
 import { mergeForwardTrades, carryForward, validateState, makeSnapshot } from '../functions/_lib/research-lab.js';
 
 test('every pair a retest agent can order can be published and pass the live gate', () => {
-  const ranking = sanitizeRankings({ eligible: RANKABLE_SYMBOLS.map((symbol) => ({ strategyId: 'fx-break-retest', symbol, score: 1 })) });
-  assert.deepEqual(RANKABLE_SYMBOLS, ['GBPUSDUSDT', 'EURUSDUSDT', 'USDJPYUSDT', 'USDBRLUSDT']);
-  for (const symbol of RANKABLE_SYMBOLS) assert.equal(strategyEligibility(ranking, 'fx-break-retest', symbol).allowed, true, symbol);
+  const ranking = sanitizeRankings({ eligible: RANKABLE_SYMBOLS.map((symbol) => ({ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol, score: 1 })) });
+  assert.deepEqual(RANKABLE_SYMBOLS, ['GBPUSDUSDT']);
+  for (const symbol of RANKABLE_SYMBOLS) assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', symbol).allowed, true, symbol);
 });
 
 const trade = (t, bars = 2) => ({ t, gross: 1, costR: 0.1, bars });
@@ -21,7 +21,7 @@ test('the forward ledger keeps old trades, ignores earlier and overlapping ones'
 });
 
 test('unchanged rules keep their sample across a new freeze; changed rules restart', () => {
-  const entry = { profile: 'live', symbol: 'EURUSDUSDT', strategyId: 'fx-break-retest', config: {}, rules: 'a', fingerprint: 'a:{}', expected: { expectancyR: 1 } };
+  const entry = { profile: 'live', symbol: 'GBPUSDUSDT', strategyId: 'fx-break-retest', config: {}, rules: 'a', fingerprint: 'a:{}', expected: { expectancyR: 1 } };
   const previous = { entries: [{ ...entry, since: 1, trades: [trade(2)] }] };
   const [kept] = carryForward(previous, [{ ...entry, expected: { expectancyR: 9 } }], 100);
   assert.equal(kept.since, 1);

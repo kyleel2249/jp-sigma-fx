@@ -12,7 +12,7 @@ object ForexStrategyAssignments {
         Assignment("day_sage", "Sage", "Independent regime, macro/event context and validation veto", "CONTEXT_VALIDATION")
     )
     fun assignedBotIds(): Set<String> = bots.map { it.botId }.toSet()
-    /** GBPUSD and its GBPUSDT/GBPUSDUSDT aliases (and CFD forms such as GBPUSD.s) are exclusively assigned to this strategy; see [GbpUsdStrategyLock]. */
-    fun isDedicatedPair(symbol: String): Boolean = GbpUsdStrategyLock.isGbpUsd(symbol)
-    fun supports(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(symbol)
+    /** Only the canonical Bitget perpetual is an executable strategy instrument. */
+    fun isDedicatedPair(symbol: String): Boolean = symbol.trim().uppercase() == GbpUsdStrategyLock.PERPETUAL
+    fun supports(symbol: String): Boolean = isDedicatedPair(symbol)
 }

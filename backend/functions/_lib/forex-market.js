@@ -1,4 +1,4 @@
-import { isForexBitgetPerpetual } from './forex-policy.js';
+
 
 /**
  * Which Bitget USDT perpetuals JP SIGMA FX lists. Only forex contracts are listed, scanned or offered to the bots and
@@ -10,7 +10,7 @@ const NOT_FOREX = new Set(['USDUSDT']);
 
 export function isListedForexPerpetual(symbol) {
   const value = String(symbol ?? '').trim().toUpperCase();
-  return !NOT_FOREX.has(value) && isForexBitgetPerpetual(value);
+  return value === 'GBPUSDUSDT';
 }
 
 export const FOREX_ONLY_ERROR = 'forex_pairs_only';

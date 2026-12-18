@@ -21,22 +21,25 @@ class GbpUsdStrategyLockTest {
         listOf("EURUSD", "EURGBP", "GBPJPY", "USDJPYUSDT", "BTCUSDT", "", null).forEach { assertFalse(it.toString(), GbpUsdStrategyLock.isGbpUsd(it)) }
     }
 
-    @Test fun onlyTheMultiTimeframeStrategyMayOrderGbpUsd() {
-        gbp.forEach { symbol ->
-            assertNull(symbol, GbpUsdStrategyLock.refusal(symbol, mtf))
-            listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD", "DEPT:DAY:day_vector", "DEPT:SCALPING:x", "bollinger_rsi_reversion", "").forEach { other ->
-                assertNotNull("$symbol $other", GbpUsdStrategyLock.refusal(symbol, other))
-                assertFalse(GbpUsdStrategyLock.allows(symbol, other))
-            }
+    @Test fun onlyCanonicalPerpetualAndMtfStrategyMayOpenEntries() {
+        assertNull(GbpUsdStrategyLock.refusal("GBPUSDUSDT", mtf))
+        assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", mtf))
+        for (symbol in gbp.filter { it.trim().uppercase() != "GBPUSDUSDT" }) {
+            assertNotNull(symbol, GbpUsdStrategyLock.refusal(symbol, mtf))
+            assertFalse(GbpUsdStrategyLock.allows(symbol, mtf))
+        }
+        for (other in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD", "DEPT:DAY:day_vector", "DEPT:SCALPING:x", "bollinger_rsi_reversion", "")) {
+            assertNotNull(other, GbpUsdStrategyLock.refusal("GBPUSDUSDT", other))
+            assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", other))
         }
     }
 
-    @Test fun otherPairsAndManualOrdersAreNeverLimited() {
-        assertNull(GbpUsdStrategyLock.refusal("EURUSDUSDT", "FOREX:SCALP_EMA_MOMENTUM"))
-        assertNull(GbpUsdStrategyLock.refusal("USDJPY.s", "FXBR:USDJPY"))
-        assertNull(GbpUsdStrategyLock.refusal("GBPUSDUSDT", null))
-        assertNull(GbpUsdStrategyLock.automatedRefusal("GBPUSDUSDT", null, automated = false))
-        assertNull(GbpUsdStrategyLock.automatedRefusal("EURUSDUSDT", "FOREX:SCALP_EMA_MOMENTUM", automated = true))
+    @Test fun nonTargetAndManualIntentsCannotBypassTheDedicatedStrategy() {
+        assertNotNull(GbpUsdStrategyLock.refusal("EURUSDUSDT", "FOREX:SCALP_EMA_MOMENTUM"))
+        assertNotNull(GbpUsdStrategyLock.refusal("USDJPY.s", "FXBR:USDJPY"))
+        assertNotNull(GbpUsdStrategyLock.refusal("GBPUSDUSDT", null))
+        assertNull(GbpUsdStrategyLock.automatedRefusal("GBPUSDUSDT", mtf, automated = false))
+        assertNotNull(GbpUsdStrategyLock.automatedRefusal("EURUSDUSDT", "FOREX:SCALP_EMA_MOMENTUM", automated = true))
     }
 
     @Test fun anAutomatedOrderWithoutTheStrategyIsRefused() {
@@ -45,9 +48,10 @@ class GbpUsdStrategyLockTest {
         assertNull(GbpUsdStrategyLock.automatedRefusal("GBPUSDUSDT", mtf, automated = true))
     }
 
-    @Test fun otherStrategiesStayAwayFromGbpUsdScanners() {
-        gbp.forEach { assertTrue(GbpUsdStrategyLock.disabledFor(it)) }
-        assertFalse(GbpUsdStrategyLock.disabledFor("EURUSDUSDT"))
+    @Test fun allNonTargetInstrumentsStayOutOfEveryScanner() {
+        assertFalse(GbpUsdStrategyLock.disabledFor("GBPUSDUSDT"))
+        for (symbol in listOf("GBPUSD", "GBPUSDT", "EURUSDUSDT", "USDJPYUSDT", "BTCUSDT", "XAUTUSDT", "EURUSD.s"))
+            assertTrue(symbol, GbpUsdStrategyLock.disabledFor(symbol))
     }
 
     @Test fun legacyGbpUsdtIsNamedAsTheRealPerpetual() {
@@ -58,8 +62,11 @@ class GbpUsdStrategyLockTest {
         assertEquals("EURUSDT", GbpUsdStrategyLock.canonicalSymbol("EURUSDT"))
     }
 
-    @Test fun theMultiTimeframeEvaluatorSupportsEveryGbpUsdName() {
-        listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT").forEach { assertTrue(it, ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains(it)) }
-        listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "GBPUSD.s").forEach { assertTrue(it, com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(it)) }
+    @Test fun theMultiTimeframeEvaluatorSupportsOnlyTheCanonicalPerpetual() {
+        assertEquals(setOf("GBPUSDUSDT"), ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS)
+        assertTrue(ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains("GBPUSDUSDT"))
+        listOf("GBPUSD", "GBPUSDT", "GBPUSD.s").forEach { assertFalse(it, ForexMultiTimeframeBreakRetest.SUPPORTED_PAIRS.contains(it)) }
+        assertTrue(com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair("GBPUSDUSDT"))
+        assertFalse(com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair("EURUSDUSDT"))
     }
 }
