@@ -40,10 +40,11 @@ test('legacy Gold orders are refused by the Forex-only instrument boundary', asy
 });
 
 
-test('weekend rankings are advisory: unranked and stale strategies remain eligible for risk/evidence review', () => {
-  const fresh = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'fx-break-retest', symbol: 'EURUSDUSDT', score: 90 }], benched: [] };
-  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'GBPUSDUSDT', MONDAY).allowed, true);
-  assert.equal(strategyEligibility({ ...fresh, generatedAt: MONDAY - 30 * 86_400_000 }, 'fx-break-retest', 'EURUSDUSDT', MONDAY).allowed, true);
-  assert.equal(strategyEligibility(null, 'fx-break-retest', 'EURUSDUSDT', MONDAY).allowed, true);
-  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'NOT-A-FOREX', MONDAY).allowed, false);
+test('rankings remain advisory for the one approved GBPUSD MTF strategy', () => {
+  const fresh = { generatedAt: MONDAY - 86_400_000, eligible: [{ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol: 'GBPUSDUSDT', score: 90 }], benched: [] };
+  assert.equal(strategyEligibility(fresh, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility({ ...fresh, generatedAt: MONDAY - 30 * 86_400_000 }, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility(null, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT', MONDAY).allowed, true);
+  assert.equal(strategyEligibility(fresh, 'fx-break-retest', 'GBPUSDUSDT', MONDAY).allowed, false);
+  assert.equal(strategyEligibility(fresh, 'FOREX:MTF_BREAK_RETEST', 'EURUSDUSDT', MONDAY).allowed, false);
 });
