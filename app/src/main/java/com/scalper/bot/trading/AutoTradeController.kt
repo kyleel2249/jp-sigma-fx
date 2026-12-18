@@ -1959,8 +1959,8 @@ object AutoTradeController {
         log("[PURE SCAN] Checked ${batch.size} pairs; strategies gave no direction yet.")
     }
 
-    private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): DemoClosedCosts =
-        DemoTradeAccounting.close(
+    private fun bookRealized(m: ManagedPosition, grossUsd: Double, liquidated: Boolean): ClosedPositionCosts =
+        PositionCloseAccounting.close(
             grossRemainingUsd = grossUsd,
             bankedUsd = m.bankedUsd,
             initialCapitalUsd = m.initialCapitalUsd,
