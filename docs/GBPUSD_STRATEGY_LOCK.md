@@ -1,30 +1,34 @@
-# GBPUSD / GBPUSDT strategy lock
+# GBPUSDUSDT perpetual: dedicated strategy lock
 
-GBPUSD, GBPUSDT (the legacy name of the `GBPUSDUSDT` perpetual) and the GBPUSD CFD (`GBPUSD`, `GBPUSD.s`, ...) trade **one strategy only**:
-the **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`): H4 EMA20/EMA50 bias and structural zone, H1 close beyond the zone,
-M5 retest and rejection, 2R from structural invalidation (`ForexMultiTimeframeBreakRetest`, run by `ForexAgentCycleRunner`).
+JP SIGMA FX is now dedicated to the Bitget `GBPUSDUSDT` perpetual. The legacy alias `GBPUSDT` is normalized to the canonical `GBPUSDUSDT` contract. No spot pair, CFD, other FX perpetual, crypto, metal or index is eligible for new entries.
 
-Every other strategy is disabled for these symbols. Nothing was deleted: the other strategies are unchanged and keep trading every other pair.
+The only allowed strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`), implemented by `ForexMultiTimeframeBreakRetest` and run by `ForexAgentCycleRunner`:
 
-## Where the lock applies
+- H4 EMA20/EMA50 directional bias and structural zone.
+- H1 candle must close beyond the H4 zone; wick-only breaks do not qualify.
+- M5 retest and directional rejection candle confirm the entry.
+- The strategy signal and its closed-candle evidence are validated again at the server order boundary.
 
-| Layer | Place | Effect |
-| --- | --- | --- |
-| Shared rule | `GbpUsdStrategyLock.kt`, `forex-policy.js` (`gbpUsdStrategyRefusal`) | one definition of "GBP/USD" and of the one allowed strategy id |
-| Order gate (device) | `ForexAutoTradePolicy.refusal` (Live, `ExecutionRouter`), `ExecutionRepository.automatedRefusal` (every automated order, any mode) | non-MTF automated orders for GBP/USD are refused |
-| Order gate (server) | `api/orders.js`, `api/orders/forex-cfd.js` | HTTP 403 `gbpusd_strategy_locked` before any other check |
-| Scanners | 15m strategy cycle and pure strategy (`inUniverse`), Day and Scalping departments, Day styles, FX retest agent (`scanRetest`), CFD retest engine, Forex scalp runner | GBP/USD is skipped, so disabled strategies do not evaluate it or spend requests on it |
-| MTF runner | `scanForexCfd` | GBPUSD CFD and the GBPUSDUSDT perpetual (from the Day pair selection) always get a turn |
+## Enforcement
 
-Manual orders (no agent, bot or strategy id) and all other pairs are not limited.
+| Layer | Enforcement |
+|---|---|
+| Android instrument universe | `TradingUniverse` always returns only `GBPUSDUSDT`; old selections cannot widen it |
+| Android strategy selection | `ForexStrategyAssignments.supports` and `ForexMultiTimeframeBreakRetest` are GBPUSD-only |
+| Android execution | `ForexAutoTradePolicy` blocks every other instrument and every other strategy |
+| Backend order universe | `trading-universe.js` always resolves to `GBPUSDUSDT` |
+| Backend strategy validation | Only `FOREX:MTF_BREAK_RETEST` can pass the automated GBPUSD contract route |
+| CFD / spot routes | CFD orders are refused; spot-FX order validation always refuses |
+| Legacy signal scanner | The separate 15m/1h retest-agent scanner is disabled |
+| Research | Backtest, forward-test and scheduled research symbol resolution are pinned to `GBPUSDUSDT` |
 
-## Behaviour details
+## Session and management behaviour
 
-- `GBPUSDT` is canonicalised to `GBPUSDUSDT` before any exchange call (Bitget has no `GBPUSDT` contract).
-- One order per confirming M5 candle and none while a Live order already holds the symbol (`ALREADY_HANDLED`, `POSITION_OPEN` in the cycle report).
-- To trade the perpetual, select `GBPUSDUSDT` (or `GBPUSDT`) in the Day pairs; to trade the CFD, select `GBPUSD` in the Forex Day pairs.
+- London and New York remain the only automated entry sessions.
+- Existing positions on other instruments are not liquidated by this policy; they remain close/manage-only through existing position-management paths.
+- Correlated FX pairs may still be used as market context. They are not tradable instruments and cannot create order intents.
+- The app retains its existing execution, audit, quote freshness, spread/slippage, reconciliation and position-management architecture.
 
 ## Tests
 
-- Backend: `backend/test/gbpusd-strategy-lock.test.js` (`npm test` in `backend/`).
-- Device: `GbpUsdStrategyLockTest`, `ForexAutoTradePolicyTest` (run by CI: `:app:testDebugUnitTest`).
+Backend tests cover the instrument catalogue, order policy, signal journal, research symbol resolver and disabled CFD/spot paths. Android tests cover the fixed universe, instrument catalogue, strategy support, session policy and research selection.
