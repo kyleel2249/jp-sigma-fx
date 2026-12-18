@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Magic Lines (Vega)
 
 Source: the video "The Magic Lines" (the_rumers8, 2026-12-05). The method was read from the on-screen captions and
