@@ -330,7 +330,7 @@ export async function onRequestPost({ request, env }) {
     if (fxEntryClosed(new Date())) {
       return json({ ok: false, mode, error: 'automated_fx_market_closed', message: 'The FX market is closed or rolling over: automated entries wait.' }, 403, cors);
     }
-    // Every agent strategy may trade; the instrument and session limits are the only boundary here.
+    // The dedicated MTF identity, exact perpetual contract and London/New York session are mandatory.
     const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
     if (!autoPolicy.ok) {
       log('automated_non_forex_or_out_of_session_rejected', {
