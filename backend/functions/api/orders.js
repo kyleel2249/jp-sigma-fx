@@ -484,13 +484,12 @@ export async function onRequestPost({ request, env }) {
         direction: requestedDirection,
         strategyApproval: body.strategyApproval,
         evidenceFamilies: body.evidenceFamilies || {},
-        riskApproved: v.ok,
         marketDataFresh: x.marketDataFresh === true,
         highImpactEventBlocked: intelligence.highImpactEventBlocked
       });
-      // self_approve: setup-quality reasons are recorded and the order continues; the trading window, fresh data, measured
-      // spread and slippage, the news window and the risk gate always refuse.
-      const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','risk_gate_not_approved','market_data_stale_or_missing','high_impact_event_window']);
+      // self_approve: setup-quality reasons are recorded and the order continues; execution integrity, fresh data,
+      // measured spread and slippage, and the news window remain mandatory.
+      const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','market_data_stale_or_missing','high_impact_event_window']);
       const blocking = selfApprove ? gate.reasons.filter((r) => protection.has(r)) : gate.reasons;
       if (selfApprove && gate.reasons.length && !blocking.length) {
         log('order_session_setup_advisory', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
@@ -498,7 +497,7 @@ export async function onRequestPost({ request, env }) {
       if (blocking.length) {
         log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: blocking });
         return json({ ok:false, mode, error:'session_setup_not_approved', reasons:blocking,
-          message:'The directional setup, independent evidence families, execution conditions or risk checks did not approve this exact side.' }, 422, cors);
+          message:'The directional setup, independent evidence families or execution conditions did not approve this exact side.' }, 422, cors);
       }
     }
   }
