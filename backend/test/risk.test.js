@@ -54,8 +54,10 @@ test('application open-position count is not an admission limit', () => {
 });
 
 
-test('only configured leverage ceiling remains in application limits', () => {
-  assert.equal(limits.maxLeverage, 50);
+test('application leverage ceiling is removed; exchange validates contract leverage at execution', () => {
+  const highLeverage = validateOrder({ ...base, leverage: 1000 }, limits, weekday);
+  assert.equal(highLeverage.ok, true);
+  assert.equal(Object.hasOwn(limits, 'maxLeverage'), false);
   assert.equal(Object.hasOwn(limits, 'minCapitalUsd'), false);
   assert.equal(Object.hasOwn(limits, 'maxOpenPositions'), false);
   assert.equal(Object.hasOwn(limits, 'maxTotalExposureUsd'), false);
