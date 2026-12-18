@@ -3,18 +3,14 @@ package com.scalper.bot.trading
 import com.scalper.bot.data.ForexMarketUniverse
 import kotlin.math.sqrt
 
-/** Size from stop distance, so every position risks about the same money. Pure Kotlin. */
+/** Legacy compatibility shim: position capital is no longer sized from stop distance or a risk budget. */
 object VolatilitySizing {
-    /** A stop this wide uses exactly the configured capital. */
     const val REFERENCE_STOP_PCT = 0.5
-    const val MIN_CAPITAL = 1.0
+    const val MIN_CAPITAL = 0.0
 
-    /** Never more than the configured capital times [maxMultiple]; never under the 1 USDT minimum. */
-    fun capital(configuredUsd: Double, stopPct: Double, maxMultiple: Double = 1.0): Double {
-        if (!configuredUsd.isFinite() || !stopPct.isFinite() || stopPct <= 0.0) return MIN_CAPITAL
-        val sized = configuredUsd * REFERENCE_STOP_PCT / stopPct
-        return sized.coerceIn(MIN_CAPITAL, maxOf(MIN_CAPITAL, configuredUsd * maxMultiple))
-    }
+    /** Returns the requested capital unchanged; Bitget validates the resulting order against its live contract rules. */
+    fun capital(configuredUsd: Double, stopPct: Double, maxMultiple: Double = 1.0): Double =
+        configuredUsd.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
 }
 
 data class Exposure(val symbol: String, val side: String, val notionalUsd: Double)
@@ -61,13 +57,8 @@ object CorrelationGuard {
     }
 
     /** Null when the new position fits under the same-bet group ceiling. */
-    fun refusal(open: List<Exposure>, next: Exposure, returns: Map<String, DoubleArray>, maxGroupNotionalUsd: Double): String? {
-        val group = open.filter { linked(it, next, returns) }
-        val total = group.sumOf { it.notionalUsd } + next.notionalUsd
-        if (total <= maxGroupNotionalUsd) return null
-        val names = (group.map { it.symbol } + next.symbol).distinct().joinToString { it.removeSuffix("USDT") }
-        return "correlated ${next.side} exposure ($names) would reach ${"%.0f".format(total)} USDT, over the ${"%.0f".format(maxGroupNotionalUsd)} USDT group limit"
-    }
+    /** Correlation remains available for analysis, but correlated notional is not an order-admission ceiling. */
+    fun refusal(open: List<Exposure>, next: Exposure, returns: Map<String, DoubleArray>, maxGroupNotionalUsd: Double): String? = null
 }
 
 /** Blocks entries that would join a crowded side. [rate] is the exchange funding rate as a fraction. */
