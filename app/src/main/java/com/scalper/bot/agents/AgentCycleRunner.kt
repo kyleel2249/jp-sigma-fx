@@ -22,5 +22,5 @@ object AgentCycleRunner {
         leverage: Int,
         leadAgent: String,
         interval: String = "5m"
-    ): CycleReport? = AppGraph.hub.runCycle(symbol, broker, capitalUsd, leverage, leadAgent, interval, allowSimulated = false)
+    ): CycleReport? = AppGraph.hub.runCycle(symbol, broker, capitalUsd, leverage, leadAgent, interval)
 }
