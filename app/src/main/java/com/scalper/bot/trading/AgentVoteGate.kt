@@ -49,7 +49,11 @@ object AgentVoteStore {
             else -> VoteEnforcement.ADVISORY
         }
         weightingMode = VoteWeighting.values().firstOrNull { it.name == p.getString("weighting", null) } ?: VoteWeighting.TRACK_RECORD
-        records = VoteCodec.decode(p.getString("records", null))
+        val loadedRecords = VoteCodec.decode(p.getString("records", null))
+        records = loadedRecords.filter { it.live }
+        if (records.size != loadedRecords.size) {
+            p.edit().putString("records", VoteCodec.encode(records)).apply()
+        }
     }
 
     /** Adds [record] and scores older votes of the same market against the candles just read. */
