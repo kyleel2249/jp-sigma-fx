@@ -38,6 +38,9 @@ class FxRepositoryTest {
         assertEquals("http_500", reason(FxRepository.evaluate("AUDUSD", "1h", 500, "oops", now)))
         assertEquals("invalid_payload", reason(FxRepository.evaluate("AUDUSD", "1h", 200, "not json", now)))
         assertEquals("rejected:insufficient_history", reason(FxRepository.evaluate("AUDUSD", "1h", 200, body(50), now)))
+        // The strategy needs 232 hourly bars so the 200-period EMA is warm; 201 no longer passes.
+        assertEquals("rejected:insufficient_history", reason(FxRepository.evaluate("AUDUSD", "1h", 200, body(RetestDataRequirements.MIN_BARS_1H - 1), now)))
+        assertTrue(FxRepository.evaluate("AUDUSD", "1h", 200, body(RetestDataRequirements.MIN_BARS_1H), now) is FxFeed.Ok)
         assertEquals("rejected:stale_feed", reason(FxRepository.evaluate("AUDUSD", "1h", 200, body(250, now - 30 * h1), now)))
         assertEquals("rejected:no_candles", reason(FxRepository.evaluate("AUDUSD", "1h", 200, body(250, ok = false), now)))
         assertEquals("unsupported_interval", reason(FxRepository.evaluate("AUDUSD", "5m", 200, body(250), now)))

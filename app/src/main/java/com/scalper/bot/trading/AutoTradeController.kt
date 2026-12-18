@@ -30,6 +30,7 @@ import com.scalper.bot.data.FeedBreaker
 import com.scalper.bot.data.FeedValidator
 import com.scalper.bot.data.FxFeed
 import com.scalper.bot.data.FxRepository
+import com.scalper.bot.data.RetestDataRequirements
 import com.scalper.bot.data.Kline
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
@@ -1376,15 +1377,15 @@ object AutoTradeController {
      * Closed Bitget candles for the agent contract, validated before any agent may use them. A failing feed is cached for the
      * scan and backs off between scans, so it is not requested again on every pass.
      */
-    private suspend fun closedRetest(symbol: String, interval: String, barMs: Long, minBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
+    private suspend fun closedRetest(symbol: String, interval: String, barMs: Long, minBars: Int, limit: Int, maxStaleBars: Int, cache: HashMap<String, FeedRead>, now: Long): FeedRead {
         val key = "$symbol:$interval"
         cache[key]?.let { return it }
         val breakerKey = "bitget:$key"
         val read = if (FeedBreaker.waitMs(breakerKey, now) > 0L) {
             FeedRead(null, "$key ${FeedBreaker.reason(breakerKey) ?: "cooling_down"}")
         } else {
-            val closed = FeedValidator.closed(MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, 400), barMs, now)
-            val verdict = FeedValidator.validate(closed, barMs, minBars, now)
+            val closed = FeedValidator.closed(MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, limit), barMs, now)
+            val verdict = FeedValidator.validate(closed, barMs, minBars, now, maxStaleBars)
             if (verdict.ok) { FeedBreaker.success(breakerKey); FeedRead(Series.from(closed), null) }
             else { FeedBreaker.failure(breakerKey, verdict.reason, now); FeedRead(null, "$key ${verdict.reason}") }
         }
@@ -1400,8 +1401,9 @@ object AutoTradeController {
 
     private suspend fun readRetest(agent: RetestAgent, cache: HashMap<String, FeedRead>, now: Long): RetestRead? {
         // Bitget is asked only for the agent contract. Every feed is validated before the agent may decide.
-        val m15 = closedRetest(agent.contract, "15m", 15 * 60_000L, 40, cache, now)
-        val h1 = closedRetest(agent.contract, "1h", 60 * 60_000L, 201, cache, now)
+        // The history and freshness the strategy was backtested on (RetestDataRequirements), not a thinner feed.
+        val m15 = closedRetest(agent.contract, "15m", 15 * 60_000L, RetestDataRequirements.MIN_BARS_15M, RetestDataRequirements.FETCH_BARS_15M, RetestDataRequirements.MAX_STALE_BARS_15M, cache, now)
+        val h1 = closedRetest(agent.contract, "1h", 60 * 60_000L, RetestDataRequirements.MIN_BARS_1H, RetestDataRequirements.FETCH_BARS_1H, 3, cache, now)
         if (m15.series == null || h1.series == null) {
             RetestStore.status[agent] = "DATA UNAVAILABLE: ${m15.reason ?: h1.reason}"
             return null

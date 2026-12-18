@@ -56,3 +56,46 @@ test('signalBarLag counts whole bars closed since the signal bar closed', () => 
   assert.ok(signalBarLag(close + 30 * 60_000, bar) > RETEST_DATA_REQUIREMENTS.maxSignalBarLag);
   assert.ok(signalBarLag(close + 29 * 60_000, bar) <= RETEST_DATA_REQUIREMENTS.maxSignalBarLag);
 });
+
+// The Android app places the orders and cannot import the JS constants, so its copy is checked against them here:
+// the app must judge a feed by the history and freshness the strategy was backtested on.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const kotlinConst = (source, name) => {
+  const hit = new RegExp(`const val ${name}\\s*=\\s*([A-Z_0-9+ ]+)`).exec(source);
+  assert.ok(hit, `${name} is missing from RetestDataRequirements.kt`);
+  const expr = hit[1].trim();
+  return expr.split('+').map((part) => {
+    const token = part.trim();
+    return /^\d+$/.test(token) ? Number(token) : kotlinConst(source, token);
+  }).reduce((a, b) => a + b, 0);
+};
+const appFile = (rel) => readFileSync(fileURLToPath(new URL(`../../app/src/main/java/com/scalper/bot/${rel}`, import.meta.url)), 'utf8');
+
+test('the app\'s data requirements equal the server\'s, so orders are decided on the history that was backtested', () => {
+  const kt = appFile('data/RetestDataRequirements.kt');
+  const need = RETEST_DATA_REQUIREMENTS;
+  assert.equal(kotlinConst(kt, 'MIN_BARS_15M'), need.minBars15m);
+  assert.equal(kotlinConst(kt, 'MIN_BARS_1H'), need.minBars1h);
+  assert.equal(kotlinConst(kt, 'FETCH_BARS_15M'), need.fetchBars15m);
+  assert.equal(kotlinConst(kt, 'FETCH_BARS_1H'), need.fetchBars1h);
+  assert.equal(kotlinConst(kt, 'MAX_SIGNAL_BAR_LAG'), need.maxSignalBarLag);
+  // FeedValidator calls a feed stale once its newest bar opened more than (maxStaleBars + 1) bars ago; a signal one bar late is still usable.
+  assert.equal(kotlinConst(kt, 'MAX_STALE_BARS_15M'), need.maxSignalBarLag + 1);
+});
+
+test('every app order path reads its candles through RetestDataRequirements, with no thinner private minimum', () => {
+  for (const file of ['trading/AutoTradeController.kt', 'trading/FxRetestCfdEngine.kt']) {
+    const src = appFile(file);
+    assert.match(src, /RetestDataRequirements\.MIN_BARS_15M/, `${file} must use the 15m minimum`);
+    assert.match(src, /RetestDataRequirements\.MIN_BARS_1H/, `${file} must use the 1H minimum`);
+    assert.match(src, /RetestDataRequirements\.MAX_STALE_BARS_15M/, `${file} must apply the signal freshness to the 15m feed`);
+    assert.doesNotMatch(src, /"15m",[^\n]*\b40\b/, `${file} still asks for only 40 15m bars`);
+    assert.doesNotMatch(src, /"1h",[^\n]*\b201\b/, `${file} still accepts only 201 1H bars`);
+  }
+  const repo = appFile('data/FxRepository.kt');
+  assert.match(repo, /RetestDataRequirements\.MIN_BARS_15M/);
+  assert.match(repo, /RetestDataRequirements\.MIN_BARS_1H/);
+  assert.doesNotMatch(repo, /"15m" to 40|"1h" to 201/);
+});

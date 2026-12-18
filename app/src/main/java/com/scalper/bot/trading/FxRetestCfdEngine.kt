@@ -12,6 +12,7 @@ import com.scalper.bot.data.ForexCfdInstrument
 import com.scalper.bot.data.ForexCfdRepository
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.RetestDataRequirements
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.history.AuditStage
@@ -201,9 +202,9 @@ object FxRetestCfdEngine {
         return null
     }
 
-    private suspend fun closedSeries(symbol: String, interval: String, barMs: Long, minBars: Int, limit: Int, now: Long): Pair<Series?, String?> {
+    private suspend fun closedSeries(symbol: String, interval: String, barMs: Long, minBars: Int, limit: Int, maxStaleBars: Int, now: Long): Pair<Series?, String?> {
         val closed = FeedValidator.closed(MarketRepository.forexKlines(symbol, interval, limit), barMs, now)
-        val verdict = FeedValidator.validate(closed, barMs, minBars, now)
+        val verdict = FeedValidator.validate(closed, barMs, minBars, now, maxStaleBars)
         return if (verdict.ok) Series.from(closed) to null else null to "$interval ${verdict.reason}"
     }
 
@@ -220,8 +221,9 @@ object FxRetestCfdEngine {
             status(symbol, "DATA UNAVAILABLE: ${FeedBreaker.reason(key) ?: "cooling down"}; retrying in ${(wait + 999) / 1000}s")
             return
         }
-        val m15 = closedSeries(symbol, "15m", M15_MS, 40, 220, now)
-        val h1 = closedSeries(symbol, "1h", H1_MS, 201, 420, now)
+        // The history and freshness the strategy was backtested on (RetestDataRequirements), not a thinner feed.
+        val m15 = closedSeries(symbol, "15m", M15_MS, RetestDataRequirements.MIN_BARS_15M, RetestDataRequirements.FETCH_BARS_15M, RetestDataRequirements.MAX_STALE_BARS_15M, now)
+        val h1 = closedSeries(symbol, "1h", H1_MS, RetestDataRequirements.MIN_BARS_1H, RetestDataRequirements.FETCH_BARS_1H, 3, now)
         val s15 = m15.first
         val s1h = h1.first
         if (s15 == null || s1h == null) {

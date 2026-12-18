@@ -22,7 +22,8 @@ object FxRepository {
     /** The six-letter spot code the server's /api/market/fx expects. */
     fun canonical(pair: String): String = ForexMarketUniverse.canonicalForexPair(pair.replace("/", ""))
     private val barMs = mapOf("15m" to 15 * 60_000L, "1h" to 60 * 60_000L)
-    private val minBars = mapOf("15m" to 40, "1h" to 201)
+    private val minBars = mapOf("15m" to RetestDataRequirements.MIN_BARS_15M, "1h" to RetestDataRequirements.MIN_BARS_1H)
+    private val fetchBars = mapOf("15m" to RetestDataRequirements.FETCH_BARS_15M, "1h" to RetestDataRequirements.FETCH_BARS_1H)
 
     /** Pure: turns an HTTP answer into a validated feed. Tested on the JVM. */
     fun evaluate(pair: String, interval: String, httpCode: Int, body: String, nowMs: Long): FxFeed {
@@ -46,7 +47,7 @@ object FxRepository {
         val wait = FeedBreaker.waitMs(key, nowMs)
         if (wait > 0L) return FxFeed.Unavailable(pair, interval, FeedBreaker.reason(key) ?: "cooling_down", coolingDown = true)
         val feed = try {
-            val r = ApiClient.get("/api/market/fx?pair=$pair&interval=$interval&limit=400")
+            val r = ApiClient.get("/api/market/fx?pair=$pair&interval=$interval&limit=${fetchBars[interval] ?: RetestDataRequirements.FETCH_BARS_1H}")
             evaluate(pair, interval, r.code, r.body, nowMs)
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
             FxFeed.Unavailable(pair, interval, "network_error")
