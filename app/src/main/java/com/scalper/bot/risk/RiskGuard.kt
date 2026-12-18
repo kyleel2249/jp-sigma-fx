@@ -27,7 +27,7 @@ data class RiskVerdict(val allowed: Boolean, val reasons: List<String>)
 class RiskGuard(
     private val limits: RiskLimits = RiskLimits(),
     private val today: () -> LocalDate = { LocalDate.now() },
-    /** When true the portfolio limits are switched off. Wired only to the Demo guard; the Live guard never sets it. */
+    /** Legacy test hook; production Live execution never enables a bypass. */
     private val bypass: () -> Boolean = { false }
 ) {
     @Volatile var killSwitch: Boolean = false
