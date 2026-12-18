@@ -88,8 +88,6 @@ fun TradeScreen(
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
     // observes them and sends commands.
     val isAutoRunning = AutoTradeController.isRunning
-    val openPositions = AutoTradeController.openPositions
-    val activePosition = openPositions.firstOrNull()?.position
     val liveOrderNotice = AutoTradeController.liveOrderNotice
 
     // Editable settings start from what the running bot is actually using, never from fresh defaults, so coming back to
@@ -321,7 +319,7 @@ fun TradeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val posCount = openPositions.size + openLiveOrders.size
+                    val posCount = openLiveOrders.size
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders($workingOrderCount)",
@@ -349,7 +347,7 @@ fun TradeScreen(
 
         when (bottomPanelTab) {
             "Positions" -> {
-                if (openPositions.isEmpty() && openLiveOrders.isEmpty()) {
+                if (openLiveOrders.isEmpty()) {
                     item {
                         Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -362,13 +360,7 @@ fun TradeScreen(
                         }
                     }
                 }
-                                items(openPositions, key = { it.position.id }) { managed ->
-                    val id = managed.position.id
-                    ForexOpenPositionCard(managed, marks[managed.position.symbol], id in closingIds, closeNotes[id], {}) {
-                        runClose(id) { AutoTradeController.closePositionManually(id) }
-                    }
-                }
-                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
+                                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
                     val id = entry.clientOrderId
                     val shared = openLiveOrders.count { it.symbol == entry.symbol && it.side == entry.side &&
                         it.route.startsWith("direct") == entry.route.startsWith("direct") }
@@ -465,7 +457,7 @@ fun TradeScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(TradingModeStore.LIVE).forEach { mode ->
                             val selected = executionMode == mode
-                            val canSwitch = activePosition == null && !submittingManual && !isAutoRunning
+                            val canSwitch = !submittingManual && !isAutoRunning
                             Surface(color = if (selected) BullCyan else SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.clickable(enabled = canSwitch) {
                                 if (!selected) switchTo = mode
                             }) {
@@ -566,7 +558,7 @@ fun TradeScreen(
                         }
                     }
                     Text(
-                        text = if (openPositions.isNotEmpty()) "${openPositions.size} open: " + openPositions.joinToString(", ") { it.position.symbol.removeSuffix("USDT") }
+                        text = if (openLiveOrders.isNotEmpty()) "${openLiveOrders.size} open: " + openLiveOrders.joinToString(", ") { it.symbol.removeSuffix("USDT") }
                         else "Automated execution status and selected market",
                         color = BullCyan,
                         fontSize = 11.sp,
