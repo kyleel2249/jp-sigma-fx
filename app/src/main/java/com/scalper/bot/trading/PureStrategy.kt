@@ -7,7 +7,7 @@ object PureStrategy {
     /** Marks positions opened by this mode; persisted with the position as its strategy id. */
     const val ID_PREFIX = "PURE:"
 
-    /** Estimated taker fee per side, applied to notional, so demo results are not flattered by free trading. */
+    /** Estimated taker fee per side, retained for decoding historical simulated-strategy metrics. */
     const val TAKER_FEE_RATE = 0.00055
 
     /** Simulated strategy execution has been retired. */
@@ -31,12 +31,6 @@ object PureStrategy {
 
     fun strategiesOf(strategyId: String): List<String> =
         strategyId.removePrefix(ID_PREFIX).split('+').filter { it.isNotBlank() }
-
-    /** Configured capital, limited only by the money actually left in the Demo account. Null when under 1 USDT remains. */
-    fun capital(configuredUsd: Double, demoBalanceUsd: Double): Double? {
-        if (!configuredUsd.isFinite() || !demoBalanceUsd.isFinite() || demoBalanceUsd < 1.0) return null
-        return configuredUsd.coerceIn(1.0, demoBalanceUsd)
-    }
 
     /** An exchange would liquidate here: the adverse move has consumed the whole margin. */
     fun isLiquidated(movePct: Double, leverage: Int): Boolean = movePct * leverage <= -100.0
