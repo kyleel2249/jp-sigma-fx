@@ -1,22 +1,34 @@
-> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+# Evidence, discarded ideas and controlled Live testing
 
-# Evidence, discarded ideas and forward testing
+JP SIGMA FX has one trading instrument and one entry strategy:
 
-Every discarded idea is classified from the filters that stopped it (`trading/Evidence.kt`):
+- Instrument: `GBPUSDUSDT` Bitget USDT perpetual.
+- Strategy: `FOREX:MTF_BREAK_RETEST` — GBPUSD Multi-Timeframe Strategy (H4/H1/M5).
 
-- **NOT ENOUGH EVIDENCE**: only trade-count shortfalls. Never a permanent rejection, never a Live ban. Ledger stage `INCONCLUSIVE`.
-- **FAILED**: a filter measured with enough trades and missed. Under the Strict policy it is kept out until released.
+## Independent labels
 
-Each ledger entry stores the filter, measured value, required value and sample size (`HypothesisLedger.findings`); reports print them with
-what it means and what happens next. `FilterDiagnostics` reports, per filter, blocks, sole-blocker count, near misses and filters that never act alone.
-Nothing is loosened automatically.
+Market condition describes the environment: `TRENDING`, `RANGING`, or `VOLATILE`.
 
-Forward testing (manual only; automatic refresh and automatic winner enrollment are disabled): an under-sampled strategy with positive results and nothing measured against it
-enters `PROBATION`: Demo only, 25% size, at most 12 at once, never Live. Passing ordinary-cost in-sample/out-of-sample gates ends probation.
-The Strategy Lab also follows under-sampled, not-losing ideas in no-order forward tests.
+Strategy performance describes accumulated evidence: `UNPROVEN`, `PROMISING`, `VALIDATED`, or `FAILED`.
 
-Technical: order flow is read for the side being traded; no London/New York session at weekends; stale 15m candles are not fresh;
-Live Forex CFD orders with a lost response are reconciled from Bitget order history (`/api/orders/forex-cfd-status`), never resent, and block a new
-order on the same pair until settled; data-health reads a bounded window and a spent D1 allowance is a retryable 503, not a failed job.
+A market condition is never a strategy-performance status. A strategy is not failed because it has not yet traded in every market condition or because one regime has too few observations.
 
-Not verified here: Android Gradle build (CI), live endpoints, Bitget CFD history field names against a real account.
+## Evidence dispositions
+
+- **UNPROVEN:** no reliable or sufficient sample. Continue controlled Live evidence collection.
+- **PROMISING:** early positive evidence, but validation is incomplete. Continue collecting evidence.
+- **VALIDATED:** the dedicated strategy has passed its configured historical/out-of-sample validation and the required forward evidence.
+- **FAILED:** sufficient measured evidence demonstrates genuine strategy failure. Only this evidence-backed state may create a sticky strategy rejection.
+- **TECHNICAL/DATA ISSUE:** report the exact feed, candle, exchange or reconciliation failure. Do not mislabel a technical issue as a losing strategy.
+
+## Controlled Live evidence
+
+The app records actual closed Live outcomes for the dedicated strategy. An incomplete forward sample is not a pre-trade veto. Once the configured minimum forward sample exists, materially adverse results can suspend the strategy for review.
+
+The strategy may only collect Live evidence after the normal independent controls pass. These include instrument identity, authenticated Live authorization, current market data, valid closed-candle setup, London/New York session, exchange contract rules, quantity/tick/leverage constraints, account/margin acceptance, execution integrity, Critic/audit and reconciliation.
+
+This change does not remove or weaken exchange and execution requirements. It removes the incorrect assumption that lack of strategy-performance evidence is itself a reason to reject an otherwise valid setup.
+
+## Research integrity
+
+The retired generic 15m/1h retest model and its alternative strategy variants are not valid evidence for the H4/H1/M5 GBPUSD MTF strategy. The compatibility research workflow now reports the MTF strategy as UNPROVEN unless dedicated evidence is supplied and never publishes a benched status merely because the sample is incomplete.
