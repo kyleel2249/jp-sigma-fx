@@ -45,7 +45,10 @@ class ForexMarketUniverseTest {
     @Test fun marketDisplayKeepsGbpUsdPerpetualCanonical() {
         assertEquals("GBP/USD", ForexMarketUniverse.displayPair("GBPUSDUSDT"))
         assertEquals("GBPUSDUSDT", ForexMarketUniverse.activeBitgetForexPerpetuals(
-            listOf(Instrument("bitget", "GBPUSDUSDT", "USDT"), Instrument("bitget", "EURUSDUSDT", "USDT"))
+            listOf(
+                Instrument("GBPUSDUSDT", "bitget", "GBP", "USDT", 0.00001, 1.0, 1.0, 100000.0, 5.0, 100.0, 1.0),
+                Instrument("EURUSDUSDT", "bitget", "EUR", "USDT", 0.00001, 1.0, 1.0, 100000.0, 5.0, 100.0, 1.0)
+            )
         ).single())
     }
 }
