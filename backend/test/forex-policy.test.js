@@ -76,8 +76,8 @@ test('automated generic order policy allows only FX contracts in the matching se
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT', session: 'NEW_YORK' }, 'NEW_YORK').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT', strategyId: FOREX_STRATEGY_ID }, 'LONDON').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT', strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'automated_forex_instrument_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'automated_forex_instrument_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').ok, true);
