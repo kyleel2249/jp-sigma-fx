@@ -62,7 +62,7 @@ test('posted rankings are sanitised: universe only, server-side timestamp', () =
   }, now);
   assert.equal(out.generatedAt, now);
   assert.deepEqual(out.eligible.map((e) => e.symbol), ['GBPUSDUSDT']);
-  assert.equal(out.benched.length, 1);
+  assert.equal(out.benched.length, 0, 'UNPROVEN is not a genuine failure and cannot be benched');
   assert.equal(sanitizeRankings({}, now), null);
   assert.equal(sanitizeRankings(null, now), null);
 });
