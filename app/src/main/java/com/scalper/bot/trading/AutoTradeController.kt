@@ -401,7 +401,7 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
-            BitgetStream.ensure(departments.activePairs() + OrderFlowHub.tracked())
+            BitgetStream.ensure(departments.activePairs().filter { TradingUniverse.allows(it) } + OrderFlowHub.tracked())
             scanDepartments(cfg, mode, departments)
         } else {
             // Agents still need real prints and depth for the symbols they are analysing.
