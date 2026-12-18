@@ -4,14 +4,13 @@ package com.scalper.bot.trading
  * GBP/USD runs one strategy only: the GBPUSD Multi-Timeframe Strategy ([ForexStrategyAssignments.STRATEGY_ID], the
  * H4 bias/zones -> H1 close break -> M5 retest/rejection model in [ForexMultiTimeframeBreakRetest]).
  *
- * Every other strategy is disabled for these symbols, whatever route it comes from: the 15m strategy cycle, the Day and
- * Scalping departments, the FX break-and-retest agents, the CFD retest engine and the Forex scalp runner. The other
- * strategies stay in the code and keep trading every other pair; only the GBP/USD pair is locked to the one strategy.
+ * Every other strategy and every other instrument is disabled for this dedicated system: the 15m strategy cycle, the Day
+ * and Scalping departments, the FX break-and-retest agents, the CFD retest engine and the Forex scalp runner cannot open
+ * exposure. Retired strategy implementations may remain in source for migration compatibility but are not executable.
  *
- * The lock names the market, not the contract spelling: "GBPUSD" (spot/CFD, with or without a Bitget account suffix such
- * as ".s"), "GBPUSDT" (the legacy alias) and "GBPUSDUSDT" (the exchange's real perpetual) are the same market.
- * A null strategy id is the owner's manual order and is never limited. The server applies the same rule in
- * backend/functions/_lib/forex-policy.js (gbpUsdStrategyRefusal).
+ * GBPUSD spot may be used only as contextual price data. GBPUSDT is a legacy alias for the GBPUSDUSDT perpetual;
+ * it is never a second trading instrument. All execution and backtest paths require the canonical perpetual.
+ * The server applies the same instrument and strategy boundary in backend/functions/_lib/forex-policy.js.
  */
 object GbpUsdStrategyLock {
     const val STRATEGY_ID = ForexStrategyAssignments.STRATEGY_ID
