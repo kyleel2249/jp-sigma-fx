@@ -132,20 +132,20 @@ export function adjustedConfidence(trials, confidence = 0.8) {
 }
 
 /**
- * Forward test: trades the frozen rules produced after the freeze time, compared with what the backtest expected.
- * insufficient < minTrades; failing = not profitable; degrading = profitable but under half the expected edge.
+ * Forward evidence status is independent of market regime.
+ * A small sample is UNPROVEN, measured negative expectancy is FAILED, and early positive evidence is PROMISING.
+ * VALIDATED requires a larger forward sample and performance at least matching the frozen expectation.
  */
 export function forwardEvaluate({ trades, frozenAt, expected = null, minTrades = 5 }) {
   const forwardTrades = trades.filter((t) => t.t >= frozenAt);
   const forward = stats(forwardTrades);
-  let verdict;
-  if (forward.trades < minTrades) verdict = 'insufficient';
-  else if (forward.expectancyR <= 0) verdict = 'failing';
-  else {
-    const threshold = Math.max(0, 0.5 * (expected?.expectancyR ?? 0));
-    verdict = forward.expectancyR < threshold ? 'degrading' : 'holding';
-  }
-  return { forward, verdict, minTrades };
+  let performanceStatus;
+  if (forward.trades < minTrades) performanceStatus = 'UNPROVEN';
+  else if (forward.expectancyR <= 0) performanceStatus = 'FAILED';
+  else if (forward.trades >= Math.max(20, minTrades * 2) && expected?.expectancyR > 0 &&
+      forward.expectancyR >= expected.expectancyR) performanceStatus = 'VALIDATED';
+  else performanceStatus = 'PROMISING';
+  return { forward, performanceStatus, verdict: performanceStatus, minTrades };
 }
 
 export function makeSnapshot({ now, entries }) {
