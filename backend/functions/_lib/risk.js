@@ -1,27 +1,19 @@
 import { canonicalSymbol, isTradableSymbol, TRADING_SYMBOLS } from './trading-universe.js';
 
 // Server-side risk validation. The server never trusts the client's own risk checks.
-export function limitsFromEnv(env) {
+export function limitsFromEnv(env = {}) {
   const n = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
   return {
-    minCapitalUsd: 1,
+    // Application capital/exposure/position-count ceilings are intentionally not part of order admission.
+    // Bitget remains authoritative for contract leverage, quantity, notional and available margin.
     maxLeverage: n(env.MAX_LEVERAGE, 50),
-    maxOpenPositions: Math.max(1, Math.floor(n(env.MAX_OPEN_POSITIONS, 8))),
-    maxTotalExposureUsd: n(env.MAX_TOTAL_EXPOSURE_USD, 2500),
-    maxSymbolExposureUsd: n(env.MAX_SYMBOL_EXPOSURE_USD, 1000),
   };
 }
 
 /**
  * Owner-controlled execution policy.
- *  STRATEGY_GOVERNANCE_MODE: enforce (default) | self_approve
- *    self_approve: the Live UID allow-list is the owner's approval, so a strategy order needs no per-strategy D1 validation
- *    or approval row. enforce: Live strategy orders need a validated experiment (score >= 80), a live approval row and
- *    no permanent rejection. self_approve is an explicit owner override. Unknown values fail closed to enforce.
- *  PORTFOLIO_RISK_MODE:      enforce (default) | advisory      - advisory logs exposure breaches instead of blocking
- *  GOLD_EXECUTION_OWNER:     app (default) | server | both    - which side may place live retest-agent orders (name kept for existing deployments)
- * The Live UID allow-list, exchange-valid sizing, enforced exposure limits, session and market-hours checks, and the
- * independent take-profit / profit-lock TPSL configuration are not changed by strategy governance.
+ * Portfolio exposure ceilings and application position-count limits are not admission controls.
+ * Exchange contract leverage, quantity/notional rules, trading status and available margin remain mandatory.
  */
 export function riskPolicyFromEnv(env = {}) {
   const pick = (value, allowed, fallback) => {
@@ -62,7 +54,7 @@ export function validateOrder(body, limits, now = new Date()) {
   }
   if (order.exchange !== 'bitget') errors.push('exchange must be bitget');
   if (!['LONG', 'SHORT'].includes(order.side)) errors.push('side must be LONG or SHORT');
-  if (!Number.isFinite(order.capitalUsd) || order.capitalUsd < limits.minCapitalUsd) errors.push(`capitalUsd must be >= ${limits.minCapitalUsd}`);
+  if (!Number.isFinite(order.capitalUsd) || order.capitalUsd <= 0) errors.push('capitalUsd must be > 0');
   if (!Number.isInteger(order.leverage) || order.leverage < 1 || order.leverage > limits.maxLeverage) errors.push(`leverage must be an integer 1-${limits.maxLeverage}`);
   if (!(order.tpPercent > 0)) errors.push('tpPercent must be > 0');
   order.positionNotionalUsd = order.capitalUsd * order.leverage;
@@ -77,27 +69,20 @@ export function validateOrder(body, limits, now = new Date()) {
  * mode 'enforce' (default): breaches and unknown/unavailable positions block the order (fail closed).
  * mode 'advisory': the same findings are returned as `warnings` and the order is allowed.
  */
-export function validatePortfolioExposure(order, positions, limits, mode = 'enforce') {
-  const advisory = mode === 'advisory';
-  const finish = (errors, extra = {}) => (advisory
-    ? { ok: true, advisory: true, errors: [], warnings: errors, ...extra }
-    : { ok: errors.length === 0, errors, ...extra });
-  if (!Array.isArray(positions)) return finish(['open positions are unavailable']);
-  const open = positions.filter((p) => Number(p?.size) > 0);
-  if (open.some((p) => !Number.isFinite(Number(p.notionalUsd)) || Number(p.notionalUsd) <= 0)) {
-    return finish(['an open position has unknown notional; exposure cannot be verified']);
-  }
-  const currentTotal = open.reduce((sum, p) => sum + Number(p.notionalUsd), 0);
-  const currentSymbol = open.filter((p) => p.symbol === order.symbol)
-    .reduce((sum, p) => sum + Number(p.notionalUsd), 0);
-  const nextNotional = Number(order.positionNotionalUsd) > 0 ? Number(order.positionNotionalUsd) : order.capitalUsd * order.leverage;
-  const errors = [];
-  if (open.length >= limits.maxOpenPositions) errors.push(`open position count ${open.length} reached limit ${limits.maxOpenPositions}`);
-  if (currentTotal + nextNotional > limits.maxTotalExposureUsd) {
-    errors.push(`total exposure ${(currentTotal + nextNotional).toFixed(2)} exceeds ${limits.maxTotalExposureUsd} USD`);
-  }
-  if (currentSymbol + nextNotional > limits.maxSymbolExposureUsd) {
-    errors.push(`symbol exposure ${(currentSymbol + nextNotional).toFixed(2)} exceeds ${limits.maxSymbolExposureUsd} USD for ${order.symbol}`);
-  }
-  return finish(errors, { currentTotal, currentSymbol, nextNotional });
+export function validatePortfolioExposure(order, positions, limits, mode = 'advisory') {
+  // Portfolio exposure ceilings and application position-count limits are deliberately non-blocking.
+  // This helper remains for compatibility with callers and audit visibility only.
+  const current = Array.isArray(positions) ? positions.filter((p) => Number(p?.size) > 0) : [];
+  const nextNotional = Number(order?.positionNotionalUsd) > 0
+    ? Number(order.positionNotionalUsd)
+    : Number(order?.capitalUsd) * Number(order?.leverage);
+  return {
+    ok: true,
+    advisory: true,
+    errors: [],
+    warnings: [],
+    currentPositions: current.length,
+    nextNotional,
+    policy: 'application_exposure_limits_disabled',
+  };
 }
