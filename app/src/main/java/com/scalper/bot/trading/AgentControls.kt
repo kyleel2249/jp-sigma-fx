@@ -129,13 +129,13 @@ object AgentControls {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_controls", Context.MODE_PRIVATE)
         prefs = p
         p.getString("book", null)?.let { runCatching { book.decode(it) } }
-        // Initialize known agents as Live once; a later manual Off selection is preserved.
+        // Initialize only newly discovered agents as Live. Existing Off or retired Demo permissions are preserved safely.
         if (!p.getBoolean(ALL_LIVE_KEY, false)) {
-            (book.agents() + roster().map { it.first }).toSet().forEach { id ->
-                book.setSwitch(id, AgentSwitch.LIVE)
-                book.restore(id)
+            val known = book.agents()
+            roster().forEach { (id, _) ->
+                val key = AgentControlBook.key(id)
+                if (key !in known) book.setSwitch(key, AgentSwitch.LIVE)
             }
-            book.setLossLimit(0.0)
             p.edit().putString("book", book.encode()).putBoolean(ALL_LIVE_KEY, true).apply()
         }
         version++
