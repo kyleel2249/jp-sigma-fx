@@ -8,11 +8,12 @@ class PerpetualInstrumentCatalogTest {
     @Test fun bitgetCatalogKeepsOnlyActiveUsdtContracts() {
         val body = """{"code":"00000","data":[
             {"symbol":"BTCUSDT","symbolStatus":"normal","quoteCoin":"USDT"},
+            {"symbol":"GBPUSDUSDT","symbolStatus":"normal","quoteCoin":"USDT"},
             {"symbol":"ETHUSDT","symbolStatus":"normal","quoteCoin":"USDT"},
             {"symbol":"BTCUSD","symbolStatus":"normal","quoteCoin":"USD"},
             {"symbol":"OLDUSDT","symbolStatus":"offline","quoteCoin":"USDT"}
         ]}"""
-        assertEquals(listOf("BTCUSDT", "ETHUSDT"), DirectMarketData.parseInstruments("bitget", body))
+        assertEquals(listOf("GBPUSDUSDT"), DirectMarketData.parseInstruments("bitget", body))
     }
 
     @Test fun invalidExchangeReturnsNoContracts() {
