@@ -29,6 +29,7 @@ data class ForexScalpCycleReport(
 object ForexScalpCycleRunner {
     suspend fun run(symbol:String,capitalUsd:Double,leverage:Int):ForexScalpCycleReport? {
         val pair=ForexMarketUniverse.normaliseBitgetForexCfdSymbol(symbol)
+        if (com.scalper.bot.trading.ForexStrategyAssignments.isDedicatedPair(pair)) return null // GBPUSD family is Day MTF strategy only
         if(!ForexMarketUniverse.isBitgetForexCfd(pair)||pair !in ForexPairStore.selection.scalping)return null
         val session=SessionRuntime.current()?.name
         if(session==null)return ForexScalpCycleReport(pair,DeptDecision(null,"The FX market is closed"),session,"WAITING","FX market closed",0,0)
