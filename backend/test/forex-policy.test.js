@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
-import { validForexCfdSessionEvidence } from '../functions/api/orders/forex-cfd.js';
+import { onRequestPost as forexCfdOrder } from '../functions/api/orders/forex-cfd.js';
 
 test('calendar outage defaults to degraded mode; strict remains an explicit owner setting', () => {
   assert.equal(entryPolicy({}), 'degraded');
@@ -57,19 +57,17 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);
 });
 
-test('GBPUSD CFD orders reject every strategy except the MTF day strategy', () => {
-  const now = Date.now();
-  const mtf = {
-    symbol: 'GBPUSD.s', strategyId: FOREX_STRATEGY_ID, session: 'LONDON',
-    sessionEvidence: { observedAtMs: now, setupType: 'forex_mtf_break_retest',
-      h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true,
-      m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG' }
-  };
-  assert.equal(validForexCfdSessionEvidence(mtf, 'LONG', 'LONDON', now), true);
-  const scalp = { ...mtf, strategyId: 'FOREX:SCALP_EMA_MOMENTUM',
-    sessionEvidence: { observedAtMs: now, h1Bias: 'LONG', m1Pullback: true, m1Momentum: true, rsiConfirmed: true } };
-  assert.equal(validForexCfdSessionEvidence(scalp, 'LONG', 'LONDON', now), false);
-  assert.equal(validForexCfdSessionEvidence({ ...scalp, symbol: 'EURUSD.s' }, 'LONG', 'LONDON', now), true);
+test('the dedicated system rejects every Forex CFD before catalogue or account access', async () => {
+  const env = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: '*' };
+  for (const symbol of ['GBPUSD.s', 'EURUSD.s', 'USDJPY.pro']) {
+    const request = new Request('https://x/api/orders/forex-cfd', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestedMode: 'live', symbol, side: 'LONG', clientOrderId: 'test-order-1234' })
+    });
+    const response = await forexCfdOrder({ request, env });
+    assert.equal(response.status, 403, symbol);
+    assert.equal((await response.json()).error, 'instrument_not_in_dedicated_perpetual_universe');
+  }
 });
 
 test('automated generic order policy allows only FX contracts in the matching session', () => {
