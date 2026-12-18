@@ -20,8 +20,8 @@ class ModeSwitchGuardTest {
         val source = root.resolve("com/scalper/bot/data/TradingModeStore.kt").readText()
         assertTrue(source.contains("fun current(): String = LIVE"))
         assertTrue(source.contains("require(mode == LIVE)"))
-        assertTrue(source.contains("remove(WALLET_KEY)"))
-        assertTrue(source.contains("remove(LEGACY_BALANCE_KEY)"))
+        assertTrue(source.contains("remove(LEGACY_SIM_WALLET_KEY)"))
+        assertTrue(source.contains("remove(LEGACY_SIM_BALANCE_KEY)"))
     }
 
     @Test fun primaryTradingScreensDoNotExposeDemoExecution() {
