@@ -36,7 +36,9 @@ export function sanitizeRankings(body, now = Date.now()) {
     .map((e) => ({ strategyId: String(e.strategyId), symbol: String(e.symbol).toUpperCase(), score: Number(e.score), oos: e.oos && typeof e.oos === 'object' ? e.oos : null }));
   const benched = (Array.isArray(body.benched) ? body.benched : []).slice(0, 50)
     .filter((b) => b && ID.test(String(b.strategyId)) && isRankableStrategy(b.strategyId) && isRankable(b.symbol))
-    .map((b) => ({ strategyId: String(b.strategyId), symbol: String(b.symbol).toUpperCase(), reasons: reasons(b.reasons) }));
+    .map((b) => ({ strategyId: String(b.strategyId), symbol: String(b.symbol).toUpperCase(), reasons: reasons(b.reasons) }))
+    // Insufficient evidence, UNPROVEN and technical/data failures are never genuine strategy rejections.
+    .filter((b) => !b.reasons.some((reason) => /unproven|insufficient|technical|data unavailable|missing history/i.test(reason)));
   const out = { generatedAt: now, periodDays: Number(body.periodDays) || null, eligible, benched };
   return JSON.stringify(out).length <= 40_000 ? out : null;
 }
