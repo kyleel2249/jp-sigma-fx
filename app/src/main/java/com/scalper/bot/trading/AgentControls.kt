@@ -9,16 +9,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 
-/** How far one agent may go. LIVE allows both accounts, which is the behaviour before switches existed. */
-enum class AgentSwitch(val label: String) { OFF("Off"), DEMO("Demo"), LIVE("Live") }
+/** An automated agent is either disabled or allowed to submit real exchange orders. */
+enum class AgentSwitch(val label: String) { OFF("Off"), LIVE("Live") }
 
 data class AgentState(
     val switch: AgentSwitch = AgentSwitch.LIVE,
     /** Live loss below the agent's best Live total since it was last restored. */
     val liveDrawdownUsd: Double = 0.0,
-    val demoted: Boolean = false,
-    /** Demo profit earned since the demotion. */
-    val demoRecoveryUsd: Double = 0.0
+    val disabledAfterLoss: Boolean = false
 )
 
 /** An accepted order waiting for its close, so the result is credited to the agent that opened it. */
@@ -37,7 +35,7 @@ class AgentControlBook {
     fun setSwitch(agent: String, value: AgentSwitch) { states[key(agent)] = state(agent).copy(switch = value) }
     fun setLossLimit(usd: Double) { lossLimitUsd = if (usd.isFinite() && usd > 0.0) usd else 0.0 }
     fun restore(agent: String) {
-        states[key(agent)] = state(agent).copy(liveDrawdownUsd = 0.0, demoted = false, demoRecoveryUsd = 0.0)
+        states[key(agent)] = state(agent).copy(liveDrawdownUsd = 0.0, disabledAfterLoss = false, switch = AgentSwitch.LIVE)
     }
 
     /** Why this agent may not open an order on this account, or null. Exits are never checked here. */
@@ -45,9 +43,9 @@ class AgentControlBook {
         val s = state(agent)
         return when {
             s.switch == AgentSwitch.OFF -> "Agent permission: $agent is switched Off."
-            live && s.switch == AgentSwitch.DEMO -> "Agent permission: $agent is limited to Demo."
-            live && s.demoted && lossLimitUsd > 0.0 ->
-                "Agent permission: $agent is demoted to Demo after losing ${money(s.liveDrawdownUsd)} USDT on Live."
+            
+            live && s.disabledAfterLoss ->
+                "Agent permission: $agent was disabled after a Live loss of ${money(s.liveDrawdownUsd)} USDT. Restore it to allow new entries."
             else -> null
         }
     }
@@ -57,7 +55,7 @@ class AgentControlBook {
         while (tickets.size > MAX_TICKETS) tickets.removeAt(0)
     }
 
-    /** Credits a close to the oldest matching order. Returns a message when the agent is demoted or restored. */
+    /** Credits a confirmed Live close; crossing the configured loss threshold disables new entries. */
     fun closed(mode: String, symbol: String, side: String, pnlUsd: Double, closedAtMs: Long): String? {
         val index = tickets.indexOfFirst {
             it.mode.equals(mode, true) && it.symbol == symbol && it.side.equals(side, true) && closedAtMs >= it.atMs - CLOCK_SKEW_MS
@@ -65,27 +63,18 @@ class AgentControlBook {
         if (index < 0 || !pnlUsd.isFinite()) return null
         val agent = tickets.removeAt(index).agent
         val s = state(agent)
-        if (mode.equals("live", true)) {
-            val drawdown = (s.liveDrawdownUsd - pnlUsd).coerceAtLeast(0.0)
-            val demote = !s.demoted && lossLimitUsd > 0.0 && drawdown >= lossLimitUsd
-            states[agent] = s.copy(liveDrawdownUsd = drawdown, demoted = s.demoted || demote,
-                demoRecoveryUsd = if (demote) 0.0 else s.demoRecoveryUsd)
-            return if (demote) "$agent demoted to Demo: ${money(drawdown)} USDT Live loss reached your ${money(lossLimitUsd)} limit." else null
-        }
-        if (!s.demoted) return null
-        val recovered = s.demoRecoveryUsd + pnlUsd
-        if (lossLimitUsd > 0.0 && recovered >= lossLimitUsd) {
-            restore(agent)
-            return "$agent restored to Live: it earned ${money(recovered)} USDT on Demo."
-        }
-        states[agent] = s.copy(demoRecoveryUsd = recovered)
-        return null
+        if (!mode.equals("live", true)) return null
+        val drawdown = (s.liveDrawdownUsd - pnlUsd).coerceAtLeast(0.0)
+        val disable = !s.disabledAfterLoss && lossLimitUsd > 0.0 && drawdown >= lossLimitUsd
+        states[agent] = s.copy(liveDrawdownUsd = drawdown, disabledAfterLoss = s.disabledAfterLoss || disable,
+            switch = if (disable) AgentSwitch.OFF else s.switch)
+        return if (disable) "$agent disabled after a Live loss of ${money(drawdown)} USDT (limit ${money(lossLimitUsd)} USDT)." else null
     }
 
     fun encode(): String = JSONObject().put("limit", lossLimitUsd)
         .put("agents", JSONObject().also { all ->
             states.forEach { (k, s) ->
-                all.put(k, JSONObject().put("switch", s.switch.name).put("dd", s.liveDrawdownUsd).put("demoted", s.demoted).put("rec", s.demoRecoveryUsd))
+                all.put(k, JSONObject().put("switch", s.switch.name).put("dd", s.liveDrawdownUsd).put("disabledAfterLoss", s.disabledAfterLoss))
             }
         })
         .put("tickets", JSONArray(tickets.map { JSONObject().put("a", it.agent).put("m", it.mode).put("s", it.symbol).put("d", it.side).put("t", it.atMs) }))
@@ -100,8 +89,11 @@ class AgentControlBook {
             all.keys().forEach { k ->
                 val o = all.getJSONObject(k)
                 // An unreadable switch is treated as Off: a damaged file must never widen what an agent may do.
-                val switch = AgentSwitch.values().firstOrNull { it.name == o.optString("switch") } ?: AgentSwitch.OFF
-                states[k] = AgentState(switch, o.optDouble("dd", 0.0), o.optBoolean("demoted"), o.optDouble("rec", 0.0))
+                val storedSwitch = o.optString("switch")
+                // Old Demo permissions are migrated to Off; never grant real-money permission from a retired mode.
+                val switch = when (storedSwitch) { "LIVE" -> AgentSwitch.LIVE; else -> AgentSwitch.OFF }
+                val disabled = o.optBoolean("disabledAfterLoss", o.optBoolean("demoted"))
+                states[k] = AgentState(switch, o.optDouble("dd", 0.0), disabled)
             }
         }
         root.optJSONArray("tickets")?.let { arr ->
@@ -137,7 +129,7 @@ object AgentControls {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_controls", Context.MODE_PRIVATE)
         prefs = p
         p.getString("book", null)?.let { runCatching { book.decode(it) } }
-        // Demo no longer exists and every agent and bot must trade Live. Runs once, so an Off set later by hand stays Off.
+        // Initialize known agents as Live once; a later manual Off selection is preserved.
         if (!p.getBoolean(ALL_LIVE_KEY, false)) {
             (book.agents() + roster().map { it.first }).toSet().forEach { id ->
                 book.setSwitch(id, AgentSwitch.LIVE)
