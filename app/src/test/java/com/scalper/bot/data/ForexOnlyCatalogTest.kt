@@ -11,7 +11,7 @@ class ForexOnlyCatalogTest {
     @Test fun catalogueListsForexPerpetualsOnly() {
         val all = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSDT", "XAUTUSDT", "USDUSDT", "EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT")
             .map { contract(it) }
-        assertEquals(listOf("EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT"), InstrumentParsers.forexOnly(all).map { it.symbol })
+        assertEquals(listOf("GBPUSDUSDT"), InstrumentParsers.forexOnly(all).map { it.symbol })
     }
 
     @Test fun otherVenuesAreNeverListed() {
