@@ -2,12 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { entryPolicy } from '../functions/_lib/forex-policy.js';
 import { cfdRiskPlan } from '../functions/_lib/bitget-cfd.js';
-import { minLotAllowed } from '../functions/api/orders/forex-cfd.js';
 
 const instrument = { stepVolume: '0.01', minVolume: 0.01, maxVolume: 100, contractSize: 100000, tickSize: 0.00001, tickValue: 1,
   initialMarginRateBuy: 0.002, initialMarginRateSell: 0.002, exchangeRate: 1, marginUsdRate: 1, digits: 5, leverage: 500, stopLevel: 0 };
 const base = { instrument, ticker: { bid: 1.0999, ask: 1.1 }, account: { balance: 100, marginFree: 100, leverage: 500 },
-  side: 'LONG', capitalUsd: 1, tpPercent: 0.64, slPercent: 0.32 };
+  side: 'LONG', capitalUsd: 1, tpPercent: 0.64 };
 
 test('calendar outage policy defaults to degraded and strict remains an explicit fail-closed override', () => {
   assert.equal(entryPolicy({}), 'degraded');
@@ -16,27 +15,16 @@ test('calendar outage policy defaults to degraded and strict remains an explicit
   assert.equal(entryPolicy({ ENTRY_POLICY: ' STRICT ' }), 'strict');
 });
 
-test('a risk budget below the smallest lot is refused without the fallback', () => {
+test('small requested notional is raised to the exchange minimum lot', () => {
   const plan = cfdRiskPlan(base);
-  assert.equal(plan.ok, false);
-  assert.deepEqual(plan.errors, ['risk_sized_volume_outside_instrument_limits']);
-});
-
-test('the fallback raises to the smallest lot and reports the real risk', () => {
-  const plan = cfdRiskPlan({ ...base, allowMinLot: true });
   assert.equal(plan.ok, true);
   assert.equal(plan.qty, '0.01');
   assert.equal(plan.raisedToMinLot, true);
-  assert.ok(plan.estimatedRiskUsd > plan.riskBudgetUsd);
+  assert.ok(plan.notionalUsd >= 5);
 });
 
-test('the margin ceiling still applies to a raised order', () => {
-  const plan = cfdRiskPlan({ ...base, allowMinLot: true, account: { balance: 100, marginFree: 1, leverage: 500 } });
-  assert.deepEqual(plan.errors, ['required_margin_exceeds_cfd_allocation']);
-});
-
-test('the smallest-lot fallback is off by default and only enabled by FX_CFD_ALLOW_MIN_LOT=all', () => {
-  assert.equal(minLotAllowed({}), false);
-  assert.equal(minLotAllowed({ FX_CFD_ALLOW_MIN_LOT: 'all' }), true);
-  assert.equal(minLotAllowed({ FX_CFD_ALLOW_MIN_LOT: 'off' }), false);
+test('exchange minimum lot still requires sufficient available margin', () => {
+  const plan = cfdRiskPlan({ ...base, account: { balance: 100, marginFree: 0.01, leverage: 500 } });
+  assert.equal(plan.ok, false);
+  assert.ok(plan.errors.includes('insufficient_available_margin_for_exchange_minimum_or_requested_size'));
 });
