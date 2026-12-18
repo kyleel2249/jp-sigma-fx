@@ -1024,8 +1024,8 @@ object AutoTradeController {
 
     // ---- Departments -------------------------------------------------------------------------------------------------
 
-    /** Same-direction correlated positions may use at most half of the total exposure ceiling. Pure Test skips this. */
-    /** The Live-only checks the agent loops run in Live mode, applied to the Live copy of a Demo order. */
+    /** Same-direction correlated positions are assessed against the current exchange portfolio. */
+    /** Live-only checks applied to each agent order before exchange submission. */
     internal fun liveMirrorRefusal(intent: OrderIntent, agent: String): String? {
         val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
         if (!verdict.allowed) return verdict.reasons.joinToString(" ")
@@ -1041,7 +1041,6 @@ object AutoTradeController {
     }
 
     private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
-        if (PureStrategy.isActive(PureStrategyStore.enabled, mode)) return null
         val open = if (mode == TradingModeStore.LIVE) {
             OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { Exposure(it.symbol, it.side, it.notionalUsd) }
         } else {
@@ -1149,6 +1148,7 @@ object AutoTradeController {
     private class RetestRead(val agent: RetestAgent, val decision: RetestDecision, val contractClose: Double)
 
     private suspend fun scanRetest(cfg: AutoConfig, mode: String) {
+        if (mode != TradingModeStore.LIVE) return
         if (!RetestStore.enabled) return
         val now = System.currentTimeMillis()
         if (now - retestScanAt < RETEST_SCAN_MS) return
@@ -1400,14 +1400,6 @@ object AutoTradeController {
             if (!exec.accepted) {
                 AgentActivityBus.operation(agent.symbol, "ORDER REJECTED", exec.message, side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] ${agent.symbol} FX retest agent: ${exec.message}")
-            } else if (!live) {
-                val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
-                    if (dir > 0) TradeSignalType.BUY else TradeSignalType.SELL, 80, "FX retest")
-                val opened = openDemo(cfg, candidate, side, capital, tp, sl)
-                add(ManagedPosition(opened, tp, sl, strategyId, cfg.leverage, openedAtMs = System.currentTimeMillis(), invalidationPrice = invalidation), null)
-                journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Demo", null, details, opened.id)
-                AgentActivityBus.operation(agent.symbol, "RETEST POSITION", "Demo $side on $symbol", side, CycleDecision.TRADE)
-                log("[DEMO OPEN] ${agent.symbol} FX retest agent: $symbol $side @ $price")
             } else {
                 journalEntry(symbol, side, price, "${agent.symbol} FX retest agent, Live", null, details)
                 AgentActivityBus.operation(agent.symbol, "LIVE ORDER ACCEPTED", "$side on $symbol. ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
@@ -1426,6 +1418,7 @@ object AutoTradeController {
     )
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
+        if (mode != TradingModeStore.LIVE) return
         // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
         // the curated Solana ecosystem list: delisted or unsupported contracts must never become synthetic candidates.
         InstrumentRepository.sync(force = false)
@@ -1737,7 +1730,7 @@ object AutoTradeController {
         val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
             if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
 
-        // Live never exceeds the configured capital; Demo may use up to twice it for very tight stops.
+        // Live order sizing uses the configured capital.
         val sizedCapital = VolatilitySizing.capital(ProfitFirstScalpingPolicy.positionCapital(cfg.capitalUsd, signal.score), signal.slPercent, if (live) 1.0 else 2.0)
         // The desk may resize within x0.60..x1.15, never above the cap that already applied to this order (Live: configured capital).
         val deskVote = DeskRuntime.advise(symbol, signal.direction > 0)
@@ -1784,12 +1777,6 @@ object AutoTradeController {
                 deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
                 if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 persist()
-            } else if (!live) {
-                val opened = openDemo(cfg, candidate.copy(price = exec.entryPrice ?: candidate.price), side, capital, signal.tpPercent, signal.slPercent)
-                add(ManagedPosition(opened, signal.tpPercent, signal.slPercent, DeptTradeCodec.strategyId(dept, signal.botId, signal.tags), cfg.leverage, dept = dept, openedAtMs = System.currentTimeMillis()), null)
-                journalEntry(symbol, side, price, "${dept.label} department, Demo", null, details, opened.id)
-                AgentActivityBus.operation(symbol, "DEPT POSITION", "${dept.label} / ${signal.botName} [${signal.botId}] opened $side; score ${signal.score}; $why", side, CycleDecision.TRADE)
-                log("[DEMO OPEN] ${dept.label}: $symbol $side with ${String.format(Locale.US, "%.2f", capital)} USDT @ $price")
             } else {
                 persist()
                 liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
@@ -1801,7 +1788,7 @@ object AutoTradeController {
     }
 
 
-    /** Uses only this bot's realised Demo/Live closes from the current UTC day; one bot cannot consume another's loss budget. */
+    /** Uses only this bot's realised exchange closes from the current UTC day. */
     private fun dayBotDailyLossBlock(
         bot: DayTradingBotPersona, mode: String, capitalUsd: Double, leverage: Int, stopPercent: Double
     ): String? {
