@@ -58,7 +58,7 @@ export function normaliseCfdTicker(x) { const bid=Number(x?.bid1),ask=Number(x?.
 export function floorCfdVolume(v,s) { if(!(v>0&&s>0))return 0; const d=Math.max(0,(String(s).split('.')[1]||'').length); return Number((Math.floor(v/s+1e-10)*s).toFixed(d)); }
 export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpPercent}) {
  const errors=[],long=String(side).toUpperCase()==='LONG',price=long?t?.ask:t?.bid;
- const balance=Number(a?.balance),free=Number(a?.marginFree),step=Number(i?.stepVolume),min=Number(i?.minVolume),max=Number(i?.maxVolume);
+ const free=Number(a?.marginFree),step=Number(i?.stepVolume),min=Number(i?.minVolume),max=Number(i?.maxVolume);
  const contract=Number(i?.contractSize),tick=Number(i?.tickSize),conversion=Number(i?.exchangeRate),marginConversion=Number(i?.marginUsdRate);
  const digits=Number(i?.digits),lev=Math.min(Number(i?.leverage),Number(a?.leverage)),capital=Number(capitalUsd),tp=Number(tpPercent);
  const rate=Number(long?i?.initialMarginRateBuy:i?.initialMarginRateSell);
