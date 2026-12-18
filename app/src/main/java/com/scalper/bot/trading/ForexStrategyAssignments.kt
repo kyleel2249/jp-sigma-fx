@@ -14,5 +14,5 @@ object ForexStrategyAssignments {
     fun assignedBotIds(): Set<String> = bots.map { it.botId }.toSet()
     /** GBPUSD and its GBPUSDT/GBPUSDUSDT aliases (and CFD forms such as GBPUSD.s) are exclusively assigned to this strategy; see [GbpUsdStrategyLock]. */
     fun isDedicatedPair(symbol: String): Boolean = GbpUsdStrategyLock.isGbpUsd(symbol)
-    fun supports(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(symbol)
+    fun supports(symbol: String): Boolean = GbpUsdStrategyLock.isGbpUsd(symbol)
 }
