@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
-import { validForexCfdSession } from '../functions/api/orders/forex-cfd.js';
+import { validForexCfdSessionEvidence } from '../functions/api/orders/forex-cfd.js';
 
 test('calendar outage defaults to degraded mode; strict remains an explicit owner setting', () => {
   assert.equal(entryPolicy({}), 'degraded');
@@ -63,11 +63,11 @@ test('GBPUSD CFD orders reject every strategy except the MTF day strategy', () =
       h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true,
       m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG' }
   };
-  assert.equal(validForexCfdSession(mtf, 'LONG', 'LONDON', now), true);
+  assert.equal(validForexCfdSessionEvidence(mtf, 'LONG', 'LONDON', now), true);
   const scalp = { ...mtf, strategyId: 'FOREX:SCALP_EMA_MOMENTUM',
     sessionEvidence: { observedAtMs: now, h1Bias: 'LONG', m1Pullback: true, m1Momentum: true, rsiConfirmed: true } };
-  assert.equal(validForexCfdSession(scalp, 'LONG', 'LONDON', now), false);
-  assert.equal(validForexCfdSession({ ...scalp, symbol: 'EURUSD.s' }, 'LONG', 'LONDON', now), true);
+  assert.equal(validForexCfdSessionEvidence(scalp, 'LONG', 'LONDON', now), false);
+  assert.equal(validForexCfdSessionEvidence({ ...scalp, symbol: 'EURUSD.s' }, 'LONG', 'LONDON', now), true);
 });
 
 test('automated generic order policy allows only FX contracts in the matching session', () => {
