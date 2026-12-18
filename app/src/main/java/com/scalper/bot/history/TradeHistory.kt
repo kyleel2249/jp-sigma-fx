@@ -60,13 +60,6 @@ object TradeHistory {
         catch (e: Exception) { Log.w("TradeHistory", "Could not read journal events", e); emptyList() }
     }
 
-    /** Every recorded Demo/Live switch, oldest first. Call off the main thread. */
-    fun modeSwitches(): List<JournalEvent> {
-        val a = events ?: return emptyList()
-        return try { flush(); a.read { all -> all.filter { it.summary.startsWith(ModeTimeline.TAG) }.toList() } }
-        catch (e: Exception) { Log.w("TradeHistory", "Could not read mode switches", e); emptyList() }
-    }
-
     fun record(message: String, atMs: Long = System.currentTimeMillis()) {
         val a = archive ?: return
         writer.execute {
