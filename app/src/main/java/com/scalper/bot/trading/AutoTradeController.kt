@@ -250,13 +250,7 @@ object AutoTradeController {
         if (LiveAutoPolicy.stopsOnSwitch(isRunning, to)) {
             stop("[AUTO STOPPED] Switched to Live. Switch Auto on to start Live auto-trading. Open Demo positions are managed again once it is on.")
         }
-        val text = if (to == TradingModeStore.LIVE) {
-            "LIVE selected: no Live auto order is placed until you switch Auto on. Open Demo positions stay Demo and never touch the Live account."
-        } else {
-            "DEMO selected: every agent and bot trades the paper account. " +
-                (if (TradingSettings.mirrorDemoToLive) "Demo-to-Live mirroring is ON, so their orders are also sent to Live with real money while Auto is on. "
-                else "Demo-to-Live mirroring is off, so no exchange order is sent. ") + EntryStopPolicy.openPositionProtection
-        }
+        val text = "Live is the only supported execution mode. Auto-trading must be explicitly started by the user."
         log("[MODE] Account switched ${from.uppercase(Locale.US)} -> ${to.uppercase(Locale.US)}. $text")
         AgentActivityBus.operation(stage = "ACCOUNT SWITCH", detail = text)
     }
