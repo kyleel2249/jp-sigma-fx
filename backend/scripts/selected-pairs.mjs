@@ -21,7 +21,8 @@ export async function resolveSelectedSymbols(env = process.env, fetchImpl = fetc
   const manual = parseSymbols(env.RESEARCH_SYMBOLS);
   if (manual.length) {
     if (manual.some((s) => !CONTRACT.test(s))) throw new Error('RESEARCH_SYMBOLS contains an invalid contract; expected Bitget USDT contract symbols.');
-    return { symbols: manual, source: 'RESEARCH_SYMBOLS' };
+    if (manual.some((s) => s !== 'GBPUSDUSDT')) throw new Error('JP SIGMA FX research is restricted to GBPUSDUSDT perpetual.');
+    return { symbols: ['GBPUSDUSDT'], source: 'RESEARCH_SYMBOLS' };
   }
   const base = String(env.BACKEND_BASE_URL || '').trim().replace(/\/+$/, '');
   const token = String(env.DEPT_RUNNER_TOKEN || '');
@@ -33,7 +34,8 @@ export async function resolveSelectedSymbols(env = process.env, fetchImpl = fetc
   if (!response.ok || !body?.ok || !Array.isArray(body.symbols)) throw new Error(`Selected-pair lookup failed (HTTP ${response.status}); refusing to run.`);
   const symbols = parseSymbols(body.symbols.join(','));
   if (symbols.some((s) => !CONTRACT.test(s))) throw new Error('The backend returned an invalid contract in the selection; refusing to run.');
-  return { symbols, source: 'backend selection' };
+  if (symbols.some((s) => s !== 'GBPUSDUSDT')) throw new Error('Backend selection violated the GBPUSDUSDT-only research policy.');
+  return { symbols: ['GBPUSDUSDT'], source: 'backend selection' };
 }
 
 async function main() {
