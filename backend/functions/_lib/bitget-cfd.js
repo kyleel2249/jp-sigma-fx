@@ -81,7 +81,7 @@ export function cfdRiskPlan({instrument:i,ticker:t,account:a,side,capitalUsd,tpP
  const takeProfit=round(target);
  if(long?!(Number(takeProfit)>price):!(Number(takeProfit)<price))return {ok:false,errors:['take_profit_invalid_after_tick_rounding']};
  return {ok:true,qty:qty.toFixed(Math.max(0,(String(step).split('.')[1]||'').length)),entryPrice:price,takeProfit,
-  marginRequiredUsd:marginRequired,notionalUsd,leverage:lev,raisedToMinLot:qty>stepped};
+  marginRequiredUsd:marginRequired,notionalUsd,leverage:lev,raisedToMinLot:qty>raw};
 }
 export async function bitgetCfdRequest(env,path,{method='GET',body='',fetchImpl=fetch}={}) {
  const base=bitgetCfdBase(env),apiKey=String(env.BITGET_API_KEY||'').trim(),apiSecret=String(env.BITGET_SECRET_KEY||'').trim(),passphrase=String(env.BITGET_API_PASSPHRASE||'').trim();
