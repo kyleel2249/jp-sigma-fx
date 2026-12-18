@@ -16,7 +16,7 @@ class ProofAndRiskTest {
     private fun judge(t: List<DeptTrade>) = PromotionGate.judge(t, TradingDept.DAY, "BTCUSDT")
 
     @Test
-    fun pairIsPromotedOnlyAfterEnoughProfitableDemoTrades() {
+    fun pairIsPromotedOnlyAfterEnoughProfitableValidationTrades() {
         assertFalse(judge(List(19) { trade(it, 0.5) }).promoted)
         assertTrue(judge(List(20) { trade(it, 0.5) }).promoted)
         assertFalse(judge(List(30) { trade(it, -0.1) }).promoted)
@@ -24,7 +24,7 @@ class ProofAndRiskTest {
     }
 
     @Test
-    fun losingLiveRunDemotesUntilNewDemoProof() {
+    fun losingLiveRunDemotesUntilFreshValidationEvidence() {
         val demoted = List(25) { trade(it, 0.5) } + List(8) { trade(100 + it, -0.3, live = true) }
         assertFalse(judge(demoted).promoted)
         assertTrue(judge(demoted + List(20) { trade(200 + it, 0.5) }).promoted)
@@ -57,21 +57,25 @@ class ProofAndRiskTest {
     }
 
     @Test
-    fun sizingShrinksForWideStops() {
-        assertEquals(5.0, VolatilitySizing.capital(10.0, 1.0), 1e-9)
+    fun requestedCapitalIsIndependentOfStopDistance() {
+        assertEquals(10.0, VolatilitySizing.capital(10.0, 1.0), 1e-9)
         assertEquals(10.0, VolatilitySizing.capital(10.0, 0.2), 1e-9)
-        assertEquals(20.0, VolatilitySizing.capital(10.0, 0.2, 2.0), 1e-9)
+        assertEquals(10.0, VolatilitySizing.capital(10.0, 0.2, 2.0), 1e-9)
         assertEquals(1.0, VolatilitySizing.capital(1.0, 2.0), 1e-9)
     }
 
     @Test
-    fun correlatedSameDirectionExposureIsCapped() {
+    fun correlationRemainsAnalyticalWithoutAnApplicationNotionalCeiling() {
         val open = listOf(Exposure("EURUSDUSDT", "LONG", 800.0))
         // Long GBP/USD is also short USD; short USD/JPY too. Long USD/JPY is the opposite USD bet.
-        assertNotNull(CorrelationGuard.refusal(open, Exposure("GBPUSDUSDT", "LONG", 500.0), emptyMap(), 1000.0))
-        assertNotNull(CorrelationGuard.refusal(open, Exposure("USDJPYUSDT", "SHORT", 500.0), emptyMap(), 1000.0))
-        assertNull(CorrelationGuard.refusal(open, Exposure("GBPUSDUSDT", "SHORT", 500.0), emptyMap(), 1000.0))
-        assertNull(CorrelationGuard.refusal(open, Exposure("USDJPYUSDT", "LONG", 500.0), emptyMap(), 1000.0))
+        val sameUsdBet = Exposure("GBPUSDUSDT", "LONG", 500.0)
+        val sameUsdBet2 = Exposure("USDJPYUSDT", "SHORT", 500.0)
+        val oppositeUsdBet = Exposure("GBPUSDUSDT", "SHORT", 500.0)
+        assertTrue(CorrelationGuard.linked(open.first(), sameUsdBet, emptyMap()))
+        assertTrue(CorrelationGuard.linked(open.first(), sameUsdBet2, emptyMap()))
+        assertFalse(CorrelationGuard.linked(open.first(), oppositeUsdBet, emptyMap()))
+        assertNull(CorrelationGuard.refusal(open, sameUsdBet, emptyMap(), 1000.0))
+        assertNull(CorrelationGuard.refusal(open, sameUsdBet2, emptyMap(), 1000.0))
         val a = DoubleArray(50) { Math.sin(it.toDouble()) }
         assertEquals(1.0, CorrelationGuard.correlation(a, a)!!, 1e-9)
     }
