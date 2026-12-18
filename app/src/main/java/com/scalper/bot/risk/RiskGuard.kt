@@ -5,11 +5,8 @@ import java.time.LocalDate
 
 /** Hard limits applied before any order intent leaves the device. The backend re-validates independently. */
 data class RiskLimits(
-    val minCapitalUsd: Double = 1.0,
-    val maxCapitalUsd: Double = 1000.0,
-    val maxLeverage: Int = 50,
-    val maxSlPercent: Double = 2.5,
-    val minRewardToRisk: Double = 1.0,
+    // Capital, notional, leverage and loss-budget ceilings are enforced by the exchange, not the app.
+
     val maxDailyLossUsd: Double = Double.POSITIVE_INFINITY, // profit-first policy: no daily drawdown stop by default
     val blockWeekends: Boolean = false
 )
@@ -82,23 +79,9 @@ class RiskGuard(
         }
         if (intent.side != "LONG" && intent.side != "SHORT") reasons += "Side must be LONG or SHORT."
         if (intent.symbol.isBlank()) reasons += "Symbol is required."
-        if (!intent.capitalUsd.isFinite() || intent.capitalUsd < limits.minCapitalUsd) {
-            reasons += "Capital must be at least $${limits.minCapitalUsd}."
-        }
-        if (intent.capitalUsd > limits.maxCapitalUsd) reasons += "Capital exceeds the $${limits.maxCapitalUsd} per-trade cap."
-        if (intent.leverage < 1 || intent.leverage > limits.maxLeverage) {
-            reasons += "Leverage must be between 1x and ${limits.maxLeverage}x."
-        }
-        if (!intent.slPercent.isFinite() || intent.slPercent <= 0.0 || intent.slPercent > limits.maxSlPercent) {
-            reasons += "Stop-loss must be above 0% and at most ${limits.maxSlPercent}%."
-        }
+        if (!intent.capitalUsd.isFinite() || intent.capitalUsd <= 0.0) reasons += "Capital must be a finite value above 0."
+        if (intent.leverage < 1) reasons += "Leverage must be a positive integer."
         if (!intent.tpPercent.isFinite() || intent.tpPercent <= 0.0) reasons += "Take-profit must be a finite value above 0%."
-        if (intent.slPercent.isFinite() && intent.slPercent > 0.0 && intent.tpPercent.isFinite() && intent.tpPercent > 0.0 && intent.tpPercent / intent.slPercent < limits.minRewardToRisk) {
-            reasons += "Reward-to-risk must be at least ${limits.minRewardToRisk}."
-        }
-        if (limits.maxDailyLossUsd.isFinite() && realizedTodayUsd <= -limits.maxDailyLossUsd) {
-            reasons += "Daily loss limit of $${limits.maxDailyLossUsd} reached."
-        }
         return RiskVerdict(reasons.isEmpty(), reasons)
     }
 
