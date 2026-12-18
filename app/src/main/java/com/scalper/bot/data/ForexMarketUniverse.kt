@@ -53,12 +53,12 @@ object ForexMarketUniverse {
         return if (base != quote && base in CFD_CURRENCIES && quote in CFD_CURRENCIES) base to quote else null
     }
 
-    private val MAJORS = setOf("EURUSD", "GBPUSD", "USDJPY", "USDCHF", "AUDUSD", "NZDUSD", "USDCAD")
+    private val MAJORS = setOf("GBPUSD")
 
-    /** The seven major pairs, whatever the contract naming (GBPUSD, GBPUSD.s, GBPUSDUSDT, GBPUSDT). */
+    /** GBPUSD reference market and its two contract spellings; CFD suffixes are not executable instruments. */
     fun isMajor(symbol: String): Boolean {
-        val head = symbol.trim().uppercase().substringBefore('.').removeSuffix("USDT")
-        return (if (head.length == 3 && head != "USD") head + "USD" else head) in MAJORS
+        val raw = symbol.trim().uppercase()
+        return raw == "GBPUSD" || raw == GBP_USDT_CONTRACT || raw == GBP_PERPETUAL
     }
 
     /**
