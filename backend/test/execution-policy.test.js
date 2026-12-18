@@ -9,7 +9,7 @@ import { onRequest as middleware } from '../functions/api/_middleware.js';
 const limits = limitsFromEnv({});
 const order = { symbol: 'GBPUSDUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
 
-test('policy defaults enforce strategy governance and portfolio protections', () => {
+test('policy defaults enforce strategy governance while portfolio ceilings are non-blocking', () => {
   assert.deepEqual(riskPolicyFromEnv({}), { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
   assert.deepEqual(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'bogus', PORTFOLIO_RISK_MODE: '', GOLD_EXECUTION_OWNER: 'x' }),
     { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
@@ -25,19 +25,19 @@ test('policy accepts explicit owner-controlled modes', () => {
     { governance: 'self_approve', portfolio: 'advisory', goldOwner: 'server' });
 });
 
-test('advisory exposure mode reports breaches as warnings and allows the order', () => {
-  const big = [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: 990 }];
-  assert.equal(validatePortfolioExposure(order, big, limits).ok, false);
+test('application exposure breaches never block an otherwise valid order', () => {
+  const big = [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: 990000 }];
+  const enforced = validatePortfolioExposure(order, big, limits, 'enforce');
   const advisory = validatePortfolioExposure(order, big, limits, 'advisory');
+  assert.equal(enforced.ok, true);
   assert.equal(advisory.ok, true);
-  assert.ok(advisory.warnings.some((w) => w.includes('symbol exposure')));
+  assert.equal(enforced.policy, 'application_exposure_limits_disabled');
+  assert.deepEqual(enforced.warnings, []);
 });
 
-test('unavailable positions: enforce fails closed, advisory warns', () => {
-  assert.equal(validatePortfolioExposure(order, null, limits).ok, false);
-  const advisory = validatePortfolioExposure(order, null, limits, 'advisory');
-  assert.equal(advisory.ok, true);
-  assert.equal(advisory.warnings.length, 1);
+test('unavailable position snapshots do not trigger application exposure blocks', () => {
+  assert.equal(validatePortfolioExposure(order, null, limits, 'enforce').ok, true);
+  assert.equal(validatePortfolioExposure(order, null, limits, 'advisory').ok, true);
 });
 
 test('Bitget IP-whitelist rejection is classified with a fix', () => {
