@@ -27,7 +27,16 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
       - name: Run Android unit tests
-        run: ./gradlew --no-daemon -PBACKEND_BASE_URL="${BACKEND_BASE_URL}" :app:testDebugUnitTest
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon -PBACKEND_BASE_URL="${BACKEND_BASE_URL}" :app:testDebugUnitTest 2>&1 | tee gradle.log
+      - name: Summarise failures
+        if: failure()
+        shell: bash
+        run: |
+          msg="$(grep -E '^e: |FAILED$|AssertionError|Exception|What went wrong|Execution failed' gradle.log | head -60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Android unit failures::${msg}"
       # The runner compiles a hand-picked subset of app sources, so an app-only build cannot catch a missing file.
       - name: Compile the server-side department runner
         run: ./gradlew --no-daemon :runner:classes

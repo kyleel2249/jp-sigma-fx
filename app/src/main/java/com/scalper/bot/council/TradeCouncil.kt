@@ -219,9 +219,6 @@ object TradeCouncil {
     fun liveRefusal(state: CouncilState, subject: String): String? =
         state.rulings[subject]?.takeIf { it.ruling == Ruling.BENCHED }?.let { "The trade council benched $subject: ${it.reason}." }
 
-    fun liveCapital(state: CouncilState, subject: String, capitalUsd: Double): Double {
-        val factor = state.rulings[subject]?.ruling?.liveSizeFactor ?: 1.0
-        // Never raised, and never pushed under the 1 USDT order minimum.
-        return if (factor >= 1.0 || factor <= 0.0) capitalUsd else maxOf(capitalUsd * factor, minOf(capitalUsd, 1.0))
-    }
+    /** No position-size scaling: a ruling never changes the configured capital. */
+    fun liveCapital(@Suppress("UNUSED_PARAMETER") state: CouncilState, @Suppress("UNUSED_PARAMETER") subject: String, capitalUsd: Double): Double = capitalUsd
 }
