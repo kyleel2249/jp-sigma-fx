@@ -101,13 +101,9 @@ export async function onRequestPost({request,env}) {
  const marginLevel=Number(account.marginLevel),marginCall=Number(account.marginCall),marginUsed=Number(account.marginUsed);
  if(marginUsed>0&&Number.isFinite(marginLevel)&&marginLevel>0&&Number.isFinite(marginCall)&&marginCall>0&&marginLevel<marginCall*2)
   return json({ok:false,mode,error:'forex_cfd_margin_level_too_low'},409,cors);
- const configuredRisk=env.FX_CFD_RISK_PERCENT==null?1:Number(env.FX_CFD_RISK_PERCENT);
- if(!Number.isFinite(configuredRisk)||configuredRisk<0)return json({ok:false,mode,error:'forex_cfd_risk_configuration_invalid'},503,cors);
- // Net-profit rule: the take-profit never sits closer to the entry than the round-trip cost band, so a fill is always a net profit.
- // The planned stop distance (slPercent) only sizes the position against the risk budget; it is not sent to the exchange.
+ // Order quantity is based on requested notional and Bitget's live lot rules, never on a per-trade loss budget or stop distance.
  const tpPercent=Math.max(Number(body.tpPercent),minNetTakeProfitPercent(env));
- const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent,slPercent:body.slPercent,
-  maxRiskPercent:Math.min(configuredRisk,1),maxMarginFraction:.2,allowMinLot:minLotAllowed(env)});
+ const plan=cfdRiskPlan({instrument,ticker,account,side,capitalUsd:body.capitalUsd,tpPercent});
  if(!plan.ok)return json({ok:false,mode,error:'forex_cfd_risk_rejected',reasons:plan.errors},422,cors);
  const maxPositions=Math.max(1,Number(env.FX_CFD_MAX_OPEN_POSITIONS||6));
  if(mode==='live'&&positions.length>=maxPositions)return json({ok:false,mode,error:'forex_cfd_position_count_limit'},409,cors);
@@ -120,11 +116,11 @@ export async function onRequestPost({request,env}) {
    plan.notionalUsd>Number(env.FX_CFD_MAX_ORDER_NOTIONAL_USD||1000))return json({ok:false,mode,error:'forex_cfd_portfolio_exposure_limit'},409,cors);
  }
  const order={clientOrderId,symbol,side,exchange:'bitget-cfd',capitalUsd:Number(body.capitalUsd),leverage:plan.leverage,
-  tpPercent,slPercent:Number(body.slPercent),positionNotionalUsd:plan.notionalUsd,qty:plan.qty,
+  tpPercent,positionNotionalUsd:plan.notionalUsd,qty:plan.qty,
   stopLossPrice:null,takeProfitPrice:plan.takeProfit,botId:String(body.botId||''),botName:String(body.botName||''),
   agent:String(body.agent||'forex'),strategyId,session,sessionEvidence:body.sessionEvidence,
   contractSize:instrument.contractSize,exchangeRate:instrument.exchangeRate,marginUsdRate:instrument.marginUsdRate,
-  estimatedRiskUsd:plan.estimatedRiskUsd,marginRequiredUsd:plan.marginRequiredUsd,raisedToMinLot:plan.raisedToMinLot};
+  marginRequiredUsd:plan.marginRequiredUsd,raisedToMinLot:plan.raisedToMinLot};
  // An earlier order with an unknown outcome on this pair is settled first; while it stays unknown, nothing new is sent.
  let unresolved;try{unresolved=await unresolvedCfdOrder(env,auth.uid,symbol,clientOrderId);}catch{return json({ok:false,mode:'live',error:'order_ledger_unavailable_or_duplicate'},503,cors);}
  if(unresolved)return json({ok:false,mode:'live',error:'forex_cfd_previous_order_unreconciled',unresolvedClientOrderId:unresolved.clientOrderId,reason:unresolved.detail},409,cors);
