@@ -29,7 +29,14 @@ data class TradeReport(
     /** Total fees and execution charges deducted from gross P&L; positive means cost. */
     val feesUsd: Double? = null,
     /** Signed funding cash flow; positive is a credit, negative is a cost. */
-    val fundingUsd: Double? = null
+    val fundingUsd: Double? = null,
+    /** Empirical out-of-sample win rate, not a guaranteed probability. */
+    val probabilityPct: Double? = null,
+    val probabilitySampleTrades: Int = 0,
+    val responsibleAgents: List<String> = emptyList(),
+    val tactics: List<String> = emptyList(),
+    val analysis: List<String> = emptyList(),
+    val recommendations: List<String> = emptyList()
 )
 
 object TradeReporter {
@@ -53,7 +60,7 @@ object TradeReporter {
     ): TradeReport {
         val notes = mutableListOf<String>()
         val won = pnlUsd > 0.0
-        notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason); a stop-loss limits a loss only up to gaps and slippage."
+        notes += if (won) "Win: ${f(pnlPct, 3)}% ($exitReason)." else "Loss: ${f(pnlPct, 3)}% ($exitReason)."
         val expected = cycle?.chosen?.let { minOf(it.inSample.profitFactor, it.outOfSample.profitFactor) }
         if (strategyId == null) {
             notes += "No agent strategy was attached to this trade, so there is no backtest to compare against."
@@ -81,6 +88,19 @@ object TradeReporter {
         }
         val entrySession = cycle?.session?.name ?: "UNKNOWN"
         val exitSession = SessionRuntime.current()?.name ?: "OUTSIDE_SESSION"
-        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase(), entrySession=entrySession, exitSession=exitSession, strategyVersion=cycle?.strategyVersion)
+        val oos = cycle?.chosen?.outOfSample
+        val agents = (panel.map { it.substringBefore(':') } + cycle?.phases.orEmpty().map { it.role.label }).filter { it.isNotBlank() }.distinct()
+        val tactics = listOf(used?.let { RuleText.describe(it.spec) } ?: strategyId ?: "Manual order (no strategy attached)")
+        val analysis = buildList {
+            cycle?.research?.let { add("Market regime: ${it.regime}; ATR ${f(it.atrPct, 3)}%; EMA slope ${f(it.slopePct, 3)}%.") }
+            cycle?.phases?.forEach { add("${it.role.label}: ${it.text}") }
+            panel.forEach { add(it) }
+            if (isEmpty()) add("No cycle-level analysis was attached to this order.")
+        }
+        val recommendations = if (won) listOf("Retain the evidence and monitor the strategy against its realised and out-of-sample record.")
+            else listOf("Queue this loss for pair- and strategy-specific Critic review; do not infer strategy failure from one trade.")
+        return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase(), entrySession=entrySession, exitSession=exitSession, strategyVersion=cycle?.strategyVersion,
+            probabilityPct = oos?.takeIf { it.trades > 0 }?.winRate?.times(100.0), probabilitySampleTrades = oos?.trades ?: 0,
+            responsibleAgents = agents, tactics = tactics, analysis = analysis, recommendations = recommendations)
     }
 }

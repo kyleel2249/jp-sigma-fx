@@ -60,7 +60,11 @@ object SessionReport {
             "${ReportFormat.time(r.atMs, zone)}  ${r.executionMode}  ${r.broker} ${r.symbol} ${r.side}",
             "    opened: ${if (r.openedAtMs > 0L) ReportFormat.time(r.openedAtMs, zone) else "not recorded"}",
             "    entry ${r.entryPrice}  exit ${r.exitPrice}  PnL ${num(r.pnlUsd, 4)} USDT (${num(r.pnlPct, 3)}%)  ${r.exitReason}",
-            "    strategy: ${r.strategyId ?: "none"}  data: ${r.dataMode}"
+            "    strategy: ${r.strategyId ?: "none"}  data: ${r.dataMode}",
+            "    probability estimate: ${r.probabilityPct?.let { "${num(it, 1)}% historical out-of-sample win rate from ${r.probabilitySampleTrades} trades" } ?: "not available (no out-of-sample sample)"}",
+            "    responsible bots/agents: ${r.responsibleAgents.ifEmpty { listOf("not attributed") }.joinToString(", ")}",
+            "    strategies/tactics: ${r.tactics.ifEmpty { listOf(r.strategyId ?: "not recorded") }.joinToString("; ")}"
+        ) + r.analysis.map { "    analysis: $it" } + r.recommendations.map { "    recommendation: $it" } + r.panel.map { "    panel: $it" } + r.notes.map { "    note: $it" } + ""
         ) + r.panel.map { "    panel: $it" } + r.notes.map { "    note: $it" } + ""
         return sequence {
             yield("${window.session.label.uppercase(Locale.US)} SESSION REPORT")

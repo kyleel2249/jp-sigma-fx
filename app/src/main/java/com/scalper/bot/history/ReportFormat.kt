@@ -53,6 +53,11 @@ object ReportFormat {
             yield("#${i + 1}  ${time(r.atMs, zone)}  ${r.executionMode}  ${r.broker} ${r.symbol} ${r.side}")
             yield("    entry ${r.entryPrice}  exit ${r.exitPrice}  PnL ${num(r.pnlUsd, 4)} USDT (${num(r.pnlPct, 3)}%)  ${r.exitReason}")
             yield("    strategy: ${r.strategyId ?: "none"}  data: ${r.dataMode}")
+            yield("    probability estimate: ${r.probabilityPct?.let { "${num(it, 1)}% historical out-of-sample win rate from ${r.probabilitySampleTrades} trades" } ?: "not available (no out-of-sample sample)"}")
+            yield("    responsible bots/agents: ${r.responsibleAgents.ifEmpty { listOf("not attributed") }.joinToString(", ")}")
+            yield("    strategies/tactics: ${r.tactics.ifEmpty { listOf(r.strategyId ?: "not recorded") }.joinToString("; ")}")
+            r.analysis.forEach { yield("    analysis: $it") }
+            r.recommendations.forEach { yield("    recommendation: $it") }
             r.panel.forEach { yield("    panel: $it") }
             r.notes.forEach { yield("    note: $it") }
             yield("")

@@ -11,6 +11,9 @@ internal object TradeReportJson {
         .put("pct", r.pnlPct).put("usd", r.pnlUsd).put("why", r.exitReason).put("mode", r.dataMode)
         .put("panel", JSONArray(r.panel)).put("pf", r.expectedPf ?: JSONObject.NULL).put("notes", JSONArray(r.notes)).put("executionMode", r.executionMode).put("openedAt", r.openedAtMs).put("entrySession", r.entrySession).put("exitSession", r.exitSession).put("strategyVersion", r.strategyVersion ?: JSONObject.NULL)
         .put("grossPnlUsd", r.grossPnlUsd ?: JSONObject.NULL).put("feesUsd", r.feesUsd ?: JSONObject.NULL).put("fundingUsd", r.fundingUsd ?: JSONObject.NULL)
+        .put("probabilityPct", r.probabilityPct ?: JSONObject.NULL).put("probabilitySampleTrades", r.probabilitySampleTrades)
+        .put("responsibleAgents", JSONArray(r.responsibleAgents)).put("tactics", JSONArray(r.tactics))
+        .put("analysis", JSONArray(r.analysis)).put("recommendations", JSONArray(r.recommendations))
 
     private fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }
 
@@ -21,6 +24,12 @@ internal object TradeReportJson {
         strings(o.getJSONArray("panel")), if (o.isNull("pf")) null else o.getDouble("pf"), strings(o.getJSONArray("notes")), o.optString("executionMode", "DEMO"), o.optLong("openedAt", 0L), o.optString("entrySession", "UNKNOWN"), o.optString("exitSession", "UNKNOWN"), if (o.isNull("strategyVersion")) null else o.optString("strategyVersion"),
         if (o.isNull("grossPnlUsd")) null else o.optDouble("grossPnlUsd"),
         if (o.isNull("feesUsd")) null else o.optDouble("feesUsd"),
-        if (o.isNull("fundingUsd")) null else o.optDouble("fundingUsd")
+        if (o.isNull("fundingUsd")) null else o.optDouble("fundingUsd"),
+        if (o.isNull("probabilityPct")) null else o.optDouble("probabilityPct"),
+        o.optInt("probabilitySampleTrades", 0),
+        if (o.has("responsibleAgents")) strings(o.getJSONArray("responsibleAgents")) else emptyList(),
+        if (o.has("tactics")) strings(o.getJSONArray("tactics")) else emptyList(),
+        if (o.has("analysis")) strings(o.getJSONArray("analysis")) else emptyList(),
+        if (o.has("recommendations")) strings(o.getJSONArray("recommendations")) else emptyList()
     )
 }
