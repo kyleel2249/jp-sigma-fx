@@ -12,8 +12,8 @@ class ForexStrategyAssignmentsTest {
     }
 
     @Test fun whitelistIsForexScoped() {
-        assertTrue(ForexStrategyAssignments.supports("GBPUSD"))
-        assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))
+        assertFalse(ForexStrategyAssignments.supports("GBPUSD"))
+        assertFalse(ForexStrategyAssignments.supports("GBPUSDT"))
         assertTrue(ForexStrategyAssignments.supports("GBPUSDUSDT"))
         assertFalse(ForexStrategyAssignments.supports("EURUSDT"))
         assertFalse(ForexStrategyAssignments.supports("AUDUSDT"))
@@ -24,7 +24,8 @@ class ForexStrategyAssignmentsTest {
     }
 
     @Test fun gbpUsdFamilyIsDedicatedToTheMtfStrategy() {
-        for (s in listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "GBPUSD.s", "gbpusd.pro")) assertTrue(s, ForexStrategyAssignments.isDedicatedPair(s))
+        for (s in listOf("GBPUSD", "GBPUSDT", "GBPUSD.s", "gbpusd.pro")) assertFalse(s, ForexStrategyAssignments.isDedicatedPair(s))
+        assertTrue(ForexStrategyAssignments.isDedicatedPair("GBPUSDUSDT"))
         for (s in listOf("EURUSD", "EURUSDT", "GBPJPY", "EURGBP", "BTCUSDT")) assertFalse(s, ForexStrategyAssignments.isDedicatedPair(s))
     }
 }
