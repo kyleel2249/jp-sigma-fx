@@ -7,7 +7,7 @@ import kotlin.math.min
 /** Closed-candle-only Forex H4/H1/M5 breakout-retest evaluator. */
 object ForexMultiTimeframeBreakRetest {
     const val TAG = "forex_mtf_break_retest"
-    val SUPPORTED_PAIRS = setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT")
+    val SUPPORTED_PAIRS = setOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "EURUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF", "GBPJPY", "EURGBP", "EURJPY", "USDBRL")
     const val MIN_H4_BARS = 55
     const val MIN_H1_BARS = 25
     const val MIN_M5_BARS = 60
@@ -25,7 +25,7 @@ object ForexMultiTimeframeBreakRetest {
 
     fun evaluate(symbol: String, h4: Series, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision {
         val pair = symbol.trim().uppercase()
-        if (!ForexStrategyAssignments.supports(pair)) return DeptDecision(null, "Forex MTF strategy is assigned only to GBPUSD/GBPUSDT; $pair is not eligible")
+        if (!com.scalper.bot.data.ForexMarketUniverse.isForexStrategyPair(pair)) return DeptDecision(null, "Forex MTF strategy does not support $pair")
         if (TAG in paused) return DeptDecision(null, "Forex MTF breakout/retest is paused")
         if (h4.size < MIN_H4_BARS || h1.size < MIN_H1_BARS || m5.size < MIN_M5_BARS)
             return DeptDecision(null, "insufficient closed candles: H4 ${h4.size}/$MIN_H4_BARS, H1 ${h1.size}/$MIN_H1_BARS, M5 ${m5.size}/$MIN_M5_BARS")

@@ -14,15 +14,17 @@ class ForexStrategyAssignmentsTest {
     @Test fun whitelistIsForexScoped() {
         assertTrue(ForexStrategyAssignments.supports("GBPUSD"))
         assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("GBPUSD"))
-        assertTrue(ForexStrategyAssignments.supports("GBPUSDT"))
         assertTrue(ForexStrategyAssignments.supports("GBPUSDUSDT"))
-        assertTrue(ForexStrategyAssignments.supports("GBPUSD.s"))
-        assertFalse(ForexStrategyAssignments.supports("EURUSDT"))
-        assertFalse(ForexStrategyAssignments.supports("AUDUSDT"))
-        assertFalse(ForexStrategyAssignments.supports("JPYUSDT"))
-        assertFalse(ForexStrategyAssignments.supports("EURUSD"))
-        assertFalse(ForexStrategyAssignments.supports("XAUTUSDT"))
+        assertTrue(ForexStrategyAssignments.supports("EURUSDT"))
+        assertTrue(ForexStrategyAssignments.supports("AUDUSDT"))
+        assertTrue(ForexStrategyAssignments.supports("JPYUSDT"))
         assertFalse(ForexStrategyAssignments.supports("BTCUSDT"))
+        assertTrue(ForexStrategyAssignments.supports("EURUSD"))
+        assertFalse(ForexStrategyAssignments.supports("XAUTUSDT"))
+    }
+
+    @Test fun gbpUsdFamilyIsDedicatedToTheMtfStrategy() {
+        for (s in listOf("GBPUSD", "GBPUSDT", "GBPUSDUSDT", "GBPUSD.s", "gbpusd.pro")) assertTrue(s, ForexStrategyAssignments.isDedicatedPair(s))
+        for (s in listOf("EURUSD", "EURUSDT", "GBPJPY", "EURGBP", "BTCUSDT")) assertFalse(s, ForexStrategyAssignments.isDedicatedPair(s))
     }
 }

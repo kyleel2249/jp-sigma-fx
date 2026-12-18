@@ -2,7 +2,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { corsHeaders, json, rateLimit, clientKey, log } from '../../_lib/http.js';
 import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdInstrument, normaliseCfdTicker, cfdRiskPlan } from '../../_lib/bitget-cfd.js';
 import { minNetTakeProfitPercent } from '../../_lib/bitget-cfd-net.js';
-import { withRequiredForexCfdPairs, entryPolicy, gbpUsdStrategyRefusal } from '../../_lib/forex-policy.js';
+import { withRequiredForexCfdPairs, entryPolicy, gbpUsdStrategyRefusal, isDedicatedGbpPair } from '../../_lib/forex-policy.js';
 import { resolveExecution } from '../orders.js';
 import { recordIntentOnce, recordOutcome } from '../../_lib/ledger.js';
 import { unresolvedCfdOrder } from '../../_lib/cfd-reconcile.js';

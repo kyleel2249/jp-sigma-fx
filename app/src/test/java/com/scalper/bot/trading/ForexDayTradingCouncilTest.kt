@@ -29,6 +29,6 @@ class ForexDayTradingCouncilTest {
     @Test fun forexCouncilRejectsCryptoAndGoldSymbols() {
         val decision = DayTradingSquad.evaluateForex("XAUTUSDT", series(240, 3_600_000L), series(120, 300_000L))
         assertNull(decision.signal)
-        assertTrue(decision.note.contains("not eligible"))
+        assertTrue(decision.note.contains("does not support"))
     }
 }
