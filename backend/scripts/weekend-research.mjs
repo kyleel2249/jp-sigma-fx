@@ -9,6 +9,10 @@
 // Output: <RESEARCH_OUT>/report.md and rankings.json. With PUBLISH_RANKINGS=true the ranking is posted to the backend,
 // where the live scheduler uses it to bench every strategy that did not make the cut.
 //
+// Fresh data only: every run downloads the history again (nothing is cached between runs), and a symbol whose newest
+// closed candle trails the market by more than RESEARCH_MAX_STALE_BARS bars (default 4, counted in market-open time) is
+// not ranked: stale data is reported as a data defect, never silently backtested. See functions/_lib/data-freshness.js.
+//
 // Sample coverage: the research universe is wider than the symbols that may trade (RESEARCH_SYMBOLS, default the traded
 // symbol plus the FX contracts the retest agents watch) and every strategy gets a pooled result across them. Every contract
 // a retest agent can order is published (the live gate refuses a symbol the ranking does not list). Robustness measures are always reported; they change a verdict only for the
@@ -19,6 +23,7 @@ import { evaluateFxBreakRetest, FX_RETEST_AGENTS } from '../functions/_lib/fx-br
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
 import { RANKABLE_SYMBOLS } from '../functions/_lib/strategy-rankings.js';
 import { TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
+import { DEFAULT_MAX_STALE_BARS, seriesFreshness } from '../functions/_lib/data-freshness.js';
 import {
   M15, H1, SIM_DEFAULTS, ROBUSTNESS_THRESHOLDS, CHECK_IDS, simulateTrades, evaluateStrategy, pooledEvaluation, dataQuality, parseEnforce,
 } from '../functions/_lib/backtest-engine.js';
@@ -29,6 +34,7 @@ const BASE = 'https://api.bitget.com';
 const DAYS = num('RESEARCH_DAYS', 90);
 const FEE_PCT = num('RESEARCH_FEE_PCT_PER_SIDE', SIM_DEFAULTS.feePctPerSide);
 const SLIPPAGE_PCT = num('RESEARCH_SLIPPAGE_PCT_PER_SIDE', SIM_DEFAULTS.slippagePctPerSide);
+const MAX_STALE_BARS = Math.max(0, Math.floor(num('RESEARCH_MAX_STALE_BARS', DEFAULT_MAX_STALE_BARS)));
 const OUT = env.RESEARCH_OUT || 'weekend-research';
 const MAX_HOLD_BARS = SIM_DEFAULTS.maxHoldBars, IN_SAMPLE_SHARE = SIM_DEFAULTS.inSampleShare;
 const ENTRY_MODEL = env.RESEARCH_ENTRY_MODEL || SIM_DEFAULTS.entryModel;
@@ -110,22 +116,35 @@ async function main() {
   fs.mkdirSync(OUT, { recursive: true });
   const runs = [];
   const dataNotes = [];
+  const freshness = [];
   const pools = new Map(STRATEGIES.map((s) => [s.id, []]));
   for (const symbol of RESEARCH_SYMBOLS) {
     const [m15, h1] = await Promise.all([fetchHistory(symbol, '15m', DAYS, 260), fetchHistory(symbol, '1H', DAYS, 220)]);
-    if (m15.length < 3000 || h1.length < 400) {
-      dataNotes.push(`${symbol}: insufficient history (${m15.length} x 15m, ${h1.length} x 1H); not ranked`);
-      for (const s of STRATEGIES) runs.push({ strategy: s, symbol, insufficient: true, evidence: {
+    const checkedAt = Date.now();
+    const f15 = seriesFreshness({ bars: m15, stepMs: M15, now: checkedAt, maxLagBars: MAX_STALE_BARS });
+    const f1h = seriesFreshness({ bars: h1, stepMs: H1, now: checkedAt, maxLagBars: MAX_STALE_BARS });
+    freshness.push({ symbol, fresh: f15.fresh && f1h.fresh, last15mBarAt: f15.lastBarIso, lag15mBars: f15.lagBars, last1hBarAt: f1h.lastBarIso, lag1hBars: f1h.lagBars });
+    const thin = m15.length < 3000 || h1.length < 400;
+    const stale = !thin && !(f15.fresh && f1h.fresh);
+    if (thin || stale) {
+      const code = thin ? 'insufficient_history' : 'stale_data';
+      dataNotes.push(stale
+        ? `${symbol}: stale data (newest closed 15m bar ${f15.lastBarIso}, ${f15.lagBars} bars behind; newest 1H bar ${f1h.lastBarIso}, ${f1h.lagBars} bars behind; limit ${MAX_STALE_BARS}); not ranked`
+        : `${symbol}: insufficient history (${m15.length} x 15m, ${h1.length} x 1H); not ranked`);
+      for (const s of STRATEGIES) runs.push({ strategy: s, symbol, insufficient: true, insufficientCode: code, evidence: {
         classification: 'insufficient_evidence', eligibleForControlledForwardTest: true, eligibleForLivePromotion: false,
-        explanation: 'Insufficient historical coverage to evaluate this strategy. Repair or extend the data window, then continue controlled forward testing; this is not a strategy failure.',
-        reasons: [{ code: 'insufficient_history', category: 'sample', measured: { m15: m15.length, h1: h1.length }, required: { m15: 3000, h1: 400 } }],
+        explanation: stale
+          ? 'The newest closed candle is older than the freshness limit, so the data does not describe the current market. Refresh the feed and rerun; this is a data defect, not a strategy failure.'
+          : 'Insufficient historical coverage to evaluate this strategy. Repair or extend the data window, then continue controlled forward testing; this is not a strategy failure.',
+        reasons: [{ code, category: stale ? 'data' : 'sample', measured: { m15: m15.length, h1: h1.length, lag15mBars: f15.lagBars, lag1hBars: f1h.lagBars },
+          required: stale ? { maxLagBars: MAX_STALE_BARS } : { m15: 3000, h1: 400 } }],
       } });
       continue;
     }
     const startT = m15[0].t, endT = m15.at(-1).t;
     const q15 = dataQuality(m15, M15), q1h = dataQuality(h1, H1);
     const quality = { ...q15, missingShare: Math.max(q15.missingShare, q1h.missingShare), missing1h: q1h.missingBars };
-    dataNotes.push(`${symbol}: ${m15.length} x 15m bars, ${new Date(startT).toISOString().slice(0, 10)} to ${new Date(endT).toISOString().slice(0, 10)}; missing ${pct(quality.missingShare, 1)} (largest gap ${q15.largestGapBars} bars, ${q15.weekendClosures} weekend closures)`);
+    dataNotes.push(`${symbol}: ${m15.length} x 15m bars, ${new Date(startT).toISOString().slice(0, 10)} to ${new Date(endT).toISOString().slice(0, 10)}; missing ${pct(quality.missingShare, 1)} (largest gap ${q15.largestGapBars} bars, ${q15.weekendClosures} weekend closures); fresh (${f15.lagBars} bars behind)`);
     for (const s of STRATEGIES) {
       const trades = simulateTrades({ symbol, m15, h1, config: s.config, evaluator: evaluateFxBreakRetest, options: simOptions });
       const evaluation = evaluateStrategy({
@@ -137,7 +156,7 @@ async function main() {
     }
   }
   if (runs.filter((r) => isLiveSymbol(r.symbol)).every((r) => r.insufficient)) {
-    console.error('The traded symbol had too little history; nothing was ranked or published.\n' + dataNotes.join('\n'));
+    console.error('The traded symbol had too little fresh history; nothing was ranked or published.\n' + dataNotes.join('\n'));
     process.exit(1);
   }
 
@@ -154,7 +173,7 @@ async function main() {
   for (const r of runs) {
     if (!r.strategy.deployable) continue;
     if (!eligible.some((e) => e.strategyId === r.strategy.id && e.symbol === r.symbol)) {
-      benched.push({ strategyId: r.strategy.id, symbol: r.symbol, reasons: r.insufficient ? ['insufficient_history'] : r.reasons });
+      benched.push({ strategyId: r.strategy.id, symbol: r.symbol, reasons: r.insufficient ? [r.insufficientCode || 'insufficient_history'] : r.reasons });
     }
   }
   const pooled = STRATEGIES.map((s) => ({ strategy: s, result: pooledEvaluation(pools.get(s.id), GATES, { inSampleShare: IN_SAMPLE_SHARE, folds: FOLDS, bootstrap: BOOT, thresholds: THRESHOLDS }) }))
@@ -167,6 +186,7 @@ async function main() {
     coverage: r.coverage, quality: r.quality, warnings: r.robustness.warnings,
   };
   const payload = { generatedAt: new Date().toISOString(), periodDays: DAYS, costModel: { feePctPerSide: FEE_PCT, slippagePctPerSide: SLIPPAGE_PCT, entryModel: ENTRY_MODEL },
+    maxStaleBars: MAX_STALE_BARS, dataFreshness: freshness,
     gates: GATES, enforcedChecks: ENFORCE, symbols: RESEARCH_SYMBOLS, eligible, benched, candidates,
     research: runs.map((r) => ({ symbol: r.symbol, strategyId: r.strategy.id, ...summary(r) })),
     pooled: pooled.map((p) => ({ strategyId: p.strategy.id, symbols: p.result.symbols, trades: p.result.all.trades, oos: p.result.oos, confidence: p.result.confidence, warnings: p.result.robustness.warnings })) };
@@ -174,8 +194,9 @@ async function main() {
 
   const lines = [
     `# Weekend research ${payload.generatedAt.slice(0, 10)}`, '',
-    `Backtest of the live breakout/retest strategy on ${RESEARCH_SYMBOLS.length} FX contract${RESEARCH_SYMBOLS.length === 1 ? '' : 's'} over the last ${DAYS} days of Bitget USDT-futures history.`,
+    `Backtest of the live breakout/retest strategy on ${RESEARCH_SYMBOLS.length} FX contract${RESEARCH_SYMBOLS.length === 1 ? '' : 's'} over the last ${DAYS} days of Bitget USDT-futures history, downloaded fresh for this run.`,
     `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. Entry model: ${ENTRY_MODEL === 'next_open' ? 'next bar open' : 'signal price'}. A bar touching both stop and target counts as the stop. First ${IN_SAMPLE_SHARE * 100}% of the period is in-sample, the rest out-of-sample.`,
+    `Freshness gate: a contract whose newest closed candle trails the market by more than ${MAX_STALE_BARS} bars (market-open time) is not ranked.`,
     `Published contracts: ${RANKABLE_SYMBOLS.join(', ')}. Any other contract only widens the sample.`, '',
     '## Data', ...dataNotes.map((d) => `- ${d}`), '',
     '## Results (R = multiples of the trade risk)', '',
