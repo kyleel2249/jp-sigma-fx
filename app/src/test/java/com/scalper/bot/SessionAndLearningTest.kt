@@ -8,7 +8,6 @@ import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.Regime
 import com.scalper.bot.agents.Research
 import com.scalper.bot.agents.SessionRuntime
-import com.scalper.bot.agents.SimulatedMarket
 import com.scalper.bot.agents.StrategyBook
 import com.scalper.bot.history.EventArchive
 import com.scalper.bot.history.EventType
@@ -81,7 +80,13 @@ class SessionAndLearningTest {
     }
 
     @Test fun criticLabOnlyAdoptsVersionsThatPass() {
-        val series = Series.from(SimulatedMarket.candles(600, seed = 7L))
+        val n = 600
+        val times = LongArray(n) { it * 300_000L }
+        val close = DoubleArray(n) { 100.0 + it * 0.015 + kotlin.math.sin(it * 0.17) * 0.22 }
+        val open = DoubleArray(n) { if (it == 0) close[it] else close[it - 1] }
+        val high = DoubleArray(n) { maxOf(open[it], close[it]) + 0.08 }
+        val low = DoubleArray(n) { minOf(open[it], close[it]) - 0.08 }
+        val series = Series(times, open, high, low, close, DoubleArray(n) { 1000.0 })
         val book = StrategyBook()
         val ledger = HypothesisLedger()
         CriticLab.seeds(series).forEach { spec ->
