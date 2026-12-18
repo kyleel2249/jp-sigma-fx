@@ -27,7 +27,7 @@ import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 
-/** Off / Live per agent, and the Live loss limit that demotes an agent. */
+/** Off / Live per agent, and the Live loss limit that disables an agent. */
 @Composable
 fun AgentControlsCard() {
     val version = AgentControls.version
@@ -63,7 +63,7 @@ fun AgentControlsCard() {
                         }
                         if (state.disabledAfterLoss && limit > 0.0) TextButton(onClick = { AgentControls.restore(id) }) { Text("Restore", color = BearRed) }
                     }
-                    if (state.demoted && limit > 0.0) Text("Stopped after losing $limit USDT. It stays off until you restore it.", color = BearRed, fontSize = 10.sp)
+                    if (state.disabledAfterLoss && limit > 0.0) Text("Stopped after losing $limit USDT. It stays off until you restore it.", color = BearRed, fontSize = 10.sp)
                 }
             }
         }
