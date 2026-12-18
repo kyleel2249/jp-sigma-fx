@@ -6,7 +6,7 @@ export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
  * "strict" explicitly blocks when every calendar provider is unavailable; "open" is retained as a legacy alias for degraded.
  * Economic-event restrictions are OFF unless this is "strict": a high-impact release or an unavailable calendar is reported
  * (highImpactEventNear, blockingEvents) but never stops an entry. Instrument, session, quote, spread, exposure and risk checks block in every mode.
- * Live strategy promotion and order governance are enforced independently of this setting.
+ * UNPROVEN/PROMISING status is not an entry veto; the MTF identity and independent execution/exchange gates remain mandatory.
  * The strict code default avoids consuming another Cloudflare Worker variable under the 64-entry deployment limit.
  */
 export const entryPolicy = (env = {}) => {
@@ -15,7 +15,7 @@ export const entryPolicy = (env = {}) => {
 };
 /** True only under ENTRY_POLICY=strict: only then may economic events or an unavailable calendar stop an entry. */
 export const eventBlockEnforced = (env = {}) => entryPolicy(env) === 'strict';
-/** The always-tracked spot pairs. A spot intent may name any pair of two different currencies, as the data feed serves them. */
+/** The only spot reference feed; spot order intents are always refused in perpetual-only mode. */
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD']);
 const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));
 /** The GBP/USD family is reserved for the single H4/H1/M5 multi-timeframe breakout-retest strategy (same rule as isGbpUsdSymbol). */
@@ -34,9 +34,9 @@ const GBPUSD_MARKETS = Object.freeze(['GBPUSD', 'GBPUSDT', 'GBPUSDUSDT']);
 /** GBPUSD, GBPUSDT, GBPUSDUSDT and Bitget CFD forms such as "GBPUSD.s", in any case. */
 export const isGbpUsdSymbol = (symbol) => GBPUSD_MARKETS.includes(String(symbol || '').trim().toUpperCase().split('.')[0]);
 /**
- * GBP/USD strategy lock. Returns null when the order may continue, or { error, message } when an automated order for
- * GBP/USD does not carry the GBPUSD Multi-Timeframe Strategy id. Manual orders (no agent, bot or strategy) are never limited;
- * other pairs are never limited. The device applies the same rule in GbpUsdStrategyLock.kt.
+ * GBP/USD strategy lock. Automated GBP/USD intents must identify the GBPUSD Multi-Timeframe Strategy.
+ * The general instrument boundary rejects every non-target contract; the order endpoint also requires this strategy
+ * identity for every new entry, including requests without bot metadata.
  */
 export function gbpUsdStrategyRefusal(body) {
   if (!isGbpUsdSymbol(body?.symbol) || !isAutomatedOrderIntent(body)) return null;
@@ -46,10 +46,8 @@ export function gbpUsdStrategyRefusal(body) {
 }
 
 /**
- * Hard server-side boundary for automated entries routed through the generic Bitget order API.
- * Manual orders are deliberately outside this policy. Forex CFD entries use the dedicated CFD route,
- * which independently validates its instrument catalogue and session evidence.
- * Every agent strategy may order: only the instrument and session limits below apply.
+ * Hard server-side boundary for the one automated strategy and its exact Bitget perpetual contract.
+ * Spot and CFD routes are disabled. UNPROVEN strategy status does not bypass session, signal or exchange checks.
  */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is
