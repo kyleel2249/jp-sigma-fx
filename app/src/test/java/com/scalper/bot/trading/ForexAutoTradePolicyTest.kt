@@ -7,9 +7,11 @@ import org.junit.Test
 class ForexAutoTradePolicyTest {
     @Test fun allowsForexPairsInEverySession() {
         assertNull(ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "LONDON"))
-        assertNull(ForexAutoTradePolicy.refusal("GBPUSD.s", "FOREX:SCALP_EMA_MOMENTUM", "NEW_YORK"))
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSD.s", "FOREX:SCALP_EMA_MOMENTUM", "NEW_YORK") != null)
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSD.s", ForexStrategyAssignments.STRATEGY_ID, "NEW_YORK"))
         assertNull(ForexAutoTradePolicy.refusal("USDJPYUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
-        assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", "DEPT:FOREX:DAY", "LONDON"))
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDT", "DEPT:FOREX:DAY", "LONDON") != null)
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", ForexStrategyAssignments.STRATEGY_ID, "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("EURUSDT", "DEPT:FOREX:DAY", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("BRLUSDT", "DEPT:FOREX:DAY", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("EURUSD", "DEPT:FOREX:DAY", "ASIA"))
