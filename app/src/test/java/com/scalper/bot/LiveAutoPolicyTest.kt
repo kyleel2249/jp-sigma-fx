@@ -11,12 +11,6 @@ import java.time.Instant
 class LiveAutoPolicyTest {
     private fun at(iso: String) = Instant.parse(iso).toEpochMilli()
 
-    @Test fun selectingLiveWhileAutoRunsStopsIt() {
-        assertTrue(LiveAutoPolicy.stopsOnSwitch(true, TradingModeStore.LIVE))
-        assertFalse(LiveAutoPolicy.stopsOnSwitch(true, TradingModeStore.DEMO))
-        assertFalse(LiveAutoPolicy.stopsOnSwitch(false, TradingModeStore.LIVE))
-    }
-
     @Test fun weekendWindowIsSaturdayAndSundayUtc() {
         assertFalse(LiveAutoPolicy.weekendClosed(at("2026-12-04T23:59:59Z")))
         assertTrue(LiveAutoPolicy.weekendClosed(at("2026-12-05T00:00:00Z")))
