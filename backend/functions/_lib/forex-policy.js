@@ -18,6 +18,11 @@ export const eventBlockEnforced = (env = {}) => entryPolicy(env) === 'strict';
 /** The always-tracked spot pairs. A spot intent may name any pair of two different currencies, as the data feed serves them. */
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD','EURUSD','AUDUSD','NZDUSD','USDJPY','USDCAD','USDCHF','GBPJPY','EURGBP','EURJPY','AUDCAD']);
 const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));
+/** The GBP/USD family is reserved for the single H4/H1/M5 multi-timeframe breakout-retest strategy. */
+export function isDedicatedGbpPair(symbol) {
+  const value = String(symbol || '').trim().toUpperCase().split('.')[0];
+  return value === 'GBPUSD' || value === 'GBPUSDT' || value === 'GBPUSDUSDT';
+}
 
 /** Identify autonomous-agent order intents even when a caller omits its strategy identifier. */
 export function isAutomatedOrderIntent(body) {
@@ -69,7 +74,7 @@ export function validateForexSpotIntent(body, now = Date.now(), { open = false }
   const side = String(body?.side || '').trim().toUpperCase();
   const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (!isSpotPair(symbol)) errors.push('unsupported_spot_fx_pair');
+  if (!isSpotPair(symbol)) errors.push('unsupported_spot_fx_pair');\n  if (symbol !== 'GBPUSD') errors.push('spot_pair_strategy_disabled');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
@@ -124,7 +129,7 @@ export function validateForexContractSession(body, now = Date.now(), { open = fa
   const side = String(body?.side || '').trim().toUpperCase();
   const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (!isForexBitgetPerpetual(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');
+  if (!isForexBitgetPerpetual(symbol)) errors.push('forex_contract_not_supported_by_bitget_route');\n  if (symbol !== 'GBPUSDT') errors.push('forex_pair_strategy_disabled');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   if (!['ASIA','LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
   const observed = Number(e.observedAtMs);
