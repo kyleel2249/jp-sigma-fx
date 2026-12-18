@@ -1,3 +1,5 @@
+> **Historical reference:** This document contains descriptions of retired Demo/paper execution. JP SIGMA FX now supports Live-only execution: no Demo wallet, simulated order fills, local simulated positions or Demo-to-Live mirroring. Do not follow the old Demo/paper procedures below.
+
 # Order ledger (Cloudflare D1)
 
 An audit trail of every order request made through `POST /api/orders`. Ledger writes are best-effort and do not independently gate an order. If Cloudflare enforces the account-wide D1 daily row-read limit, D1-backed reads used for pair authorization, strategy eligibility, risk and position checks are unavailable; Live orders then fail closed rather than bypassing those checks.
