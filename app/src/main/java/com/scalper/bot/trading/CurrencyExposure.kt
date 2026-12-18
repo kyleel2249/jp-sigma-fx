@@ -24,15 +24,6 @@ object CurrencyExposure {
     }
 
     /** Why adding [symbol] [side] would lean too far on one currency, or null. [max] of 0 turns the limit off. */
-    fun refusal(open: List<Pair<String, String>>, symbol: String, side: String, max: Int): String? {
-        if (max <= 0) return null
-        val held = net(open)
-        for (leg in legs(symbol, side)) {
-            val after = (held[leg.currency] ?: 0) + if (leg.long) 1 else -1
-            if (kotlin.math.abs(after) > max && kotlin.math.abs(after) > kotlin.math.abs(held[leg.currency] ?: 0)) {
-                return "Currency exposure limit: this would be ${kotlin.math.abs(after)} positions ${if (leg.long) "long" else "short"} ${leg.currency} (limit $max)."
-            }
-        }
-        return null
-    }
+    /** Currency concentration remains available for reporting; it is not an order-admission limit. */
+    fun refusal(open: List<Pair<String, String>>, symbol: String, side: String, max: Int): String? = null
 }
