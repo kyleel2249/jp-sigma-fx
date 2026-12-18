@@ -25,7 +25,7 @@ jobs:
       BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
       DEPT_RUNNER_TOKEN: ${{ secrets.DEPT_RUNNER_TOKEN }}
       RESEARCH_DAYS: ${{ vars.RESEARCH_DAYS || '90' }}
-      # Optional. Leave unset to keep the defaults; see docs/WEEKEND_RESEARCH.md.
+      # Required: exact comma-separated current app selection. Missing/empty selection fails closed.
       RESEARCH_SYMBOLS: ${{ vars.RESEARCH_SYMBOLS }}
       RESEARCH_ENTRY_MODEL: ${{ vars.RESEARCH_ENTRY_MODEL }}
       RESEARCH_FOLDS: ${{ vars.RESEARCH_FOLDS }}

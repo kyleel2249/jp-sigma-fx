@@ -76,3 +76,8 @@ repository variable `PUBLISH_RANKINGS_ON_SCHEDULE` applies only if a schedule is
 Once a ranking has been published it blocks live trading after 14 days unless a newer one is published, so a manual
 publish is needed to stay current. Every contract a retest agent can order
 (EURUSDUSDT, GBPUSDUSDT, USDJPYUSDT) is published.
+
+
+## Selected-pair scope
+
+Set the repository variable `RESEARCH_SYMBOLS` to the exact comma-separated Bitget USDT contracts currently selected in the app before dispatching the workflow. The workflow now fails closed when this variable is missing or empty; it no longer expands to the default or agent watchlist. Do not include unselected pairs.

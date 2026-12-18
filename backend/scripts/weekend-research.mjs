@@ -13,16 +13,13 @@
 // closed candle trails the market by more than RESEARCH_MAX_STALE_BARS bars (default 4, counted in market-open time) is
 // not ranked: stale data is reported as a data defect, never silently backtested. See functions/_lib/data-freshness.js.
 //
-// Sample coverage: the research universe is wider than the symbols that may trade (RESEARCH_SYMBOLS, default the traded
-// symbol plus the FX contracts the retest agents watch) and every strategy gets a pooled result across them. Every contract
-// a retest agent can order is published (the live gate refuses a symbol the ranking does not list). Robustness measures are always reported; they change a verdict only for the
-// check ids listed in RESEARCH_ENFORCE_CHECKS (default none, so live eligibility is unchanged unless you opt in).
+// Research is fail-closed: RESEARCH_SYMBOLS must be the exact current selected-pair list.
+// Never widen research to a default universe or to every pair watched by an agent. An empty/missing list aborts the run.
 import fs from 'node:fs';
 import path from 'node:path';
-import { evaluateFxBreakRetest, FX_RETEST_AGENTS } from '../functions/_lib/fx-break-retest.js';
+import { evaluateFxBreakRetest } from '../functions/_lib/fx-break-retest.js';
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
 import { RANKABLE_SYMBOLS } from '../functions/_lib/strategy-rankings.js';
-import { TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
 import { DEFAULT_MAX_STALE_BARS, seriesFreshness } from '../functions/_lib/data-freshness.js';
 import {
   M15, H1, SIM_DEFAULTS, ROBUSTNESS_THRESHOLDS, CHECK_IDS, simulateTrades, evaluateStrategy, pooledEvaluation, dataQuality, parseEnforce,
@@ -63,9 +60,14 @@ const STRATEGIES = [
   { id: 'gold-breakout-retest-wide-retest', config: { retestToleranceAtr: 0.4 }, deployable: false },
 ];
 const CONTRACT = /^[A-Z0-9]{2,16}USDT$/;
-const RESEARCH_SYMBOLS = (env.RESEARCH_SYMBOLS
-  ? env.RESEARCH_SYMBOLS.split(',').map((s) => s.trim().toUpperCase()).filter((s) => CONTRACT.test(s))
-  : [...new Set([...TRADING_SYMBOLS, ...FX_RETEST_AGENTS.map((a) => a.contract)])]);
+const rawResearchSymbols = String(env.RESEARCH_SYMBOLS || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
+if (rawResearchSymbols.length === 0) {
+  throw new Error('RESEARCH_SYMBOLS is required: supply only the exact pairs currently selected in the app. Research will not fall back to a wider universe.');
+}
+if (rawResearchSymbols.some((s) => !CONTRACT.test(s))) {
+  throw new Error('RESEARCH_SYMBOLS contains an invalid contract; expected comma-separated Bitget USDT contract symbols.');
+}
+const RESEARCH_SYMBOLS = [...new Set(rawResearchSymbols)];
 const isLiveSymbol = (symbol) => RANKABLE_SYMBOLS.includes(symbol);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
