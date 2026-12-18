@@ -35,6 +35,8 @@ object ForexBacktester {
     const val USDBRL_ROUND_TRIP_COST_PCT = 0.40
     private const val M5_MS = 5L * 60_000L
     private const val H1_MS = 60L * 60_000L
+    private fun allowedSession(at: Long): Boolean =
+        SessionSchedule.status(at).open.any { it.name.uppercase() in setOf("LONDON", "NEW_YORK") }
     /** The same amount of history the live evaluation reads. */
     const val H1_WINDOW = 420
     const val M5_WINDOW = 300
@@ -61,7 +63,7 @@ object ForexBacktester {
         val trades = ArrayList<ForexBacktestTrade>()
         var i = ForexRegimeStrategies.MIN_BARS - 1
         while (i < candles.size - 1) {
-            if ((sessionsOnly && !SessionSchedule.status(candles[i + 1].t).canTrade) || !entryAllowed(candles[i + 1].t)) { i++; continue }
+            if ((sessionsOnly && !allowedSession(candles[i + 1].t)) || !entryAllowed(candles[i + 1].t)) { i++; continue }
             val candidate = ForexRegimeStrategies.evaluate(symbol, Series.from(candles.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1)))
             if (candidate == null) { i++; continue }
             val entryBar = candles[i + 1]; val dir = candidate.direction; val entry = entryBar.o
@@ -99,7 +101,7 @@ object ForexBacktester {
             val closeAt = m5[i].t + M5_MS
             while (closedH1 < h1.size && h1[closedH1].t + H1_MS <= closeAt) closedH1++
             if (closedH1 < ForexMultiTimeframeBreakRetest.MIN_H4_BARS * 4 ||
-                (sessionsOnly && !SessionSchedule.status(m5[i + 1].t).canTrade) || !entryAllowed(m5[i + 1].t)) { i++; continue }
+                (sessionsOnly && !allowedSession(m5[i + 1].t)) || !entryAllowed(m5[i + 1].t)) { i++; continue }
             val decision = ForexMultiTimeframeBreakRetest.evaluateFromH1(
                 symbol,
                 Series.from(h1.subList(maxOf(0, closedH1 - H1_WINDOW), closedH1)),
