@@ -68,18 +68,21 @@ test('adjustedConfidence tightens with the number of settings tried', () => {
   assert.ok(near(adjustedConfidence(5, 0.8), 0.96));
 });
 
-test('forwardEvaluate only counts trades after the freeze and classifies the result', () => {
+test('forwardEvaluate keeps strategy performance statuses separate from market conditions', () => {
   const mk = (t, gross, costR = 0.1) => ({ t, gross, costR });
   const before = mk(50, 5);
   const expected = { expectancyR: 0.4 };
-  assert.equal(forwardEvaluate({ trades: [before, mk(150, 1), mk(160, 1)], frozenAt: 100, expected }).verdict, 'insufficient');
-  const strong = Array.from({ length: 6 }, (_, i) => mk(150 + i, 0.6));
-  assert.equal(forwardEvaluate({ trades: [before, ...strong], frozenAt: 100, expected }).verdict, 'holding');
-  assert.equal(forwardEvaluate({ trades: [before, ...strong], frozenAt: 100, expected }).forward.trades, 6);
+  assert.equal(forwardEvaluate({ trades: [before, mk(150, 1), mk(160, 1)], frozenAt: 100, expected }).performanceStatus, 'UNPROVEN');
+  const earlyPositive = Array.from({ length: 6 }, (_, i) => mk(150 + i, 0.6));
+  const promising = forwardEvaluate({ trades: [before, ...earlyPositive], frozenAt: 100, expected });
+  assert.equal(promising.performanceStatus, 'PROMISING');
+  assert.equal(promising.forward.trades, 6);
   const weak = Array.from({ length: 6 }, (_, i) => mk(150 + i, 0.2));
-  assert.equal(forwardEvaluate({ trades: weak, frozenAt: 100, expected }).verdict, 'degrading');
+  assert.equal(forwardEvaluate({ trades: weak, frozenAt: 100, expected }).performanceStatus, 'PROMISING');
   const losing = Array.from({ length: 6 }, (_, i) => mk(150 + i, -1));
-  assert.equal(forwardEvaluate({ trades: losing, frozenAt: 100, expected }).verdict, 'failing');
+  assert.equal(forwardEvaluate({ trades: losing, frozenAt: 100, expected }).performanceStatus, 'FAILED');
+  const validated = Array.from({ length: 20 }, (_, i) => mk(200 + i, 0.6));
+  assert.equal(forwardEvaluate({ trades: validated, frozenAt: 100, expected }).performanceStatus, 'VALIDATED');
 });
 
 test('snapshots validate and refreeze on schedule', () => {
