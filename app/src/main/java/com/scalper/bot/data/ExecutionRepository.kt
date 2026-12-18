@@ -210,7 +210,9 @@ object ExecutionRepository {
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         val liveStrategy = strategyId ?: agent?.let { strategyFor(intent) }
-        return ExecutionRouter.executeLive(intent, clientOrderId, botName, liveStrategy, sessionEvidence)
+        val evidence = sessionEvidence?.let { JSONObject(it.toString()).put("session", session ?: JSONObject.NULL) }
+            ?: session?.let { JSONObject().put("session", it) }
+        return ExecutionRouter.executeLive(intent, clientOrderId, botName, liveStrategy, evidence)
     }
 
     private fun strategyFor(intent: OrderIntent): String? = try {
