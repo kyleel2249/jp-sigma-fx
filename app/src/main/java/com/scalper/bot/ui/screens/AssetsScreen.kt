@@ -39,7 +39,7 @@ import com.scalper.bot.ui.theme.*
 fun AssetsScreen(
     onOpenTradeTab: () -> Unit = {}
 ) {
-    val subTabs = listOf("Overview", "Spot", "Futures", "Onchain", "Earn")
+    val subTabs = listOf("Overview", "Spot", "Futures", "Earn")
     var selectedSubTab by remember { mutableStateOf("Overview") }
     var showUpgradeBanner by remember { mutableStateOf(true) }
     var hideBalances by remember { mutableStateOf(false) }
