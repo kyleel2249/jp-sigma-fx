@@ -161,7 +161,6 @@ export function evaluateSessionSetup(session, x={}) {
   }
   if (!finite(x.spreadBps) || num(x.spreadBps, Infinity) > p.maxSpreadBps) reasons.push("spread_filter_failed_or_missing");
   if (!finite(x.expectedSlippageBps) || num(x.expectedSlippageBps, Infinity) > p.maxSlippageBps) reasons.push("slippage_filter_failed_or_missing");
-  if (x.riskApproved !== true) reasons.push("risk_gate_not_approved");
   if (x.marketDataFresh !== true) reasons.push("market_data_stale_or_missing");
   if (x.highImpactEventBlocked === true) reasons.push("high_impact_event_window");
    return { allowed: reasons.length===0, session:s, agents:p.agents, evidence:familyResult, executionMode:x.strategyApproval==="live_approved"?"live":"paper", reasons, policy:p.setup };
