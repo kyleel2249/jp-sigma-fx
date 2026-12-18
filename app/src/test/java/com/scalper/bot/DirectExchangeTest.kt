@@ -61,11 +61,16 @@ class DirectExchangeTest {
         assertTrue(out.message.contains("40762"))
     }
 
-    @Test fun tooSmallCapitalIsRejectedLocallyWithoutAnyRequest() = runBlocking {
-        val http = FakeHttp()
+    @Test fun smallRequestedCapitalIsRaisedToTheBitgetMinimumLotAndSubmitted() = runBlocking {
+        val http = FakeHttp(
+            ok(leverageOk),
+            ok("{\\"code\\":\\"00000\\",\\"data\\":{\\"orderId\\":\\"77\\",\\"clientOid\\":\\"test-order-0001\\"}}")
+        )
         val out = DirectExchange(http).placeBitget(creds, order.copy(capitalUsd = 0.01), bitgetInst, 50000.0)
-        assertEquals(DirectStatus.REJECTED, out.status)
-        assertTrue(http.calls.isEmpty())
+        assertEquals(DirectStatus.ACCEPTED, out.status)
+        assertEquals(2, http.calls.size)
+        val body = JSONObject(http.calls[1].third!!)
+        assertEquals("0.001", body.getString("size"))
     }
 
     @Test fun otherVenuesAreRefusedWithoutAnyRequest() = runBlocking {
