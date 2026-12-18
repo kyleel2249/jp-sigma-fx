@@ -50,7 +50,7 @@ data class LedgerEntry(
     val wantedStopPrice: Double? = null,
     val tpPrice: Double? = null
 ) {
-    /** Still occupies the symbol: in flight, filled and open, or of unknown outcome. */
+    /** In flight, filled and open, or of unknown outcome. Several active orders may exist on one symbol. */
     val active: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS
     /** Order whose outcome on the exchange is not yet known. */
     val unresolved: Boolean get() = state == OrderState.PENDING || state == OrderState.SENT || state == OrderState.AMBIGUOUS
@@ -62,9 +62,10 @@ sealed interface BeginResult {
 }
 
 /**
- * Durable record of every live order intent. Its job is duplicate prevention: one active order per symbol and venue,
- * a short cooldown against retry storms, and a single idempotency key (clientOrderId) that stays the same across the
- * backend attempt and any direct-exchange fallback, so the exchange itself rejects a second submission.
+ * Durable record of every live order intent. Its job is duplicate prevention: a short cooldown against retry storms, and a
+ * single idempotency key (clientOrderId) that stays the same across the backend attempt and any direct-exchange fallback,
+ * so the exchange itself rejects a second submission. There is no application limit on how many positions or orders may be
+ * active on a symbol at once.
  */
 object OrderLedger {
     private const val COOLDOWN_MS = 20_000L
@@ -109,10 +110,8 @@ object OrderLedger {
     ): BeginResult {
         require(mode == TradingModeStore.LIVE) { "Only Live exchange orders can be recorded." }
         val ex = exchange.lowercase()
-        val clash = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.active }
-        if (clash != null) {
-            return BeginResult.Duplicate("Duplicate prevented: $symbol on $exchange already has an order that is ${clash.state.name.lowercase()} (${clash.clientOrderId.take(8)}).")
-        }
+        // The per-symbol "one active order" block is removed: positions are not capped by the application. Only an
+        // identical submission seconds after the last one (a retry storm) is refused.
         val recent = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.side == side && now - it.createdAt < COOLDOWN_MS && it.state != OrderState.REJECTED }
         if (recent != null) return BeginResult.Duplicate("Duplicate prevented: $symbol $side was submitted ${(now - recent.createdAt) / 1000}s ago.")
         val entry = LedgerEntry(
