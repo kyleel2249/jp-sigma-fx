@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
+import { validForexCfdSession } from '../functions/api/orders/forex-cfd.js';
 
 test('calendar outage defaults to degraded mode; strict remains an explicit owner setting', () => {
   assert.equal(entryPolicy({}), 'degraded');
@@ -51,6 +52,21 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
   assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);
+});
+
+test('GBPUSD CFD orders reject every strategy except the MTF day strategy', () => {
+  const now = Date.now();
+  const mtf = {
+    symbol: 'GBPUSD.s', strategyId: FOREX_STRATEGY_ID, session: 'LONDON',
+    sessionEvidence: { observedAtMs: now, setupType: 'forex_mtf_break_retest',
+      h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true,
+      m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG' }
+  };
+  assert.equal(validForexCfdSession(mtf, 'LONG', 'LONDON', now), true);
+  const scalp = { ...mtf, strategyId: 'FOREX:SCALP_EMA_MOMENTUM',
+    sessionEvidence: { observedAtMs: now, h1Bias: 'LONG', m1Pullback: true, m1Momentum: true, rsiConfirmed: true } };
+  assert.equal(validForexCfdSession(scalp, 'LONG', 'LONDON', now), false);
+  assert.equal(validForexCfdSession({ ...scalp, symbol: 'EURUSD.s' }, 'LONG', 'LONDON', now), true);
 });
 
 test('automated generic order policy allows only FX contracts in the matching session', () => {
