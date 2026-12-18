@@ -5,10 +5,10 @@ import android.content.SharedPreferences
 
 /** Independent portfolio-level limits. They apply to every order, whichever route (backend or direct) carries it. */
 data class RiskConfig(
-    val maxOpenPositions: Int = 8,
-    val maxTotalExposureUsd: Double = 2500.0,   // sum of notional (capital x leverage) across open positions
-    val maxSymbolExposureUsd: Double = 1000.0,
-    val maxSingleOrderNotionalUsd: Double = 500.0,
+    val maxOpenPositions: Int = Int.MAX_VALUE,
+    val maxTotalExposureUsd: Double = Double.POSITIVE_INFINITY,
+    val maxSymbolExposureUsd: Double = Double.POSITIVE_INFINITY,
+    val maxSingleOrderNotionalUsd: Double = Double.POSITIVE_INFINITY,
     val dailyLossLimitUsd: Double = Double.POSITIVE_INFINITY, // profit-first: no daily drawdown stop; still tracked
     val maxConsecutiveLosses: Int = Int.MAX_VALUE, // loss streak is analytics, not an auto-stop
     val maxPriceAgeMs: Long = 20_000L
@@ -92,11 +92,11 @@ object TradingSettings {
         set(v) { prefs?.edit()?.putBoolean("live_partials", v)?.apply() }
 
     var capitalUsd: Double
-        get() = str("capital", "1").toDoubleOrNull()?.takeIf { it.isFinite() }?.coerceAtLeast(1.0) ?: 1.0
+        get() = str("capital", "1").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
         set(v) = put("capital", v.toString())
 
     var leverage: Int
-        get() = str("leverage", "20").toIntOrNull()?.coerceIn(1, 125) ?: 20
+        get() = str("leverage", "20").toIntOrNull()?.coerceAtLeast(1) ?: 20
         set(v) = put("leverage", v.toString())
 
     var tpPercent: Double
@@ -133,10 +133,10 @@ object TradingSettings {
         get() {
             val d = RiskConfig()
             return RiskConfig(
-                maxOpenPositions = str("r_open", d.maxOpenPositions.toString()).toIntOrNull()?.coerceIn(1, 20) ?: d.maxOpenPositions,
-                maxTotalExposureUsd = str("r_total", d.maxTotalExposureUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxTotalExposureUsd,
-                maxSymbolExposureUsd = str("r_symbol", d.maxSymbolExposureUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxSymbolExposureUsd,
-                maxSingleOrderNotionalUsd = str("r_order", d.maxSingleOrderNotionalUsd.toString()).toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: d.maxSingleOrderNotionalUsd,
+                maxOpenPositions = Int.MAX_VALUE,
+                maxTotalExposureUsd = Double.POSITIVE_INFINITY,
+                maxSymbolExposureUsd = Double.POSITIVE_INFINITY,
+                maxSingleOrderNotionalUsd = Double.POSITIVE_INFINITY,
                 dailyLossLimitUsd = Double.POSITIVE_INFINITY, // legacy saved daily limits are intentionally non-blocking in profit-first mode
                 maxConsecutiveLosses = Int.MAX_VALUE, // streaks remain observable but do not suspend scalping
                 maxPriceAgeMs = str("r_age", d.maxPriceAgeMs.toString()).toLongOrNull()?.coerceIn(5_000L, 120_000L) ?: d.maxPriceAgeMs
@@ -144,11 +144,7 @@ object TradingSettings {
         }
         set(v) {
             prefs?.edit()
-                ?.putString("r_open", v.maxOpenPositions.toString())
-                ?.putString("r_total", v.maxTotalExposureUsd.toString())
-                ?.putString("r_symbol", v.maxSymbolExposureUsd.toString())
-                ?.putString("r_order", v.maxSingleOrderNotionalUsd.toString())
-                ?.putString("r_daily", v.dailyLossLimitUsd.toString())
+                                ?.putString("r_daily", v.dailyLossLimitUsd.toString())
                 ?.putString("r_streak", v.maxConsecutiveLosses.toString())
                 ?.putString("r_age", v.maxPriceAgeMs.toString())
                 ?.apply()
