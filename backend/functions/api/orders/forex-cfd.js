@@ -45,7 +45,6 @@ export function validForexCfdSessionEvidence(body,side,session,now=Date.now(),op
  * A small account's risk budget often sizes below the broker's smallest lot, which refused every order. FX_CFD_ALLOW_MIN_LOT:
  * "all" rounds an order up to the smallest lot; "off" (default) never does.
  */
-export function minLotAllowed(env){return String(env?.FX_CFD_ALLOW_MIN_LOT||'off').trim().toLowerCase()==='all';}
 function exposureOf(position,instruments) {
  const i=instruments.get(String(position.symbol||'').toUpperCase()),qty=Number(position.qty),price=Number(position.openPrice);
  if(!i||!(qty>0&&price>0)||!(i.contractSize>0&&i.exchangeRate>0))return null;
