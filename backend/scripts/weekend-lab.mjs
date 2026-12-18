@@ -10,6 +10,12 @@
 //  3. Forward-tests the rules frozen at the previous weekend: only trades after the freeze time count, compared with what
 //     the backtest expected. A new snapshot is frozen when the last one is at least LAB_FREEZE_EVERY_DAYS old.
 //
+// Fresh data only: history is downloaded again on every run, and a symbol whose newest closed candle trails the market by
+// more than RESEARCH_MAX_STALE_BARS bars (default 4, market-open time) is not tested. Stale forward-test entries are
+// removed: a symbol that left the research universe, or rules that changed, end the entry and force a new snapshot; a
+// symbol that only lacks fresh data this run is paused (its recorded trades are kept, but no verdict is given until fresh
+// data returns). See functions/_lib/data-freshness.js.
+//
 // Output: <LAB_OUT>/report.md, lab.json, summary.txt. State: LAB_STATE_FILE (kept between runs by the workflow cache).
 // Nothing here is published to the backend, so it can never bench or enable a live strategy.
 import crypto from 'node:crypto';
@@ -18,6 +24,7 @@ import path from 'node:path';
 import { evaluateFxBreakRetest, FX_RETEST_AGENTS } from '../functions/_lib/fx-break-retest.js';
 import { normalizeBitgetKlines } from '../functions/_lib/exchanges.js';
 import { TRADING_SYMBOLS } from '../functions/_lib/trading-universe.js';
+import { DEFAULT_MAX_STALE_BARS, seriesFreshness, pruneForwardEntries } from '../functions/_lib/data-freshness.js';
 import {
   M15, H1, SIM_DEFAULTS, ROBUSTNESS_THRESHOLDS, simulateTrades, evaluateStrategy, dataQuality, bootstrapMean,
 } from '../functions/_lib/backtest-engine.js';
@@ -32,6 +39,7 @@ const BASE = 'https://api.bitget.com';
 const DAYS = num('RESEARCH_DAYS', 90);
 const FEE_PCT = num('RESEARCH_FEE_PCT_PER_SIDE', SIM_DEFAULTS.feePctPerSide);
 const SLIPPAGE_PCT = num('RESEARCH_SLIPPAGE_PCT_PER_SIDE', SIM_DEFAULTS.slippagePctPerSide);
+const MAX_STALE_BARS = Math.max(0, Math.floor(num('RESEARCH_MAX_STALE_BARS', DEFAULT_MAX_STALE_BARS)));
 const OUT = env.LAB_OUT || 'weekend-lab';
 const STATE_FILE = env.LAB_STATE_FILE || 'lab-state/forward-state.json';
 const FREEZE_EVERY_DAYS = num('LAB_FREEZE_EVERY_DAYS', 6);
@@ -123,6 +131,7 @@ async function main() {
   const grid = buildGrid({ minRewardRisk: RR_LIST, retestToleranceAtr: TOL_LIST });
   const data = new Map();
   const notes = [];
+  const freshness = [];
   const runs = [];
   const tradeCache = new Map();
 
@@ -139,11 +148,19 @@ async function main() {
   for (const symbol of SYMBOLS) {
     const [m15, h1] = await Promise.all([fetchHistory(symbol, '15m', DAYS, 260), fetchHistory(symbol, '1H', DAYS, 220)]);
     if (m15.length < 3000 || h1.length < 400) { notes.push(`${symbol}: insufficient history (${m15.length} x 15m, ${h1.length} x 1H); not tested`); continue; }
+    const checkedAt = Date.now();
+    const f15 = seriesFreshness({ bars: m15, stepMs: M15, now: checkedAt, maxLagBars: MAX_STALE_BARS });
+    const f1h = seriesFreshness({ bars: h1, stepMs: H1, now: checkedAt, maxLagBars: MAX_STALE_BARS });
+    freshness.push({ symbol, fresh: f15.fresh && f1h.fresh, last15mBarAt: f15.lastBarIso, lag15mBars: f15.lagBars, last1hBarAt: f1h.lastBarIso, lag1hBars: f1h.lagBars });
+    if (!f15.fresh || !f1h.fresh) {
+      notes.push(`${symbol}: stale data (newest closed 15m bar ${f15.lastBarIso}, ${f15.lagBars} bars behind; newest 1H bar ${f1h.lastBarIso}, ${f1h.lagBars} bars behind; limit ${MAX_STALE_BARS}); not tested`);
+      continue;
+    }
     data.set(symbol, { m15, h1 });
     const startT = m15[0].t, endT = m15.at(-1).t;
     const q15 = dataQuality(m15, M15), q1h = dataQuality(h1, H1);
     const quality = { ...q15, missingShare: Math.max(q15.missingShare, q1h.missingShare), missing1h: q1h.missingBars };
-    notes.push(`${symbol}: ${m15.length} x 15m bars, ${day(startT)} to ${day(endT)}; missing ${pct(quality.missingShare, 1)}${quality.missingShare > THRESHOLDS.maxMissingShare ? ' (above the data-quality threshold; read results with care)' : ''}`);
+    notes.push(`${symbol}: ${m15.length} x 15m bars, ${day(startT)} to ${day(endT)}; missing ${pct(quality.missingShare, 1)}${quality.missingShare > THRESHOLDS.maxMissingShare ? ' (above the data-quality threshold; read results with care)' : ''}; fresh (${f15.lagBars} bars behind)`);
     const splitT = startT + (endT - startT) * IN_SAMPLE_SHARE;
     for (const profile of Object.values(PROFILES)) {
       const evals = [];
@@ -163,27 +180,28 @@ async function main() {
     }
   }
   if (!runs.length) {
-    console.error('No symbol had enough history; nothing was tested.\n' + notes.join('\n'));
+    console.error('No symbol had enough fresh history; nothing was tested.\n' + notes.join('\n'));
     process.exit(1);
   }
 
+  // Stale forward-test entries leave the ledger: a retired symbol or changed rules end the entry (and force a new snapshot
+  // below); a symbol that only lacks fresh data this run is paused with its recorded trades untouched.
+  const pruned = previous
+    ? pruneForwardEntries(previous.entries, { universe: SYMBOLS, activeSymbols: [...data.keys()], fingerprintOf: (entry) => fingerprint(entry.config) })
+    : { kept: [], paused: [], dropped: [] };
+
   // Forward test: every frozen entry keeps a ledger of the trades its rules produced after it was first frozen.
   const forward = [];
-  if (previous) {
-    for (const entry of previous.entries) {
-      // Entries whose rules have since changed are not extended; they are replaced at the next freeze.
-      const current = entry.fingerprint === undefined || entry.fingerprint === fingerprint(entry.config);
-      if (data.has(entry.symbol) && current) {
-        entry.trades = mergeForwardTrades(entry.trades, profileTrades(entry.symbol, entry.config, PROFILES[entry.profile]), entry.since);
-        entry.rules = RULES;
-        entry.fingerprint = fingerprint(entry.config);
-      }
-      forward.push({ entry, ...forwardEvaluate({ trades: entry.trades, frozenAt: entry.since, expected: entry.expected, minTrades: FORWARD_MIN_TRADES }) });
-    }
+  for (const entry of pruned.kept) {
+    entry.trades = mergeForwardTrades(entry.trades, profileTrades(entry.symbol, entry.config, PROFILES[entry.profile]), entry.since);
+    entry.rules = RULES;
+    entry.fingerprint = fingerprint(entry.config);
+    forward.push({ entry, ...forwardEvaluate({ trades: entry.trades, frozenAt: entry.since, expected: entry.expected, minTrades: FORWARD_MIN_TRADES }) });
   }
+  for (const entry of pruned.paused) forward.push({ entry, forward: null, verdict: 'paused_no_fresh_data' });
 
-  // Freeze a new snapshot when the last one is old enough; other runs only extend the ledger.
-  const refreeze = FORCE_FREEZE || shouldRefreeze(previous, now, FREEZE_EVERY_DAYS);
+  // Freeze a new snapshot when the last one is old enough or stale entries were removed; other runs only extend the ledger.
+  const refreeze = FORCE_FREEZE || shouldRefreeze(previous, now, FREEZE_EVERY_DAYS) || pruned.dropped.length > 0;
   let activeState = previous;
   if (refreeze) {
     const entries = [];
@@ -208,11 +226,13 @@ async function main() {
   const candidates = runs.filter((r) => !r.cfg.base && r.evaluation.passed && r.stability?.stable !== false && r.adjLower !== null && r.adjLower > 0);
   const tally = (v) => forward.filter((x) => x.verdict === v).length;
   const passedBy = (p) => `${runs.filter((r) => r.profile === p && r.evaluation.passed).length}/${runs.filter((r) => r.profile === p).length}`;
+  const removedStale = pruned.dropped.map((d) => `${d.entry.profile} ${d.entry.symbol} ${d.entry.strategyId} (${d.reason})`);
 
   const lines = [
     `# Weekend lab ${new Date(now).toISOString().slice(0, 10)}`, '',
-    `Research only: no orders are placed, no credentials are used and no live setting is changed. ${DAYS} days of Bitget USDT-futures history, ${SYMBOLS.length} contract${SYMBOLS.length === 1 ? '' : 's'} requested, ${grid.length} setting${grid.length === 1 ? '' : 's'} per profile.`,
-    `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. **Live profile**: next bar open and slippage x${PROFILES.live.slippageMultiple}. These are models of each mode's fills, not recorded fills.`, '',
+    `Research only: no orders are placed, no credentials are used and no live setting is changed. ${DAYS} days of Bitget USDT-futures history downloaded fresh for this run, ${SYMBOLS.length} contract${SYMBOLS.length === 1 ? '' : 's'} requested, ${grid.length} setting${grid.length === 1 ? '' : 's'} per profile.`,
+    `Costs: ${FEE_PCT}% fee + ${SLIPPAGE_PCT}% slippage per side. **Live profile**: next bar open and slippage x${PROFILES.live.slippageMultiple}. These are models of each mode's fills, not recorded fills.`,
+    `Freshness gate: a contract whose newest closed candle trails the market by more than ${MAX_STALE_BARS} bars (market-open time) is not tested.`, '',
     '## Data', ...notes.map((n) => `- ${n}`), '',
     '## Backtest by profile (R = multiples of the trade risk; OOS = out-of-sample)', '',
     '| Profile | Symbol | Setting | Trades | OOS trades | OOS PF | OOS exp R | Interval low (adjusted) | Param stability | MC drawdown p95 R | Capped Kelly risk | Verdict |',
@@ -220,13 +240,14 @@ async function main() {
     ...runs.map((r) => `| ${r.profile} | ${r.symbol} | ${r.cfg.id}${r.cfg.base ? ' (live strategy)' : ' (research)'} | ${r.evaluation.all.trades} | ${r.evaluation.oos.trades} | ${f(r.evaluation.oos.profitFactor)} | ${f(r.evaluation.oos.expectancyR)} | ${f(r.adjLower)} | ${r.stability?.stable === null || r.stability === undefined ? 'n/a' : r.stability.stable ? 'stable' : 'fragile'} | ${f(r.risk?.drawdownR.p95)} | ${r.kelly ? pct(r.kelly.suggestedRiskFraction, 2) : 'n/a'} | ${r.evaluation.passed ? 'PASS' : r.evaluation.reasons.join(', ')} |`),
     '', '## Forward test',
     previous
-      ? `Each row counts trades since its rules were first frozen and keeps them across weeks; changed rules start again (verdict needs at least ${FORWARD_MIN_TRADES} trades).`
+      ? `Each row counts trades since its rules were first frozen and keeps them across weeks; changed rules start again (verdict needs at least ${FORWARD_MIN_TRADES} trades). A paused row has no fresh data this run: its recorded trades are kept and it gets no new verdict.`
       : 'No earlier snapshot exists, so there is nothing to forward-test yet. This run froze the first one; results start next weekend.',
     '',
     ...(forward.length ? [
       '| Profile | Symbol | Setting | Since | Forward trades | Forward exp R | Forward PF | Expected OOS exp R | Verdict |', '|---|---|---|---|---|---|---|---|---|',
       ...forward.map((x) => `| ${x.entry.profile} | ${x.entry.symbol} | ${x.entry.strategyId}${x.entry.deployable ? ' (live strategy)' : ' (research)'} | ${day(x.entry.since)} | ${x.forward ? x.forward.trades : 'n/a'} | ${x.forward ? f(x.forward.expectancyR) : 'n/a'} | ${x.forward ? f(x.forward.profitFactor) : 'n/a'} | ${f(x.entry.expected?.expectancyR)} | ${x.verdict} |`),
     ] : []),
+    ...(removedStale.length ? ['', `Removed stale forward-test entries: ${removedStale.join('; ')}.`] : []),
     '', refreeze ? `A new snapshot was frozen at ${activeState.frozenAtIso} with ${activeState.entries.length} entries.` : `Snapshot kept (frozen ${activeState.frozenAtIso.slice(0, 10)}); the next one is due after ${FREEZE_EVERY_DAYS} days.`,
     '', '## Promotion candidates (research only)',
     candidates.length
@@ -240,6 +261,7 @@ async function main() {
   fs.writeFileSync(path.join(OUT, 'report.md'), lines.join('\n'));
   fs.writeFileSync(path.join(OUT, 'lab.json'), JSON.stringify({
     generatedAt: new Date(now).toISOString(), periodDays: DAYS, gates: GATES, grid: grid.map((g) => ({ id: g.id, config: g.config })),
+    maxStaleBars: MAX_STALE_BARS, dataFreshness: freshness, removedStaleForwardEntries: removedStale,
     runs: runs.map((r) => ({ profile: r.profile, symbol: r.symbol, strategyId: r.cfg.id, passed: r.evaluation.passed, reasons: r.evaluation.reasons, oos: r.evaluation.oos, confidence: r.evaluation.confidence, adjustedIntervalLow: r.adjLower, stability: r.stability, risk: r.risk, kelly: r.kelly })),
     forward: forward.map((x) => ({ profile: x.entry.profile, symbol: x.entry.symbol, strategyId: x.entry.strategyId, verdict: x.verdict, forward: x.forward, expected: x.entry.expected })),
     snapshot: activeState, candidates: candidates.map((r) => ({ profile: r.profile, symbol: r.symbol, strategyId: r.cfg.id })),
@@ -247,7 +269,8 @@ async function main() {
   const summary = [
     `JP SIGMA FX weekend lab ${new Date(now).toISOString().slice(0, 10)} (research only, no orders)`,
     `Backtest gates passed: live ${passedBy('live')}.`,
-    previous ? `Forward test (since ${day(Math.min(...previous.entries.map((e) => e.since), previous.frozenAt))}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}.` : 'Forward test: first snapshot frozen, results next weekend.',
+    previous ? `Forward test (since ${day(Math.min(...previous.entries.map((e) => e.since), previous.frozenAt))}): holding ${tally('holding')}, degrading ${tally('degrading')}, failing ${tally('failing')}, insufficient ${tally('insufficient')}, paused ${tally('paused_no_fresh_data')}.` : 'Forward test: first snapshot frozen, results next weekend.',
+    ...(removedStale.length ? [`Removed ${removedStale.length} stale forward-test entr${removedStale.length === 1 ? 'y' : 'ies'}.`] : []),
     `Promotion candidates: ${candidates.length}.`,
   ].join('\n');
   fs.writeFileSync(path.join(OUT, 'summary.txt'), summary + '\n');
