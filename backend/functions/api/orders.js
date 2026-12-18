@@ -2,7 +2,6 @@ import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
 import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
-import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession, fxEntryClosed } from '../_lib/session-intelligence.js';
@@ -516,25 +515,8 @@ export async function onRequestPost({ request, env }) {
       message: 'Paper mode: order validated and simulated; nothing was sent to an exchange.' }, 200, cors);
   }
 
-  // The server independently verifies existing account exposure; client-side SafetyGate is not trusted as authority.
-  // Advisory mode tolerates an unavailable position list for exposure purposes, but retest-agent orders still need it
-  // so that a second position on the same contract is never opened.
-  const account = await fetchLivePositions(v.order.exchange, env);
-  if (!account.ok && (policy.portfolio !== 'advisory' || retestOrder)) {
-    return json({ ok: false, mode, error: account.error, message: 'Unable to verify current exchange positions; live order was not sent.' }, 503, cors);
-  }
-  if (retestOrder && account.ok && account.positions.some((p) => p.symbol === v.order.symbol && Number(p.size) > 0)) {
-    log('order_rejected_gold_duplicate_position', { uid: auth.uid, symbol: v.order.symbol });
-    return json({ ok: false, mode, error: 'contract_already_has_open_position', message: 'This contract already has an open position; the retest strategy allows one position per contract.' }, 409, cors);
-  }
-  const portfolioVerdict = validatePortfolioExposure(v.order, account.ok ? account.positions : null, limits, policy.portfolio);
-  if (!portfolioVerdict.ok) {
-    log('order_rejected_portfolio_risk', { uid: auth.uid, exchange: v.order.exchange, symbol: v.order.symbol, errors: portfolioVerdict.errors });
-    return json({ ok: false, mode, error: portfolioVerdict.errors.join('; '), message: portfolioVerdict.errors.join('; ') }, 422, cors);
-  }
-  if (portfolioVerdict.warnings?.length) {
-    log('order_portfolio_risk_advisory', { uid: auth.uid, exchange: v.order.exchange, symbol: v.order.symbol, warnings: portfolioVerdict.warnings });
-  }
+  // Application exposure, position-count and duplicate-position restrictions are disabled.
+  // Bitget validates actual available margin and contract constraints when the order is submitted.
 
   try {
     let price;
