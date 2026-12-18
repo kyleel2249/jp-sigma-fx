@@ -320,6 +320,14 @@ export async function onRequestPost({ request, env }) {
   const mode = decision.mode;
   const selfApprove = String(env.STRATEGY_GOVERNANCE_MODE || '').toLowerCase() === 'self_approve';
   const automated = isAutomatedOrderIntent(body);
+  // Universal single-instrument boundary for manual and automated entries. Existing off-universe
+  // positions may still be reduced/closed, but no new exposure can be opened on another contract.
+  const isCloseOnly = body.reduceOnly === true || body.reduce === true ||
+    String(body.tradeSide || '').toLowerCase() === 'close' || String(body.action || '').toLowerCase() === 'close';
+  if (!isCloseOnly && String(body.symbol || '').trim().toUpperCase() !== 'GBPUSDUSDT') {
+    return json({ ok:false, mode, error:'dedicated_gbpusdusdt_perpetual_required',
+      message:'JP SIGMA FX accepts new entries only on the GBPUSDUSDT perpetual contract.' }, 403, cors);
+  }
   // This check applies before any execution path can be reached.
   // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
   if (automated) {
