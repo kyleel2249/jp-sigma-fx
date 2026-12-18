@@ -1,6 +1,6 @@
 import { requireUser } from '../../_lib/auth.js';
 import { clientKey, json, rateLimit } from '../../_lib/http.js';
-import { allowedSymbolsFor, normalizeSymbols } from '../../_lib/trading-universe.js';
+import { allowedSymbolsFor, canonicalSymbol, normalizeSymbols, ONLY_TRADING_SYMBOL } from '../../_lib/trading-universe.js';
 
 /** GET returns the signed-in user's tradable pairs. POST { symbols: [...] } replaces them. */
 export async function onRequestGet({ request, env }) {
@@ -15,7 +15,12 @@ export async function onRequestPost({ request, env }) {
   if (!rateLimit(`pairs:${clientKey(request)}`, 60, 60_000)) return json({ ok: false, error: 'rate_limited' }, 429);
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400); }
-  const symbols = normalizeSymbols(body?.symbols);
+  const requested = body?.symbols;
+  if (!Array.isArray(requested) || requested.length > 100 ||
+      requested.some((value) => typeof value !== 'string' || !value.trim() || canonicalSymbol(value) !== ONLY_TRADING_SYMBOL)) {
+    return json({ ok: false, error: 'instrument_not_in_dedicated_universe', allowedSymbols: [ONLY_TRADING_SYMBOL] }, 400);
+  }
+  const symbols = normalizeSymbols(requested);
   if (!symbols) return json({ ok: false, error: 'invalid_symbols' }, 400);
   if (!env.LEDGER_DB?.prepare) return json({ ok: false, error: 'database_unavailable' }, 503);
   try {
