@@ -10,7 +10,7 @@ test('calendar outage defaults to degraded mode; strict remains an explicit owne
   assert.equal(entryPolicy({ENTRY_POLICY:'strict'}), 'strict');
 });
 
-test('GBPUSD is the only spot pair enabled for the dedicated MTF strategy', () => {
+test('Forex spot whitelist includes GBPUSD and excludes crypto, gold and synthetic GBPUSDT', () => {
   assert.ok(FOREX_SPOT_PAIRS.includes('GBPUSD'));
   assert.ok(FOREX_SPOT_PAIRS.includes('EURUSD'));
   for (const pair of ['AUDCAD','EURGBP','EURJPY']) assert.ok(FOREX_SPOT_PAIRS.includes(pair), pair);
@@ -30,7 +30,8 @@ test('Forex order intent requires fresh H4/H1/M5 confirmations and valid risk ge
   assert.equal(validateForexSpotIntent({ ...valid, sessionEvidence: { ...valid.sessionEvidence, m5Rejection: false } }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, sessionEvidence: { ...valid.sessionEvidence, observedAtMs: now - 61_000 } }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, symbol: 'BTCUSDT' }, now).ok, false);
-  assert.equal(validateForexSpotIntent({ ...valid, symbol: 'EURUSD' }, now).ok, false);
+  assert.equal(validateForexSpotIntent({ ...valid, symbol: 'EURUSD' }, now).ok, true);
+  assert.equal(validateForexSpotIntent({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, now).ok, false);
   assert.equal(validateForexSpotIntent({ ...valid, tpPercent: 0.3 }, now).ok, false);
 });
 
@@ -48,7 +49,7 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
   };
   assert.equal(validateForexContractSession(body, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDUSDT' }, now).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
