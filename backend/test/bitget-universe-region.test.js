@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { onRequestPost as orders } from '../functions/api/orders.js';
+import { currentTradingSession } from '../functions/_lib/session-intelligence.js';
 import { limitsFromEnv, validateOrder } from '../functions/_lib/risk.js';
 import { ACCOUNT_COUNTRY, egressLocation, regionStatus } from '../functions/_lib/regions.js';
 import { setPlacement } from '../scripts/set-placement.mjs';
@@ -14,7 +15,17 @@ const env = {
   DEFAULT_USER_ID: 'u1', TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true', LIVE_TRADING_UIDS: 'u1',
   BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p', PORTFOLIO_RISK_MODE: 'enforce',
 };
-const order = { clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'GBPUSDUSDT', side: 'LONG', capitalUsd: 10, leverage: 5, tpPercent: 0.8, slPercent: 0.4, requestedMode: 'live' };
+const order = {
+  clientOrderId: 'abcd-1234-efgh', exchange: 'bitget', symbol: 'GBPUSDUSDT', side: 'LONG',
+  capitalUsd: 10, leverage: 5, tpPercent: 0.8, slPercent: 0.4, requestedMode: 'live',
+  strategyId: 'FOREX:MTF_BREAK_RETEST', session: currentTradingSession(new Date()),
+  sessionEvidence: {
+    observedAtMs: Date.now(), setupType: 'forex_mtf_break_retest',
+    h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true,
+    m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG',
+    intelligenceDirection: 'LONG'
+  }
+};
 
 /** Bitget answers every request with `bitget`; every outgoing request is recorded. */
 async function send(body, bitget = () => [{ cloudflare: 'block' }, 403], extraEnv = {}) {
