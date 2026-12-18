@@ -1,15 +1,12 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.data.MarketRepository
-import com.scalper.bot.desk.RegimeDetector
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.BacktestData
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.ForexBacktestReport
 import com.scalper.bot.trading.ForexBacktester
-import com.scalper.bot.trading.UsdBrlRetest
 import com.scalper.bot.trading.ForexRegimeCandidate
-import com.scalper.bot.trading.ForexRegimeStrategies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -33,8 +30,6 @@ object ForexValidationRunner {
         for (pair in backtestPairs()) {
             if (!stillSelected(pair)) continue
             onProgress(pair, out.toList())
-            val usdBrl = false
-            val source = "Bitget GBPUSDUSDT perpetual history"
             if (!stillSelected(pair)) continue
             val h1 = BacktestData.perpetual(pair, "1h", BacktestData.FOREX_H1_BARS)
             if (!stillSelected(pair)) continue
@@ -42,19 +37,9 @@ object ForexValidationRunner {
             if (h1.isEmpty() || m5.isEmpty()) {
                 val empty = ForexBacktestReport(pair, h1.size, m5.size, emptyList(), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0,
                     h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L, "DATA_UNAVAILABLE")
-                out += if (usdBrl) empty.copy(validationNotes = UsdBrlRetest.lines(UsdBrlRetest.assess(empty, "none: CFD and perpetual history both empty"))) else empty
-            } else if (!usdBrl) {
-                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = ForexBacktester.ROUND_TRIP_COST_PCT) }
+                out += empty
             } else {
-                val cost = ForexBacktester.USDBRL_ROUND_TRIP_COST_PCT
-                withContext(Dispatchers.Default) {
-                    // Both replays use the same modeled round-trip transaction cost and entry window; each gets its own evidence block.
-                    val breakRetest = ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = cost, entryAllowed = UsdBrlRetest::windowOpen)
-                    val regime = ForexBacktester.runRegimeAware(pair, m5, sessionsOnly = true, roundTripCostPct = cost, entryAllowed = UsdBrlRetest::windowOpen)
-                    listOf(breakRetest, regime).map {
-                        it.copy(validationNotes = it.validationNotes + UsdBrlRetest.lines(UsdBrlRetest.assess(it, source)))
-                    }
-                }.let { out += it }
+                out += withContext(Dispatchers.Default) { ForexBacktester.run(pair, h1, m5, sessionsOnly = true, roundTripCostPct = ForexBacktester.ROUND_TRIP_COST_PCT) }
             }
         }
         return out
@@ -77,18 +62,12 @@ object ForexValidationRunner {
             val h1Series = Series.from(h1)
             val m5Series = Series.from(m5)
             val decision = DayTradingSquad.evaluateForex(pair, h1Series, m5Series)
-            val regime = RegimeDetector.detect(m5Series).regime
-            val researchCandidate = if (pair == "USDJPY") {
-                ForexRegimeStrategies.usdJpyPulse(m5Series, regime)
-                    ?: ForexRegimeStrategies.usdJpyMeanReversion(m5Series, regime)
-            } else ForexRegimeStrategies.evaluate(pair, m5Series)
+            val researchCandidate: ForexRegimeCandidate? = null
             val status = when {
                 decision.signal != null -> "SIGNAL_REQUIRES_SESSION_AND_SERVER_APPROVAL"
-                researchCandidate != null -> "REGIME_CANDIDATE_REQUIRES_DEMO_FORWARD_PROMOTION"
                 else -> "WAITING"
             }
-            val note = researchCandidate?.let { "${it.strategyId} candidate (${it.regime}): ${it.reasons.joinToString("; ")}. Demo forward sample and promotion are still required." }
-                ?: decision.note
+            val note = decision.note
             out += ForexForwardTestReport(pair, now, session, status, note, decision.botAssessments, h1.size, m5.size, researchCandidate)
         }
         return out
