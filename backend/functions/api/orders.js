@@ -396,7 +396,7 @@ export async function onRequestPost({ request, env }) {
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     const selfApprove = policy.governance === 'self_approve';
-    const approvalLabelValid = mode === 'live' ? body.strategyApproval === 'live_approved' : ['paper_approved','live_approved'].includes(body.strategyApproval);
+    const approvalLabelValid = body.strategyApproval === 'live_approved';
     const metadataComplete = selfApprove
       ? Boolean(body.strategyId)
       : Boolean(body.strategyId && body.strategyVersion && /^[a-f0-9]{64}$/i.test(String(body.holdoutFingerprint || '')) && approvalLabelValid);
