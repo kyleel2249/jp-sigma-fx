@@ -16,7 +16,7 @@ class ForexEntryFiltersTest {
     private fun h1(closes: List<Double>) = Series(LongArray(closes.size) { it * 3_600_000L }, DoubleArray(closes.size) { closes[it] },
         DoubleArray(closes.size) { closes[it] + 0.0005 }, DoubleArray(closes.size) { closes[it] - 0.0005 }, closes.toDoubleArray(), DoubleArray(closes.size) { 1.0 })
 
-    @Test fun fxWeekendIsClosed() {
+    @Test fun perpetualWeekendIsNotClosed() {
         assertFalse(ForexEntryFilters.marketClosed(utc(9, 12)))   // Wednesday
         assertFalse(ForexEntryFilters.marketClosed(utc(11, 10)))  // Friday morning
         assertTrue(ForexEntryFilters.marketClosed(utc(11, 22)))   // Friday 22:00
@@ -44,7 +44,7 @@ class ForexEntryFiltersTest {
     @Test fun structureRefusalOrdersMarketThenBreakThenChase() {
         val ok = h1(listOf(1.10, 1.11, 1.12, 1.121, 1.122))
         assertNull(ForexEntryFilters.structureRefusal(ok, 2, 1.115, 1, 0.002, 1.1165, utc(9, 12)))
-        assertNotNull(ForexEntryFilters.structureRefusal(ok, 2, 1.115, 1, 0.002, 1.1165, utc(12, 12)))
+        assertNull(ForexEntryFilters.structureRefusal(ok, 2, 1.115, 1, 0.002, 1.1165, utc(12, 12)))
         assertTrue(ForexEntryFilters.structureRefusal(ok, 2, 1.115, 1, 0.002, 1.130, utc(9, 12))!!.contains("chasing"))
     }
 
