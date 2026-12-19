@@ -333,7 +333,7 @@ export async function marketIntelligence(env, now=new Date(), requested=[]) {
   return {ok:true,asOf:now.toISOString(),economicEvents:news.economicEvents,cryptoEvents:news.cryptoEvents,
     financialNews:news.financialNews,providerHealth:{...news.providerHealth,twelveData:snapshot.oracle.status},
     correlatedMarkets:markets,oracleMarketContext:snapshot.oracle,
-    // Advisory by default: highImpactEventNear reports the release, highImpactEventBlocked only stops entries under ENTRY_POLICY=strict.
+    // Economic events are always advisory; no legacy ENTRY_POLICY value restores an entry blackout.
     highImpactEventNear:blocking.length>0,eventBlockEnforced:eventBlockEnforcedFor(env),
     highImpactEventBlocked:eventBlockEnforcedFor(env)&&blocking.length>0,eventBlockMinutes:minutes,eventBlockWindows:eventWindows,
     eventRiskStatus:news.economicEvents.status==="ok"?"current":"unknown",
