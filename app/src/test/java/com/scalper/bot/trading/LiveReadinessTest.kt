@@ -9,8 +9,8 @@ import java.time.Instant
 class LiveReadinessTest {
     private val londonWednesday = Instant.parse("2026-12-09T09:30:00Z").toEpochMilli()
     private val saturday = Instant.parse("2026-12-12T09:30:00Z").toEpochMilli()
-    private val promoted = LivePairStatus(TradingDept.DAY, "SOLUSDT", null)
-    private val unpromoted = LivePairStatus(TradingDept.SCALPING, "SOLUSDT", "3/20 trades")
+    private val promoted = LivePairStatus(TradingDept.DAY, "GBPUSDUSDT", null)
+    private val unpromoted = LivePairStatus(TradingDept.SCALPING, "EURUSDUSDT", "instrument not enabled")
 
     private fun evaluate(
         nowMs: Long = londonWednesday, accountLive: Boolean = true, serverMode: String? = "live",
@@ -47,6 +47,10 @@ class LiveReadinessTest {
         // Phone keys, direct-device execution, weekend/session clocks and strategy promotion are advisory/retired.
         assertTrue(evaluate(hasKeys = false).ready)
         assertTrue(evaluate(nowMs = saturday, phoneExecution = false, pairs = listOf(unpromoted)).ready)
+    }
+
+    @Test fun readinessDoesNotTreatThePerpetualAsClosedOnWeekends() {
+        assertTrue(evaluate(nowMs = saturday).ready)
     }
 
     @Test fun protectionTextMatchesTheStopSwitch() {

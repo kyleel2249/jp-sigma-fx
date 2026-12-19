@@ -133,7 +133,7 @@ class StrategyLabTest {
     }
 
     @Test fun theSessionPackageCarriesTheLab() {
-        val window = SessionReport.ended(Instant.parse("2026-12-03T08:00:00Z").toEpochMilli(), Instant.parse("2026-12-03T09:00:00Z").toEpochMilli()).single()
+        val window = SessionReport.ended(Instant.parse("2026-12-03T08:00:00Z").toEpochMilli(), Instant.parse("2026-12-03T18:00:00Z").toEpochMilli()).single()
         val sources = BundleSources(
             journal = emptyList(), events = emptyList(), orders = emptyList(), desk = emptyList(),
             departments = emptyList(), openPositions = emptyList(), logs = { emptySequence() }, lab = listOf("LAB LINE ONE")

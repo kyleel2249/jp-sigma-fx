@@ -36,7 +36,7 @@ object ForexMarketUniverse {
      */
     fun contractCandidates(symbol: String): List<String> {
         val s = symbol.trim().uppercase()
-        if (s == GBP_PERPETUAL) return listOf(GBP_PERPETUAL)
+        if (s == GBP_PERPETUAL || s == GBP_USDT_CONTRACT) return listOf(GBP_PERPETUAL)
         return if (s == "GBPUSD") listOf("GBPUSD") else emptyList()
     }
 
