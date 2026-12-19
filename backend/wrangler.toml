@@ -22,7 +22,7 @@ TRADING_MODE = "live"
 LIVE_TRADING_ENABLED = "true"
 # Must keep '*' now that there is no sign-in: it lets the open-access identity trade Live. An empty value would block Live.
 LIVE_TRADING_UIDS = "*,operator"
-ALPHAVANTAGE_FX_INTRADAY_PREMIUM = "false"
+
 BITGET_BASE_URL = "https://api.bitget.com"
 # "uta": the API key belongs to a Unified Trading Account, so private futures calls use /api/v3.
 BITGET_ACCOUNT_MODE = "uta"
@@ -66,6 +66,4 @@ REQUIRE_FRESH_DATA_FOR_TRADING = "true"
 INVESTOR_MONITOR_INTERVAL_SECONDS = "300"
 MTM_INTERVAL_SECONDS = "5"
 RECONCILE_INTERVAL_SECONDS = "30"
-# API keys are never written here: the deploy job uploads TWELVE_DATA_API_KEY as a Cloudflare secret.
-# Twelve Data requests per minute allowed by your plan (free plan: 8). "0" removes the limit.
-FX_TWELVE_DATA_RPM = "8"
+

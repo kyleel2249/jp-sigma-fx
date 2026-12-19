@@ -88,3 +88,9 @@ test('the deploy workflow reads the allowlist from the workflow context', () => 
   assert.match(ci, /secrets\.LIVE_TRADING_UIDS \|\| vars\.LIVE_TRADING_UIDS/);
   assert.doesNotMatch(ci, /actions\/variables\/LIVE_TRADING_UIDS/);
 });
+
+test('Twelve Data and Alpha Vantage are absent from the production market-data path',()=>{
+ const ci=read('../../.github/workflows/ci.yml'),toml=read('../wrangler.toml'),env=read('../../.env.example'),provider=read('../functions/_lib/fx-feed.js');
+ for(const source of [ci,toml,env,provider]) assert.doesNotMatch(source,/TWELVE_DATA|twelvedata\.com|ALPHAVANTAGE|alphavantage\.co/i);
+ assert.match(provider,/bitget_usdt_futures/);
+});

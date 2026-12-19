@@ -128,7 +128,8 @@ export async function onRequestGet({ env, request }) {
     }))(d1UsageSnapshot(env)),
     // The scheduler no longer uses a token, so it is always ready from the server's side. The field name is kept for clients that read it.
     goldSchedulerConfigured: true,
-    marketContextConfigured: Boolean(env.TWELVE_DATA_API_KEY),
+    marketContextConfigured: true,
+    marketDataSource: 'bitget_usdt_futures',
     finnhubConfigured: Boolean(env.FINNHUB_API_KEY),
     coinMarketCalConfigured: Boolean(env.COINMARKETCAL_API_KEY),
     liveGoldOwner: riskPolicyFromEnv(env).goldOwner,
