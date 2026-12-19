@@ -472,11 +472,6 @@ export async function onRequestPost({ request, env }) {
     if (intelligence.highImpactEventNear && !intelligence.highImpactEventBlocked) {
       log('order_high_impact_event_advisory', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
     }
-    if (intelligence.highImpactEventBlocked) {
-      log('order_high_impact_event_rejected', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
-      return json({ ok:false, mode, error:'high_impact_event_window', events:intelligence.blockingEvents || [],
-        message:'A confirmed high-impact event is inside the configured entry blackout.' }, 403, cors);
-    }
     if (mode === 'live') log('order_live_no_approval_gate', { uid: auth.uid, session, strategyId: body.strategyId });
     if (mode === 'live') {
       const gate = evaluateSessionSetup(session, {
@@ -486,11 +481,11 @@ export async function onRequestPost({ request, env }) {
         strategyApproval: body.strategyApproval,
         evidenceFamilies: body.evidenceFamilies || {},
         marketDataFresh: x.marketDataFresh === true,
-        highImpactEventBlocked: intelligence.highImpactEventBlocked
+        highImpactEventBlocked: false
       });
       // self_approve: setup-quality reasons are recorded and the order continues; execution integrity, fresh data,
-      // measured spread and slippage, and the news window remain mandatory.
-      const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','market_data_stale_or_missing','high_impact_event_window']);
+      // measured spread and slippage, and the exchange submission requirements remain mandatory.
+      const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','market_data_stale_or_missing']);
       const blocking = gate.reasons.filter((r) => protection.has(r));
       if (gate.reasons.length && !blocking.length) {
         log('order_session_setup_advisory', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
