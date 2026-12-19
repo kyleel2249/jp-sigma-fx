@@ -9,7 +9,6 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
 import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
-import { currentTradingSession } from '../_lib/session-intelligence.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -319,7 +318,7 @@ export async function onRequestPost({ request, env }) {
   if (!isCloseOnly) {
     // Single authoritative MTF decision validation; close/reduce orders remain available independently.
     const now = new Date();
-    const strategyDecision = validateForexContractSession(body, now.getTime(), { currentSession: currentTradingSession(now) });
+    const strategyDecision = validateForexContractSession(body, now.getTime());
     if (!strategyDecision.ok) {
       log('mtf_strategy_decision_rejected', { uid: auth.uid, errors: strategyDecision.errors });
       return json({ ok:false, mode, error:strategyDecision.errors.join('; '), reasons:strategyDecision.errors }, 422, cors);
