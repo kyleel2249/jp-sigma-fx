@@ -6,7 +6,7 @@ import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { evaluateSessionSetup, marketIntelligence, currentTradingSession, fxEntryClosed } from '../_lib/session-intelligence.js';
-import { reviewOrderIntent, activeRejection } from '../_lib/order-critic.js';
+import { reviewOrderIntent } from '../_lib/order-critic.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { FX_RETEST_AGENTS } from '../_lib/fx-break-retest.js';
@@ -318,7 +318,6 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
-  const selfApprove = String(env.STRATEGY_GOVERNANCE_MODE || '').toLowerCase() === 'self_approve';
   const automated = isAutomatedOrderIntent(body);
   // Universal single-instrument boundary for manual and automated entries. Existing off-universe
   // positions may still be reduced/closed, but no new exposure can be opened on another contract.
@@ -398,12 +397,12 @@ export async function onRequestPost({ request, env }) {
   }
 
   if (automated) {
-    // Live requires the Critic ballot and durable audit write to pass; no owner-mode silent override is permitted.
-    const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order, governance: policy.governance });
-    if (!review.allowed) {
-      log('order_critic_refused', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
-      if (mode === 'live') return json({ ok:false, mode, error:review.error || 'critic_refused',
-        message:review.reasons.join('; ') || 'Critic did not approve this exact strategy order.' }, review.status || 403, cors);
+    // Analysis only: the Critic review and evidence-family ballot are recorded for strategy analysis and never refuse an order.
+    try {
+      const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order, governance: 'self_approve' });
+      if (review.reasons?.length) log('order_critic_advisory', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
+    } catch (e) {
+      log('order_critic_advisory_failed', { uid: auth.uid, mode, error: String(e?.message || e).slice(0, 120) });
     }
   }
   if (automated) {
@@ -426,13 +425,12 @@ export async function onRequestPost({ request, env }) {
     const counterTrendReversal = effectiveSetupType === 'reversal' && String(x.setupDirection || '').toLowerCase() === requestedDirection &&
       x.liquiditySweep === true && x.reclaim === true && x.displacement === true && x.fvgConfirmed === true &&
       x.bosConfirmed === true && x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true;
+    // Cross-timeframe and intelligence disagreement is recorded, never a veto. The MTF strategy's own conditions below still define the setup.
     const directionFields = mtfRetest ? ['h4Bias','h1Bias','intelligenceDirection'] : ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection'];
     for (const field of directionFields) {
       const observed = String(x[field] || '').toLowerCase();
       if (['long','short'].includes(observed) && observed !== requestedDirection && !counterTrendReversal) {
-        log('order_direction_conflict_rejected', { uid: auth.uid, mode, session, field, requestedDirection, observed });
-        return json({ ok:false, mode, error:'timeframe_direction_conflict', field,
-          message:'The requested order side conflicts with confirmed directional market evidence.' }, 422, cors);
+        log('order_direction_conflict_advisory', { uid: auth.uid, mode, session, field, requestedDirection, observed });
       }
     }
     if (mtfRetest) {
@@ -456,7 +454,7 @@ export async function onRequestPost({ request, env }) {
       }
     }
     if ((Number.isFinite(Number(x.intelligenceScore)) && Number(x.intelligenceScore) <= 0) || x.intelligenceApproved === false) {
-      return json({ ok:false, mode, error:'intelligence_not_approved', message:'The intelligence verdict explicitly recommends waiting; no order was sent.' }, 422, cors);
+      log('order_intelligence_advisory', { uid: auth.uid, mode, session, score: x.intelligenceScore });
     }
     if ((mtfRetest && x.marketDataFresh !== true) || x.marketDataFresh === false) {
       return json({ ok:false, mode, error:'market_data_stale', message:'The setup lacks fresh, measured execution market data.' }, 503, cors);
@@ -485,17 +483,7 @@ export async function onRequestPost({ request, env }) {
       return json({ ok:false, mode, error:'high_impact_event_window', events:intelligence.blockingEvents || [],
         message:'A confirmed high-impact event is inside the configured entry blackout.' }, 403, cors);
     }
-    if (mode === 'live' && selfApprove) {
-      log('order_live_self_approved', { uid: auth.uid, session, strategyId: body.strategyId });
-    } else if (mode === 'live') {
-      if (!env.LEDGER_DB?.prepare) return json({ ok: false, mode, error: 'strategy_approval_store_unavailable' }, 503, cors);
-      const validation = await env.LEDGER_DB.prepare("SELECT score FROM strategy_experiments WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND status='approve_paper' AND score>=80 ORDER BY created_at DESC LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint).first();
-      if (!validation) return json({ ok: false, mode, error: 'session_strategy_not_validated' }, 403, cors);
-      const rejected = await activeRejection(env.LEDGER_DB, { uid: auth.uid, session, strategyId: body.strategyId, version: body.strategyVersion });
-      if (rejected) return json({ ok:false, mode, error:'strategy_permanently_rejected' }, 403, cors);
-      const approval = await env.LEDGER_DB.prepare("SELECT approved FROM live_strategy_approvals WHERE uid=?1 AND session=?2 AND strategy_id=?3 AND strategy_version=?4 AND holdout_fingerprint=?5 AND approved=1 AND (expires_at IS NULL OR expires_at>?6) LIMIT 1").bind(auth.uid,session,body.strategyId,body.strategyVersion,body.holdoutFingerprint,Date.now()).first();
-      if (!approval) return json({ ok: false, mode, error: 'live_strategy_governance_approval_missing' }, 403, cors);
-    }
+    if (mode === 'live') log('order_live_no_approval_gate', { uid: auth.uid, session, strategyId: body.strategyId });
     if (mode === 'live') {
       const gate = evaluateSessionSetup(session, {
         ...x,
@@ -509,8 +497,8 @@ export async function onRequestPost({ request, env }) {
       // self_approve: setup-quality reasons are recorded and the order continues; execution integrity, fresh data,
       // measured spread and slippage, and the news window remain mandatory.
       const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','market_data_stale_or_missing','high_impact_event_window']);
-      const blocking = selfApprove ? gate.reasons.filter((r) => protection.has(r)) : gate.reasons;
-      if (selfApprove && gate.reasons.length && !blocking.length) {
+      const blocking = gate.reasons.filter((r) => protection.has(r));
+      if (gate.reasons.length && !blocking.length) {
         log('order_session_setup_advisory', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
       }
       if (blocking.length) {

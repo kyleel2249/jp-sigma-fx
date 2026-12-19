@@ -1,3 +1,5 @@
+> **Governance gates removed.** Statements below that Critic, holdout, approval, promotion, forward-test or evidence-quorum checks are mandatory no longer apply; see [GOVERNANCE_REMOVAL.md](GOVERNANCE_REMOVAL.md).
+
 
 # Entry policy: Open and Strict
 

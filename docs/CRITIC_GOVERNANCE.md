@@ -1,3 +1,5 @@
+> **Governance gates removed.** The Critic still records and scores strategies, but its review no longer refuses orders; see [GOVERNANCE_REMOVAL.md](GOVERNANCE_REMOVAL.md).
+
 
 # Critic governance (server)
 

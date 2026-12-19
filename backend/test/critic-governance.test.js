@@ -100,39 +100,39 @@ test("live order with a valid ballot is approved and the ballot is stored with a
   assert.match(a.ballotHash, /^[a-f0-9]{64}$/);
 });
 
-test("live order without a ballot, or with too few families, is refused and still recorded", async () => {
+test("library enforce mode (no longer used by the order path): no ballot or too few families is refused and still recorded", async () => {
   const db = fakeDb();
-  const none = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body({ evidenceFamilies: undefined }), order });
+  const none = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body({ evidenceFamilies: undefined }), order, governance: "enforce" });
   assert.equal(none.allowed, false);
   assert.equal(none.error, "evidence_family_vote_failed");
-  const thin = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body({ evidenceFamilies: { market_structure: fam("structure", "s") } }), order });
+  const thin = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body({ evidenceFamilies: { market_structure: fam("structure", "s") } }), order, governance: "enforce" });
   assert.equal(thin.allowed, false);
   assert.equal(db.st.reviews.length, 2);
   assert.equal(db.st.reviews[0][8], "refused");
 });
 
-test("a rejected version is refused in Live until the owner reinstates it", async () => {
+test("library enforce mode: a rejected version is refused until the owner reinstates it", async () => {
   const db = fakeDb();
   db.st.rejections.push({ uid: "u", session: "LONDON", sid: "S1", ver: "v1", at: 10 });
   for (const mode of ["live"]) {
-    const r = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode, body: body(), order });
+    const r = await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode, body: body(), order, governance: "enforce" });
     assert.equal(r.allowed, false, mode);
     assert.equal(r.error, "strategy_permanently_rejected");
   }
   assert.ok(await activeRejection(db, { uid: "u", session: "LONDON", strategyId: "S1", version: "v1" }));
   db.st.reinstatements.push({ sid: "S1", ver: "v1", at: 20 });
-  assert.equal((await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body(), order })).allowed, true);
+  assert.equal((await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body(), order, governance: "enforce" })).allowed, true);
   // A newer rejection after the reinstatement stands again.
   db.st.rejections.push({ uid: "u", session: "LONDON", sid: "S1", ver: "v1", at: 30 });
-  assert.equal((await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body(), order })).allowed, false);
+  assert.equal((await reviewOrderIntent({ LEDGER_DB: db }, { uid: "u", mode: "live", body: body(), order, governance: "enforce" })).allowed, false);
 });
 
-test("Live fails closed when the store is down", async () => {
+test("library enforce mode fails closed when the store is down", async () => {
   const db = fakeDb();
-  const live = await reviewOrderIntent({ LEDGER_DB: fakeDb({ down: true }) }, { uid: "u", mode: "live", body: body(), order });
+  const live = await reviewOrderIntent({ LEDGER_DB: fakeDb({ down: true }) }, { uid: "u", mode: "live", body: body(), order, governance: "enforce" });
   assert.equal(live.allowed, false);
   assert.equal(live.status, 503);
-  const none = await reviewOrderIntent({}, { uid: "u", mode: "live", body: body(), order });
+  const none = await reviewOrderIntent({}, { uid: "u", mode: "live", body: body(), order, governance: "enforce" });
   assert.equal(none.error, "critic_store_unavailable");
 });
 
@@ -162,8 +162,8 @@ test("self_approve records the Critic review for audit but never refuses a Live 
   assert.equal(r.enforced, false);
   assert.ok(r.reasons.length >= 1, "failed checks stay visible in the record");
   assert.equal(db.st.reviews.length, 1);
-  // The default is unchanged: without the owner override Live still fails closed.
-  const strict = await reviewOrderIntent({ LEDGER_DB: fakeDb() }, { uid: "u", mode: "live", body: thin, order });
+  // The library still has an explicit enforce mode; the order path never requests it.
+  const strict = await reviewOrderIntent({ LEDGER_DB: fakeDb() }, { uid: "u", mode: "live", body: thin, order, governance: "enforce" });
   assert.equal(strict.allowed, false);
 });
 

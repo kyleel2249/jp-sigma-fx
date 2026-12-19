@@ -11,12 +11,10 @@
 import { corsHeaders } from '../_lib/http.js';
 import { normalizeEnv } from '../_lib/provider-config.js';
 import { requireUser } from '../_lib/auth.js';
-import { limitsFromEnv, riskPolicyFromEnv, validateOrder } from '../_lib/risk.js';
+import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
-import { loadRankings, strategyEligibility } from '../_lib/strategy-rankings.js';
-import { isRetestAgentOrder } from './orders.js';
 import { D1BudgetError, guardDatabase, isD1LimitError, nextResetMs, syncD1Usage } from '../_lib/d1-guard.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -83,21 +81,6 @@ export async function onRequest(context) {
       const now = new Date(typeof context.nowMs === 'number' ? context.nowMs : Date.now());
       if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
         return withHeaders(refusal(weekendRejection(now), 423), extra);
-      }
-      if (body && typeof body === 'object' && body.requestedMode === 'live' && isRetestAgentOrder(body) && ledgerBound(env) && riskPolicyFromEnv(env).governance !== 'self_approve') {
-        let rankings = null;
-        try { rankings = await loadRankings(env.LEDGER_DB); }
-        catch (error) {
-          if (error?.code === 'd1_read_budget' || isD1LimitError(error)) throw error;
-          // Preserve the prior non-quota fallback; a hard D1 quota must never bypass strategy eligibility.
-        }
-        const eligibility = strategyEligibility(rankings, 'fx-break-retest', String(body.symbol || '').toUpperCase(), now.getTime());
-        if (!eligibility.allowed) {
-          return withHeaders(refusal({
-            ok: false, error: 'strategy_not_among_best_ranked', reason: eligibility.reason,
-            message: 'Only the strategies ranked best in the latest weekend research may trade live.',
-          }, 403), extra);
-        }
       }
     } catch (error) {
       if (error?.code === 'd1_read_budget') return withHeaders(budgetRefusal(error), extra);

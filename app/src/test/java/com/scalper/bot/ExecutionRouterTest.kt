@@ -90,7 +90,7 @@ class ExecutionRouterTest {
         assertNull(list[0].stopLoss)
         assertFalse("a position without an exchange stop is unprotected", list[0].isProtected)
     }
-    @Test fun callerEvidenceRejectsOpposingTimeframesAndStaleEvidence() {
+    @Test fun callerEvidenceIgnoresOpposingTimeframesButRejectsStaleEvidence() {
         val now = 1_000_000L
         val aligned = JSONObject().put("observedAtMs", now).put("h4Bias", "LONG").put("h1Bias", "LONG")
             .put("m5Bias", "LONG").put("trendAnalysis", JSONObject().put("direction", "LONG")
@@ -98,7 +98,7 @@ class ExecutionRouterTest {
                     .put(JSONObject().put("timeframe", "H1").put("direction", "LONG"))))
         assertNull(callerEvidenceRefusal(aligned, "LONG", now))
         val opposed = JSONObject(aligned.toString()).put("h1Bias", "SHORT")
-        assertTrue(callerEvidenceRefusal(opposed, "LONG", now)?.contains("h1Bias") == true)
+        assertNull(callerEvidenceRefusal(opposed, "LONG", now))
         val stale = JSONObject(aligned.toString()).put("observedAtMs", now - 60_001L)
         assertNotNull(callerEvidenceRefusal(stale, "LONG", now))
     }
@@ -123,10 +123,10 @@ class ExecutionRouterTest {
         assertNotNull(callerEvidenceRefusal(JSONObject(valid.toString()).put("expectedSlippageBps", 9.0), "SHORT", now))
     }
 
-    @Test fun callerEvidenceNeverExecutesZeroScoreOrExplicitlyRejectedIntelligence() {
+    @Test fun callerEvidenceIsNotVetoedByIntelligenceDisagreement() {
         val now = 1_000_000L
         val base = JSONObject().put("observedAtMs", now)
-        assertNotNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceScore", 0), "SHORT", now))
-        assertNotNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceApproved", false), "SHORT", now))
+        assertNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceScore", 0), "SHORT", now))
+        assertNull(callerEvidenceRefusal(JSONObject(base.toString()).put("intelligenceApproved", false), "SHORT", now))
     }
 }

@@ -13,10 +13,11 @@ import com.scalper.bot.strategy.StrategyCodec
 /**
  * The single approval gate in front of every strategy order, whichever bot or agent sent it and in either account.
  * Manual orders placed by hand are not strategy orders and are not judged here.
- * A failed verdict refuses the order only when the OPEN entry policy did not pass it through; Live follow the same rule.
+ * Governance and approval gates are removed: the verdict is still computed and written to the decision audit so strategies can
+ * be analysed, but it never refuses an order.
  */
-internal fun mustRefuseGovernance(@Suppress("UNUSED_PARAMETER") mode: String, passed: Boolean, openPolicyBypassed: Boolean): Boolean =
-    !passed && !openPolicyBypassed
+@Suppress("UNUSED_PARAMETER")
+internal fun mustRefuseGovernance(mode: String, passed: Boolean, openPolicyBypassed: Boolean): Boolean = false
 
 object Governance {
     /** Null for a manual order, otherwise the checks that were run. The caller refuses the order unless [GovernanceVerdict.passed]. */

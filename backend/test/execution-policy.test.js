@@ -9,15 +9,11 @@ import { onRequest as middleware } from '../functions/api/_middleware.js';
 const limits = limitsFromEnv({});
 const order = { symbol: 'GBPUSDUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
 
-test('policy defaults enforce strategy governance while portfolio ceilings are non-blocking', () => {
-  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
-  assert.deepEqual(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'bogus', PORTFOLIO_RISK_MODE: '', GOLD_EXECUTION_OWNER: 'x' }),
-    { governance: 'enforce', portfolio: 'enforce', goldOwner: 'app' });
-});
-
-test('strategy governance can still be switched back to enforce explicitly', () => {
-  assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'enforce' }).governance, 'enforce');
-  assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: ' ENFORCE ' }).governance, 'enforce');
+test('strategy governance gates are removed: the policy is always self_approve, whatever the environment says', () => {
+  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'self_approve', portfolio: 'enforce', goldOwner: 'app' });
+  assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'enforce' }).governance, 'self_approve');
+  assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: ' ENFORCE ' }).governance, 'self_approve');
+  assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'bogus' }).governance, 'self_approve');
 });
 
 test('policy accepts explicit owner-controlled modes', () => {

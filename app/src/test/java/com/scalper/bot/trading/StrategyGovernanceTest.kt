@@ -58,10 +58,10 @@ class StrategyGovernanceTest {
         assertEquals(4, ApprovalStandard.minDirectionalFamilies(TradingSession.NEW_YORK.name))
     }
 
-    @Test fun openPolicyPassesAFailedVerdictInLive() {
+    @Test fun governanceVerdictNeverRefusesAnOrder() {
         val live = com.scalper.bot.data.TradingModeStore.LIVE
         assertFalse(mustRefuseGovernance(live, false, true))
-        assertTrue(mustRefuseGovernance(live, false, false))
+        assertFalse(mustRefuseGovernance(live, false, false))
         assertFalse(mustRefuseGovernance(live, true, false))
     }
 

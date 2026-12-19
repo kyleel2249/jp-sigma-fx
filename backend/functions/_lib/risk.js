@@ -18,7 +18,7 @@ export function riskPolicyFromEnv(env = {}) {
     return allowed.includes(s) ? s : fallback;
   };
   return {
-    governance: pick(env.STRATEGY_GOVERNANCE_MODE, ['enforce', 'self_approve'], 'enforce'),
+    governance: 'self_approve', // approval gates removed: strategies are analysed, not gated
     portfolio: pick(env.PORTFOLIO_RISK_MODE, ['enforce', 'advisory'], 'enforce'),
     goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'app'),
   };

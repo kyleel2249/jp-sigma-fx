@@ -50,6 +50,7 @@ GOLD_EXECUTION_OWNER = "app"
 # Owner decision (no strategy specifications to meet): the Live UID allow-list is the approval, so automated Live
 # orders need no per-strategy validation, approval row, promotion or ranking. Fresh data, spread/slippage, news window and
 # portfolio-risk checks still apply.
+# Ignored by the code now: governance and approval gates are removed (docs/GOVERNANCE_REMOVAL.md).
 STRATEGY_GOVERNANCE_MODE = "self_approve"
 # Exchange exposure must be verified and remain within configured portfolio limits.
 PORTFOLIO_RISK_MODE = "enforce"

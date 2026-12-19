@@ -105,7 +105,8 @@ object ExecutionRepository {
         }
         val verdict = if (blocked == null) Governance.review(intent, strategyId, TradingModeStore.LIVE) else null
         if (verdict != null) Governance.audit(intent, strategyId, TradingModeStore.LIVE, verdict)
-        val voteRefusal = if (verdict != null) AgentVoteGate.review(intent, strategyId, TradingModeStore.LIVE) else null
+        // The agent vote is analysis only; it no longer refuses an order.
+        val voteRefusal: String? = null
 
         val result = when {
             blocked != null -> OrderResult(false, "none", blocked, null)
@@ -200,7 +201,7 @@ object ExecutionRepository {
         val verdict = Governance.review(intent, strategyId, TradingModeStore.LIVE)
         if (verdict != null) {
             Governance.audit(intent, strategyId, TradingModeStore.LIVE, verdict)
-            val voteRefusal = AgentVoteGate.review(intent, strategyId, TradingModeStore.LIVE)
+            val voteRefusal: String? = null // agent vote is analysis only
             val bypassed = !verdict.passed && com.scalper.bot.trading.EntryPolicy.bypass("Order governance")
             if (mustRefuseGovernance(TradingModeStore.LIVE, verdict.passed, bypassed)) {
                 return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)

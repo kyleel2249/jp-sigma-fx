@@ -139,21 +139,16 @@ internal fun shouldUseDirectDeviceRoute(strategyId: String?, departmentOrder: Bo
 /**
  * A Forex/MTF caller carries its own directional evidence instead of a 15m agent-cycle report.
  * Validate that evidence at the device boundary too, because Device execution bypasses Pages Functions.
+ * Only freshness, the MTF strategy's own conditions and measured spread/slippage are checked. Cross-timeframe and
+ * intelligence disagreement are no longer vetoes.
  */
 internal fun callerEvidenceRefusal(evidence: JSONObject?, side: String, nowMs: Long): String? {
     if (evidence == null) return null
-    val requested = side.lowercase()
     val isMtf = evidence.optString("setupType") == "forex_mtf_break_retest"
     val observedAt = evidence.optLong("observedAtMs", 0L)
     if (observedAt <= 0L || nowMs - observedAt !in 0L..60_000L) return "The caller's market evidence is missing or older than 60 seconds."
-    val fields = if (isMtf) listOf("h4Bias", "h1Bias", "intelligenceDirection") else listOf("bias", "h4Bias", "h1Bias", "m15Bias", "m5Bias", "intelligenceDirection")
-    for (field in fields) {
-        val direction = evidence.optString(field).lowercase()
-        if (direction in setOf("long", "short") && direction != requested) return "The requested $side conflicts with $field=$direction."
-    }
     val m5RejectsSide = evidence.optString("m5RejectionDirection").equals(side, ignoreCase = true) &&
         evidence.optBoolean("m5Retest") && evidence.optBoolean("m5Rejection")
-    val m5Bias = evidence.optString("m5Bias").lowercase()
     if (isMtf) {
         if (!evidence.optString("h4Bias").equals(side, true) || !evidence.optString("h1Bias").equals(side, true)) {
             return "The Forex MTF setup requires H4 and H1 to confirm the requested side."
@@ -171,23 +166,6 @@ internal fun callerEvidenceRefusal(evidence: JSONObject?, side: String, nowMs: L
             return "The measured spread or expected book-walk slippage exceeds the entry limit."
         }
     }
-    if (isMtf && m5Bias in setOf("long", "short") && m5Bias != requested && !m5RejectsSide) {
-        return "The requested $side conflicts with M5 direction and no matching retest rejection is confirmed."
-    }
-    val trend = evidence.optJSONObject("trendAnalysis")
-    if (trend != null) {
-        val overall = trend.optString("direction").lowercase()
-        if (!isMtf && overall in setOf("long", "short") && overall != requested) return "The requested $side conflicts with the multi-timeframe trend ($overall)."
-        val frames = trend.optJSONArray("timeframes")
-        if (frames != null) for (i in 0 until frames.length()) {
-            val frame = frames.optJSONObject(i) ?: continue
-            if (isMtf && frame.optString("timeframe").equals("M5", true) && m5RejectsSide) continue
-            val direction = frame.optString("direction").lowercase()
-            if (direction in setOf("long", "short") && direction != requested) return "The requested $side conflicts with ${frame.optString("timeframe", "a timeframe")}=$direction."
-        }
-    }
-    if (evidence.has("intelligenceScore") && evidence.optDouble("intelligenceScore", 0.0) <= 0.0) return "Intelligence scored this setup zero; wait for a valid directional setup."
-    if (evidence.has("intelligenceApproved") && !evidence.optBoolean("intelligenceApproved", false)) return "Intelligence explicitly did not approve this setup."
     return null
 }
 

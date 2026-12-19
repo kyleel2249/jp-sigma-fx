@@ -1,3 +1,5 @@
+> **Governance gates removed.** `STRATEGY_GOVERNANCE_MODE` is ignored and the policy is always `self_approve`; see [GOVERNANCE_REMOVAL.md](GOVERNANCE_REMOVAL.md).
+
 
 # Execution policy switches
 
