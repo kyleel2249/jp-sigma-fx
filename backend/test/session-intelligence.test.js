@@ -86,26 +86,34 @@ test("server session clock uses exchange-local windows and deterministic priorit
 });
 
 
-test("third-party FX price providers are retired; market context cannot veto the MTF strategy",async()=>{
-  const original=globalThis.fetch;
-  const hosts=[];
+test("Bitget perpetual candles provide market context and no third-party price source is called",async()=>{
+  const original=globalThis.fetch,hosts=[];
   globalThis.fetch=async url=>{
-    const u=new URL(String(url)); hosts.push(u.hostname);
+    const u=new URL(String(url));hosts.push(u.hostname);
+    if(u.hostname==="api.bitget.com") return new Response(JSON.stringify({code:"00000",data:[
+      [String(Date.UTC(2026,11,1)),"1.25","1.26","1.24","1.255","100","125"],
+      [String(Date.UTC(2026,11,2)),"1.255","1.27","1.25","1.265","110","139"],
+      [String(Date.UTC(2026,11,3)),"1.265","1.28","1.26","1.275","120","153"]
+    ]}),{status:200});
     if(u.hostname==="nfs.faireconomy.media") return new Response("[]",{status:200});
     if(u.hostname==="www.financialjuice.com") return new Response("<rss><channel></channel></rss>",{status:200});
     throw new Error("unexpected_market_price_provider:"+u.hostname);
   };
-  try {
+  try{
     resetEventCache();
-    const markets=await correlatedMarkets({TWELVE_DATA_API_KEY:"must-not-be-used"},["EUR/USD","GBPUSDUSDT"]);
-    assert.deepEqual(markets.instruments,[]);
+    const markets=await correlatedMarkets({},["GBPUSDUSDT"],new Date("2026-12-04T12:00:00Z"));
+    assert.equal(markets.instruments.length,1);
+    assert.equal(markets.instruments[0].symbol,"GBPUSDUSDT");
+    assert.equal(markets.instruments[0].source,"bitget_usdt_futures");
+    assert.equal(markets.configuredProviders.bitget,true);
     assert.equal(markets.configuredProviders.thirdPartyFx,false);
-    const intelligence=await marketIntelligence({TWELVE_DATA_API_KEY:"must-not-be-used"},new Date("2026-12-04T12:00:00Z"));
+    const intelligence=await marketIntelligence({},new Date("2026-12-04T12:00:00Z"),["GBPUSDUSDT"]);
     assert.equal(intelligence.highImpactEventBlocked,false);
     assert.equal(intelligence.eventBlockEnforced,false);
-    assert.deepEqual(intelligence.correlatedMarkets.instruments,[]);
+    assert.equal(intelligence.correlatedMarkets.instruments[0].source,"bitget_usdt_futures");
+    assert.ok(hosts.includes("api.bitget.com"));
     assert.ok(!hosts.includes("api.twelvedata.com"));
-  } finally { globalThis.fetch=original; resetEventCache(); }
+  }finally{globalThis.fetch=original;resetEventCache();}
 });
 
 test("an unreachable calendar is reported as an error and never as a clear one",async()=>{
