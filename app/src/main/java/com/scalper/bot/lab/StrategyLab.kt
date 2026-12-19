@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.scalper.bot.AppGraph
-import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.strategy.Indicators
@@ -23,7 +22,6 @@ import com.scalper.bot.trading.Expectation
 import com.scalper.bot.trading.ForexPairStore
 import com.scalper.bot.trading.ForwardCheck
 import com.scalper.bot.trading.RetestAgent
-import com.scalper.bot.trading.SelectedPairs
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.StrategyValidation
 import com.scalper.bot.trading.TradingDept
@@ -118,11 +116,11 @@ object StrategyLab {
         private set
     var depth by mutableStateOf(LabDepth.QUICK)
 
-    /** Agents and bots backtest and forward-test forex pairs only (USDT forex perpetuals, Bitget forex CFDs, spot FX). */
-    internal fun forexOnly(symbol: String): Boolean = ForexMarketUniverse.isForexStrategyPair(symbol)
+    /** The strategy lab is pinned to the single GBPUSDUSDT Bitget perpetual contract. */
+    internal fun forexOnly(symbol: String): Boolean = symbol.equals(TradingUniverse.ONLY_SYMBOL, ignoreCase = true)
 
-    /** A forex pair the user has selected: the only kind this lab downloads, tests or follows. */
-    internal fun selectedForex(symbol: String): Boolean = forexOnly(symbol) && SelectedPairs.allows(symbol)
+    /** The only contract the lab may download, test or follow. */
+    internal fun selectedForex(symbol: String): Boolean = forexOnly(symbol)
 
     @Synchronized
     fun init(context: Context) {
@@ -196,19 +194,16 @@ object StrategyLab {
     }
 
     /** Every selected forex pair: USDT forex perpetuals first, then the selected Bitget forex CFD pairs. */
-    private fun labSymbols(): List<String> = SelectedPairs.all().filter(::forexOnly)
+    private fun labSymbols(): List<String> = listOf(TradingUniverse.ONLY_SYMBOL)
 
     /** History for a backtest: Bitget perpetual candles for a USDT forex perpetual, the CFD / spot FX chain otherwise. */
     private suspend fun labHistory(symbol: String, interval: String, bars: Int): List<Kline> =
-        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) BacktestData.perpetual(symbol, interval, bars)
-        else BacktestData.forex(symbol, interval, bars)
+        if (forexOnly(symbol)) BacktestData.forex(TradingUniverse.ONLY_SYMBOL, interval, bars) else emptyList()
 
     /** The newest candles for a forward test, from the same source the backtest used. Nothing is fetched for an unselected pair. */
     private suspend fun latestCandles(symbol: String, interval: String, limit: Int): List<Kline> {
         if (!selectedForex(symbol)) return emptyList()
-        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, limit)
-        val cfd = if (ForexMarketUniverse.isBitgetForexCfd(symbol)) MarketRepository.cfdKlines(symbol, interval, null) else emptyList()
-        return cfd
+        return MarketRepository.klines(TradingUniverse.ONLY_SYMBOL, ExchangePolicy.LABEL, interval, limit)
     }
 
     private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: List<String>)
