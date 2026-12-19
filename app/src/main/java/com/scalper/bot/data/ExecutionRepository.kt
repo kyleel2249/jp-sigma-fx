@@ -36,11 +36,9 @@ object ExecutionRepository {
             "Live order requested: ${intent.side}, ${intent.capitalUsd} USDT x${intent.leverage}, TP ${intent.tpPercent}%",
             AuditStage.ORDER, requestedMode, flowId = flow)
 
-        val automated = agent != null || strategyId != null
         val blocked = when {
             requestedMode != TradingModeStore.LIVE -> "Live is the only supported execution mode."
             TradingModeStore.current() != TradingModeStore.LIVE -> "Live execution mode is unavailable."
-            !automated -> "Manual entries are disabled; new positions must originate from GBPUSD Multi-Timeframe Strategy."
             else -> null
         }
 
