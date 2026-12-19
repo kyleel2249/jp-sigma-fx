@@ -7,15 +7,15 @@ import org.junit.Test
 
 class ForexMarketUniverseAliasTest {
     @Test fun onlyGbpAliasesResolveToTheDedicatedContract() {
-        assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDT"))
-        assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDUSDT"))
+        assertTrue(ForexMarketUniverse.contractCandidates("GBPUSDT").isEmpty())
+        assertEquals(listOf("GBPUSDUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDUSDT"))
         assertEquals("GBPUSD", ForexMarketUniverse.canonicalForexPair("GBPUSDT"))
-        assertTrue(ForexMarketUniverse.isBitgetForexPerpetual("GBPUSDT"))
+        assertFalse(ForexMarketUniverse.isBitgetForexPerpetual("GBPUSDT"))
         assertFalse(ForexMarketUniverse.isForexStrategyPair("GBPUSDT"))
         assertFalse(ForexMarketUniverse.isBitgetForexPerpetual("EURUSDT"))
         assertTrue(ForexMarketUniverse.isForexCurrencyPair("GBPUSDUSDT"))
         assertFalse(ForexMarketUniverse.isForexCurrencyPair("EURUSDT"))
-        assertEquals("GBPUSDUSDT", com.scalper.bot.trading.TradingUniverse.canonical("GBPUSDT"))
+        assertEquals("GBPUSDT", com.scalper.bot.trading.TradingUniverse.canonical("GBPUSDT"))
         assertEquals("EURUSDT", com.scalper.bot.trading.TradingUniverse.canonical("EURUSDT"))
         assertFalse(com.scalper.bot.trading.TradingUniverse.allows("EURUSDT"))
     }
