@@ -60,11 +60,10 @@ export function validateAutomatedForexOrder(body, currentSession) {
 }
 
 /**
- * Strategy-quality evidence a Forex order reports. Under the open entry policy a missing item is returned as an advisory
- * and does not refuse the order; under strict it refuses. Instrument, side, session, freshness and risk checks always refuse.
+ * Structural evidence required by the GBPUSD MTF strategy. Legacy entry-policy labels do not relax these conditions.
+ * Missing or stale H4/H1/breakout/retest evidence remains a strategy failure, not a generic execution approval gate.
  */
-// Direction, closed-candle breakout and retest rejection are entry-integrity requirements in every policy.
-// OPEN relaxes profitability promotion only; it cannot turn missing or opposing evidence into permission to trade.
+// Direction, closed-candle breakout and retest rejection are strategy conditions in every policy.
 function splitEvidence(errors, _open) {
   return { errors, advisories: [] };
 }
