@@ -8,11 +8,11 @@ const instrument = { stepVolume: '0.01', minVolume: 0.01, maxVolume: 100, contra
 const base = { instrument, ticker: { bid: 1.0999, ask: 1.1 }, account: { balance: 100, marginFree: 100, leverage: 500 },
   side: 'LONG', capitalUsd: 1, tpPercent: 0.64 };
 
-test('calendar outage policy defaults to degraded and strict remains an explicit fail-closed override', () => {
+test('economic-event policy remains advisory in every legacy configuration', () => {
   assert.equal(entryPolicy({}), 'degraded');
   assert.equal(entryPolicy({ ENTRY_POLICY: ' DEGRADED ' }), 'degraded');
   assert.equal(entryPolicy({ ENTRY_POLICY: ' OPEN ' }), 'degraded');
-  assert.equal(entryPolicy({ ENTRY_POLICY: ' STRICT ' }), 'strict');
+  assert.equal(entryPolicy({ ENTRY_POLICY: ' STRICT ' }), 'degraded');
 });
 
 test('small requested notional is raised to the exchange minimum lot', () => {
