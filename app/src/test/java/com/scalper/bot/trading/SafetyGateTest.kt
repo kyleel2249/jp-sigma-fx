@@ -23,15 +23,11 @@ class SafetyGateTest {
         consecutiveOrderFailures = 0
     )
 
-    @Test fun rejectsNonFiniteTakeProfitButDoesNotRequireStopLoss() {
-        val nanTp = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, Double.NaN, 0.2)
-        val infiniteSl = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, 0.5, Double.POSITIVE_INFINITY)
-        val first = SafetyGate.evaluate(context(nanTp), apply = false)
-        val second = SafetyGate.evaluate(context(infiniteSl), apply = false)
-        assertFalse(first.allowed)
-        assertTrue(second.allowed)
-        assertTrue(first.reasons.any { it.contains("Order parameters") })
-        assertTrue(second.reasons.isEmpty())
+    @Test fun backendExecutionDoesNotDuplicatePriceOrOrderFieldValidation() {
+        val invalidOrder = OrderIntent("GBPUSDUSDT", "bitget", "LONG", 1.0, 5, Double.NaN, Double.POSITIVE_INFINITY)
+        val result = SafetyGate.evaluate(context(invalidOrder), apply = false)
+        assertTrue(result.allowed)
+        assertTrue(result.reasons.isEmpty())
     }
 
     @Test fun doesNotApplyRewardToRiskOrStopDistanceGate() {
