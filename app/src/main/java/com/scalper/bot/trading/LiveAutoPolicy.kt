@@ -1,31 +1,21 @@
 package com.scalper.bot.trading
 
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.ZoneOffset
-
-/** Live auto-trading is started only by the Auto switch on this phone. These rules decide when it may act. */
+/** Live auto-trading is started only by the Auto switch on this phone. */
 object LiveAutoPolicy {
-    const val WEEKEND_REASON = "Live entries are closed on Saturday and Sunday (UTC). They reopen Monday 00:00 UTC."
+    /** Bitget USDT perpetuals trade 24/7; retained as a compatibility API and always false. */
+    @Deprecated("Bitget perpetuals are not closed on weekends")
+    fun weekendClosed(nowMs: Long): Boolean = false
 
-    /** Same window the server applies. Orders sent from the phone never reach the server, so it is enforced here too. */
-    fun weekendClosed(nowMs: Long): Boolean {
-        val day = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC).dayOfWeek
-        return day == DayOfWeek.SATURDAY || day == DayOfWeek.SUNDAY
-    }
-
-    /** What would currently stop a Live auto order, in plain words. Empty when nothing known is in the way. */
+    /** Operational blockers only. Market-data provider choice and spot-FX calendars are not execution vetoes. */
     fun blockers(nowMs: Long, phoneExecution: Boolean, hasKeys: Boolean, marketContextOk: Boolean): List<String> {
         val out = ArrayList<String>()
-        if (weekendClosed(nowMs)) out += WEEKEND_REASON
-        else if (!SessionSchedule.status(nowMs).canTrade) {
+        if (!SessionSchedule.status(nowMs).canTrade) {
             val (next, at) = SessionSchedule.upcoming(nowMs)
             val minutes = (at - nowMs) / 60_000L
-            out += "The FX market is closed. ${next.label} opens in ${minutes / 60}h ${minutes % 60}m."
+            out += "Outside the configured London/New York strategy sessions. " + next.label + " opens in " + (minutes / 60) + "h " + (minutes % 60) + "m."
         }
         if (!hasKeys) out += "No Bitget keys are saved on this phone (Assets > API vault), so no order can be sent from it."
         if (!phoneExecution) out += "Device execution is off: department orders cannot be sent, and other orders fail whenever Bitget refuses the server."
-        if (!marketContextOk) out += "Market context (Twelve Data) is unavailable, so strategy and FX retest orders are vetoed until the server has TWELVE_DATA_API_KEY."
         return out
     }
 }
