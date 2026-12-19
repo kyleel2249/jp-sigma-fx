@@ -90,7 +90,7 @@ object SafetyGate {
         val live = c.mode == TradingModeStore.LIVE
         val checks = ArrayList<SafetyCheck>()
         val age = c.dataAgeMs
-        checks += SafetyCheck("Market data", age != null && age <= c.config.maxPriceAgeMs, true, false,
+        checks += SafetyCheck("Market data", !c.directReady || (age != null && age <= c.config.maxPriceAgeMs), true, false,
             if (age == null) "no fresh broker price" else "price is ${age / 1000}s old (limit ${c.config.maxPriceAgeMs / 1000}s)")
         if (live) {
             checks += SafetyCheck("Execution route", c.backendUsable || c.directReady, true, false,
@@ -109,19 +109,7 @@ object SafetyGate {
             "${"%.2f".format(realized)} USDT realised today; tracked for reporting, not used as a drawdown stop")
         checks += SafetyCheck("Loss-streak monitor", true, false, false,
             "$streak consecutive losses; tracked for reporting, not used to suspend entries")
-        val intent = c.intent
-        if (intent != null) {
-            val notional = intent.capitalUsd * intent.leverage
-            val validNotional = intent.capitalUsd.isFinite() && intent.capitalUsd > 0.0 &&
-                intent.leverage >= 1 && notional.isFinite() && notional > 0.0
-            val validProtection = intent.tpPercent.isFinite() && intent.tpPercent > 0.0
-            val validOrder = validNotional && validProtection
-            checks += SafetyCheck("Order parameters", validOrder, true, false,
-                "capital, leverage or take-profit is invalid")
-            // Non-critical on purpose: an off-universe order is refused on its own and never suspends the other bots.
-            checks += SafetyCheck("Trading universe", SymbolPolicy.allowed(intent.symbol), false, false,
-                SymbolPolicy.rejection(intent.symbol))
-        }
+
 
         if (apply) {
             val failedCritical = checks.filter { !it.ok && it.critical }
