@@ -675,6 +675,7 @@ object AutoTradeController {
             val strategySession = SessionRuntime.current()?.name ?: return@withContext
             val strategyEvidence = JSONObject().apply {
                 put("setupType", ForexMultiTimeframeBreakRetest.TAG)
+                put("botId", signal.botId)
                 put("observedAtMs", System.currentTimeMillis())
                 put("h4Bias", side.lowercase())
                 put("h1Bias", side.lowercase())
