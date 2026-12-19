@@ -1,7 +1,6 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
-import { TRADING_SYMBOLS, CONTEXT_SYMBOLS, toMarketSymbol } from "./trading-universe.js";
+import { TRADING_SYMBOLS } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
-import { classifyFailure, providerBlock, blockProvider, noteRequest, takeBudget, redact } from "./fx-provider-policy.js";
 // Bots and agents trade currency pairs only (see trading-universe.js).
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
@@ -214,144 +213,56 @@ export function blockingEvents(events,now,minutes,currencies=["USD"],windows={})
     return Number.isFinite(delta)&&((delta>=0&&delta<=pre*60000)||(delta<0&&-delta<=post*60000));
   });
 }
-function pearsonCorrelation(xs,ys) {
-  if(xs.length!==ys.length||xs.length<8) return null;
-  const mx=xs.reduce((a,b)=>a+b,0)/xs.length, my=ys.reduce((a,b)=>a+b,0)/ys.length;
-  let numerator=0, dx=0, dy=0;
-  for(let i=0;i<xs.length;i++){const x=xs[i]-mx,y=ys[i]-my;numerator+=x*y;dx+=x*x;dy+=y*y;}
-  const denominator=Math.sqrt(dx*dy);
-  return denominator>0?numerator/denominator:null;
-}
-function dailyRows(payload) {
-  const rows=Array.isArray(payload?.values)?payload.values:[];
-  return rows.map(row=>({date:String(row.datetime||row.date||"").slice(0,10),close:Number(row.close)}))
-    .filter(row=>/^\d{4}-\d{2}-\d{2}$/.test(row.date)&&Number.isFinite(row.close)&&row.close>0)
-    .sort((a,b)=>a.date.localeCompare(b.date));
-}
-function returnMap(rows) {
-  const out=new Map();
-  for(let i=1;i<rows.length;i++) out.set(rows[i].date,rows[i].close/rows[i-1].close-1);
-  return out;
-}
 /**
- * Market context: the major FX pairs always, plus every pair the caller is trading or has selected (up to MAX_REQUESTED_SYMBOLS).
- * Extra pairs spend only the minute budget the majors leave, so they fill in over successive calls. No environment variable can add
- * symbols. Currency strength uses only the fixed majors so a request cannot move it.
+ * External FX price providers are retired. Market prices, candles, order flow and execution context
+ * are sourced from the Bitget GBPUSDUSDT perpetual endpoints by the trading data layer.
+ * This compatibility response intentionally contains no third-party price observations.
  */
-const MAX_REQUESTED_SYMBOLS = 40;
-const seriesCache = new Map(), baseCache = new Map();
-const BASE_TTL_MS = 15 * 60_000, EXTRA_TTL_MS = 60 * 60_000, FAILED_TTL_MS = 60_000, UNSUPPORTED_TTL_MS = 6 * 60 * 60_000;
-async function fetchSeries(env,symbol,budgeted=false) {
-  const held=providerBlock("twelve_data");
-  if(held) return {symbol,source:"twelve_data",status:"error",error:"provider_"+held.reason};
-  // Extra pairs never push the shared Twelve Data allowance over its minute limit; they wait for the next call.
-  if(budgeted&&!takeBudget("twelve_data",env)) return {symbol,source:"twelve_data",status:"deferred",error:"per_minute_budget"};
-  try {
-    if(!budgeted) noteRequest("twelve_data");
-    const payload=await fetchJson("https://api.twelvedata.com/time_series?"+new URLSearchParams({
-      symbol,interval:"1day",outputsize:"35",timezone:"UTC",apikey:env.TWELVE_DATA_API_KEY
-    }));
-    if(payload?.status==="error"||!Array.isArray(payload?.values)) throw new Error(payload?.message||"invalid_twelve_data_time_series");
-    const rows=dailyRows(payload), latest=rows.at(-1), previous=rows.at(-2);
-    if(!latest) return {symbol,source:"twelve_data",status:"unavailable"};
-    const ageDays=(Date.now()-Date.parse(latest.date+"T00:00:00Z"))/86400000;
-    if(ageDays>4) return {symbol,source:"twelve_data",status:"stale",timestamp:latest.date};
-    return {symbol,price:latest.close,changePercent:previous?(latest.close/previous.close-1)*100:null,
-      timestamp:latest.date,source:"twelve_data",status:"ok",observations:rows.length,_returns:returnMap(rows)};
-  } catch(e) {
-    const message=redact(e.message||e,env), failure=classifyFailure(message,Number(String(message).match(/provider_http_(\d+)/)?.[1])||undefined);
-    // A rate limit or exhausted quota also holds the candle feed, which spends the same allowance.
-    if(failure.kind==="rate_limit"||failure.kind==="daily_quota") blockProvider("twelve_data",failure.kind,failure.until);
-    return {symbol,source:"twelve_data",status:"error",error:message,...(failure.kind==="unsupported_symbol"?{unsupported:true}:{})};
-  }
-}
-/** Requested contracts are kept for an hour so a long pair list stays within the provider's daily quota. */
-async function dailySeries(env,symbol) {
-  const key=env.TWELVE_DATA_API_KEY+"|"+symbol, old=CONTEXT_SYMBOLS.includes(symbol)?baseCache.get(key):seriesCache.get(key);
-  if(old&&Date.now()-old.at<old.ttl) return old.value;
-  let value=await fetchSeries(env,symbol,!CONTEXT_SYMBOLS.includes(symbol));
-  // Daily bars stay valid for days: a refused refresh keeps the last good series, up to the same 4-day limit.
-  if(value.status!=="ok"&&old?.value.status==="ok"&&Date.now()-Date.parse(old.value.timestamp+"T00:00:00Z")<=4*86400000) {
-    old.at=Date.now(); old.ttl=FAILED_TTL_MS; return old.value;
-  }
-  const base=CONTEXT_SYMBOLS.includes(symbol), cache=base?baseCache:seriesCache;
-  if(cache.size>=200) cache.delete(cache.keys().next().value);
-  cache.set(key,{at:Date.now(),ttl:value.unsupported?UNSUPPORTED_TTL_MS:value.status!=="ok"?FAILED_TTL_MS:base?BASE_TTL_MS:EXTRA_TTL_MS,value});
-  return value;
-}
-export async function correlatedMarkets(env, requested=[]) {
-  const extra=requested.map(toMarketSymbol).filter(Boolean).filter(x=>!CONTEXT_SYMBOLS.includes(x));
-  const symbols=[...CONTEXT_SYMBOLS,...new Set(extra)].slice(0,CONTEXT_SYMBOLS.length+MAX_REQUESTED_SYMBOLS);
-  if(!env.TWELVE_DATA_API_KEY) return {
-    instruments:symbols.map(symbol=>({symbol,source:"twelve_data",status:"not_configured"})),
-    configuredProviders:{twelveData:false},fetchedAt:new Date().toISOString(),
-    note:"Twelve Data API key is unavailable; Oracle and Meridian must abstain rather than infer missing context."
+export async function correlatedMarkets(_env = {}, _requested = []) {
+  const fetchedAt = new Date().toISOString();
+  return {
+    instruments: [],
+    configuredProviders: { bitget: true, thirdPartyFx: false },
+    fetchedAt,
+    oracleMarketContext: {
+      provider: "bitget",
+      status: "not_requested",
+      availableSymbols: ["GBPUSDUSDT"],
+      fetchedAt
+    },
+    note: "Third-party FX price feeds are retired. Trading price and candle data comes from Bitget GBPUSDUSDT USDT-FUTURES."
   };
-  const results=await Promise.all(symbols.map(symbol=>dailySeries(env,symbol)));
-  const histories=new Map(results.filter(x=>x._returns).map(x=>[x.symbol,x._returns]));
-  const euro=histories.get("EUR/USD");
-  const instruments=results.map(({_returns,...item})=>{
-    if(!_returns) return item;
-    const dates=euro?[...euro.keys()].filter(date=>_returns.has(date)).sort().slice(-20):[];
-    const correlation=euro?pearsonCorrelation(dates.map(date=>euro.get(date)),dates.map(date=>_returns.get(date))):null;
-    return {...item,correlationToEurUsd:item.symbol==="EUR/USD"?1:correlation,correlationObservations:dates.length};
-  });
-  const available=new Set(instruments.filter(x=>x.status==="ok").map(x=>x.symbol));
-  const oracleMarketContext={
-    provider:"twelve_data",status:available.size>=1?"ok":"degraded",
-    availableSymbols:[...available],coreProxyCount:available.size,
-    currencyStrength:currencyStrength(instruments.filter(x=>CONTEXT_SYMBOLS.includes(x.symbol))),
-    fetchedAt:new Date().toISOString()
+}
+
+/** Currency-strength analytics are unavailable without the retired external cross-pair feed. */
+export function currencyStrength(_instruments = []) { return {}; }
+
+/** Economic events remain informational; they never veto the MTF strategy's entry decision. */
+export async function marketIntelligence(env = {}, now = new Date(), requested = []) {
+  const news = await fetchEventIntelligence(env, now);
+  const markets = await correlatedMarkets(env, requested);
+  return {
+    ok: true,
+    asOf: now.toISOString(),
+    economicEvents: news.economicEvents,
+    cryptoEvents: news.cryptoEvents,
+    financialNews: news.financialNews,
+    providerHealth: news.providerHealth,
+    correlatedMarkets: markets,
+    oracleMarketContext: markets.oracleMarketContext,
+    highImpactEventNear: false,
+    eventBlockEnforced: false,
+    highImpactEventBlocked: false,
+    eventBlockMinutes: eventBlockMinutes(env),
+    eventBlockWindows: eventBlockWindows(env),
+    eventRiskStatus: news.economicEvents.status === "ok" ? "current" : "unknown",
+    blockingEvents: [],
+    dataQuality: {
+      events: news.economicEvents.status,
+      oracleMarket: "not_requested",
+      marketInstruments: 0,
+      totalInstruments: 0
+    },
+    cached: false
   };
-  return {instruments,configuredProviders:{twelveData:true},fetchedAt:new Date().toISOString(),oracleMarketContext,
-    note:"Twelve Data daily bars for the major FX pairs and the requested contracts provide currency strength and rolling Pearson correlations to EUR/USD when at least eight matched observations exist. This is market-derived context, not a scheduled economic calendar or tick-level order flow."};
-}
-/** Average daily move of each currency across the pairs it appears in; the base gains what the quote loses. */
-export function currencyStrength(instruments) {
-  const sum={}, count={};
-  for(const x of instruments) {
-    if(x.status!=="ok"||!Number.isFinite(x.changePercent)) continue;
-    const [base,quote]=x.symbol.split("/");
-    sum[base]=(sum[base]||0)+x.changePercent; count[base]=(count[base]||0)+1;
-    sum[quote]=(sum[quote]||0)-x.changePercent; count[quote]=(count[quote]||0)+1;
-  }
-  return Object.fromEntries(Object.keys(sum).map(c=>[c,sum[c]/count[c]]));
-}
-// Worker-isolate cache prevents every candidate/agent cycle from consuming a fresh
-// multi-symbol Twelve Data snapshot (the event feeds keep their own shorter cache). Secrets are used only as an in-memory cache
-// discriminator and are never returned or logged.
-const intelligenceCache = new Map();
-const INTELLIGENCE_CACHE_TTL_MS = 15 * 60_000;
-export async function marketIntelligence(env, now=new Date(), requested=[]) {
-  const wanted=[...new Set(requested.map(toMarketSymbol).filter(Boolean))].sort();
-  const cacheKey=JSON.stringify([env.TWELVE_DATA_API_KEY||"",wanted]);
-  const [news,snapshot]=await Promise.all([fetchEventIntelligence(env,now),marketSnapshot(env,now,cacheKey,requested)]);
-  const minutes=eventBlockMinutes(env), eventWindows=eventBlockWindows(env);
-  const blocking=blockingEvents(news.economicEvents.events,now,minutes,
-    [...new Set(["USD",...wanted.flatMap(pair=>pair.split("/"))])],eventWindows);
-  const markets=snapshot.markets;
-  return {ok:true,asOf:now.toISOString(),economicEvents:news.economicEvents,cryptoEvents:news.cryptoEvents,
-    financialNews:news.financialNews,providerHealth:{...news.providerHealth,twelveData:snapshot.oracle.status},
-    correlatedMarkets:markets,oracleMarketContext:snapshot.oracle,
-    // Economic events are always advisory; no legacy ENTRY_POLICY value restores an entry blackout.
-    highImpactEventNear:blocking.length>0,eventBlockEnforced:eventBlockEnforcedFor(env),
-    highImpactEventBlocked:eventBlockEnforcedFor(env)&&blocking.length>0,eventBlockMinutes:minutes,eventBlockWindows:eventWindows,
-    eventRiskStatus:news.economicEvents.status==="ok"?"current":"unknown",
-    blockingEvents:blocking.map(e=>({title:e.title,time:e.time,source:e.source,currency:e.currency,importance:e.importance})),
-    dataQuality:{events:news.economicEvents.status,oracleMarket:snapshot.oracle.status,
-      marketInstruments:markets.instruments.filter(x=>x.status==="ok").length,totalInstruments:markets.instruments.length},
-    cached:snapshot.cached};
-}
-async function marketSnapshot(env,now,cacheKey,requested) {
-  const cached=intelligenceCache.get(cacheKey);
-  if(cached&&now.getTime()-cached.at<INTELLIGENCE_CACHE_TTL_MS&&Date.now()-cached.cachedAt<INTELLIGENCE_CACHE_TTL_MS) return {...cached.value,cached:true};
-  const markets=await correlatedMarkets(env,requested);
-  const oracle=markets.oracleMarketContext||{
-    provider:"twelve_data",status:env.TWELVE_DATA_API_KEY?"unavailable":"not_configured",
-    availableSymbols:markets.instruments.filter(x=>x.status==="ok").map(x=>x.symbol),fetchedAt:markets.fetchedAt
-  };
-  const value={markets,oracle};
-  if(intelligenceCache.size>=100) intelligenceCache.delete(intelligenceCache.keys().next().value);
-  intelligenceCache.set(cacheKey,{at:now.getTime(),cachedAt:Date.now(),value});
-  return {...value,cached:false};
 }
