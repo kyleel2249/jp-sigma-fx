@@ -143,9 +143,9 @@ object ExecutionRouter {
                 OrderState.PENDING -> "LIVE ORDER PENDING"
                 OrderState.SENT -> "LIVE ORDER SENT"
             }
-            AgentActivityBus.operation(entry.symbol, stage, "$stage via $route; $note", entry.side)
+            runCatching { AgentActivityBus.operation(entry.symbol, stage, "$stage via $route; $note", entry.side) }
             if (state == OrderState.CONFIRMED || state == OrderState.AMBIGUOUS || state == OrderState.CLOSED) {
-                TelegramBridge.alert("$stage: ${entry.symbol} ${entry.side} (${entry.leverage}x, ${"%.2f".format(entry.capitalUsd)} USDT) via $route")
+                runCatching { TelegramBridge.alert("$stage: ${entry.symbol} ${entry.side} (${entry.leverage}x, ${"%.2f".format(entry.capitalUsd)} USDT) via $route") }
             }
         }
     }
@@ -217,9 +217,9 @@ object ExecutionRouter {
                 val exchangeOrderId = payload?.optString("exchangeOrderId")?.takeIf { !it.isNullOrBlank() }
                 val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() } ?: "Bitget accepted the MTF strategy order."
                 val executionPrice = payload?.optDouble("entryPrice")?.takeIf { it.isFinite() && it > 0.0 } ?: price
-                resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, executionPrice)
-                OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) }
-                note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route")
+                runCatching { resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, executionPrice) }
+                runCatching { OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) } }
+                runCatching { note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route") }
                 OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId)
             } else if (response.code in 400..499 ||
                 (payload?.optString("error") == "bitget_egress_blocked" || payload?.optString("error") == "bitget_ticker_unavailable")) {
