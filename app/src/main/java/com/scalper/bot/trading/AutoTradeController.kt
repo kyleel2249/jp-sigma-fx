@@ -402,11 +402,8 @@ object AutoTradeController {
         return tradable.filter { it.symbol in pairs }
     }
 
-    private fun entriesAllowed(): Boolean {
-        val now = System.currentTimeMillis()
-        if (TradingModeStore.current() == TradingModeStore.LIVE && LiveAutoPolicy.weekendClosed(now)) return false
-        return ForexAutoTradePolicy.windowOpen(now)
-    }
+    private fun entriesAllowed(): Boolean =
+        ForexAutoTradePolicy.windowOpen(System.currentTimeMillis())
 
     private fun announce(status: SessionStatus) {
         if (status.label == lastSessionLabel) return
