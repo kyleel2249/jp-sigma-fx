@@ -21,17 +21,17 @@ import java.util.zip.InflaterInputStream
 /** Live-only session package: exchange orders and research analytics remain separate. */
 class SessionBundleTest {
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
-    private val eventAt = ms("2026-12-03T04:00:00Z")
+    private val eventAt = ms("2026-12-03T12:00:00Z")
     private val activityEvent = JournalEvent(eventAt, EventType.ACTIVITY, "MARKET", "Live order accepted by Bitget")
 
     @Test fun packageContainsLiveOnlyAccountAndResearchSections() {
-        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
+        val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
         val sources = BundleSources(
             journal = emptyList(), events = listOf(activityEvent), orders = emptyList(),
             desk = emptyList(), departments = emptyList(), openPositions = emptyList(),
             logs = { sequenceOf(LogLine(eventAt - 1000, "before"), LogLine(eventAt + 1000, "after")) }
         )
-        val text = SessionBundle.lines(window, window.startMs, ZoneOffset.UTC, sources, ms("2026-12-03T09:05:00Z")).joinToString("\n")
+        val text = SessionBundle.lines(window, window.startMs, ZoneOffset.UTC, sources, ms("2026-12-03T17:05:00Z")).joinToString("\n")
         assertTrue(text.contains("Execution mode: LIVE"))
         assertTrue(text.contains("Live account: results, exchange orders and open positions"))
         assertTrue(text.contains("Desk research journal (hypothetical analysis only)"))
