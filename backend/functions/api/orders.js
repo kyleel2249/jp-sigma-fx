@@ -7,8 +7,8 @@ import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
-import { allowedSymbolsFor, isTradableSymbol, symbolRejection, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
-import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
+import { validateForexContractSession } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -300,18 +300,15 @@ export async function onRequestPost({ request, env }) {
   const mode = decision.mode;
   const isCloseOnly = body.reduceOnly === true || body.reduce === true ||
     String(body.tradeSide || '').toLowerCase() === 'close' || String(body.action || '').toLowerCase() === 'close';
-  if (!isCloseOnly && String(body.symbol || '').trim().toUpperCase() !== 'GBPUSDUSDT') {
-    return json({ ok:false, mode, error:'dedicated_gbpusdusdt_perpetual_required',
-      message:'JP SIGMA FX accepts new entries only on the GBPUSDUSDT perpetual contract.' }, 403, cors);
-  }
   // Bitget is the only exchange, and only the traded contracts may be opened in any mode.
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
     return json({ ok: false, mode, error: 'unsupported_exchange', message: 'Only Bitget is supported.' }, 400, cors);
   }
-  const selectedSymbols = await allowedSymbolsFor(env, auth.uid);
-  const allowedSymbols = body.strategyId === FOREX_STRATEGY_ID && isForexPerpetualSymbol(body.symbol)
-    ? [...new Set([...selectedSymbols, String(body.symbol).trim().toUpperCase()])]
-    : selectedSymbols;
+  // New entries are pinned to the one contract and do not depend on legacy per-user pair selections.
+  // Close-only requests may still use the account's recorded universe so old positions can be exited.
+  const allowedSymbols = isCloseOnly
+    ? await allowedSymbolsFor(env, auth.uid)
+    : ['GBPUSDUSDT'];
   if (!isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
