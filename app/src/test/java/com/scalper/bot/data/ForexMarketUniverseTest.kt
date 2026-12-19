@@ -15,9 +15,9 @@ class ForexMarketUniverseTest {
             assertFalse(s, ForexMarketUniverse.isForexStrategyPair(s))
     }
 
-    @Test fun onlyTheCanonicalGbpUsdPerpetualAndItsLegacyAliasAreForexPerpetuals() {
-        for (s in listOf("GBPUSDUSDT", "GBPUSDT", "gbpusdusdt"))
-            assertTrue(s, ForexMarketUniverse.isBitgetForexPerpetual(s))
+    @Test fun onlyTheCanonicalGbpUsdPerpetualIsTradable() {
+        for (s in listOf("GBPUSDUSDT", "gbpusdusdt")) assertTrue(s, ForexMarketUniverse.isBitgetForexPerpetual(s))
+        assertFalse("GBPUSDT", ForexMarketUniverse.isBitgetForexPerpetual("GBPUSDT"))
         for (s in listOf("EURUSDUSDT", "USDJPYUSDT", "AUDUSDUSDT", "EURGBPUSDT", "EURUSDT", "BRLUSDT",
             "USDBRLUSDT", "BTCUSDT", "SOLUSDT", "XAUTUSDT", "SOPHUSDT", ""))
             assertFalse(s, ForexMarketUniverse.isBitgetForexPerpetual(s))
@@ -28,15 +28,15 @@ class ForexMarketUniverseTest {
         assertEquals("GBP/USD", ForexMarketUniverse.displayPair("GBPUSDT"))
         assertEquals("USDJPYUSDT", ForexMarketUniverse.displayPair("USDJPYUSDT"))
         assertEquals("SOLUSDT", ForexMarketUniverse.displayPair("SOLUSDT"))
-        assertTrue(ForexMarketUniverse.isMajor("GBPUSD"))
+        assertFalse(ForexMarketUniverse.isMajor("GBPUSD"))
         assertTrue(ForexMarketUniverse.isMajor("GBPUSDUSDT"))
         for (s in listOf("EURUSD", "GBPUSD.s", "USDJPYUSDT", "GBPJPYUSDT", "AUDUSD.pro"))
             assertFalse(s, ForexMarketUniverse.isMajor(s))
     }
 
     @Test fun contractCandidatesNeverResolveAnotherTradingInstrument() {
-        assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("GBPUSDT"))
-        assertEquals(listOf("GBPUSDUSDT", "GBPUSDT"), ForexMarketUniverse.contractCandidates("gbpusdusdt"))
+        assertTrue(ForexMarketUniverse.contractCandidates("GBPUSDT").isEmpty())
+        assertEquals(listOf("GBPUSDUSDT"), ForexMarketUniverse.contractCandidates("gbpusdusdt"))
         assertEquals(listOf("GBPUSD"), ForexMarketUniverse.contractCandidates("GBPUSD"))
         for (s in listOf("EURUSDT", "BRLUSDT", "USDJPYUSDT", "SOLUSDT"))
             assertTrue(s, ForexMarketUniverse.contractCandidates(s).isEmpty())
