@@ -49,7 +49,7 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
   assert.equal(validateForexContractSession(body, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, false);
-  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true); // every session may trade
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false); // Asia is not an active strategy session
   assert.equal(validateForexContractSession({ ...body, session: 'SYDNEY' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
@@ -69,7 +69,7 @@ test('the dedicated system rejects every Forex CFD before catalogue or account a
   }
 });
 
-test('automated generic order policy allows only FX contracts in the matching session (any session)', () => {
+test('automated generic order policy allows only FX contracts in London or New York', () => {
   const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
@@ -79,7 +79,7 @@ test('automated generic order policy allows only FX contracts in the matching se
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').ok, true); // every session may trade
+  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'SYDNEY' }, 'SYDNEY').error, 'automated_session_not_allowed');
   assert.equal(validateAutomatedForexOrder(valid, null).error, 'automated_session_mismatch');
   assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
@@ -91,8 +91,8 @@ test('other agent strategies and instruments cannot bypass the dedicated pair po
   assert.equal(validateAutomatedForexOrder({ ...body, strategyId: 'DEPT:SCALPING:bot:tag' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
   assert.equal(validateAutomatedForexOrder({ ...body, strategyId: undefined, agentId: 'any' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
   assert.equal(validateAutomatedForexOrder({ ...body, symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA').ok, true);
-  assert.equal(validateAutomatedForexOrder({ ...body, session: '' }, 'ASIA').error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
+  assert.equal(validateAutomatedForexOrder({ ...body, session: '' }, 'LONDON').error, 'automated_session_not_allowed');
   assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK').error, 'automated_session_mismatch');
 });
 
