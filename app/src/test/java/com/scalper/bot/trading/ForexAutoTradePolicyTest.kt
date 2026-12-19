@@ -7,7 +7,7 @@ import org.junit.Test
 class ForexAutoTradePolicyTest {
     @Test fun allowsOnlyTheDedicatedPerpetualAndMtfStrategy() {
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
-        assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK"))
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK") != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "DEPT:FOREX:DAY", "LONDON") != null)
         for (symbol in listOf("EURUSD", "USDJPYUSDT", "EURUSDT", "GBPUSD.s", "BTCUSDT", "XAUTUSDT")) {
             assertEquals("$symbol must be blocked", true, ForexAutoTradePolicy.refusal(symbol, "FOREX:MTF_BREAK_RETEST", "LONDON") != null)
@@ -28,6 +28,6 @@ class ForexAutoTradePolicyTest {
     @Test fun entryGateBlocksOtherSymbolsEvenWithoutStrategyId() {
         assertEquals(true, ForexAutoTradePolicy.refusal("BTCUSDT", null, "LONDON") != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", null, "LONDON") != null)
-        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", null, "LONDON"))
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", null, "LONDON") != null)
     }
 }
