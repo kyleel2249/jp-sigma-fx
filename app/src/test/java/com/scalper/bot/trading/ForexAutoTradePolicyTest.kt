@@ -20,8 +20,8 @@ class ForexAutoTradePolicyTest {
         }
     }
 
-    @Test fun onlyLondonAndNewYorkSessionsMayEnter() {
-        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "ASIA") != null)
+    @Test fun everyNamedSessionMayEnterButNoSessionOrUnknownMayNot() {
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "ASIA"))
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", null) != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "UNKNOWN") != null)
     }

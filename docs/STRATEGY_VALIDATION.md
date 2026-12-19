@@ -31,7 +31,7 @@ Low trade counts, absent historical coverage, missing research snapshots, stale 
 2. **H1:** require a candle close beyond the H4 structural zone. A wick-only break is insufficient.
 3. **M5:** require a retest of the broken zone followed by a closed directional rejection candle.
 4. **Entry:** submit only for GBPUSDUSDT after the setup is rechecked by the existing execution and server approval paths.
-5. **Sessions:** London and New York only.
+5. **Sessions:** any session (Asia, London, New York).
 
 Spot GBPUSD or correlated FX quotes may be used as contextual market data where explicitly configured. They are not tradable instruments and cannot create an order intent.
 

@@ -410,8 +410,8 @@ export async function onRequestPost({ request, env }) {
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     const metadataComplete = hasRequiredStrategyMetadata(body);
-    if (!['LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
-      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require the GBPUSD MTF strategy identity and a London or New York session.' }, 403, cors);
+    if (!['ASIA','LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
+      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require the GBPUSD MTF strategy identity and a trading session.' }, 403, cors);
     }
     // A stale or directionally contradictory setup must never reach execution.
     const observedAt = Number(x.observedAtMs);

@@ -12,7 +12,7 @@ JP SIGMA FX is a dedicated **GBPUSDUSDT Bitget perpetual** system. Nothing else 
 The only entry strategy is the **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`): H4 EMA20/EMA50 bias and structural zone, H1 candle-close breakout of the zone, then an M5 retest and directional rejection.
 
 - It reads only closed OHLC candles, which the GBPUSDUSDT perpetual provides at H1 and M5 (H4 is rebuilt from complete UTC H1 groups).
-- It is restricted to the London and New York sessions, the liquid hours for GBP/USD.
+- It may trade in any session (Asia, London, New York) while the FX market is open.
 - Costs are charged in its backtester (round trip 0.18 percent) and spread, slippage and exchange rules remain separate execution gates.
 - Fit is structural. Whether it has a positive edge on this contract is an evidence question that only measured results can answer, see below.
 

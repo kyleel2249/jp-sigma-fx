@@ -20,7 +20,7 @@ JP SIGMA FX is a dedicated **GBPUSDUSDT Bitget perpetual** trading system. The A
 - All other crypto, metal, index, FX perpetual, spot FX and CFD instruments are removed from the tradable universe. Legacy non-target positions remain close/manage-only where the existing position-management path requires them.
 - The only permitted entry strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`): H4 trend and structural zone, H1 candle-close breakout, then M5 retest and directional rejection.
 - Legacy 15m/1h retest agents, Forex scalping strategies, CFD entries and spot-FX order paths are disabled.
-- London and New York session policy, market-data freshness, directional setup evidence, spread/slippage checks, Critic audit, and exchange reconciliation remain separate execution controls.
+- Entries are allowed in any session (Asia, London, New York); only FX market closure and the daily rollover pause them. Market-data freshness, directional setup evidence, spread/slippage checks, Critic audit, and exchange reconciliation remain separate execution controls.
 - The app does not fabricate exchange fills or local P/L for a submitted Live order.
 
 ## Repository layout

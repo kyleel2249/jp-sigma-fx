@@ -44,4 +44,4 @@ This is an entry restriction, not a liquidation command. Existing non-target pos
 
 ## Sessions
 
-The entry policy remains London and New York only. Backtest entry windows use the same two sessions so research does not qualify setups that the live entry gate would refuse.
+Entries are allowed in any session (Asia, London, New York). Backtest entry windows use every open-market hour so research matches the live entry gate.

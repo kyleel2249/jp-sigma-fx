@@ -64,7 +64,7 @@ export function validateAutomatedForexOrder(body, currentSession) {
   const session = String(body?.session || '').trim().toUpperCase();
   if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };
   if (isDedicatedGbpPair(symbol) && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
-  if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
+  if (!['ASIA', 'LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
   return { ok: true, symbol, session };
 }
@@ -143,7 +143,7 @@ export function validateForexContractSession(body, now = Date.now(), { open = fa
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
   if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
-  if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
+  if (!['ASIA','LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
   if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
