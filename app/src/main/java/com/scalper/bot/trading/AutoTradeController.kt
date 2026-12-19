@@ -403,7 +403,7 @@ object AutoTradeController {
             val wanted = OrderFlowHub.tracked()
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
-        scanForexCfd(cfg, mode, departments)
+        // Legacy scalp/CFD and parallel Forex runners are disabled; the MTF scan above owns all entries.
         if (mode == TradingModeStore.LIVE) scanDayStyle(cfg)
         // Live-only pipeline: all entries go through the exchange order repository.
         scanAndEnter(cfg, mode)
@@ -602,7 +602,7 @@ object AutoTradeController {
                 AgentCycleRunner.backtestAllForexPairs()
             }
             if (targets.isEmpty()) continue
-            val paused = if (EntryPolicy.open) emptySet() else TagScorecard.paused(DeptRecords.trades, dept, now)
+            val paused = emptySet<String>() // Strategy performance status remains analytics, not an independent veto.
             val results = coroutineScope { targets.map { async { evaluate(dept, it, paused) } }.awaitAll() }
             results.forEach { auditDepartment(dept, it, mode) }
             // Publish per-bot decisions only when a bot's state changes, keeping the tape complete without duplicate spam.
@@ -648,12 +648,6 @@ object AutoTradeController {
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
                 if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
-                val regimeRefusal = if (live) ValidationRegistry.regimeRefusal(dept, r.symbol, r.regime) else null
-                val regimeBypassed = regimeRefusal != null && EntryPolicy.bypass("Regime gate")
-                if (regimeRefusal != null && mustBlockLiveRegime(live, regimeBypassed)) {
-                    Audit.refused(r.symbol, "Regime gate", "${dept.label}: $regimeRefusal", mode, null)
-                    continue
-                }
                 enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
             }
         }
@@ -813,19 +807,8 @@ object AutoTradeController {
                 AuditCondition("ICT/Fibonacci confluence", true,
                     "score=${it.score}/100 (${it.scoreBand}); ${it.note}; OTE=${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}")
             }))
-        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
-            val nowMs = System.currentTimeMillis()
-            val blocked = if (ForexEntryFilters.marketClosed(nowMs)) "FX market is closed (Friday 22:00 to Sunday 22:00 UTC)"
-                else DeptRecords.currencyBlackout(ForexEntryFilters.currencies(symbol), nowMs)?.let { "Oracle: $it" }
-            if (blocked != null) {
-                deptCooldown[key] = nowMs + LIVE_RISK_BLOCK_COOLDOWN_MS
-                ForexScanStatus.record(symbol, "${signal.side} held: $blocked")
-                log("[DEPT BLOCK] $symbol ${dept.label}: $blocked.")
-                Audit.refused(symbol, "Forex session and news filter", blocked, mode)
-                return
-            }
-            ForexScanStatus.record(symbol, "${signal.side} signal from ${signal.botName}; sending to risk checks")
-        }
+        if (ForexMultiTimeframeBreakRetest.TAG !in signal.tags) return
+        ForexScanStatus.record(symbol, "${signal.side} MTF strategy decision; preparing exchange submission")
         if (dept == TradingDept.DAY) {
             AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
         }
@@ -841,15 +824,6 @@ object AutoTradeController {
         if (!isRunning || TradingModeStore.current() != mode || !usesDepartmentStrategies(departments, mode) || !departments.enabled(dept)) return
         val side = signal.side
         val seenAt = System.currentTimeMillis()
-        val crowded = FundingFilter.refusal(side, BitgetStream.ticker(symbol, seenAt)?.fundingRate ?: ticker.fundingRate)
-            ?: MarketPressure.refusal(side, if (dept == TradingDept.SCALPING) OrderFlowHub.tapeReading(symbol, seenAt) else null,
-                BitgetStream.liquidations.totals(symbol, seenAt), BitgetStream.openInterest.change(symbol, seenAt))
-        if (crowded != null && !EntryPolicy.bypass("Funding and market pressure")) {
-            deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
-            log("[DEPT BLOCK] $symbol ${dept.label}: $crowded.")
-            Audit.refused(symbol, "Funding and market-pressure filter", crowded, mode)
-            return
-        }
         val ictSummary = ictFib?.let {
             "ICT/Fibonacci ${it.score}/100 (${it.scoreBand}); ${it.note}; OTE ${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}"
         }
@@ -863,31 +837,29 @@ object AutoTradeController {
         val capital = cfg.capitalUsd
         // No per-bot position limit or per-bot daily loss cap: neither is evaluated before an order.
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
-        var reasons = if (live) AppGraph.riskGuardFor(mode).evaluate(intent).reasons else emptyList()
-        if (reasons.isEmpty() && live) correlationRefusal(mode, symbol, side, capital * cfg.leverage)?.let { reasons = listOf(it) }
-        if (reasons.isNotEmpty()) {
-            deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
-            AgentActivityBus.operation(symbol, "RISK VETO", "${dept.label} ${signal.botName}: ${reasons.joinToString(" ")}", side, CycleDecision.BLOCKED)
-            log("[RISK BLOCKED] $symbol ${dept.label}: ${reasons.joinToString(" ")}")
-            Audit.refused(symbol, "Risk, position and correlation checks", reasons.joinToString(" "), mode)
-            return
-        }
-        // Re-check immediately before the non-cancellable order transaction; a scan that crosses the session close cannot enter.
-        if (!entriesAllowed()) {
-            log("[SESSION] $symbol: the FX market closed or started rolling over before submission; no order was sent.")
-            Audit.refused(symbol, "Session clock", "Execution window closed before submission", mode)
-            return
-        }
+        // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
+        if (!entriesAllowed()) return
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
             val orderStrategyId = if (ForexMultiTimeframeBreakRetest.TAG in signal.tags)
                 ForexMultiTimeframeBreakRetest.STRATEGY_ID
             else DeptTradeCodec.strategyId(dept, signal.botId, signal.tags)
-            if (live) SessionRuntime.current()?.let { session ->
-                DeptApprovals.put(symbol, DeptApproval(orderStrategyId, side, session, System.currentTimeMillis()))
-            }
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = orderStrategyId, agent = signal.botId)
+            val strategySession = SessionRuntime.current()?.name ?: return@withContext
+            val strategyEvidence = JSONObject().apply {
+                put("setupType", ForexMultiTimeframeBreakRetest.TAG)
+                put("observedAtMs", System.currentTimeMillis())
+                put("h4Bias", side.lowercase())
+                put("h1Bias", side.lowercase())
+                put("h1CloseBreakout", "h1_close_breakout" in signal.tags)
+                put("m5Retest", "m5_retest" in signal.tags)
+                put("m5Rejection", "m5_rejection" in signal.tags)
+                put("m5RejectionDirection", side.lowercase())
+            }
+            val exec = ExecutionRepository.placeOrder(
+                intent, requestedMode = mode, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+                session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
+            )
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
