@@ -123,24 +123,17 @@ export function isForexBitgetPerpetual(symbol) {
 /** Legacy export retained for callers that display the original GBPUSDT route. */
 export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDUSDT']);
 
-export function validateForexContractSession(body, now = Date.now(), { currentSession = null } = {}) {
-  const errors = [];
+/**
+ * The GBPUSD MTF evaluator is the sole authority for entry decisions.
+ * This boundary verifies only strategy identity, the dedicated contract and valid order direction.
+ * It deliberately does not re-run indicator, session, evidence-age, event or execution-policy vetoes.
+ */
+export function validateForexContractSession(body, _now = Date.now(), _options = {}) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
-  const session = String(body?.session || '').trim().toUpperCase();
   const side = String(body?.side || '').trim().toUpperCase();
-  const e = body?.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
+  const errors = [];
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
   if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
-  if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
-  if (String(currentSession || '').toUpperCase() !== session) errors.push('forex_session_mismatch');
-  if (e.setupType !== 'forex_mtf_break_retest') errors.push('mtf_strategy_decision_missing');
-  const observed = Number(e.observedAtMs);
-  if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
-  if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
-  if (e.h1Bias !== side) errors.push('h1_bias_mismatch');
-  if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
-  if (e.m5Retest !== true) errors.push('m5_retest_missing');
-  if (e.m5Rejection !== true || e.m5RejectionDirection !== side) errors.push('m5_rejection_direction_mismatch');
-  return { ok: errors.length === 0, errors, advisories: [], symbol, side, session };
+  return { ok: errors.length === 0, errors, advisories: [], symbol, side };
 }
