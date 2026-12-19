@@ -46,31 +46,16 @@ import kotlin.math.sqrt
 import java.io.File
 
 /**
- * Backtesting and forward testing, available only through explicit manual actions. Forex pairs only.
+ * Backtesting and forward testing for the one enabled strategy: GBPUSD Multi-Timeframe Strategy.
+ * Every candle comes from the GBPUSDUSDT Bitget USDT perpetual. Legacy saved pair selections, CFD/spot feeds,
+ * indicator-library strategies, learned strategies and generic department strategies do not create lab entries.
+ * Backtests and forward tests are manual; automatic scheduling and winner enrollment remain disabled.
  *
- * SELECTED PAIRS ONLY. Every step here (backtest, forward-test enrolment, forward-test refresh, candle download) works only
- * only on the dedicated GBPUSDUSDT Bitget perpetual. Legacy saved selections and CFD/spot feeds are ignored.
- * A forward test whose pair is later deselected is PAUSED, not deleted: its recorded trades are kept, it is not updated,
- * and it resumes if the pair is selected again.
- *
- * BACKTESTING replays every strategy on past candles with real costs, exactly the way it would have traded (see [LabEngine]),
- * then judges the result on repeatable profit rather than one good run: out-of-sample data, walk-forward stretches, Monte Carlo
- * resampling, cost stress, a parameter-robustness sweep, a buy-and-hold benchmark and market-regime / session breakdowns
- * ([LabJudge], [LabOptimizer]). The last backtest is kept on the phone ([LabStore]). The Day squad's dedicated setups (Magic
- * Lines, session cycle, break-and-retest) are each tested on their own as well ([LabSetups]).
- *
- * The strategy library is tested on every selected forex pair: the USDT forex perpetuals ([TradingUniverse]) and the Bitget
- * forex CFD pairs ([ForexPairStore]). [coverage] reports which selected pairs were tested and why any were not.
- * Non-forex symbols are never tested; saved results or forward tests on them from older versions are dropped.
- *
- * FORWARD TESTING (manual) watches the strategies that passed on candles that arrive AFTER the test was started, so the result cannot
- * have been fitted to the past. Closed forward trades are kept on the phone and compared with what the backtest promised
- * ([ForwardCheck]): on track, still pending, or diverging. A strategy whose forward results keep up with its backtest is ESTABLISHED.
- * Forward tests refresh only when explicitly requested; no background refresh loop is started.
- *
- * Department pairs also feed the existing validation gate ([ValidationRegistry]) exactly as the Department backtest does.
- * Nothing here places an order.
+ * The H1/M5 replay calls the same closed-candle MTF evaluator used by the live entry path. Performance status
+ * (UNPROVEN, PROMISING, VALIDATED or FAILED) is kept separate from market regime. Thin evidence is not labelled
+ * as a strategy failure.
  */
+object StrategyLab
 object StrategyLab {
     private const val FORWARD_CAP = 500
     private const val MAX_PROBLEMS_SHOWN = 3
@@ -199,11 +184,11 @@ object StrategyLab {
     /** Every selected forex pair: USDT forex perpetuals first, then the selected Bitget forex CFD pairs. */
     private fun labSymbols(): List<String> = listOf(TradingUniverse.ONLY_SYMBOL)
 
-    /** History for a backtest: Bitget perpetual candles for a USDT forex perpetual, the CFD / spot FX chain otherwise. */
+    /** History for the dedicated strategy: Bitget GBPUSDUSDT USDT perpetual candles only. */
     private suspend fun labHistory(symbol: String, interval: String, bars: Int): List<Kline> =
         if (forexOnly(symbol)) BacktestData.forex(TradingUniverse.ONLY_SYMBOL, interval, bars) else emptyList()
 
-    /** The newest candles for a forward test, from the same source the backtest used. Nothing is fetched for an unselected pair. */
+    /** The newest H1/M5 candles for the dedicated strategy, from the same Bitget perpetual source as the backtest. */
     private suspend fun latestCandles(symbol: String, interval: String, limit: Int): List<Kline> {
         if (!selectedForex(symbol)) return emptyList()
         return MarketRepository.klines(TradingUniverse.ONLY_SYMBOL, ExchangePolicy.LABEL, interval, limit)
@@ -289,7 +274,7 @@ object StrategyLab {
     }
 
     fun startForward(includePromising: Boolean) {
-        // Only results on currently selected pairs can start a forward test.
+        // Only the GBPUSD MTF result can start a forward test.
         val eligible = results.filter { selectedForex(it.target.symbol) }
         val winners = eligible.filter {
             it.assessment.verdict == LabVerdict.PROFITABLE ||
@@ -359,7 +344,7 @@ object StrategyLab {
     private suspend fun refreshForwardNow() {
         val all = forwardEntries.values.toList()
         if (all.isEmpty()) { forwardStatus = "No forward tests are running."; return }
-        // A forward test on a pair that is no longer selected is paused: kept as it is, not updated, resumed on reselection.
+        // Forward testing is fixed to GBPUSDUSDT; persisted non-MTF entries were discarded during migration.
         val entries = all.filter { selectedForex(it.target.symbol) }
         val pausedCount = all.size - entries.size
         val pausedNote = if (pausedCount == 0) "" else " $pausedCount paused (pair not selected; trades kept)."
