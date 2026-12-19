@@ -164,6 +164,8 @@ object ExecutionRouter {
         val intent = requested
         val exchange = intent.broker.trim().lowercase()
         if (exchange != "bitget") return fail("Only Bitget execution is supported.")
+        if (BackendConfig.isConfigured.not()) return fail("The Cloudflare live execution endpoint is not configured.")
+        val token = AuthRepository.idToken() ?: return fail("Sign in to the authorised JP SIGMA FX account before live execution.")
         if (callerEvidence?.optString("setupType") != ForexMultiTimeframeBreakRetest.TAG) {
             return fail("The order is not linked to a GBPUSD MTF strategy decision.")
         }
@@ -171,15 +173,11 @@ object ExecutionRouter {
             ?: return fail("The MTF strategy decision has no session context.")
         ForexAutoTradePolicy.refusal(intent.symbol, strategyId, session, System.currentTimeMillis())?.let { return fail(it) }
 
-        // Operational checks only: reconcile uncertain exchange state and preserve order idempotency.
         val now = System.currentTimeMillis()
         if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, now)) tick(full = true)
         val price = MarketRepository.lastPrice(intent.symbol, exchange)
             ?: return fail("No current Bitget price for ${intent.symbol}; order not sent.")
-        val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(exchange) == true }
-        if (!hasKeys) return fail("Save Bitget API credentials in the API vault before live execution.")
-
-        val verdict = SafetyGate.evaluate(context(intent, backendUsable = false, directReady = true))
+        val verdict = SafetyGate.evaluate(context(intent, backendUsable = true, directReady = false))
         if (!verdict.allowed) return fail("Exchange execution is not ready: ${verdict.reasons.joinToString("; ")}")
 
         val entry = when (val begin = OrderLedger.begin(
@@ -194,44 +192,60 @@ object ExecutionRouter {
             } ?: begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
         }
-        return runDirect(entry, intent, exchange, price, "GBPUSD MTF strategy decision")
-    }
 
-    private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, strategyNote: String): OrderResult {
-        val venue = VaultFormat.displayName(ex)
-        suspend fun reject(msg: String, countFailure: Boolean = false): OrderResult {
-            if (countFailure) orderFailures++
-            resolve(entry, OrderState.REJECTED, "direct-$ex", null, msg, null)
-            note("direct-$ex", msg)
-            return fail(msg)
-        }
-        val creds = credentialsFor(ex)
-            ?: return reject("$strategyNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
-        val inst = InstrumentRepository.resolve(ex, intent.symbol)
-            ?: return reject("$strategyNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
-        // Application exposure ceilings and duplicate-position blocks are disabled.
-        // Bitget enforces available margin and its live contract quantity/notional/leverage rules.
+        val evidence = JSONObject(callerEvidence.toString()).put("session", session)
+        val body = JSONObject()
+            .put("clientOrderId", entry.clientOrderId)
+            .put("requestedMode", TradingModeStore.LIVE)
+            .put("symbol", intent.symbol)
+            .put("exchange", exchange)
+            .put("side", intent.side)
+            .put("capitalUsd", intent.capitalUsd)
+            .put("leverage", intent.leverage)
+            .put("tpPercent", intent.tpPercent)
+            .put("slPercent", intent.slPercent)
+            .put("agentExecution", true)
+            .put("strategyId", ForexMultiTimeframeBreakRetest.STRATEGY_ID)
+            .put("strategyVersion", ForexMultiTimeframeBreakRetest.STRATEGY_ID)
+            .put("botId", callerEvidence.optString("botId").ifBlank { botName })
+            .put("session", session)
+            .put("setupType", ForexMultiTimeframeBreakRetest.TAG)
+            .put("sessionEvidence", evidence)
 
-        OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "direct-$ex") }
-        // No application per-order notional cap or stop-distance risk sizing.
-        val order = DirectOrder(entry.clientOrderId, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent, null)
-        val out = direct.place(ex, creds, order, inst, price)
-        return when (out.status) {
-            DirectStatus.ACCEPTED -> {
+        OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
+        return try {
+            val response = ApiClient.postJson("/api/orders", body.toString(), token)
+            val payload = runCatching { JSONObject(response.body) }.getOrNull()
+            val accepted = response.code in 200..299 && payload?.optBoolean("ok", false) == true
+            if (accepted) {
                 orderFailures = 0
-                resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price)
-                note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($strategyNote)")
-                scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
-                OrderResult(true, "live", "$venue order accepted from this device.", out.exchangeOrderId)
-            }
-            DirectStatus.AMBIGUOUS -> {
+                val exchangeOrderId = payload?.optString("exchangeOrderId")?.takeIf { !it.isNullOrBlank() }
+                val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() } ?: "Bitget accepted the MTF strategy order."
+                resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, price)
+                OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) }
+                note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route")
+                OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId)
+            } else if (response.code in 400..499 && payload != null) {
+                val message = payload.optString("message").ifBlank { payload.optString("error", "The MTF strategy order was rejected by the execution endpoint.") }
+                resolve(entry, OrderState.REJECTED, "backend", null, message, null)
+                note("backend", "Rejected: $message")
+                fail(message)
+            } else {
                 orderFailures++
-                resolve(entry, OrderState.AMBIGUOUS, "direct-$ex", null, out.message, price)
-                note("direct-$ex", out.message)
-                fail("${out.message} The order was NOT resubmitted; trading is paused until it is reconciled.")
+                val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() }
+                    ?: "The backend response was ambiguous (HTTP ${response.code})."
+                resolve(entry, OrderState.AMBIGUOUS, "backend", null, message, price)
+                note("backend", message)
+                fail("$message The order was not resubmitted; reconcile it by client order ID before any retry.")
             }
-            DirectStatus.NOT_SENT -> reject("$strategyNote ${out.message}", countFailure = true)
-            DirectStatus.REJECTED -> reject(out.message, countFailure = !out.message.startsWith("Capital") && !out.message.startsWith("Order size") && !out.message.startsWith("Notional"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            orderFailures++
+            val message = "Backend submission outcome is unknown: ${e.message ?: e.javaClass.simpleName}."
+            resolve(entry, OrderState.AMBIGUOUS, "backend", null, message, price)
+            note("backend", message)
+            fail("$message No direct fallback or blind retry was attempted.")
         }
     }
 
