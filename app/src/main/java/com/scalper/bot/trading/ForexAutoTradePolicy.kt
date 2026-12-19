@@ -16,8 +16,11 @@ object ForexAutoTradePolicy {
         return null
     }
 
-    private fun activeAllowedSession(nowMs: Long): String? =
-        SessionSchedule.status(nowMs).open.firstOrNull()?.name
+    private fun activeAllowedSession(nowMs: Long): String? = when {
+        SessionSchedule.isOpen(TradingSession.NEW_YORK, nowMs) -> TradingSession.NEW_YORK.name
+        SessionSchedule.isOpen(TradingSession.LONDON, nowMs) -> TradingSession.LONDON.name
+        else -> null
+    }
 
     fun entryRefusal(symbol: String, nowMs: Long = System.currentTimeMillis()): String? {
         if (TradingUniverse.canonical(symbol) != TradingUniverse.ONLY_SYMBOL) return "Only GBPUSDUSDT Bitget perpetual is enabled."
