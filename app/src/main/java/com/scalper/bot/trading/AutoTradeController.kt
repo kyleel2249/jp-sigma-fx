@@ -612,13 +612,9 @@ object AutoTradeController {
         if (dept == TradingDept.DAY) {
             AgentActivityBus.operation(symbol, "MTF STRATEGY SIGNAL", "${signal.botName} [${signal.botId}] selected on closed H4/H1/M5 bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE)
         }
-        val ticker = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)
-        val price = ticker?.last
-        if (price == null || !price.isFinite() || price <= 0.0) {
-            log("[DEPT BLOCK] $symbol: no fresh executable price; no order was sent.")
-            Audit.broken(symbol, "Market data", "No fresh executable price", mode, DecisionAudit.flowFor(symbol))
-            return
-        }
+        // Local ticker is only a journal hint; the backend fetches the authoritative executable Bitget price.
+        val price = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)?.last
+            ?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         // The user may have stopped the bot, switched account or changed settings while the price was loading.
         if (!isRunning || TradingModeStore.current() != mode) return
         val side = signal.side
@@ -659,7 +655,7 @@ object AutoTradeController {
                 persist()
             } else {
                 persist()
-                journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
+                if (price > 0.0) journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
                 AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
