@@ -34,29 +34,29 @@ class SessionReportAndCriticTest {
     )
 
     @Test fun findsSessionsThatEndedInTheInterval() {
-        val ended = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T23:00:00Z"))
-        assertEquals(listOf(TradingSession.ASIA, TradingSession.LONDON, TradingSession.NEW_YORK), ended.map { it.session })
-        assertEquals(ms("2026-12-03T09:00:00Z"), ended[0].endMs)
-        assertEquals(ms("2026-12-03T00:00:00Z"), ended[0].startMs)
-        assertTrue(SessionReport.ended(ended[2].endMs, ms("2026-12-03T23:30:00Z")).isEmpty())
+        val ended = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T23:00:00Z"))
+        assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), ended.map { it.session })
+        assertEquals(ms("2026-12-03T17:00:00Z"), ended[0].endMs)
+        assertEquals(ms("2026-12-03T08:00:00Z"), ended[0].startMs)
+        assertTrue(SessionReport.ended(ended[1].endMs, ms("2026-12-03T23:30:00Z")).isEmpty())
     }
 
     @Test fun emptySessionStillProducesAUsefulReportBody() {
-        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
+        val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
         val text = SessionReport.lines(window, emptyList(), emptyList(), emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
         assertTrue(text.contains("No trades closed in this session."))
-        assertTrue(text.contains("Session timezone: Asia/Tokyo"))
+        assertTrue(text.contains("Session timezone: Europe/London"))
         assertTrue(text.contains("ACTIVITY (sessions, study, entries, reports) (0)"))
     }
 
     @Test fun reportActivityIsScopedToItsSessionAndStudyLead() {
-        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
+        val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
         val events = listOf(
-            JournalEvent(ms("2026-12-02T22:59:00Z"), EventType.STUDY, "BTCUSDT", "OLD PREVIOUS SESSION", emptyList()),
-            JournalEvent(ms("2026-12-02T23:30:00Z"), EventType.STUDY, "BTCUSDT", "CURRENT PRESESSION", emptyList()),
-            JournalEvent(ms("2026-12-03T04:00:00Z"), EventType.STUDY, "BTCUSDT", "CURRENT SESSION ACTIVITY", emptyList()),
-            JournalEvent(ms("2026-12-03T09:01:00Z"), EventType.STUDY, "BTCUSDT", "CLOSE GRACE ACTIVITY", emptyList()),
-            JournalEvent(ms("2026-12-03T09:03:00Z"), EventType.STUDY, "BTCUSDT", "LATE ACTIVITY", emptyList())
+            JournalEvent(ms("2026-12-03T06:59:00Z"), EventType.STUDY, "BTCUSDT", "OLD PREVIOUS SESSION", emptyList()),
+            JournalEvent(ms("2026-12-03T07:30:00Z"), EventType.STUDY, "BTCUSDT", "CURRENT PRESESSION", emptyList()),
+            JournalEvent(ms("2026-12-03T12:00:00Z"), EventType.STUDY, "BTCUSDT", "CURRENT SESSION ACTIVITY", emptyList()),
+            JournalEvent(ms("2026-12-03T17:01:00Z"), EventType.STUDY, "BTCUSDT", "CLOSE GRACE ACTIVITY", emptyList()),
+            JournalEvent(ms("2026-12-03T17:03:00Z"), EventType.STUDY, "BTCUSDT", "LATE ACTIVITY", emptyList())
         )
         val text = SessionReport.lines(window, emptyList(), events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
         assertTrue(text.contains("CURRENT PRESESSION"))
@@ -68,14 +68,14 @@ class SessionReportAndCriticTest {
     }
 
     @Test fun reportCoversTradesRewritesAndDiscards() {
-        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
-        val trades = listOf(trade(ms("2026-12-03T02:00:00Z"), "FORWARD", 2.0), trade(ms("2026-12-03T03:00:00Z"), "LIVE", -1.0))
+        val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
+        val trades = listOf(trade(ms("2026-12-03T10:00:00Z"), "FORWARD", 2.0), trade(ms("2026-12-03T11:00:00Z"), "LIVE", -1.0))
         val events = listOf(
             JournalEvent(ms("2026-12-03T04:00:00Z"), EventType.REWRITE, "BTCUSDT", "Critic rewrote a rule", listOf("rewritten rule: x")),
-            JournalEvent(ms("2026-12-03T05:00:00Z"), EventType.DISCARDED, "BTCUSDT", "Discarded idea", emptyList())
+            JournalEvent(ms("2026-12-03T13:00:00Z"), EventType.DISCARDED, "BTCUSDT", "Discarded idea", emptyList())
         )
         val text = SessionReport.lines(window, trades, events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
-        assertTrue(text.contains("ASIA SESSION REPORT"))
+        assertTrue(text.contains("LONDON SESSION REPORT"))
         assertTrue(text.contains("FORWARD: 1 trades, 1 wins"))
         assertTrue(text.contains("LIVE: 1 trades, 0 wins"))
         assertTrue(text.contains("strategies voting: ema_trend"))
@@ -119,7 +119,7 @@ class SessionReportAndCriticTest {
     @Test fun everySessionCanTradeLive() {
         assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
         assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.LONDON))
-        assertEquals(listOf("bot_shade","bot_wraith","bot_nyx","day_sage"), SessionRuntime.agents(AgentTradingSession.ASIA))
+        assertTrue(SessionRuntime.agents(AgentTradingSession.ASIA).isEmpty())
         val evidence = SessionEvidence(
             bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
             rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
@@ -129,12 +129,12 @@ class SessionReportAndCriticTest {
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
         listOf("trend","momentum","meanrev").forEach { family ->
-            AgentTradingSession.values().forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
-            assertTrue(family, SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
+            listOf(AgentTradingSession.NEW_YORK, AgentTradingSession.LONDON).forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
+            assertTrue(family, !SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
         }
         assertEquals(3, com.scalper.bot.agents.Critic.MAX_HYPOTHESIS_EXPERIMENTS)
         assertEquals(3, com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS)
-        assertEquals("live",SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).executionMode)
+        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).allowed)
     }
 
 }
