@@ -133,8 +133,8 @@ object StrategyLab {
         val file = File(app.filesDir, "lab/results_v1.json")
         resultsFile = file
         val stored = p.getString(KEY_FORWARD, null)?.let { decode(it) }.orEmpty()
-        stored.filter { forexOnly(it.target.symbol) }.forEach { forwardEntries[it.target.key] = it }
-        if (stored.size != forwardEntries.size) save() // forward tests on non-forex symbols from older versions are dropped
+        stored.filter { selectedForex(it.target.symbol) && it.target.id == ForexMultiTimeframeBreakRetest.STRATEGY_ID }.forEach { forwardEntries[it.target.key] = it }
+        if (stored.size != forwardEntries.size) save() // legacy non-MTF forward tests and non-target instruments are dropped
         publishForward()
         // Force legacy persisted automation preferences off so older installs cannot restart test jobs.
         forwardAuto = false
@@ -152,10 +152,10 @@ object StrategyLab {
                 try { if (file.isFile) LabStore.decode(file.readText()) else null } catch (_: Exception) { null }
             }
             if (saved != null && results.isEmpty() && !running) {
-                results = saved.results.filter { selectedForex(it.target.symbol) }
-                markets = saved.markets.filter { selectedForex(it.symbol) }
+                results = saved.results.filter { selectedForex(it.target.symbol) && it.target.id == ForexMultiTimeframeBreakRetest.STRATEGY_ID }
+                markets = emptyList()
                 lastRunMs = saved.atMs
-                status = "Showing the saved backtest from ${LabReport.time(saved.atMs)} for the selected pairs. Run a new one to refresh it."
+                status = "Showing the saved GBPUSD MTF backtest from ${LabReport.time(saved.atMs)}. Run a new one to refresh it."
             }
         }
     }
