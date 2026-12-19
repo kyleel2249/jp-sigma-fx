@@ -2,6 +2,7 @@ package com.scalper.bot.data
 
 import com.scalper.bot.trading.BackendHealthMonitor
 import com.scalper.bot.trading.BackendState
+import com.scalper.bot.trading.TradingUniverse
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
