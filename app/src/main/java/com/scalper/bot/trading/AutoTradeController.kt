@@ -27,7 +27,6 @@ import com.scalper.bot.data.BitgetStream
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.FeedBreaker
 import com.scalper.bot.data.FeedValidator
-import com.scalper.bot.data.FxFeed
 import com.scalper.bot.data.RetestDataRequirements
 import com.scalper.bot.data.Kline
 import com.scalper.bot.data.ForexMarketUniverse
