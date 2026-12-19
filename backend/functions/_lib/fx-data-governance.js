@@ -1,12 +1,11 @@
 import { FX_PAIRS, FX_INTERVALS } from './fx-feed.js';
 import { INTERVAL_MS } from './feed-validation.js';
-import { FX_CURRENCIES } from './bitget-cfd.js';
 
 const db = (env) => env?.LEDGER_DB?.prepare ? env.LEDGER_DB : null;
 const asNum = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
 const safeJson = (v) => { try { return JSON.stringify(v ?? {}); } catch { return '{}'; } };
 export const normaliseFxPairCode = (pair) => String(pair||'').trim().toUpperCase().replace(/\.[A-Z0-9]{1,6}$/,'');
-export const isFxPairCode = (pair) => { const p=normaliseFxPairCode(pair); return Boolean(FX_PAIRS[p] || (/^[A-Z]{6}$/.test(p) && p.slice(0,3)!==p.slice(3) && FX_CURRENCIES.has(p.slice(0,3)) && FX_CURRENCIES.has(p.slice(3)))); };
+export const isFxPairCode = (pair) => normaliseFxPairCode(pair).replace(/USDT$/, '') === 'GBPUSD';
 
 export function marketDataPriority(now = new Date()) {
   const hour = (zone) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', hourCycle: 'h23' }).format(now));
@@ -239,7 +238,7 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const reliability=observations+failures>0?Math.round(observations/(observations+failures)*100):null;
   return {pair,timeframe,checkedAt:now,coverage:{candles:Number(merged?.candles)||0,firstAt:Number(merged?.first_at)||null,lastAt:latest||null,
     lastUpdate:Math.max(Number(merged?.last_update)||0,...providers.map(p=>p.lastUpdate||0))||null,estimatedMissingCandles:missingEstimate,scope},providers,
-    freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(marketOpen&&now-latest>staleAfter)},
+    freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale:!latest||(now-latest>staleAfter)},
     missingRanges,providerComparisons:(comparison.results||[]).map(r=>({providerA:r.provider_a,providerB:r.provider_b,overlappingCandles:Number(r.overlap),averageAbsoluteDifferenceBps:Number(r.avg_abs_bps)||0,maximumAbsoluteDifferenceBps:Number(r.max_abs_bps)||0})),
-    sourceReliabilityPercent:reliability,status:!latest?'no_history':(marketOpen&&now-latest>staleAfter)?'stale':'available'};
+    sourceReliabilityPercent:reliability,status:!latest?'no_history':(now-latest>staleAfter)?'stale':'available'};
 }
