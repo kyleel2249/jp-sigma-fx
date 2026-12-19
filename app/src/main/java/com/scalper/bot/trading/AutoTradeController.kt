@@ -602,15 +602,15 @@ object AutoTradeController {
     ) {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
-        Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
+        runCatching { Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
             signal.tags.map { AuditCondition(it, true) } + listOfNotNull(ictFib?.let {
                 AuditCondition("ICT/Fibonacci confluence", true,
                     "score=${it.score}/100 (${it.scoreBand}); ${it.note}; OTE=${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}")
-            }))
+            })) }
         if (ForexMultiTimeframeBreakRetest.TAG !in signal.tags) return
-        ForexScanStatus.record(symbol, "${signal.side} MTF strategy decision; preparing exchange submission")
+        runCatching { ForexScanStatus.record(symbol, "${signal.side} MTF strategy decision; preparing exchange submission") }
         if (dept == TradingDept.DAY) {
-            AgentActivityBus.operation(symbol, "MTF STRATEGY SIGNAL", "${signal.botName} [${signal.botId}] selected on closed H4/H1/M5 bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE)
+            runCatching { AgentActivityBus.operation(symbol, "MTF STRATEGY SIGNAL", "${signal.botName} [${signal.botId}] selected on closed H4/H1/M5 bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE) }
         }
         // Local ticker is only a journal hint; the backend fetches the authoritative executable Bitget price.
         val price = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)?.last
@@ -632,7 +632,6 @@ object AutoTradeController {
         // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
-            OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
             val strategySession = SessionRuntime.current()?.name ?: return@withContext
             val strategyEvidence = JSONObject().apply {
                 put("setupType", ForexMultiTimeframeBreakRetest.TAG)
@@ -649,14 +648,15 @@ object AutoTradeController {
                 intent, requestedMode = mode, botName = signal.botName, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
                 session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
             )
+            runCatching { OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true)) }
             if (!exec.accepted) {
-                AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
+                runCatching { AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED) }
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
                 persist()
             } else {
                 persist()
-                if (price > 0.0) journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
-                AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
+                if (price > 0.0) runCatching { journalEntry(symbol, side, price, "${dept.label} department, Live", null, details) }
+                runCatching { AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE) }
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
         }
