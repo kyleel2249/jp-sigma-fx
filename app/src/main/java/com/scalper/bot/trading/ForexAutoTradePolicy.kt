@@ -12,8 +12,7 @@ object ForexAutoTradePolicy {
 
     private fun instrumentAndSessionRefusal(symbol: String, session: String?, nowMs: Long?): String? {
         if (symbol != TradingUniverse.ONLY_SYMBOL) return "Only GBPUSDUSDT Bitget perpetual is enabled."
-        if (session?.uppercase() !in setOf("ASIA", "LONDON", "NEW_YORK")) return "Automated GBPUSDUSDT entries wait for an open FX session."
-        if (nowMs != null) FxMarketHours.refusal(nowMs)?.let { return it }
+        if (session?.uppercase() !in setOf("LONDON", "NEW_YORK")) return "Automated GBPUSDUSDT strategy entries are limited to London and New York sessions."
         return null
     }
 
@@ -24,7 +23,7 @@ object ForexAutoTradePolicy {
         if (TradingUniverse.canonical(symbol) != TradingUniverse.ONLY_SYMBOL) return "Only GBPUSDUSDT Bitget perpetual is enabled."
         return instrumentAndSessionRefusal(TradingUniverse.ONLY_SYMBOL, activeAllowedSession(nowMs), nowMs)
     }
-    fun windowOpen(nowMs: Long): Boolean = activeAllowedSession(nowMs) != null && FxMarketHours.refusal(nowMs) == null
+    fun windowOpen(nowMs: Long): Boolean = activeAllowedSession(nowMs) != null
     fun nextWindow(nowMs: Long): Long? {
         if (windowOpen(nowMs)) return nowMs
         var t = (nowMs / 60_000L + 1) * 60_000L
