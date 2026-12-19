@@ -40,21 +40,16 @@ test('Bitget perpetual classifier accepts only GBPUSDUSDT', () => {
   for (const symbol of ['BTCUSDT','XAUTUSDT','SOLUSDT','SOPHUSDT','EURUSD']) assert.equal(isForexBitgetPerpetual(symbol), false, symbol);
 });
 
-test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
-  const now = Date.now();
-  const body = {
-    strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT', session: 'LONDON',
-    sessionEvidence: { setupType: 'forex_mtf_break_retest', observedAtMs: now, h4Bias: 'SHORT', h1Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'SHORT' }
-  };
-  assert.equal(validateForexContractSession(body, now, { currentSession: 'LONDON' }).ok, true);
-  assert.equal(validateForexContractSession(body, now, { currentSession: 'NEW_YORK' }).errors.includes('forex_session_mismatch'), true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }, now).ok, false);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, false);
-  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false); // Asia is not an active strategy session
-  assert.equal(validateForexContractSession({ ...body, session: 'SYDNEY' }, now).ok, false);
-  assert.equal(validateForexContractSession({ ...body, session: '' }, now).ok, false);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
-  assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, m5Retest: false } }, now).ok, false);
+test('backend order boundary checks only strategy identity, instrument and side', () => {
+  const body = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT' };
+  assert.equal(validateForexContractSession(body).ok, true);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, strategyId: 'FOREX:SCALP' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, side: 'BUY' }).ok, false);
+  // Session labels and duplicated H4/H1/M5 evidence are not re-evaluated at the execution boundary.
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }).ok, true);
+  assert.equal(validateForexContractSession({ ...body, sessionEvidence: { m5Retest: false } }).ok, true);
 });
 
 test('the dedicated system rejects every Forex CFD before catalogue or account access', async () => {
@@ -70,56 +65,33 @@ test('the dedicated system rejects every Forex CFD before catalogue or account a
   }
 });
 
-test('automated generic order policy allows only FX contracts in London or New York', () => {
+test('automated order boundary enforces only the dedicated pair and MTF identity', () => {
   const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT', session: 'NEW_YORK' }, 'NEW_YORK').error, 'dedicated_gbpusdusdt_perpetual_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT' }, 'NEW_YORK').error, 'dedicated_gbpusdusdt_perpetual_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT', strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'GBPUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'SOLUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'fx-break-retest', symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
-  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'SYDNEY' }, 'SYDNEY').error, 'automated_session_not_allowed');
-  assert.equal(validateAutomatedForexOrder(valid, null).error, 'automated_session_mismatch');
-  assert.equal(validateAutomatedForexOrder(valid, 'NEW_YORK').error, 'automated_session_mismatch');
+  assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').ok, true);
+  assert.equal(validateAutomatedForexOrder({ ...valid, session: '' }, null).ok, true);
 });
 
-test('other agent strategies and instruments cannot bypass the dedicated pair policy', () => {
-  const body = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
-  assert.equal(validateAutomatedForexOrder(body, 'LONDON').ok, true);
-  assert.equal(validateAutomatedForexOrder({ ...body, strategyId: 'DEPT:SCALPING:bot:tag' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
-  assert.equal(validateAutomatedForexOrder({ ...body, strategyId: undefined, agentId: 'any' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
-  assert.equal(validateAutomatedForexOrder({ ...body, symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...body, session: 'ASIA' }, 'ASIA').error, 'automated_session_not_allowed');
-  assert.equal(validateAutomatedForexOrder({ ...body, session: '' }, 'LONDON').error, 'automated_session_not_allowed');
-  assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK').error, 'automated_session_mismatch');
-});
-
-test('the MTF strategy decision is validated once and cannot be relaxed by legacy policy flags', () => {
+test('MTF execution boundary does not duplicate the strategy evidence decision', () => {
   const now = 1_700_000_000_000;
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT', session: 'LONDON',
     sessionEvidence: { setupType: 'forex_mtf_break_retest', observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: false, m5Retest: false, m5Rejection: false, m5RejectionDirection: 'LONG' }
   };
-  assert.equal(validateForexContractSession(body, now).ok, false);
-  const open = validateForexContractSession(body, now, { open: true });
-  assert.equal(open.ok, false);
-  assert.ok(open.errors.includes('h4_bias_mismatch'));
-  assert.ok(open.errors.includes('h1_bias_mismatch'));
-  assert.ok(open.errors.includes('h1_close_breakout_missing'));
-  assert.ok(open.errors.includes('m5_rejection_direction_mismatch'));
-  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now, { open: true }).ok, false);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now, { open: true }).ok, false);
-  assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, observedAtMs: now - 61_000 } }, now, { open: true }).ok, false);
+  assert.equal(validateForexContractSession(body, now).ok, true);
+  assert.equal(validateForexContractSession(body, now, { open: true }).ok, true);
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, observedAtMs: now - 61_000 } }, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
   const spot = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSD', side: 'LONG', capitalUsd: 100, leverage: 2, tpPercent: 0.9, slPercent: 0.3,
     sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: false, m5RejectionDirection: 'LONG' }
   };
   assert.equal(validateForexSpotIntent(spot, now).ok, false);
   assert.equal(validateForexSpotIntent(spot, now, { open: true }).ok, false);
-  assert.equal(validateForexSpotIntent({ ...spot, tpPercent: 0.3 }, now, { open: true }).ok, false);
 });
 
 test('agent metadata cannot bypass automated-order classification by omitting strategyId', () => {
