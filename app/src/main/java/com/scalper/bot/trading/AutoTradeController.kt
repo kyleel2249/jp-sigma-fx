@@ -394,7 +394,6 @@ object AutoTradeController {
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
         // Legacy scalp/CFD and parallel Forex runners are disabled; the MTF scan above owns all entries.
-        if (mode == TradingModeStore.LIVE) scanDayStyle(cfg)
         // Live-only pipeline: all entries go through the exchange order repository.
         scanAndEnter(cfg, mode)
     }
@@ -572,7 +571,7 @@ object AutoTradeController {
             deptScanAt[dept] = now
             val live = mode == TradingModeStore.LIVE
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
-            val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
+            val deptPairs = if (dept == TradingDept.DAY) dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL } else emptyList()
             // An open position on a pair no longer excludes it from scanning: positions are not capped.
             val targets = deptPairs.filter { symbol -> symbol in listedBitgetUsdt }
             for (symbol in deptPairs.filter { it !in targets }) {
@@ -779,9 +778,7 @@ object AutoTradeController {
         // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
-            val orderStrategyId = if (ForexMultiTimeframeBreakRetest.TAG in signal.tags)
-                ForexMultiTimeframeBreakRetest.STRATEGY_ID
-            else DeptTradeCodec.strategyId(dept, signal.botId, signal.tags)
+            val orderStrategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
             val strategySession = SessionRuntime.current()?.name ?: return@withContext
             val strategyEvidence = JSONObject().apply {
