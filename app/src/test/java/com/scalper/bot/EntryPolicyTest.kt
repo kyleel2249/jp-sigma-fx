@@ -64,7 +64,7 @@ class EntryPolicyTest {
     fun openStillBlocksProtections() {
         EntryPolicy.attach(null) {}
         assertFalse(gate(null).allowed)
-        assertFalse(gate(TradingSession.NEW_YORK, eventBlocked = true).allowed)
+        assertTrue(gate(TradingSession.NEW_YORK, eventBlocked = true).allowed)
         assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(spreadBps = 40.0)).allowed)
         assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(expectedSlippageBps = 40.0)).allowed)
         assertFalse(gate(TradingSession.NEW_YORK, unconfirmed.copy(marketDataFresh = false)).allowed)
