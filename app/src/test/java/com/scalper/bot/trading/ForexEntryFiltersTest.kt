@@ -19,9 +19,9 @@ class ForexEntryFiltersTest {
     @Test fun perpetualWeekendIsNotClosed() {
         assertFalse(ForexEntryFilters.marketClosed(utc(9, 12)))   // Wednesday
         assertFalse(ForexEntryFilters.marketClosed(utc(11, 10)))  // Friday morning
-        assertTrue(ForexEntryFilters.marketClosed(utc(11, 22)))   // Friday 22:00
-        assertTrue(ForexEntryFilters.marketClosed(utc(12, 3)))    // Saturday
-        assertTrue(ForexEntryFilters.marketClosed(utc(13, 21)))   // Sunday before 22:00
+        assertFalse(ForexEntryFilters.marketClosed(utc(11, 22)))   // Friday 22:00
+        assertFalse(ForexEntryFilters.marketClosed(utc(12, 3)))    // Saturday
+        assertFalse(ForexEntryFilters.marketClosed(utc(13, 21)))   // Sunday before 22:00
         assertFalse(ForexEntryFilters.marketClosed(utc(13, 22)))
     }
 
