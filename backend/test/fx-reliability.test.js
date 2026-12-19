@@ -108,16 +108,20 @@ test('failure kinds decide how long a provider is left alone', () => {
   assert.equal(classifyFailure('http_500', 500, NOW).scope, 'feed');
 });
 
-test('API keys echoed by a provider never reach the response', async () => {
+test('retired spot-FX endpoint never echoes provider credentials or calls an upstream provider', async () => {
   reset();
-  const env = { ALPHAVANTAGE_API_KEY: 'TOPSECRETKEY99', ALPHAVANTAGE_FX_INTRADAY_PREMIUM: 'true' };
-  const echo = async () => reply({ Information: 'We have detected your API key as TOPSECRETKEY99 and our standard rate limit is 25 requests per day.' });
-  const response = await fxEndpoint({ request: new Request('https://x/api/market/fx?pair=EURUSD'), env, fetchImpl: echo });
-  const text = await response.text();
-  assert.equal(response.status, 503);
-  assert.ok(!text.includes('TOPSECRETKEY99'), text);
-  assert.ok(Number(response.headers.get('retry-after')) > 0);
-  assert.equal(redact('url?apikey=abcdef123456&x=1'), 'url?apikey=***&x=1');
+  let calls=0;
+  const env={ALPHAVANTAGE_API_KEY:'TOPSECRETKEY99',ALPHAVANTAGE_FX_INTRADAY_PREMIUM:'true'};
+  const response=await fxEndpoint({
+    request:new Request('https://x/api/market/fx?pair=EURUSD'),
+    env,
+    fetchImpl:async()=>{calls++;return reply({Information:'TOPSECRETKEY99'});}
+  });
+  const text=await response.text();
+  assert.equal(response.status,410);
+  assert.ok(!text.includes('TOPSECRETKEY99'),text);
+  assert.equal(calls,0);
+  assert.equal(redact('url?apikey=abcdef123456&x=1'),'url?apikey=***&x=1');
 });
 
 test('a dropped connection or gateway error is retried once', async () => {
