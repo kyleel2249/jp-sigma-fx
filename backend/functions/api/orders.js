@@ -5,26 +5,13 @@ import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExpos
 import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
-import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
-import { reviewOrderIntent } from '../_lib/order-critic.js';
-import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
-import { FX_RETEST_AGENTS } from '../_lib/fx-break-retest.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection, isForexPerpetualSymbol } from '../_lib/trading-universe.js';
-import { FOREX_STRATEGY_ID, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy, gbpUsdStrategyRefusal } from '../_lib/forex-policy.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession } from '../_lib/forex-policy.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
-const fetch = (url, init) => boundedFetch(url, init);
-
-/** Contracts the server retest scheduler watches. When GOLD_EXECUTION_OWNER=server the app may not place live orders on them. */
-export const SERVER_RETEST_CONTRACTS = new Set(FX_RETEST_AGENTS.filter((a) => a.contract).map((a) => a.contract));
-
-/** True when an order request originates from a retest agent (agent/bot/strategy id starts with or contains "gold"). */
-export function isRetestAgentOrder(body) {
-  return [body?.agentId, body?.botId, body?.botName, body?.strategyId]
-    .some((value) => /gold|^FXBR:|^fx-(eurusd|gbpusd|usdjpy|eurgbp|eurjpy)$/i.test(String(value || '')));
-}
+const fetch = (url, init) => fetchImpl(url, init);
 
 /** Every live entry must carry its structural stop on the exchange at submission. */
 export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
@@ -318,46 +305,11 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode: decision.mode, error: decision.denied, message: decision.message }, decision.status, cors);
   }
   const mode = decision.mode;
-  const automated = isAutomatedOrderIntent(body);
-  // Universal single-instrument boundary for manual and automated entries. Existing off-universe
-  // positions may still be reduced/closed, but no new exposure can be opened on another contract.
   const isCloseOnly = body.reduceOnly === true || body.reduce === true ||
     String(body.tradeSide || '').toLowerCase() === 'close' || String(body.action || '').toLowerCase() === 'close';
   if (!isCloseOnly && String(body.symbol || '').trim().toUpperCase() !== 'GBPUSDUSDT') {
     return json({ ok:false, mode, error:'dedicated_gbpusdusdt_perpetual_required',
       message:'JP SIGMA FX accepts new entries only on the GBPUSDUSDT perpetual contract.' }, 403, cors);
-  }
-  // This check applies before any execution path can be reached.
-  // The dedicated /api/orders/forex-cfd route is the only automated CFD entry route.
-  if (automated) {
-    const gbpLock = gbpUsdStrategyRefusal(body);
-    if (gbpLock) {
-      log('gbpusd_strategy_locked', { uid: auth.uid, mode, strategyId: String(body.strategyId || '').slice(0, 80) });
-      return json({ ok: false, mode, error: gbpLock.error, message: gbpLock.message }, 403, cors);
-    }
-    // The dedicated MTF identity, exact perpetual contract and London/New York session are mandatory.
-    const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
-    if (!autoPolicy.ok) {
-      log('automated_non_forex_or_out_of_session_rejected', {
-        uid: auth.uid, mode, symbol: String(body.symbol || '').slice(0, 24),
-        strategyId: String(body.strategyId || '').slice(0, 80), reason: autoPolicy.error
-      });
-      return json({ ok: false, mode, error: autoPolicy.error,
-        message: 'Automated entries are restricted to approved Forex instruments while the FX market is open. Manual orders are not changed.' }, 403, cors);
-    }
-  }
-  if (body.strategyId === FOREX_STRATEGY_ID) {
-    const forex = validateForexContractSession(body, Date.now(), { open: entryPolicy(env) === 'open' });
-    if (!forex.ok) return json({ok:false,mode,error:forex.errors.join('; ')},422,cors);
-    if (currentTradingSession(new Date()) !== forex.session) {
-      return json({ok:false,mode,error:'forex_server_session_mismatch'},403,cors);
-    }
-    // UNPROVEN/PROMISING are not pre-trade vetoes. The MTF identity and closed-candle evidence are
-    // validated above; the Critic ballot, durable audit, Live authorization and exchange gates remain mandatory.
-    const forexIntelligence = await marketIntelligence(env, new Date(), [body.symbol]);
-    if (forexIntelligence.economicEvents?.status !== 'ok' || forexIntelligence.highImpactEventBlocked) {
-      log('forex_event_context_advisory', { uid: auth.uid, mode, status:forexIntelligence.economicEvents?.status || 'unknown', events:forexIntelligence.blockingEvents || [] });
-    }
   }
   // Bitget is the only exchange, and only the traded contracts may be opened in any mode.
   if (String(body.exchange || '').toLowerCase() !== 'bitget') {
@@ -374,129 +326,20 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, mode, error: 'gbp_pair_mtf_strategy_required',
       message: 'Every new entry must be generated by GBPUSD Multi-Timeframe Strategy (FOREX:MTF_BREAK_RETEST).' }, 403, cors);
   }
+  // This is the single authoritative strategy-decision check. The strategy owns setup validity;
+  // no Critic, council, department, regime or duplicate execution ballot can overrule it.
+  const strategyDecision = validateForexContractSession(body, Date.now());
+  if (!strategyDecision.ok) {
+    log('mtf_strategy_decision_rejected', { uid: auth.uid, errors: strategyDecision.errors });
+    return json({ ok:false, mode, error:strategyDecision.errors.join('; '), reasons:strategyDecision.errors }, 422, cors);
+  }
   const limits = limitsFromEnv(env);
-  const policy = riskPolicyFromEnv(env);
   const v = validateOrder(body, { ...limits, allowedSymbols });
   if (!v.ok) {
     log('order_rejected_risk', { uid: auth.uid, errors: v.errors });
     return json({ ok: false, mode, error: v.errors.join('; '), message: v.errors.join('; ') }, 422, cors);
   }
 
-  // App Auto loop vs server scheduler: one owner places live retest-agent orders on the scheduler's contracts.
-  const retestOrder = isRetestAgentOrder(body);
-  if (mode === 'live' && retestOrder && policy.goldOwner === 'server' && SERVER_RETEST_CONTRACTS.has(v.order.symbol)) {
-    log('order_rejected_gold_owner', { uid: auth.uid, symbol: v.order.symbol, owner: policy.goldOwner });
-    return json({ ok: false, mode, error: 'gold_execution_owned_by_server',
-      message: 'Live retest-agent orders on this contract are placed by the server scheduler (GOLD_EXECUTION_OWNER=server).' }, 409, cors);
-  }
-
-  if (automated) {
-    // Analysis only: the Critic review and evidence-family ballot are recorded for strategy analysis and never refuse an order.
-    try {
-      const review = await reviewOrderIntent(env, { uid: auth.uid, mode, body, order: v.order, governance: 'self_approve' });
-      if (review.reasons?.length) log('order_critic_advisory', { uid: auth.uid, mode, strategyId: body.strategyId, reasons: review.reasons });
-    } catch (e) {
-      log('order_critic_advisory_failed', { uid: auth.uid, mode, error: String(e?.message || e).slice(0, 120) });
-    }
-  }
-  if (automated) {
-    const session = String(body.session || '').toUpperCase();
-    const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
-    if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
-    const metadataComplete = hasRequiredStrategyMetadata(body);
-    if (!['LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
-      return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require the GBPUSD MTF strategy identity and a trading session.' }, 403, cors);
-    }
-    // A stale or directionally contradictory setup must never reach execution.
-    const observedAt = Number(x.observedAtMs);
-    if (!Number.isFinite(observedAt) || Math.abs(Date.now() - observedAt) > 60_000) {
-      log('order_session_evidence_stale_rejected', { uid: auth.uid, mode, session });
-      return json({ ok:false, mode, error:'session_evidence_stale', message:'The setup evidence is missing or older than 60 seconds; refresh the market scan before entry.' }, 422, cors);
-    }
-    const requestedDirection = String(v.order.side || '').toLowerCase();
-    const effectiveSetupType = String(x.setupType || body.setupType || '');
-    const mtfRetest = effectiveSetupType === 'forex_mtf_break_retest';
-    const counterTrendReversal = effectiveSetupType === 'reversal' && String(x.setupDirection || '').toLowerCase() === requestedDirection &&
-      x.liquiditySweep === true && x.reclaim === true && x.displacement === true && x.fvgConfirmed === true &&
-      x.bosConfirmed === true && x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true;
-    // Cross-timeframe and intelligence disagreement is recorded, never a veto. The MTF strategy's own conditions below still define the setup.
-    const directionFields = mtfRetest ? ['h4Bias','h1Bias','intelligenceDirection'] : ['bias','h4Bias','h1Bias','m15Bias','m5Bias','intelligenceDirection'];
-    for (const field of directionFields) {
-      const observed = String(x[field] || '').toLowerCase();
-      if (['long','short'].includes(observed) && observed !== requestedDirection && !counterTrendReversal) {
-        log('order_direction_conflict_advisory', { uid: auth.uid, mode, session, field, requestedDirection, observed });
-      }
-    }
-    if (mtfRetest) {
-      const h4Bias = String(x.h4Bias || '').toLowerCase();
-      const h1Bias = String(x.h1Bias || '').toLowerCase();
-      if (h4Bias !== requestedDirection || h1Bias !== requestedDirection) {
-        return json({ ok:false, mode, error:'forex_mtf_h4_h1_alignment_missing',
-          message:'Forex MTF entries require independently observed H4 and H1 structure aligned with the requested direction.' }, 422, cors);
-      }
-      if (x.h1CloseBreakout !== true || x.m5Retest !== true || x.m5Rejection !== true ||
-          String(x.m5RejectionDirection || '').toLowerCase() !== requestedDirection) {
-        return json({ ok:false, mode, error:'forex_mtf_break_retest_incomplete',
-          message:'The strategy must prove a closed H1 breakout and a matching closed M5 retest rejection.' }, 422, cors);
-      }
-      const m5Bias = String(x.m5Bias || '').toLowerCase();
-      const m5RejectionDirection = String(x.m5RejectionDirection || '').toLowerCase();
-      if (['long','short'].includes(m5Bias) && m5Bias !== requestedDirection &&
-          !(m5RejectionDirection === requestedDirection && x.m5Retest === true && x.m5Rejection === true)) {
-        return json({ ok:false, mode, error:'m5_retest_direction_not_confirmed',
-          message:'M5 trend opposes the order without a matching retest rejection.' }, 422, cors);
-      }
-    }
-    if ((Number.isFinite(Number(x.intelligenceScore)) && Number(x.intelligenceScore) <= 0) || x.intelligenceApproved === false) {
-      log('order_intelligence_advisory', { uid: auth.uid, mode, session, score: x.intelligenceScore });
-    }
-    if ((mtfRetest && x.marketDataFresh !== true) || x.marketDataFresh === false) {
-      return json({ ok:false, mode, error:'market_data_stale', message:'The setup lacks fresh, measured execution market data.' }, 503, cors);
-    }
-    if (mtfRetest) {
-      const spread = x.spreadBps == null ? NaN : Number(x.spreadBps);
-      const slippage = x.expectedSlippageBps == null ? NaN : Number(x.expectedSlippageBps);
-      if (!Number.isFinite(spread) || !Number.isFinite(slippage)) {
-        return json({ ok:false, mode, error:'mtf_execution_measurement_missing',
-          message:'The Forex MTF entry requires measured spread and size-aware order-book slippage.' }, 422, cors);
-      }
-      if (spread > 8 || slippage > 8) {
-        return json({ ok:false, mode, error:'mtf_execution_cost_too_high', spreadBps:spread, expectedSlippageBps:slippage,
-          message:'Measured spread or expected slippage exceeds the configured Forex MTF entry limit.' }, 422, cors);
-      }
-    }
-    const intelligence = await marketIntelligence(env, new Date(), [body.symbol]);
-    if (intelligence.oracleMarketContext?.status !== 'ok') {
-      log('order_market_context_degraded', { uid: auth.uid, mode, session, status:intelligence.oracleMarketContext?.status || 'unknown' });
-    }
-    if (intelligence.highImpactEventNear && !intelligence.highImpactEventBlocked) {
-      log('order_high_impact_event_advisory', { uid: auth.uid, mode, session, events: intelligence.blockingEvents });
-    }
-    if (mode === 'live') log('order_live_no_approval_gate', { uid: auth.uid, session, strategyId: body.strategyId });
-    if (mode === 'live') {
-      const gate = evaluateSessionSetup(session, {
-        ...x,
-        setupType: x.setupType || body.setupType,
-        direction: requestedDirection,
-        strategyApproval: body.strategyApproval,
-        evidenceFamilies: body.evidenceFamilies || {},
-        marketDataFresh: x.marketDataFresh === true,
-        highImpactEventBlocked: false
-      });
-      // self_approve: setup-quality reasons are recorded and the order continues; execution integrity, fresh data,
-      // measured spread and slippage, and the exchange submission requirements remain mandatory.
-      const protection = new Set(['unknown_session','spread_filter_failed_or_missing','slippage_filter_failed_or_missing','market_data_stale_or_missing']);
-      const blocking = gate.reasons.filter((r) => protection.has(r));
-      if (gate.reasons.length && !blocking.length) {
-        log('order_session_setup_advisory', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: gate.reasons });
-      }
-      if (blocking.length) {
-        log('order_session_policy_rejected', { uid: auth.uid, mode, session, strategyId: body.strategyId, reasons: blocking });
-        return json({ ok:false, mode, error:'session_setup_not_approved', reasons:blocking,
-          message:'The directional setup, independent evidence families or execution conditions did not approve this exact side.' }, 422, cors);
-      }
-    }
-  }
   // Application exposure, position-count and duplicate-position restrictions are disabled.
   // Bitget validates actual available margin and contract constraints when the order is submitted.
 
