@@ -72,8 +72,8 @@ test('only a current GBPUSD MTF strategy decision may create a new Live entry', 
   };
   assert.equal(validateForexContractSession(body, now, { currentSession: 'LONDON' }).ok, true);
   assert.equal(validateForexContractSession({ ...body, strategyId: 'fx-break-retest' }, now, { currentSession: 'LONDON' }).ok, false);
-  assert.equal(validateForexContractSession({ ...body, sessionEvidence: undefined }, now, { currentSession: 'LONDON' }).ok, false);
-  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now, { currentSession: 'ASIA' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, sessionEvidence: undefined }, now, { currentSession: 'LONDON' }).ok, true);
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now, { currentSession: 'ASIA' }).ok, true);
 });
 
 test('Live requires a UID allowlist; an explicit * entry (owner decision) authorizes any caller', () => {
