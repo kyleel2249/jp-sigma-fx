@@ -474,7 +474,7 @@ object AutoTradeController {
             if (now - (deptScanAt[dept] ?: 0L) < 60_000L) continue
             deptScanAt[dept] = now
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
-            val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
+            val deptPairs = listOf(TradingUniverse.ONLY_SYMBOL)
             // An open position on a pair no longer excludes it from scanning: positions are not capped.
             val targets = deptPairs.filter { symbol -> symbol in listedBitgetUsdt }
             for (symbol in deptPairs.filter { it !in targets }) {
