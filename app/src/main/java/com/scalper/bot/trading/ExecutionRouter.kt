@@ -194,26 +194,19 @@ object ExecutionRouter {
             } ?: begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
         }
-        return runDirect(entry, intent, exchange, price, "GBPUSD MTF strategy decision", device = true)
+        return runDirect(entry, intent, exchange, price, "GBPUSD MTF strategy decision")
     }
 
-    private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, backendNote: String, device: Boolean = false): OrderResult {
+    private suspend fun runDirect(entry: LedgerEntry, intent: OrderIntent, ex: String, price: Double, strategyNote: String): OrderResult {
         val venue = VaultFormat.displayName(ex)
-        if (entry.strategyId != null && !device) {
-            val message = "Automated live orders require backend session, strategy and risk validation; direct-exchange fallback is not permitted for agent orders."
-            resolve(entry, OrderState.REJECTED, "direct-$ex", null, message, null)
-            note("direct-$ex", message)
-            return fail(message)
-        }
         suspend fun reject(msg: String, countFailure: Boolean = false): OrderResult {
             if (countFailure) orderFailures++
             resolve(entry, OrderState.REJECTED, "direct-$ex", null, msg, null)
             note("direct-$ex", msg)
             return fail(msg)
         }
-        if (!device && !TradingSettings.directFallback) return reject("$backendNote Direct fallback is switched off, so the order was not sent.")
         val creds = credentialsFor(ex)
-            ?: return reject("$backendNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
+            ?: return reject("$strategyNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
         val inst = InstrumentRepository.resolve(ex, intent.symbol)
             ?: return reject("$backendNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
         // Application exposure ceilings and duplicate-position blocks are disabled.
@@ -229,7 +222,7 @@ object ExecutionRouter {
                 resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price)
                 note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($backendNote)")
                 scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
-                OrderResult(true, "live", if (device) "$venue order accepted from this device." else "$venue order accepted through the direct route because the backend was unavailable.", out.exchangeOrderId)
+                OrderResult(true, "live", "$venue order accepted from this device.", out.exchangeOrderId)
             }
             DirectStatus.AMBIGUOUS -> {
                 orderFailures++
