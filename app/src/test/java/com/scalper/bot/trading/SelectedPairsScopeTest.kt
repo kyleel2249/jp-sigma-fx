@@ -19,7 +19,7 @@ class SelectedPairsScopeTest {
         RetestAgent.values().forEach {
             assertFalse("${it.id} must not be analysed by the retired retest-agent squad", SelectedPairs.allowsRetestAgent(it))
         }
-        assertTrue(TradingUniverse.selection.scalping.isEmpty())
+        assertTrue(TradingUniverse.selection.scalping == listOf("GBPUSDUSDT"))
         assertTrue(TradingUniverse.selection.day == listOf("GBPUSDUSDT"))
     }
 

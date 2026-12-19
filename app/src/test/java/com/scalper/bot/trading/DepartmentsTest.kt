@@ -42,8 +42,8 @@ class DepartmentsTest {
     @Test
     fun departmentsTradeExactlyTheRequestedPairs() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
-        // Only the Day department (GBPUSD Multi-Timeframe Strategy) holds the one pair; Scalping is not assigned any.
-        assertTrue(TradingDept.SCALPING.pairs.isEmpty())
+        // Scalping and Day both execute and each holds the one pair (commit 4600b13).
+        assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
         assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertFalse(listOf("SOLUSDT", "JUPUSDT", "WIFUSDT", "BONKUSDT", "XAUTUSDT").any(TradingUniverse::allows))
@@ -54,7 +54,7 @@ class DepartmentsTest {
     fun noSelectionCanWidenTheUniverseBeyondTheGbpUsdPerpetual() {
         try {
             TradingUniverse.select(PairSelection(listOf("gbpusdt", "BTCUSDT", "bad symbol"), listOf("EURUSDUSDT", "DOGEUSDT")))
-            assertTrue(TradingDept.SCALPING.pairs.isEmpty())
+            assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
             assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
             assertTrue(TradingUniverse.allows("GBPUSDUSDT"))
             assertFalse(TradingUniverse.allows("EURUSDUSDT"))

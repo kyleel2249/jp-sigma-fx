@@ -30,7 +30,10 @@ class GbpUsdStrategyLockTest {
             assertNotNull(symbol, GbpUsdStrategyLock.refusal(symbol, mtf))
             assertFalse(GbpUsdStrategyLock.allows(symbol, mtf))
         }
-        for (other in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD", "DEPT:DAY:day_vector", "DEPT:SCALPING:x", "bollinger_rsi_reversion", "")) {
+        // Department strategies (DEPT:) trade the one perpetual since commit 4600b13.
+        assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:DAY:day_vector"))
+        assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:SCALPING:x"))
+        for (other in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD", "bollinger_rsi_reversion", "")) {
             assertNotNull(other, GbpUsdStrategyLock.refusal("GBPUSDUSDT", other))
             assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", other))
         }

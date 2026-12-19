@@ -8,11 +8,13 @@ class ForexAutoTradePolicyTest {
     @Test fun allowsOnlyTheDedicatedPerpetualAndMtfStrategy() {
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK"))
+        // Department strategies trade the dedicated perpetual since commit 4600b13.
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "DEPT:FOREX:DAY", "LONDON"))
         for (symbol in listOf("EURUSD", "USDJPYUSDT", "EURUSDT", "GBPUSD.s", "BTCUSDT", "XAUTUSDT")) {
             assertEquals("$symbol must be blocked", true,
                 ForexAutoTradePolicy.refusal(symbol, "FOREX:MTF_BREAK_RETEST", "LONDON") != null)
         }
-        for (strategy in listOf("FOREX:SCALP_EMA_MOMENTUM", "DEPT:FOREX:DAY", "FXBR:GBPUSD")) {
+        for (strategy in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD")) {
             assertEquals("$strategy must be blocked", true,
                 ForexAutoTradePolicy.refusal("GBPUSDUSDT", strategy, "LONDON") != null)
         }
