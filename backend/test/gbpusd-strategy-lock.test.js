@@ -30,11 +30,13 @@ test('the lock never limits manual orders or other pairs', () => {
   assert.equal(gbpUsdStrategyRefusal({ symbol: 'USDJPY.s', strategyId: 'FXBR:USDJPY', agentExecution: true }), null);
 });
 
-test('both automated order routes call the lock before any other gate', () => {
+test('the order route has one MTF decision validator and no duplicate veto architecture', () => {
   const orders = readFileSync(new URL('../functions/api/orders.js', import.meta.url), 'utf8');
+  assert.ok(orders.indexOf('validateForexContractSession(body') > 0);
+  assert.ok(orders.indexOf('validateForexContractSession(body') < orders.indexOf('validateOrder(body'));
+  for (const legacyGate of ['gbpUsdStrategyRefusal(body)', 'validateAutomatedForexOrder(body', 'evaluateSessionSetup(', 'reviewOrderIntent(', 'marketIntelligence(']) {
+    assert.equal(orders.includes(legacyGate), false, legacyGate);
+  }
   const cfd = readFileSync(new URL('../functions/api/orders/forex-cfd.js', import.meta.url), 'utf8');
-  assert.ok(orders.indexOf('gbpUsdStrategyRefusal(body)') > 0);
-  assert.ok(orders.indexOf('gbpUsdStrategyRefusal(body)') < orders.indexOf('validateAutomatedForexOrder(body'));
-  assert.ok(cfd.indexOf('gbpUsdStrategyRefusal(') > 0);
-  assert.ok(cfd.indexOf('gbpUsdStrategyRefusal(') < cfd.indexOf('selectedPairs.includes(symbol)'));
+  assert.ok(cfd.includes('instrument_not_in_dedicated_perpetual_universe'));
 });
