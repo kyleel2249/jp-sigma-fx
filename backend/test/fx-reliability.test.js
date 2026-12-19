@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { INTERVAL_MS } from '../functions/_lib/feed-validation.js';
 import { resetBreakers } from '../functions/_lib/feed-breaker.js';
-import { getFxCandles, resetFxFeed, isFreshForExecution, fxFeedHealthShared } from '../functions/_lib/fx-feed.js';
+import { getFxCandles, resetFxFeed, isFreshForExecution, fxFeedHealthShared, BITGET_PROVIDER } from '../functions/_lib/fx-feed.js';
 import { isFxMarketOpen, fxOpenMsBetween } from '../functions/_lib/fx-market-hours.js';
 import { classifyFailure, redact } from '../functions/_lib/fx-provider-policy.js';
 import { onRequestGet as fxEndpoint } from '../functions/api/market/fx.js';
@@ -12,24 +12,24 @@ const NOW = Date.UTC(2026, 11, 2, 10, 7);   // Wednesday 10:07 UTC
 const M5 = INTERVAL_MS['5m'], H1 = INTERVAL_MS['1h'];
 const reset = () => { resetBreakers(); resetFxFeed(); };
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
-const stamp = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ');
 
-/** Behaves like Twelve Data: `outputsize` bars newest first, including the bar that is still forming. */
-function twelveServer({ ms = M5, now = () => NOW, price = 1.1, lastOpen } = {}) {
+/** Behaves like Bitget: `limit` bars newest first, including the bar that is still forming; history pages are empty. */
+function bitgetServer({ ms = M5, now = () => NOW, price = 1.1, lastOpen } = {}) {
   const server = async (url) => {
     server.calls += 1;
-    const size = Number(new URL(url).searchParams.get('outputsize'));
+    if (/history-candles/.test(String(url))) return reply({ code: '00000', msg: 'success', data: [] });
+    const size = Number(new URL(url).searchParams.get('limit'));
     const newest = lastOpen ?? Math.floor(now() / ms) * ms;
-    return reply({ status: 'ok', values: Array.from({ length: size }, (_, i) => ({ datetime: stamp(newest - i * ms), open: String(price), high: String(price * 1.001), low: String(price * 0.999), close: String(price) })) });
+    return reply({ code: '00000', msg: 'success', data: Array.from({ length: size }, (_, i) => [String(newest - i * ms), String(price), String(price * 1.001), String(price * 0.999), String(price), '1', String(price)]) });
   };
   server.calls = 0;
   return server;
 }
-const key = { TWELVE_DATA_API_KEY: 'secretkey123' };
+const env0 = {};
 
 test('the forming candle no longer leaves a small request one bar short', async () => {
   reset();
-  const r = await getFxCandles(key, 'EURUSD', '5m', { limit: 80, now: NOW, fetchImpl: twelveServer() });
+  const r = await getFxCandles(env0, 'EURUSD', '5m', { limit: 80, now: NOW, fetchImpl: bitgetServer() });
   assert.equal(r.ok, true, JSON.stringify(r.attempts));
   assert.equal(r.candles.length, 80);
 });
@@ -38,7 +38,7 @@ test('current data is fresh for execution at every point inside a bar', async ()
   for (let offset = 0; offset < M5; offset += 30_000) {
     reset();
     const now = Math.floor(NOW / M5) * M5 + offset;
-    const r = await getFxCandles(key, 'EURUSD', '5m', { limit: 120, now, fetchImpl: twelveServer({ now: () => now }) });
+    const r = await getFxCandles(env0, 'EURUSD', '5m', { limit: 120, now, fetchImpl: bitgetServer({ now: () => now }) });
     assert.equal(isFreshForExecution(r, '5m', now), true, `offset ${offset / 1000}s`);
   }
 });
@@ -62,11 +62,11 @@ test('weekend and just-after-open data is valid, not a provider failure, and is 
   const friday = Date.UTC(2026, 11, 4, 21);
   for (const now of [Date.UTC(2026, 11, 5, 12), Date.UTC(2026, 11, 6, 22, 30)]) {
     reset();
-    const server = twelveServer({ ms: H1, lastOpen: friday });
-    const r = await getFxCandles(key, 'EURUSD', '1h', { now, fetchImpl: server });
+    const server = bitgetServer({ ms: H1, lastOpen: friday });
+    const r = await getFxCandles(env0, 'EURUSD', '1h', { now, fetchImpl: server });
     assert.equal(r.ok, true, JSON.stringify(r.attempts));
     assert.equal(isFreshForExecution(r, '1h', now), false, 'old bars never open a position');
-    await getFxCandles(key, 'EURUSD', '1h', { now: now + 5_000, fetchImpl: server });
+    await getFxCandles(env0, 'EURUSD', '1h', { now: now + 5_000, fetchImpl: server });
     assert.equal(server.calls, 1);
   }
 });
@@ -74,11 +74,11 @@ test('weekend and just-after-open data is valid, not a provider failure, and is 
 test('one request per bar, whatever limit the callers ask for', async () => {
   reset();
   let now = Math.floor(NOW / M5) * M5 + 10_000;
-  const server = twelveServer({ now: () => now });
-  for (let i = 0; i < 20; i++) await getFxCandles(key, 'EURUSD', '5m', { limit: 80 + i, now: now + i * 10_000, fetchImpl: server });
+  const server = bitgetServer({ now: () => now });
+  for (let i = 0; i < 20; i++) await getFxCandles(env0, 'EURUSD', '5m', { limit: 80 + i, now: now + i * 10_000, fetchImpl: server });
   assert.equal(server.calls, 1);
   now += M5;
-  const next = await getFxCandles(key, 'EURUSD', '5m', { now, fetchImpl: server });
+  const next = await getFxCandles(env0, 'EURUSD', '5m', { now, fetchImpl: server });
   assert.equal(server.calls, 2);
   assert.equal(next.lastBarAt, Math.floor(now / M5) * M5 - M5);
 });
@@ -86,9 +86,9 @@ test('one request per bar, whatever limit the callers ask for', async () => {
 test('a rate limit holds the provider for every pair, across Worker instances', async () => {
   reset();
   const db = makeD1();
-  const env = { ...key, LEDGER_DB: db };
+  const env = { LEDGER_DB: db };
   let calls = 0;
-  const limited = async () => { calls += 1; return reply({ status: 'error', code: 429, message: 'You have run out of API credits for the current minute' }); };
+  const limited = async () => { calls += 1; return reply({ code: '429', msg: 'Too many requests' }, 429); };
   await getFxCandles(env, 'EURUSD', '5m', { now: NOW, fetchImpl: limited });
   const other = await getFxCandles(env, 'GBPUSD', '5m', { now: NOW + 1000, fetchImpl: limited });
   assert.equal(calls, 1);
@@ -101,17 +101,16 @@ test('a rate limit holds the provider for every pair, across Worker instances', 
 });
 
 test('failure kinds decide how long a provider is left alone', () => {
-  const day = classifyFailure('You have run out of API credits for the day', 429, NOW);
+  const day = classifyFailure('daily limit reached', 429, NOW);
   assert.equal(day.until, Date.UTC(2026, 11, 3));
-  assert.equal(classifyFailure('**apikey** parameter is incorrect or not specified', 401, NOW).kind, 'auth');
-  assert.equal(classifyFailure('This is a premium endpoint', undefined, NOW).kind, 'plan');
+  assert.equal(classifyFailure('invalid api key', 401, NOW).kind, 'auth');
   assert.equal(classifyFailure('http_500', 500, NOW).scope, 'feed');
 });
 
-test('API keys echoed by a provider never reach the response', async () => {
+test('secrets echoed by a provider never reach the response', async () => {
   reset();
-  const env = { ALPHAVANTAGE_API_KEY: 'TOPSECRETKEY99', ALPHAVANTAGE_FX_INTRADAY_PREMIUM: 'true' };
-  const echo = async () => reply({ Information: 'We have detected your API key as TOPSECRETKEY99 and our standard rate limit is 25 requests per day.' });
+  const env = { BITGET_SECRET_KEY: 'TOPSECRETKEY99' };
+  const echo = async () => reply({ code: '40001', msg: 'rejected request signed with TOPSECRETKEY99' });
   const response = await fxEndpoint({ request: new Request('https://x/api/market/fx?pair=EURUSD'), env, fetchImpl: echo });
   const text = await response.text();
   assert.equal(response.status, 503);
@@ -123,29 +122,29 @@ test('API keys echoed by a provider never reach the response', async () => {
 test('a dropped connection or gateway error is retried once', async () => {
   for (const first of ['drop', 502]) {
     reset();
-    const server = twelveServer();
+    const server = bitgetServer();
     let calls = 0;
     const flaky = async (url) => { calls += 1; if (calls > 1) return server(url); if (first === 'drop') throw new TypeError('network'); return reply({}, first); };
-    assert.equal((await getFxCandles(key, 'EURUSD', '5m', { now: NOW, fetchImpl: flaky })).ok, true);
+    assert.equal((await getFxCandles(env0, 'EURUSD', '5m', { now: NOW, fetchImpl: flaky })).ok, true);
     assert.equal(calls, 2);
   }
 });
 
-test('when every provider fails the last good series is served and labelled', async () => {
+test('when Bitget fails the last good series is served and labelled', async () => {
   reset();
-  await getFxCandles(key, 'EURUSD', '5m', { now: NOW, fetchImpl: twelveServer() });
+  await getFxCandles(env0, 'EURUSD', '5m', { now: NOW, fetchImpl: bitgetServer() });
   const later = NOW + M5 + 60_000;
-  const r = await getFxCandles(key, 'EURUSD', '5m', { now: later, fetchImpl: async () => reply({}, 500) });
+  const r = await getFxCandles(env0, 'EURUSD', '5m', { now: later, fetchImpl: async () => reply({}, 500) });
   assert.equal(r.ok, true);
   assert.equal(r.servedFromLastGood, true);
-  const tooOld = await getFxCandles(key, 'EURUSD', '5m', { now: NOW + 12 * M5, fetchImpl: async () => reply({}, 500) });
+  const tooOld = await getFxCandles(env0, 'EURUSD', '5m', { now: NOW + 12 * M5, fetchImpl: async () => reply({}, 500) });
   assert.equal(tooOld.ok, false);
 });
 
 test('the shared cache spares a new instance an upstream request', async () => {
   reset();
-  const env = { ...key, LEDGER_DB: makeD1() };
-  const server = twelveServer();
+  const env = { LEDGER_DB: makeD1() };
+  const server = bitgetServer();
   await getFxCandles(env, 'EURUSD', '5m', { now: NOW, fetchImpl: server });
   reset();
   const again = await getFxCandles(env, 'EURUSD', '5m', { now: NOW + 20_000, fetchImpl: server });
@@ -153,10 +152,10 @@ test('the shared cache spares a new instance an upstream request', async () => {
   assert.equal(server.calls, 1);
 });
 
-test('the per-minute budget skips a provider without penalising it', async () => {
+test('the per-minute budget skips the provider without penalising it', async () => {
   reset();
-  const env = { ...key, FX_TWELVE_DATA_RPM: '2' };
-  const server = twelveServer();
+  const env = { FX_BITGET_RPM: '2' };
+  const server = bitgetServer();
   for (const pair of ['EURUSD', 'GBPUSD']) await getFxCandles(env, pair, '5m', { now: NOW, fetchImpl: server });
   const third = await getFxCandles(env, 'USDJPY', '5m', { now: NOW, fetchImpl: server });
   assert.equal(third.attempts[0].status, 'throttled');
@@ -164,24 +163,15 @@ test('the per-minute budget skips a provider without penalising it', async () =>
   assert.equal((await getFxCandles(env, 'USDJPY', '5m', { now: NOW + 61_000, fetchImpl: server })).ok, true);
 });
 
-test('Bitget CFD prices never silently replace spot FX references', async () => {
+test('candles cached by any other source are never served', async () => {
   reset();
-  const env = { ...key, BITGET_API_KEY: 'k1234', BITGET_SECRET_KEY: 's1234', BITGET_API_PASSPHRASE: 'p1234' };
-  const fetchImpl = async (url) => {
-    const u = new URL(url);
-    if (u.hostname === 'api.twelvedata.com') return reply({}, 500);
-    assert.equal(u.pathname, '/api/v3/cfd/market/history-candlestick');
-    const end = Number(u.searchParams.get('endTime'));
-    const newest = Math.floor(end / H1) * H1;
-    return reply({ code: '00000', data: Array.from({ length: 100 }, (_, i) => [String(newest - i * H1), '1.1', '1.101', '1.099', '1.1']) });
-  };
-  const blocked = await getFxCandles(env, 'EURUSD', '1h', { now: NOW, fetchImpl });
-  assert.equal(blocked.ok, false);
-  assert.equal(blocked.attempts.at(-1).status, 'incompatible_price_basis');
-  reset();
-  const optedIn = await getFxCandles({ ...env, FX_ALLOW_CFD_PRICE_FALLBACK: 'true' }, 'EURUSD', '1h', { now: NOW, fetchImpl });
-  assert.equal(optedIn.ok, true, JSON.stringify(optedIn.attempts));
-  assert.equal(optedIn.provider, 'bitget_cfd');
-  assert.equal(optedIn.priceBasis, 'venue_cfd');
-  assert.ok(optedIn.candles.length >= 201);
+  const stale = Array.from({ length: 250 }, (_, i) => ({ t: Math.floor(NOW / H1) * H1 - (250 - i) * H1, o: 2, h: 2.002, l: 1.998, c: 2, v: 1 }));
+  const row = { provider: 'twelve_data', fetched_at: NOW, size: 400, candles_json: JSON.stringify(stale) };
+  const db = { prepare: (sql) => ({ bind: () => ({ first: async () => (/fx_candle_cache/.test(sql) ? row : null), all: async () => ({ results: [] }), run: async () => ({}) }) }) };
+  const server = bitgetServer({ ms: H1, price: 1.3 });
+  const r = await getFxCandles({ LEDGER_DB: db }, 'GBPUSD', '1h', { now: NOW, fetchImpl: server });
+  assert.equal(r.ok, true);
+  assert.equal(r.provider, BITGET_PROVIDER);
+  assert.ok(r.candles.every((c) => c.c === 1.3), 'no candle from the other source');
+  assert.equal(server.calls, 1);
 });
