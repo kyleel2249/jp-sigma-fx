@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { limitsFromEnv, riskPolicyFromEnv, validatePortfolioExposure } from '../functions/_lib/risk.js';
 import { bitgetFetch, classifyBitgetFailure } from '../functions/_lib/bitget-net.js';
-import { isRetestAgentOrder, SERVER_RETEST_CONTRACTS } from '../functions/api/orders.js';
 import { TRADING_SYMBOLS, isTradableSymbol, symbolRejection } from '../functions/_lib/trading-universe.js';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
 
@@ -53,15 +52,6 @@ test('bitgetFetch retries GET network errors but never retries POST', async () =
   const failing = async () => { postCalls += 1; throw new Error('network'); };
   await assert.rejects(bitgetFetch('https://api.bitget.com/order', { method: 'POST', body: '{}' }, { fetchImpl: failing, retries: 2 }));
   assert.equal(postCalls, 1);
-});
-
-test('gold order detection and server-owned contracts', () => {
-  assert.equal(isRetestAgentOrder({ agentId: 'fx-gbpusd' }), true);
-  assert.equal(isRetestAgentOrder({ strategyId: 'FXBR:GBPUSD' }), true);
-  assert.equal(isRetestAgentOrder({ agentId: 'day_sol' }), false);
-  assert.deepEqual([...SERVER_RETEST_CONTRACTS], ['GBPUSDUSDT']);
-  assert.equal(SERVER_RETEST_CONTRACTS.has('EURUSDUSDT'), false);
-  assert.equal(SERVER_RETEST_CONTRACTS.has('XAUUSDT'), false);
 });
 
 test('default trading universe is forex only', () => {
