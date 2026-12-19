@@ -16,16 +16,13 @@ object ForexMarketUniverse {
     const val GBP_USDT_CONTRACT = "GBPUSDT"
     /** The contract Bitget actually lists for GBP/USD. */
     const val GBP_PERPETUAL = "GBPUSDUSDT"
-    /** The sole legacy alias for the dedicated Bitget perpetual. */
-    private val FX_PERPETUAL_ALIASES = mapOf("GBPUSDT" to "GBPUSDUSDT")
     val STRATEGY_PAIRS = setOf(GBP_PERPETUAL)
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
-        val raw = symbol.trim().uppercase()
-        return raw == GBP_PERPETUAL || raw == GBP_USDT_CONTRACT
+        return symbol.trim().uppercase() == GBP_PERPETUAL
     }
 
-    /** The dedicated perpetual and its legacy alias display as GBP/USD; other instruments are not displayed as tradable. */
+    /** Only the dedicated GBPUSDUSDT perpetual is tradable; GBPUSD is retained as a market identity for context. */
     fun displayPair(symbol: String): String {
         val head = canonicalForexPair(symbol)
         return if (head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS)) {
@@ -39,8 +36,7 @@ object ForexMarketUniverse {
      */
     fun contractCandidates(symbol: String): List<String> {
         val s = symbol.trim().uppercase()
-        FX_PERPETUAL_ALIASES[s]?.let { return listOf(it, s).distinct() }
-        if (s == GBP_USDT_CONTRACT || s == GBP_PERPETUAL) return listOf(GBP_PERPETUAL, GBP_USDT_CONTRACT).distinct()
+        if (s == GBP_PERPETUAL) return listOf(GBP_PERPETUAL)
         return if (s == "GBPUSD") listOf("GBPUSD") else emptyList()
     }
 
@@ -58,7 +54,7 @@ object ForexMarketUniverse {
     /** GBPUSD reference market and its two contract spellings; CFD suffixes are not executable instruments. */
     fun isMajor(symbol: String): Boolean {
         val raw = symbol.trim().uppercase()
-        return raw == "GBPUSD" || raw == GBP_USDT_CONTRACT || raw == GBP_PERPETUAL
+        return raw == GBP_PERPETUAL
     }
 
     /** Currency identifiers retained for old CFD records and context parsing; CFD execution is disabled. */
@@ -92,7 +88,6 @@ object ForexMarketUniverse {
 
     fun canonicalForexPair(symbol: String): String {
         val raw = symbol.trim().uppercase().substringBefore('.')
-        FX_PERPETUAL_ALIASES[raw]?.let { return it.removeSuffix("USDT") }
         val head = normaliseBitgetForexCfdSymbol(symbol).substringBefore('.').removeSuffix("USDT")
         return if (head.length == 3 && head != "USD") head + "USD" else head
     }
@@ -100,7 +95,7 @@ object ForexMarketUniverse {
     /** GBP/USD market identity for context; not a tradability decision. */
     fun isForexCurrencyPair(symbol: String): Boolean {
         val raw = symbol.trim().uppercase()
-        return raw == "GBPUSD" || raw == GBP_USDT_CONTRACT || raw == GBP_PERPETUAL
+        return raw == "GBPUSD" || raw == GBP_PERPETUAL
     }
 
     fun isForexStrategyPair(symbol: String): Boolean = symbol.trim().uppercase() == GBP_PERPETUAL
