@@ -1,33 +1,18 @@
-# FX data governance
+# Bitget market-data governance
 
-## Durable observations
-Migration 0016 adds provider-separated candle observations keyed by pair, timeframe, provider and candle-open timestamp. Successful validated live-feed responses are appended/upserted by provider; the latest-candle cache remains a fast path. Historical rows are never merged across providers, so a venue CFD and a spot reference remain distinct observations.
+JP SIGMA FX has one market-data instrument: GBPUSDUSDT USDT-FUTURES on Bitget. The same venue, product and symbol are mandatory for live analysis, historical collection, backtesting, forward testing, strategy evaluation and execution.
 
-## Session-aware polling
-`marketDataPriority()` marks London, New York and their overlap using IANA time zones (including daylight-saving changes). The recommended cadence is 15 seconds in the overlap, 30 seconds in either major session and 5 minutes otherwise. Economic calendars use a persisted 15-minute baseline. Each refresh run moves the next due time toward the actual publication timestamp, polling every 5 minutes inside the 30-minute release window; on-demand cache checks can refresh more frequently. Publication timestamps, not arbitrary high-frequency polling, drive the accelerated window.
+## Data captured
+- Recent and historical Bitget OHLCV candles.
+- Bitget public ticker, order-book and recent-fill observations.
+- Closed-bar timestamps, source, symbol, timeframe and retrieval time.
+- Economic-event vintages are separate informational records, never substitute price candles.
 
-## Economic vintages and backtests
-Each observed event snapshot is stored with its source, scheduled release timestamp and observation timestamp. The first observed actual is the original value; later actual values are retained as later vintages. Query `GET /api/market/economic-vintages?asOf=<ISO timestamp>` to reconstruct only information available at a historical decision time. Backtests must use this endpoint's as-of value, never the latest revised value.
+## Validation
+Only completed candles are eligible. Validate timestamp ordering, duplicates, OHLC consistency, positive prices, non-negative volume, minimum history and freshness. Bitget perpetuals trade continuously; spot-FX weekend and holiday closures do not apply.
 
-## Economic release scheduler
-The `.github/workflows/fx-economic-release-scheduler.yml` workflow is on demand (`workflow_dispatch`) since 16 December 2026, when scheduled automation was converted to on-demand runs to reduce Cloudflare D1 consumption. Dispatch it when a release window is near; each run calls the authenticated `POST /api/market/economic-refresh` endpoint. The `market_data_schedule` D1 row persists the last success and next due time, so a run before the next due time does not call the provider again, and a spent D1 allowance is reported as a deferral rather than a failure. The next due time is calculated from the nearest scheduled economic release. FRED initial-release and revision vintages are captured separately, with date-only availability conservatively set to end-of-day UTC to prevent intraday look-ahead.
+## Testing
+Backtests and forward tests record venue, product, symbol, timeframe and historical range. Never combine Bitget perpetual candles with spot FX, CFDs, daily noon rates, synthetic crosses or another venue. Missing or stale Bitget data is a data-quality failure, not a strategy failure or no-opportunity result.
 
-## Historical backfill and retrieval
-The `.github/workflows/fx-candle-backfill.yml` workflow is on demand (`workflow_dispatch`) since 16 December 2026, for the same D1 reason. Run it to refresh stored history; a run started while either London or New York is active is deferred automatically to preserve live market-data capacity, so dispatch it after the 22:00 UTC close or on a weekend. It stops safely on provider quota exhaustion, persists a provider-level cooldown in `market_data_schedule` and `fx_provider_holds`, and shares the live-feed hold so both backfill and live polling stop spending exhausted quota until reset. It checks each supported pair/timeframe, downloads up to 5,000 candles per request, pages backward until the provider confirms no older history remains, repairs detected internal gaps, and requests only the range after the persisted newest candle for incremental updates. A provider-specific oldest-history cursor prevents repeated historical downloads. It observes a conservative 15-second delay between provider calls. Configure GitHub Actions secrets `TWELVE_DATA_API_KEY` and `DEPT_RUNNER_TOKEN`; the latter must match the Cloudflare `DEPT_RUNNER_TOKEN` secret. Alpha Vantage `FX_INTRADAY` full-history fallback is attempted only when `ALPHAVANTAGE_FX_INTRADAY_PREMIUM=true` is explicitly set as a repository variable and an eligible premium plan is active. A configured API key alone does not imply that this endpoint is available. The job writes through the authenticated `POST /api/market/data-backfill` endpoint.
-
-Read provider-specific stored history with `GET /api/market/candle-history?pair=EURUSD&timeframe=1h&from=<ISO>&to=<ISO>`. Historical records retain their source provider; do not merge different price bases into a synthetic candle. The live Bitget CFD candle endpoint also persists supported interval observations under `bitget_cfd` separately from Twelve Data and Alpha Vantage spot-FX records. These venue-specific candles are visible in pair completeness reports but are excluded from spot-provider parity comparisons.
-
-## Completeness
-`GET /api/market/data-health` returns one report per supported pair at the selected timeframe (default `1h`). A focused report is available with `?pair=EURUSD&timeframe=15m`. The all-pairs report includes the supported research pairs, every user-selected CFD pair and every pair already observed in the candle store. CFD symbol suffixes are normalized to the six-letter currency pair. It includes provider-specific coverage, first/last candle, last fetch, freshness, exact detected missing ranges, estimated missing candles and independent spot-provider parity. A configured provider is not counted as reliable merely because its key exists.
-
-## Fresh data for backtests, forward tests and analysis
-Three rules keep research and analysis on current data without adding database load (none of them reads or writes D1):
-
-- **Backtests download fresh history on every run.** `backend/scripts/weekend-research.mjs` and `backend/scripts/weekend-lab.mjs` fetch Bitget history again each time and cache nothing between runs.
-- **Stale series are refused, not backtested.** `backend/functions/_lib/data-freshness.js` (`seriesFreshness`) counts how many closed bars the newest candle trails the market, in market-open time, so the weekend and the Christmas and New Year closures never count. A contract more than `RESEARCH_MAX_STALE_BARS` bars behind (default 4) on either the 15m or the 1H series is reported as `stale_data` and is not ranked or tested, for example a delisted contract whose history simply stops. The research report lists each contract's age and `rankings.json` / `lab.json` carry a `dataFreshness` array.
-- **Stale forward-test evidence is removed.** `pruneForwardEntries` ends a forward-test entry whose symbol left the research universe or whose rules (strategy code, simulator or costs) changed, and forces a new snapshot. An entry whose symbol only lacks fresh data in one run is paused: its recorded trades are real and are kept untouched, but it is neither extended nor given a verdict until fresh data returns.
-
-Live entries keep their own gate: `REQUIRE_FRESH_DATA_FOR_TRADING=true` with `DATA_MAX_AGE_SECONDS=60` refuses an order on a stale quote or candle. Forward testing in the app and the server scheduler therefore always run on the live feed.
-
-## Operational boundary
-This release adds durable capture and observability to the existing validated FX feed. It does not fabricate missing candles, average incompatible price bases or loosen live-order freshness checks. Historical backfill is incremental and quota-limited. Provider identity is retained and writes are idempotent.
+## Retired data
+Twelve Data, Alpha Vantage, Bitget CFD, spot-FX candle feeds and daily reference-rate research are retired. Third-party FX backfill returns HTTP 410. Migration 0023 purges incompatible provider observations, caches, holds, backfill cursors and daily reference-rate snapshots while preserving execution/audit ledgers and economic-release vintages.
