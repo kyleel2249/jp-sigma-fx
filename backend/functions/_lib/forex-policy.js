@@ -1,4 +1,3 @@
-import { FX_CURRENCIES } from './bitget-cfd.js';
 
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
 /** Legacy ENTRY_POLICY configuration is retained for compatibility; economic events are advisory in every mode. */
@@ -7,7 +6,6 @@ export const entryPolicy = (_env = {}) => 'degraded';
 export const eventBlockEnforced = (_env = {}) => false;
 /** The only spot reference feed; spot order intents are always refused in perpetual-only mode. */
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD']);
-const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));
 /** The GBP/USD family is reserved for the single H4/H1/M5 multi-timeframe breakout-retest strategy (same rule as isGbpUsdSymbol). */
 export const isDedicatedGbpPair = (symbol) => isGbpUsdSymbol(symbol);
 
@@ -20,8 +18,8 @@ export function isAutomatedOrderIntent(body) {
 
 /** The only strategy that may trade GBP/USD. Every other strategy is disabled for GBPUSD, GBPUSDT and GBPUSDUSDT. */
 export const GBPUSD_STRATEGY_NAME = 'GBPUSD Multi-Timeframe Strategy';
-const GBPUSD_MARKETS = Object.freeze(['GBPUSD', 'GBPUSDT', 'GBPUSDUSDT']);
-/** GBPUSD, GBPUSDT, GBPUSDUSDT and Bitget CFD forms such as "GBPUSD.s", in any case. */
+const GBPUSD_MARKETS = Object.freeze(['GBPUSDUSDT']);
+/** The dedicated GBPUSDUSDT Bitget perpetual only. */
 export const isGbpUsdSymbol = (symbol) => GBPUSD_MARKETS.includes(String(symbol || '').trim().toUpperCase().split('.')[0]);
 /**
  * GBP/USD strategy lock. Automated GBP/USD intents must identify the GBPUSD Multi-Timeframe Strategy.
@@ -107,8 +105,7 @@ export function isForexCurrencyPairContract(symbol) {
   const value = String(symbol || '').trim().toUpperCase();
   if (!value.endsWith('USDT')) return false;
   const pair = value.slice(0, -4);
-  return pair.length === 6 && pair.slice(0, 3) !== pair.slice(3) &&
-    FOREX_FIAT_BASES.includes(pair.slice(0, 3)) && FOREX_FIAT_BASES.includes(pair.slice(3));
+  return value === 'GBPUSDUSDT';
 }
 
 /** A candidate FX-linked USDT perpetual. The order route still verifies its active Bitget contract catalogue. */
