@@ -161,7 +161,7 @@ internal fun callerEvidenceRefusal(evidence: JSONObject?, side: String, nowMs: L
             !evidence.optDouble("expectedSlippageBps", Double.NaN).isFinite()) {
             return "Fresh two-sided order-book data, spread and size-aware slippage are required."
         }
-        if (evidence.optDouble("spreadBps", Double.POSITIVE_INFINITY) > 12.0 ||
+        if (evidence.optDouble("spreadBps", Double.POSITIVE_INFINITY) > 8.0 ||
             evidence.optDouble("expectedSlippageBps", Double.POSITIVE_INFINITY) > 8.0) {
             return "The measured spread or expected book-walk slippage exceeds the entry limit."
         }
@@ -295,7 +295,6 @@ object ExecutionRouter {
         ForexAutoTradePolicy.refusal(requested.symbol, strategyId, callerSession, System.currentTimeMillis())?.let {
             return fail(it)
         }
-        if (LiveAutoPolicy.weekendClosed(System.currentTimeMillis())) return fail(LiveAutoPolicy.WEEKEND_REASON)
         // Refresh exchange positions before a new entry if the background reconciliation is aging out.
         // If the exchange cannot be read, the existing safety gate still fails closed.
         val reconcileNow = System.currentTimeMillis()
