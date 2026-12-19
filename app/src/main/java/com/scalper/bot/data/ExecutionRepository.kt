@@ -1,25 +1,15 @@
 package com.scalper.bot.data
 
-import com.scalper.bot.AppGraph
-import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.history.DecisionAudit
 import com.scalper.bot.history.AuditStage
 import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.AgentControls
-import com.scalper.bot.trading.AgentVoteGate
-import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.Audit
-import com.scalper.bot.trading.CurrencyExposure
 import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
-import com.scalper.bot.trading.ForexAutoTradePolicy
-import com.scalper.bot.trading.GbpUsdStrategyLock
-import com.scalper.bot.trading.Governance
-import com.scalper.bot.trading.LiquidationRisk
 import com.scalper.bot.trading.TradingSettings
 import com.scalper.bot.trading.TradingUniverse
-import com.scalper.bot.trading.mustRefuseGovernance
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -30,8 +20,6 @@ import java.util.UUID
  * this repository never fabricates fills, creates local trading positions, or mirrors orders.
  */
 object ExecutionRepository {
-    private const val CFD_RECONCILE_ATTEMPTS = 3
-    private const val CFD_RECONCILE_DELAY_MS = 4_000L
 
     suspend fun placeOrder(
         intent: OrderIntent,
@@ -70,11 +58,6 @@ object ExecutionRepository {
         return result
     }
 
-    private fun automatedRefusal(intent: OrderIntent, strategyId: String?, automated: Boolean): String? =
-        if (!automated || strategyId != "FOREX:MTF_BREAK_RETEST" || intent.symbol.uppercase() != "GBPUSDUSDT")
-            "Only GBPUSD Multi-Timeframe Strategy may create GBPUSDUSDT entries."
-        else null
-
     /** Dedicated Bitget CFD route; only Live requests are accepted. */
     suspend fun placeForexCfdOrder(
         intent: OrderIntent,
@@ -91,29 +74,6 @@ object ExecutionRepository {
         "The legacy Forex CFD route is disabled. GBPUSDUSDT entries must originate from GBPUSD Multi-Timeframe Strategy.",
         null
     )
-
-    /** Read-only reconciliation for a Live CFD order with an ambiguous response; never resubmits the order. */
-    private suspend fun reconcileForexCfd(clientOrderId: String, token: String, uncertain: OrderResult): OrderResult {
-        repeat(CFD_RECONCILE_ATTEMPTS) {
-            delay(CFD_RECONCILE_DELAY_MS)
-            val answer = try {
-                val response = ApiClient.get("/api/orders/forex-cfd-status?clientOrderId=$clientOrderId", token)
-                if (response.code in 200..299) JSONObject(response.body) else null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
-            }
-            when (answer?.optString("state")) {
-                "accepted" -> return OrderResult(true, "bitget-cfd",
-                    "Forex CFD order confirmed in Bitget order history after its response was lost; it was not sent again.",
-                    answer.optString("exchangeOrderId").takeIf { it.isNotBlank() && it != "null" })
-                "rejected" -> return OrderResult(false, "bitget-cfd",
-                    "Forex CFD order is not in Bitget order history; no position was opened by it.", null)
-            }
-        }
-        return uncertain
-    }
 
     internal fun accountMismatch(requestedMode: String, selected: String): String? =
         if (requestedMode != TradingModeStore.LIVE || selected != TradingModeStore.LIVE)
@@ -135,19 +95,10 @@ object ExecutionRepository {
             return OrderResult(false, "none", "Only GBPUSD Multi-Timeframe Strategy may create new entries.", null)
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
-        val liveStrategy = strategyId ?: agent?.let { strategyFor(intent) }
+        val liveStrategy = strategyId
         val evidence = sessionEvidence?.let { JSONObject(it.toString()).put("session", session ?: JSONObject.NULL) }
             ?: session?.let { JSONObject().put("session", it) }
         return ExecutionRouter.executeLive(intent, clientOrderId, botName, liveStrategy, evidence)
-    }
-
-    private fun strategyFor(intent: OrderIntent): String? = try {
-        val report = AppGraph.hub.lastReport
-        val id = report?.chosen?.spec?.id
-        if (report != null && id != null && report.decision == CycleDecision.TRADE &&
-            report.intent?.symbol == intent.symbol && report.side.equals(intent.side, ignoreCase = true)) id else null
-    } catch (_: Exception) {
-        null
     }
 
     @Volatile private var cachedMode: Pair<String, Long>? = null
