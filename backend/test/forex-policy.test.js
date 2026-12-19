@@ -44,9 +44,10 @@ test('GBPUSDT Bitget contract path requires fresh session evidence', () => {
   const now = Date.now();
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT', session: 'LONDON',
-    sessionEvidence: { observedAtMs: now, h4Bias: 'SHORT', h1Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'SHORT' }
+    sessionEvidence: { setupType: 'forex_mtf_break_retest', observedAtMs: now, h4Bias: 'SHORT', h1Bias: 'SHORT', h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'SHORT' }
   };
-  assert.equal(validateForexContractSession(body, now).ok, true);
+  assert.equal(validateForexContractSession(body, now, { currentSession: 'LONDON' }).ok, true);
+  assert.equal(validateForexContractSession(body, now, { currentSession: 'NEW_YORK' }).errors.includes('forex_session_mismatch'), true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }, now).ok, false);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, false); // Asia is not an active strategy session
@@ -96,11 +97,11 @@ test('other agent strategies and instruments cannot bypass the dedicated pair po
   assert.equal(validateAutomatedForexOrder(body, 'NEW_YORK').error, 'automated_session_mismatch');
 });
 
-test('open entry policy turns missing strategy evidence into advisories; strict refuses; protections always refuse', () => {
+test('the MTF strategy decision is validated once and cannot be relaxed by legacy policy flags', () => {
   const now = 1_700_000_000_000;
   const body = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT', session: 'LONDON',
-    sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: false, m5Retest: false, m5Rejection: false, m5RejectionDirection: 'LONG' }
+    sessionEvidence: { setupType: 'forex_mtf_break_retest', observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: false, m5Retest: false, m5Rejection: false, m5RejectionDirection: 'LONG' }
   };
   assert.equal(validateForexContractSession(body, now).ok, false);
   const open = validateForexContractSession(body, now, { open: true });
