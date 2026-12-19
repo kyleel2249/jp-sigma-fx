@@ -1,7 +1,7 @@
 import { stopLossEnabled } from '../_lib/stop-policy.js';
 import { clientKey, corsHeaders, error, json, log, rateLimit } from '../_lib/http.js';
 import { requireUser } from '../_lib/auth.js';
-import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExposure } from '../_lib/risk.js';
+import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
@@ -14,9 +14,6 @@ import { currentTradingSession } from '../_lib/session-intelligence.js';
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
 const fetch = (url, init) => boundedFetch(url, init);
-
-/** Every live entry must carry its structural stop on the exchange at submission. */
-export const ENTRY_STOP_LOSS_POLICY = 'mandatory_exchange_attached_structural_stop';
 
 /** Live is the only supported execution mode. Disabled configuration never falls back to simulation. */
 export function tradingMode(env, requestedMode) {
@@ -347,7 +344,7 @@ export async function onRequestPost({ request, env }) {
     const tickerData = await tickerResponse.json().catch(() => null);
     price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
     if (isEgressBlock(tickerResponse.status, tickerData)) {
-      return json({ ok: false, mode, error: 'bitget_egress_blocked', message: 'Bitget refused this server, so no order was sent. Device execution in the app can place it.' }, 503, cors);
+      return json({ ok: false, mode, error: 'bitget_egress_blocked', message: 'Bitget refused the server connection, so no order was sent. Restore server connectivity before retrying.' }, 503, cors);
     }
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
