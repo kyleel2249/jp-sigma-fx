@@ -410,7 +410,7 @@ export async function onRequestPost({ request, env }) {
     const x = body.sessionEvidence && typeof body.sessionEvidence === 'object' ? body.sessionEvidence : {};
     if (currentTradingSession(new Date()) !== session) return json({ ok:false, mode, error:"server_session_mismatch", message:"Automated order session does not match the server clock." }, 422, cors);
     const metadataComplete = hasRequiredStrategyMetadata(body);
-    if (!['ASIA','LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
+    if (!['LONDON','NEW_YORK'].includes(session) || !metadataComplete) {
       return json({ ok: false, mode, error: 'strategy_approval_metadata_missing', message: 'Automated orders require the GBPUSD MTF strategy identity and a trading session.' }, 403, cors);
     }
     // A stale or directionally contradictory setup must never reach execution.
@@ -466,7 +466,7 @@ export async function onRequestPost({ request, env }) {
         return json({ ok:false, mode, error:'mtf_execution_measurement_missing',
           message:'The Forex MTF entry requires measured spread and size-aware order-book slippage.' }, 422, cors);
       }
-      if (spread > 12 || slippage > 8) {
+      if (spread > 8 || slippage > 8) {
         return json({ ok:false, mode, error:'mtf_execution_cost_too_high', spreadBps:spread, expectedSlippageBps:slippage,
           message:'Measured spread or expected slippage exceeds the configured Forex MTF entry limit.' }, 422, cors);
       }
