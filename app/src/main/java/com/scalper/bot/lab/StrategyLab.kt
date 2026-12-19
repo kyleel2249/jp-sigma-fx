@@ -46,7 +46,7 @@ import java.io.File
  * Backtesting and forward testing, available only through explicit manual actions. Forex pairs only.
  *
  * SELECTED PAIRS ONLY. Every step here (backtest, forward-test enrolment, forward-test refresh, candle download) works only
- * on the pairs the user has selected ([SelectedPairs]). A pair that is not selected is never downloaded, tested or followed.
+ * only on the dedicated GBPUSDUSDT Bitget perpetual. Legacy saved selections and CFD/spot feeds are ignored.
  * A forward test whose pair is later deselected is PAUSED, not deleted: its recorded trades are kept, it is not updated,
  * and it resumes if the pair is selected again.
  *
@@ -400,9 +400,7 @@ object StrategyLab {
             .take((MAX_EVIDENCE_FORWARD - eligible.count { it.assessment.verdict == LabVerdict.INSUFFICIENT && it.target.key in running }).coerceAtLeast(0))
         val wanted = winners + gathering
         if (wanted.isEmpty()) {
-            forwardStatus = if (SelectedPairs.all().isEmpty())
-                "No pairs are selected, so nothing can be forward-tested. Select the pairs to trade first."
-            else "Nothing to forward-test yet: run a backtest on the selected pairs first. A strategy must be profitable or promising, or under-sampled without a loss; thin-sample candidates are also available through the promising/insufficient experiment action."
+            forwardStatus = "Nothing to forward-test yet: run the GBPUSDUSDT strategy backtest first. A strategy must be profitable or promising, or under-sampled without a loss."
             return
         }
         val now = System.currentTimeMillis()
@@ -560,7 +558,7 @@ object StrategyLab {
 
     /** The lab as text lines for the end-of-session PDF. */
     fun reportLines(): List<String> =
-        listOf("Pairs analysed (selected only): ${SelectedPairs.describe()}") + listOfNotNull(coverage?.summary()) + LabReport.full(results, markets, forward)
+        listOf("Instrument analysed: ${TradingUniverse.ONLY_SYMBOL} (Bitget USDT perpetual)") + listOfNotNull(coverage?.summary()) + LabReport.full(results, markets, forward)
 
     // ---- Persistence of forward tests --------------------------------------------------------------------------------
 
