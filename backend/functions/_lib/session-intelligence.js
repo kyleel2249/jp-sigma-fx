@@ -40,10 +40,9 @@ export function currentTradingSession(now=new Date()) {
   // Only the configured London and New York strategy sessions are active.
   return null;
 }
-/** Daily FX rollover (16:45-17:15 New York): spreads widen, so automated entries wait. Mirrors Android FxMarketHours. */
+/** Bitget GBPUSDUSDT perpetuals have no spot-FX rollover closure; retained for compatibility. */
 export function isFxRollover(now=new Date()) {
-  const minutes=localMinutes(now,"America/New_York");
-  return minutes!==null && minutes>=16*60+45 && minutes<17*60+15;
+  return false;
 }
 /** Whether bots and agents may enter now, and the next time they may (to the minute, UTC). */
 export function fxEntryClosed(now=new Date()) {
