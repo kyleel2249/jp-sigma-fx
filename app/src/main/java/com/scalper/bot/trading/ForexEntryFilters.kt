@@ -2,9 +2,6 @@ package com.scalper.bot.trading
 
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.data.ForexMarketUniverse
-import java.time.DayOfWeek
-import java.time.Instant
-import java.time.ZoneOffset
 import java.util.Locale
 
 /**
@@ -19,18 +16,9 @@ object ForexEntryFilters {
     const val MAX_SPREAD_BPS = 8.0
     const val MAX_SAME_USD_DIRECTION = 2
 
-    private const val M5_MS = 5 * 60_000L
-
-    /** Spot FX is closed from Friday 22:00 to Sunday 22:00 UTC. */
-    fun marketClosed(nowMs: Long): Boolean {
-        val t = Instant.ofEpochMilli(nowMs).atZone(ZoneOffset.UTC)
-        return when (t.dayOfWeek) {
-            DayOfWeek.SATURDAY -> true
-            DayOfWeek.FRIDAY -> t.hour >= 22
-            DayOfWeek.SUNDAY -> t.hour < 22
-            else -> false
-        }
-    }
+    /** Bitget perpetual contracts remain tradable over weekends; retained for compatibility. */
+    @Deprecated("GBPUSDUSDT is a perpetual contract")
+    fun marketClosed(nowMs: Long): Boolean = false
 
     /** True when an H1 candle after [breakout] closed back inside [zone] (direction [dir]) by more than the tolerance. */
     fun failedBreak(h1: Series, breakout: Int, zone: Double, dir: Int, h1Atr: Double): Boolean =
@@ -40,7 +28,6 @@ object ForexEntryFilters {
 
     /** Why a setup must be skipped, or null. [lastM5Open] is the open time of the confirmation candle. */
     fun structureRefusal(h1: Series, breakout: Int, zone: Double, dir: Int, h1Atr: Double, price: Double, lastM5Open: Long): String? = when {
-        marketClosed(lastM5Open + M5_MS) -> "FX market is closed (Friday 22:00 to Sunday 22:00 UTC)"
         failedBreak(h1, breakout, zone, dir, h1Atr) -> "the H1 breakout failed: a later H1 candle closed back inside the zone"
         chasing(price, zone, dir, h1Atr) -> "price is more than $MAX_CHASE_ATR H1 ATR beyond the broken zone; not chasing"
         else -> null
