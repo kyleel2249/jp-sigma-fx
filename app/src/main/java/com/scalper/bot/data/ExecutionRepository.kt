@@ -83,7 +83,6 @@ object ExecutionRepository {
         sessionEvidence: JSONObject?,
         agent: String?
     ): OrderResult {
-        accountMismatch(TradingModeStore.LIVE, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
         val liveStrategy = strategyId
         val evidence = sessionEvidence?.let { JSONObject(it.toString()).put("session", session ?: JSONObject.NULL) }
             ?: session?.let { JSONObject().put("session", it) }
