@@ -607,7 +607,6 @@ object AutoTradeController {
                 AuditCondition("ICT/Fibonacci confluence", true,
                     "score=${it.score}/100 (${it.scoreBand}); ${it.note}; OTE=${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}")
             })) }
-        if (ForexMultiTimeframeBreakRetest.TAG !in signal.tags) return
         runCatching { ForexScanStatus.record(symbol, "${signal.side} MTF strategy decision; preparing exchange submission") }
         if (dept == TradingDept.DAY) {
             runCatching { AgentActivityBus.operation(symbol, "MTF STRATEGY SIGNAL", "${signal.botName} [${signal.botId}] selected on closed H4/H1/M5 bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE) }
