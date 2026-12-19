@@ -584,10 +584,7 @@ object AutoTradeController {
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
             val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
             // An open position on a pair no longer excludes it from scanning: positions are not capped.
-            val targets = deptPairs.filter { symbol ->
-                symbol in listedBitgetUsdt &&
-                // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
-            }
+            val targets = deptPairs.filter { symbol -> symbol in listedBitgetUsdt }
             for (symbol in deptPairs.filter { it !in targets }) {
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
@@ -861,7 +858,6 @@ object AutoTradeController {
                 persist()
             } else {
                 persist()
-                liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 journalEntry(symbol, side, price, "${dept.label} department, Live", null, details)
                 AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE)
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
