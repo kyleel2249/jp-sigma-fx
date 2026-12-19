@@ -39,13 +39,13 @@ class SessionBundleTest {
     }
 
     @Test fun aSourceThatFailsLeavesAVisibleNoteAndTheRestOfThePackage() {
-        val window = SessionReport.ended(ms("2026-12-03T08:00:00Z"), ms("2026-12-03T09:00:00Z")).single()
+        val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
         val sources = BundleSources(
             journal = emptyList(), events = emptyList(), orders = emptyList(),
             desk = emptyList(), departments = emptyList(), openPositions = emptyList(),
             logs = { error("disk unavailable") }
         )
-        val text = SessionBundle.lines(window, window.startMs, ZoneOffset.UTC, sources, ms("2026-12-03T09:05:00Z")).joinToString("\n")
+        val text = SessionBundle.lines(window, window.startMs, ZoneOffset.UTC, sources, ms("2026-12-03T17:05:00Z")).joinToString("\n")
         assertTrue(text.contains("could not be read completely: disk unavailable"))
         assertTrue(text.contains("END OF SESSION PACKAGE"))
     }
