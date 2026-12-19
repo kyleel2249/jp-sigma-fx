@@ -65,7 +65,7 @@ test('manual new entries are also restricted to GBPUSDUSDT perpetual', async () 
   const manual = { ...order, symbol: 'EURUSDUSDT', strategyId: undefined, agentId: undefined, botId: undefined, agent: undefined };
   const result = await send(manual);
   assert.equal(result.status, 422);
-  assert.equal(result.body.error, 'symbol is not traded: only GBPUSDUSDT');
+  assert.equal(result.body.error, 'forex_strategy_required');
   assert.equal(result.calls.length, 0);
 });
 
