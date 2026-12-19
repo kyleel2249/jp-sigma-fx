@@ -85,18 +85,15 @@ test('the app\'s data requirements equal the server\'s, so orders are decided on
   assert.equal(kotlinConst(kt, 'MAX_STALE_BARS_15M'), need.maxSignalBarLag + 1);
 });
 
-test('every app order path reads its candles through RetestDataRequirements, with no thinner private minimum', () => {
-  // The legacy 15m/1h retest pipeline in AutoTradeController was retired; GBPUSDUSDT entries use the dedicated MTF path.
-  for (const file of ['trading/FxRetestCfdEngine.kt']) {
-    const src = appFile(file);
-    assert.match(src, /RetestDataRequirements\.MIN_BARS_15M/, `${file} must use the 15m minimum`);
-    assert.match(src, /RetestDataRequirements\.MIN_BARS_1H/, `${file} must use the 1H minimum`);
-    assert.match(src, /RetestDataRequirements\.MAX_STALE_BARS_15M/, `${file} must apply the signal freshness to the 15m feed`);
-    assert.doesNotMatch(src, /"15m",[^\n]*\b40\b/, `${file} still asks for only 40 15m bars`);
-    assert.doesNotMatch(src, /"1h",[^\n]*\b201\b/, `${file} still accepts only 201 1H bars`);
-  }
-  const repo = appFile('data/FxRepository.kt');
-  assert.match(repo, /RetestDataRequirements\.MIN_BARS_15M/);
-  assert.match(repo, /RetestDataRequirements\.MIN_BARS_1H/);
-  assert.doesNotMatch(repo, /"15m" to 40|"1h" to 201/);
+test('the live and research paths use the same GBPUSD MTF H1/M5 candle history', () => {
+  const controller = appFile('trading/AutoTradeController.kt');
+  assert.match(controller, /forexKlines\(symbol, "1h", 420\)/);
+  assert.match(controller, /forexKlines\(symbol, "5m", 300\)/);
+  assert.match(controller, /ForexMultiTimeframeBreakRetest\.evaluateFromH1/);
+  const backtester = appFile('trading/ForexBacktester.kt');
+  assert.match(backtester, /ForexMultiTimeframeBreakRetest\.evaluateFromH1/);
+  const lab = appFile('lab/StrategyLab.kt');
+  assert.match(lab, /BacktestData\.forex\(symbol, "1h", ForexBacktester\.H1_WINDOW\)/);
+  assert.match(lab, /BacktestData\.forex\(symbol, "5m"/);
+  assert.match(lab, /ForexBacktester\.run\(symbol, h1, m5, sessionsOnly = true\)/);
 });
