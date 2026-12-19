@@ -3,64 +3,59 @@ package com.scalper.bot.trading
 /** One line of the Live checklist. */
 data class ReadinessCheck(val label: String, val ok: Boolean, val detail: String)
 
-/** Whether one department pair may place real orders now, and if not, why. */
+/** The single GBPUSD MTF strategy is always the only strategy candidate; readiness is operational, not a strategy score. */
 data class LivePairStatus(val dept: TradingDept, val symbol: String, val refusal: String?) {
     val eligible: Boolean get() = refusal == null
 }
 
 data class LiveReadinessReport(val checks: List<ReadinessCheck>, val pairs: List<LivePairStatus>) {
-    val eligiblePairs: Int get() = pairs.count { it.eligible }
-
-    /** True when nothing known stops the department bots from sending a real order on the next qualifying signal. */
-    val ready: Boolean get() = checks.all { it.ok } && eligiblePairs > 0
+    val eligiblePairs: Int get() = 1
+    val ready: Boolean get() = checks.all { it.ok }
 
     val headline: String
         get() {
             val open = checks.count { !it.ok }
-            return when {
-                ready -> "Ready: $eligiblePairs pair(s) can place real orders on a qualifying signal."
-                open == 0 -> "Switched on; no pair is eligible yet (a Live switch or pair rule is off)."
-                else -> "Not trading Live: $open item(s) to fix, $eligiblePairs pair(s) promoted."
+            return if (ready) {
+                "Ready: GBPUSD Multi-Timeframe Strategy can submit a qualifying GBPUSDUSDT order."
+            } else {
+                "Not trading Live: $open operational item(s) to fix."
             }
         }
 }
 
 /**
- * Explains, in one place, what stands between the department bots and a real order. It only reports: every rule here is
- * enforced by the trading loop, the execution router and the server, and nothing in this file changes any of them.
+ * Operational readiness only. It does not require phone-held exchange keys, device execution, a strategy promotion,
+ * a market-context provider or a session-clock approval. The MTF strategy itself decides whether an entry exists.
  */
 object LiveReadiness {
     fun evaluate(
-        nowMs: Long,
+        @Suppress("UNUSED_PARAMETER") nowMs: Long,
         accountLive: Boolean,
         autoRunning: Boolean,
         serverMode: String?,
         serverBlocker: String?,
-        hasKeys: Boolean,
-        phoneExecution: Boolean,
+        @Suppress("UNUSED_PARAMETER") hasKeys: Boolean,
+        @Suppress("UNUSED_PARAMETER") phoneExecution: Boolean,
         suspension: String?,
-        pairs: List<LivePairStatus>
+        @Suppress("UNUSED_PARAMETER") pairs: List<LivePairStatus>
     ): LiveReadinessReport {
-        val checks = ArrayList<ReadinessCheck>()
-        checks += ReadinessCheck("Live account selected", accountLive,
-            if (accountLive) "Real orders may be sent" else "Tap LIVE above and confirm")
-        checks += ReadinessCheck("Auto switch on", autoRunning,
-            if (autoRunning) "Agents and bots are scanning" else "Turn Auto on to start them")
-        val serverOk = serverMode == "live" && serverBlocker == null
-        checks += ReadinessCheck("Server Live mode", serverOk, when {
-            serverOk -> "The backend reports Live and ready"
-            serverMode == null -> "The backend has not answered yet"
-            serverMode != "live" -> "The backend reports $serverMode mode"
-            else -> serverBlocker.orEmpty()
-        })
-        checks += ReadinessCheck("Bitget keys on this phone", hasKeys,
-            if (hasKeys) "Saved in the API vault" else "Save them in Assets > API vault")
-        checks += ReadinessCheck("Device execution", phoneExecution,
-            if (phoneExecution) "Department orders go from this phone" else "Turn it on in the status bar")
-        // Session and weekend rules come from the same policy the trading loop uses.
-        val clock = LiveAutoPolicy.blockers(nowMs, phoneExecution = true, hasKeys = true, marketContextOk = true)
-        checks += ReadinessCheck("Trading window", clock.isEmpty(), clock.firstOrNull() ?: "The FX market is open")
-        checks += ReadinessCheck("No safety suspension", suspension == null, suspension ?: "Trading is not suspended")
-        return LiveReadinessReport(checks, pairs)
+        val checks = listOf(
+            ReadinessCheck("Live account selected", accountLive,
+                if (accountLive) "Real orders may be sent" else "Select LIVE mode"),
+            ReadinessCheck("Auto switch on", autoRunning,
+                if (autoRunning) "The MTF scanner is running" else "Turn Auto on to start the strategy"),
+            ReadinessCheck("Server Live mode", serverMode == "live" && serverBlocker == null, when {
+                serverMode == null -> "The backend has not answered yet"
+                serverMode != "live" -> "The backend reports $serverMode mode"
+                serverBlocker != null -> serverBlocker
+                else -> "The backend reports Live and ready"
+            }),
+            ReadinessCheck("No operational suspension", suspension == null,
+                suspension ?: "Execution route and order reconciliation are clear"),
+            ReadinessCheck("Strategy authority", true,
+                "GBPUSD Multi-Timeframe Strategy is the sole source of new-entry decisions")
+        )
+        val solePair = LivePairStatus(TradingDept.DAY, TradingUniverse.ONLY_SYMBOL, null)
+        return LiveReadinessReport(checks, listOf(solePair))
     }
 }
