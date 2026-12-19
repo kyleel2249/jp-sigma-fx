@@ -54,9 +54,11 @@ object ExecutionRepository {
         val blocked = when {
             requestedMode != TradingModeStore.LIVE -> "Live is the only supported execution mode."
             TradingModeStore.current() != TradingModeStore.LIVE -> "Live execution mode is unavailable."
-            agent != null -> AgentControls.refusal(agent, TradingModeStore.LIVE)
+            automated && (strategyId != "FOREX:MTF_BREAK_RETEST" || intent.symbol.uppercase() != "GBPUSDUSDT") ->
+                "Only GBPUSD Multi-Timeframe Strategy may create GBPUSDUSDT entries."
+            !automated -> "Manual entries are disabled; new positions must originate from GBPUSD Multi-Timeframe Strategy."
             else -> null
-        } ?: if (automated) automatedRefusal(intent, strategyId, true) else null
+        }
 
         val result = if (blocked != null) {
             OrderResult(false, "none", blocked, null)
@@ -68,15 +70,10 @@ object ExecutionRepository {
         return result
     }
 
-    private fun automatedRefusal(intent: OrderIntent, strategyId: String?, automated: Boolean): String? {
-        GbpUsdStrategyLock.automatedRefusal(intent.symbol, strategyId, automated)?.let { return it }
-        ForexAutoTradePolicy.entryRefusal(intent.symbol)?.let { return it }
-        LiquidationRisk.entryRefusal(intent.slPercent, intent.leverage)?.let { return it }
-        val open = OrderLedger.all()
-            .filter { it.mode == TradingModeStore.LIVE && it.active }
-            .map { it.symbol to it.side }
-        return CurrencyExposure.refusal(open, intent.symbol, intent.side, TradingSettings.maxPerCurrency)
-    }
+    private fun automatedRefusal(intent: OrderIntent, strategyId: String?, automated: Boolean): String? =
+        if (!automated || strategyId != "FOREX:MTF_BREAK_RETEST" || intent.symbol.uppercase() != "GBPUSDUSDT")
+            "Only GBPUSD Multi-Timeframe Strategy may create GBPUSDUSDT entries."
+        else null
 
     /** Dedicated Bitget CFD route; only Live requests are accepted. */
     suspend fun placeForexCfdOrder(
@@ -89,75 +86,11 @@ object ExecutionRepository {
         session: String,
         sessionEvidence: JSONObject,
         agent: String
-    ): OrderResult {
-        val flow = DecisionAudit.flowFor(intent.symbol) ?: DecisionAudit.newFlow(intent.symbol)
-        DecisionAudit.bind(clientOrderId, flow)
-        Audit.note(intent.symbol, strategyId, AuditOutcome.PASSED,
-            "Live Forex CFD order requested: ${intent.side}, capital ${intent.capitalUsd}, TP ${intent.tpPercent}%",
-            AuditStage.ORDER, requestedMode, flowId = flow)
-
-        val blocked = when {
-            requestedMode != TradingModeStore.LIVE -> "Live is the only supported execution mode."
-            TradingModeStore.current() != TradingModeStore.LIVE -> "Live execution mode is unavailable."
-            !ExchangePolicy.allowed(intent.broker) -> ExchangePolicy.rejection(intent.broker)
-            else -> AgentControls.refusal(agent, TradingModeStore.LIVE)
-                ?: automatedRefusal(intent, strategyId, true)
-        }
-        val verdict = if (blocked == null) Governance.review(intent, strategyId, TradingModeStore.LIVE) else null
-        if (verdict != null) Governance.audit(intent, strategyId, TradingModeStore.LIVE, verdict)
-        // The agent vote is analysis only; it no longer refuses an order.
-        val voteRefusal: String? = null
-
-        val result = when {
-            blocked != null -> OrderResult(false, "none", blocked, null)
-            verdict != null && mustRefuseGovernance(TradingModeStore.LIVE, verdict.passed,
-                !verdict.passed && com.scalper.bot.trading.EntryPolicy.bypass("Order governance")) ->
-                OrderResult(false, "none", "Governance refused the Forex CFD order: ${verdict.reasons.joinToString(" | ")}", null)
-            voteRefusal != null -> OrderResult(false, "none", voteRefusal, null)
-            else -> {
-                val token = AuthRepository.idToken()
-                if (token == null) OrderResult(false, "bitget-cfd", "Sign in before submitting a Live Forex CFD order.", null)
-                else try {
-                    val payload = JSONObject().apply {
-                        put("requestedMode", TradingModeStore.LIVE)
-                        put("clientOrderId", clientOrderId)
-                        put("strategyId", strategyId)
-                        put("symbol", intent.symbol)
-                        put("side", intent.side.uppercase())
-                        put("botId", botId ?: agent)
-                        put("botName", botName)
-                        put("agent", agent)
-                        put("capitalUsd", intent.capitalUsd)
-                        put("leverage", intent.leverage)
-                        put("tpPercent", intent.tpPercent)
-                        put("slPercent", intent.slPercent)
-                        put("session", session)
-                        put("sessionEvidence", sessionEvidence)
-                    }.toString()
-                    val response = ApiClient.postJson("/api/orders/forex-cfd", payload, token)
-                    val body = JSONObject(response.body)
-                    val accepted = response.code in 200..299 && body.optBoolean("ok", false)
-                    val exchangeOrderId = body.optString("exchangeOrderId").takeIf { it.isNotBlank() && it != "null" }
-                        ?: body.optString("exchangeRequestId").takeIf { it.isNotBlank() && it != "null" }
-                    val entryPrice = body.optDouble("entryPrice").takeIf { it.isFinite() && it > 0.0 }
-                    val sent = OrderResult(accepted, "bitget-cfd",
-                        body.optString("message", body.optString("error", "Forex CFD order was not accepted.")),
-                        exchangeOrderId, entryPrice)
-                    if (!accepted && body.optBoolean("ambiguous")) reconcileForexCfd(clientOrderId, token, sent) else sent
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val uncertain = OrderResult(false, "bitget-cfd",
-                        "Forex CFD submission outcome is uncertain; no retry was sent. Reconcile Bitget order history before retrying. ${e.message ?: ""}",
-                        null)
-                    reconcileForexCfd(clientOrderId, token, uncertain)
-                }
-            }
-        }
-        if (result.accepted) AgentControls.opened(agent, TradingModeStore.LIVE, intent.symbol, intent.side)
-        Audit.order(intent.symbol, TradingModeStore.LIVE, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
-        return result
-    }
+    ): OrderResult = OrderResult(
+        false, "none",
+        "The legacy Forex CFD route is disabled. GBPUSDUSDT entries must originate from GBPUSD Multi-Timeframe Strategy.",
+        null
+    )
 
     /** Read-only reconciliation for a Live CFD order with an ambiguous response; never resubmits the order. */
     private suspend fun reconcileForexCfd(clientOrderId: String, token: String, uncertain: OrderResult): OrderResult {
@@ -198,16 +131,8 @@ object ExecutionRepository {
     ): OrderResult {
         if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         accountMismatch(TradingModeStore.LIVE, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
-        val verdict = Governance.review(intent, strategyId, TradingModeStore.LIVE)
-        if (verdict != null) {
-            Governance.audit(intent, strategyId, TradingModeStore.LIVE, verdict)
-            val voteRefusal: String? = null // agent vote is analysis only
-            val bypassed = !verdict.passed && com.scalper.bot.trading.EntryPolicy.bypass("Order governance")
-            if (mustRefuseGovernance(TradingModeStore.LIVE, verdict.passed, bypassed)) {
-                return OrderResult(false, "none", "Governance refused the order: ${verdict.reasons.joinToString(" | ")}", null)
-            }
-            if (voteRefusal != null) return OrderResult(false, "none", voteRefusal, null)
-            accountMismatch(TradingModeStore.LIVE, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
+        if (strategyId != "FOREX:MTF_BREAK_RETEST" || intent.symbol.uppercase() != "GBPUSDUSDT") {
+            return OrderResult(false, "none", "Only GBPUSD Multi-Timeframe Strategy may create new entries.", null)
         }
         if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         val liveStrategy = strategyId ?: agent?.let { strategyFor(intent) }
