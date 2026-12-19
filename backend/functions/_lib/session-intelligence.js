@@ -1,5 +1,4 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
-import { fxClosureAt } from "./fx-market-hours.js";
 import { TRADING_SYMBOLS, CONTEXT_SYMBOLS, toMarketSymbol } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
 import { classifyFailure, providerBlock, blockProvider, noteRequest, takeBudget, redact } from "./fx-provider-policy.js";
@@ -38,8 +37,8 @@ function activeWindow(date, timeZone, startHour, endHour) {
 export function currentTradingSession(now=new Date()) {
   if(activeWindow(now,"America/New_York",8,17)) return "NEW_YORK";
   if(activeWindow(now,"Europe/London",8,17)) return "LONDON";
-  // Every other open-market hour is the Asia-Pacific (Sydney/Tokyo) session; null only while the market is closed.
-  return fxClosureAt(now.getTime()) ? null : "ASIA";
+  // Only the configured London and New York strategy sessions are active.
+  return null;
 }
 /** Daily FX rollover (16:45-17:15 New York): spreads widen, so automated entries wait. Mirrors Android FxMarketHours. */
 export function isFxRollover(now=new Date()) {
@@ -48,10 +47,11 @@ export function isFxRollover(now=new Date()) {
 }
 /** Whether bots and agents may enter now, and the next time they may (to the minute, UTC). */
 export function fxEntryClosed(now=new Date()) {
-  return isFxRollover(now) || Boolean(fxClosureAt(now.getTime()));
+  // GBPUSDUSDT is a Bitget perpetual: spot-FX rollover/weekend calendars do not close the contract.
+  return false;
 }
 export function autoEntryWindow(now=new Date()) {
-  const open=(d)=>Boolean(currentTradingSession(d)) && !fxEntryClosed(d);
+  const open=(d)=>Boolean(currentTradingSession(d));
   if(open(now)) return { open:true, session:currentTradingSession(now), nextOpenAt:null };
   let t=Math.floor(now.getTime()/60000+1)*60000;
   for(let i=0;i<7*24*60;i++,t+=60000) if(open(new Date(t))) return { open:false, session:null, nextOpenAt:new Date(t).toISOString() };
