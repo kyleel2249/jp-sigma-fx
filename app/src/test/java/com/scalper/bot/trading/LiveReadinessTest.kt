@@ -24,21 +24,29 @@ class LiveReadinessTest {
         assertEquals(1, r.eligiblePairs)
     }
 
-    @Test fun switchedOnWithoutPromotedPairsIsNotReady() {
+    @Test fun legacyPairPromotionDoesNotControlTheMtfStrategyReadiness() {
         val r = evaluate(pairs = listOf(unpromoted))
-        assertFalse(r.ready)
-        assertTrue(r.headline.contains("no pair is eligible"))
+        assertTrue(r.ready)
+        assertEquals(1, r.eligiblePairs)
+        assertEquals(listOf(TradingUniverse.ONLY_SYMBOL), r.pairs.map { it.symbol })
+        assertTrue(r.headline.contains("GBPUSD Multi-Timeframe Strategy"))
     }
 
-    @Test fun eachMissingRequirementBlocks() {
+    @Test fun onlyOperationalRequirementsBlockReadiness() {
         listOf(
-            evaluate(accountLive = false), evaluate(serverMode = "forward"), evaluate(serverMode = null),
-            evaluate(serverBlocker = "Bitget authentication failed"), evaluate(hasKeys = false),
-            evaluate(suspension = "unprotected position"), evaluate(nowMs = saturday)
+            evaluate(accountLive = false),
+            evaluate(autoRunning = false),
+            evaluate(serverMode = "forward"),
+            evaluate(serverMode = null),
+            evaluate(serverBlocker = "Bitget authentication failed"),
+            evaluate(suspension = "unresolved order")
         ).forEach { r ->
             assertFalse(r.ready)
             assertEquals(1, r.checks.count { !it.ok })
         }
+        // Phone keys, direct-device execution, weekend/session clocks and strategy promotion are advisory/retired.
+        assertTrue(evaluate(hasKeys = false).ready)
+        assertTrue(evaluate(nowMs = saturday, phoneExecution = false, pairs = listOf(unpromoted)).ready)
     }
 
     @Test fun protectionTextMatchesTheStopSwitch() {
