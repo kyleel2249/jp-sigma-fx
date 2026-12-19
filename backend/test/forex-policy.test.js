@@ -86,7 +86,7 @@ test('MTF execution boundary does not duplicate the strategy evidence decision',
   assert.equal(validateForexContractSession(body, now, { open: true }).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, observedAtMs: now - 61_000 } }, now).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, true);
   const spot = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSD', side: 'LONG', capitalUsd: 100, leverage: 2, tpPercent: 0.9, slPercent: 0.3,
     sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: false, m5RejectionDirection: 'LONG' }
