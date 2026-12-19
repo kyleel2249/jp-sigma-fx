@@ -14,28 +14,31 @@ const families={
  risk_market_regime:{confirmed:true,signals:[{name:"risk approval / regime fit",correlationGroup:"risk",direction:"short"}]}
 };
 
-test("session agents are assigned exactly by desk",()=>{
- assert.deepEqual(SESSION_POLICIES.NEW_YORK.agents,["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"]);
- assert.deepEqual(SESSION_POLICIES.LONDON.agents,["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"]);
+test("London and New York describe only the GBPUSD MTF strategy",()=>{
+  for (const session of ["LONDON","NEW_YORK"]) {
+    assert.deepEqual(SESSION_POLICIES[session].agents,["day_vector"]);
+    assert.equal(SESSION_POLICIES[session].setup,"GBPUSD_MTF_BREAK_RETEST");
+    const result=evaluateSessionSetup(session,{});
+    assert.equal(result.allowed,true);
+    assert.equal(result.advisoryOnly,true);
+    assert.equal(result.strategyId,"FOREX:MTF_BREAK_RETEST");
+  }
+  assert.equal(SESSION_POLICIES.ASIA,undefined);
+  assert.ok(evaluateSessionSetup("ASIA",base).reasons.includes("unknown_session"));
+  assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
 });
-test("New York requires structure sweep reclaim displacement FVG CVD and tape",()=>{
- const ok=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bosConfirmed:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,strategyApproval:"live_approved"});
- assert.equal(ok.allowed,true); assert.equal(ok.executionMode,"live");
- const conflict=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bosConfirmed:true,bias:"long",direction:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,strategyApproval:"live_approved"});
- assert.ok(conflict.reasons.includes("15m_bias_conflicts_with_entry"));
- const bad=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:false,tapeAggressionConfirmed:true});
- assert.ok(bad.reasons.includes("orderflow_confirmation_missing"));
+
+test("session metadata does not re-evaluate strategy evidence or execution filters",()=>{
+  const result=evaluateSessionSetup("LONDON",{
+    direction:"short",h4Bias:"long",h1Bias:"long",m5RejectionDirection:"long",
+    spreadBps:100,expectedSlippageBps:100,marketDataFresh:false,
+    intelligenceScore:0,intelligenceApproved:false,evidenceFamilies:{}
+  });
+  assert.equal(result.allowed,true);
+  assert.deepEqual(result.reasons,[]);
+  assert.equal(result.advisoryOnly,true);
 });
-test("London rejects unconfirmed sweeps and weak CVD/tape; classifies setup",()=>{
- const x={...base,evidenceFamilies:families,liquiditySweep:true,displacement:true,retestConfirmed:true,setupType:"trend_continuation",cvdConfirmed:true,tapeAggressionConfirmed:true};
- assert.equal(evaluateSessionSetup("LONDON",x).allowed,true);
- assert.ok(evaluateSessionSetup("LONDON",{...x,cvdConfirmed:false,tapeAggressionConfirmed:false}).reasons.includes("weak_cvd_tape_combination"));
-});
-test("Asia and Sydney are retired execution sessions",()=>{
- assert.equal(SESSION_POLICIES.ASIA, undefined);
- assert.ok(evaluateSessionSetup("ASIA",base).reasons.includes("unknown_session"));
- assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
-});
+
 test("Critic uses ordinary-cost evidence gates without sealed holdout or 2x-cost requirements",()=>{
  const good={outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
  const s=scoreValidation(good); assert.equal(s.decision,"approve_paper"); assert.equal(s.eligibleForLive,false); assert.ok(s.score>=80);
@@ -64,54 +67,16 @@ test("six-family confirmation counts independent directional families and two ha
  const r=evaluateEvidenceFamilies(families,"short","NEW_YORK");
  assert.equal(r.allowed,true); assert.equal(r.familyCount,4); assert.equal(r.hardGates.length,2);
 });
-test("New York does not double-count mandatory setup confirmations as a fourth evidence-family gate",()=>{
- const reduced={...families}; delete reduced.order_flow;
- const r=evaluateEvidenceFamilies(reduced,"short","NEW_YORK");
- assert.equal(r.allowed,true); assert.equal(r.familyCount,3);
- const setup=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:reduced,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
-  liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true});
- assert.equal(setup.allowed,true,setup.reasons.join(";"));
+test("conflicting or incomplete session evidence remains strategy-owned, not a second execution veto",()=>{
+  const result=evaluateSessionSetup("NEW_YORK",{
+    direction:"short",bias:"long",h4Bias:"long",h1Bias:"long",m5Bias:"long",
+    h1CloseBreakout:false,m5Retest:false,m5Rejection:false,
+    spreadBps:999,expectedSlippageBps:999,marketDataFresh:false
+  });
+  assert.equal(result.allowed,true);
+  assert.equal(result.advisoryOnly,true);
+  assert.equal(result.strategyId,"FOREX:MTF_BREAK_RETEST");
 });
-test("conflicting-direction evidence is not counted",()=>{
- const r=evaluateEvidenceFamilies({market_structure:{confirmed:true,signals:[{name:"bullish structure",correlationGroup:"s",direction:"long"}]}},"short","NEW_YORK");
- assert.equal(r.familyCount,0); assert.equal(r.rejectedSignals[0].reason,"direction_conflict");
-});
-test("higher-timeframe direction conflict blocks an otherwise valid order",()=>{
- const result=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,direction:"short",bias:"short",h1Bias:"long",
-   structure15m:true,bosConfirmed:true,liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,
-   cvdConfirmed:true,tapeAggressionConfirmed:true});
- assert.ok(result.reasons.includes("timeframe_direction_conflict:h1Bias"));
- assert.equal(result.allowed,false);
-});
-test("countertrend entries require a fully confirmed reversal rather than OPEN-style bias override",()=>{
- const longFamilies=Object.fromEntries(Object.entries(families).map(([name,entry])=>[name,{
-  ...entry,signals:entry.signals.map(signal=>({...signal,direction:"long"}))
- }]));
- const common={...base,evidenceFamilies:longFamilies,direction:"long",bias:"short",setupDirection:"long",
-  liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,bosConfirmed:true,retestConfirmed:true,
-  cvdConfirmed:true,tapeAggressionConfirmed:true,setupType:"reversal"};
- const approved=evaluateSessionSetup("LONDON",common);
- assert.equal(approved.allowed,true,approved.reasons.join(";"));
- const weak=evaluateSessionSetup("LONDON",{...common,setupType:"trend_continuation",retestConfirmed:false});
- assert.equal(weak.allowed,false);
- assert.ok(weak.reasons.includes("15m_bias_conflicts_with_entry"));
-});
-test("Forex MTF retest can validate an opposing M5 trend only with a matching rejection candle",()=>{
- const mtfFamilies=Object.fromEntries(Object.entries(families).map(([name,entry])=>[name,{
-  ...entry,signals:entry.signals.map(signal=>({...signal,direction:"long"}))
- }]));
- const valid={...base,evidenceFamilies:mtfFamilies,direction:"long",setupType:"forex_mtf_break_retest",
-  h4Bias:"long",h1Bias:"long",m5Bias:"short",h1CloseBreakout:true,m5Retest:true,m5Rejection:true,m5RejectionDirection:"long"};
- assert.equal(evaluateSessionSetup("LONDON",valid).allowed,true);
- assert.equal(evaluateSessionSetup("LONDON",{...valid,m5RejectionDirection:"short"}).allowed,false);
-});
-test("zero-score or explicitly rejected intelligence cannot approve an order",()=>{
- const common={...base,evidenceFamilies:families,direction:"short",bias:"short",structure15m:true,bosConfirmed:true,
-   liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true};
- assert.ok(evaluateSessionSetup("NEW_YORK",{...common,intelligenceScore:0}).reasons.includes("intelligence_score_zero"));
- assert.ok(evaluateSessionSetup("NEW_YORK",{...common,intelligenceApproved:false}).reasons.includes("intelligence_explicitly_not_approved"));
-});
-
 
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
  assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);
@@ -121,74 +86,26 @@ test("server session clock uses exchange-local windows and deterministic priorit
 });
 
 
-test("Twelve Data daily series provide fresh prices and currency strength",async()=>{
- const original=globalThis.fetch;
- const dates=Array.from({length:12},(_,i)=>new Date(Date.now()-(11-i)*86400000).toISOString().slice(0,10));
- globalThis.fetch=async url=>{
-   const u=new URL(String(url));
-   assert.equal(u.hostname,"api.twelvedata.com"); assert.equal(u.pathname,"/time_series");
-   const symbol=u.searchParams.get("symbol");
-   const base=1.0;
-   const values=dates.slice().reverse().map((date,index)=>({datetime:date,close:String(base+index*0.01)}));
-   return new Response(JSON.stringify({meta:{symbol},values}),{status:200,headers:{"content-type":"application/json"}});
- };
- try {
-   const result=await correlatedMarkets({TWELVE_DATA_API_KEY:"td-test",CORRELATED_SYMBOLS:"XAU/USD,EUR/USD,BTC/USD"});
-   const eur=result.instruments.find(x=>x.symbol==="EUR/USD");
-   const gbp=result.instruments.find(x=>x.symbol==="GBP/USD");
-   const jpy=result.instruments.find(x=>x.symbol==="USD/JPY");
-   assert.equal(eur.status,"ok"); assert.equal(gbp.status,"ok"); assert.equal(jpy.status,"ok");
-   assert.deepEqual(result.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD","NZD/USD"],"Forex context is fixed; non-Forex symbols cannot be added");
-   assert.equal(result.configuredProviders.twelveData,true);
-   const strength=result.oracleMarketContext.currencyStrength;
-   assert.ok(strength.EUR<0&&strength.GBP<0);
-   assert.ok(Math.abs(eur.correlationToEurUsd-1)<1e-9);
- } finally { globalThis.fetch=original; }
-});
-
-
-test("market context is cached and carries the event feeds",async()=>{
- const original=globalThis.fetch;
- const now=new Date("2026-12-04T12:00:00Z");
- const dates=Array.from({length:12},(_,i)=>new Date(Date.now()-(11-i)*86400000).toISOString().slice(0,10)); // relative to the real clock: the provider code ages prices with Date.now()
- let calls=0;
- globalThis.fetch=async url=>{
-   const u=new URL(String(url));
-   if(u.hostname==="nfs.faireconomy.media") return new Response(JSON.stringify([{title:"Non-Farm Payrolls",country:"USD",impact:"High",date:"2026-12-04T12:10:00Z"}]),{status:200});
-   if(u.hostname==="www.financialjuice.com") return new Response("<rss><channel></channel></rss>",{status:200});
-   calls++;
-   assert.equal(u.hostname,"api.twelvedata.com");
-   const symbol=u.searchParams.get("symbol");
-   const base=symbol==="USD/JPY"?150:1;
-   return new Response(JSON.stringify({values:dates.slice().reverse().map((date,i)=>({datetime:date,close:String(base+i)}))}),{status:200,headers:{"content-type":"application/json"}});
- };
- try {
-   resetEventCache();
-   const env={TWELVE_DATA_API_KEY:"cache-test-td-unique",CORRELATED_SYMBOLS:"EUR/USD,GBP/USD,BTC/USD"};
-   const first=await marketIntelligence(env,now);
-   const initialCalls=calls;
-   const second=await marketIntelligence(env,new Date(now.getTime()+60000));
-   assert.equal(first.cached,false);
-   assert.equal(second.cached,true);
-   assert.equal(calls,initialCalls);
-   assert.equal(first.economicEvents.status,"ok");
-   // Economic events are advisory by default: reported, never blocking.
-   assert.equal(first.highImpactEventNear,true);
-   assert.equal(first.highImpactEventBlocked,false);
-   assert.equal(first.blockingEvents[0].title,"Non-Farm Payrolls");
-   assert.equal(second.highImpactEventNear,true);
-   assert.equal(second.highImpactEventBlocked,false);
-   // Legacy ENTRY_POLICY=strict no longer restores an entry blackout.
-   const strict={...env,ENTRY_POLICY:"strict"};
-   assert.equal((await marketIntelligence(strict,now)).highImpactEventBlocked,false);
-   assert.equal((await marketIntelligence({...strict,EVENT_BLOCK_MINUTES:"0"},now)).highImpactEventBlocked,false);
-   const later=await marketIntelligence(strict,new Date(now.getTime()+3*3600000));
-   assert.equal(later.highImpactEventBlocked,false);
-   const extra=await correlatedMarkets(env,["BTCUSDT","1000PEPEUSDT","not a symbol"]);
-   assert.deepEqual(extra.instruments.map(x=>x.symbol),["EUR/USD","GBP/USD","USD/JPY","AUD/USD","USD/CHF","USD/CAD","NZD/USD"]);
-   assert.equal(first.oracleMarketContext.status,"ok");
-   assert.equal(first.correlatedMarkets.configuredProviders.twelveData,true);
- } finally { globalThis.fetch=original; }
+test("third-party FX price providers are retired; market context cannot veto the MTF strategy",async()=>{
+  const original=globalThis.fetch;
+  const hosts=[];
+  globalThis.fetch=async url=>{
+    const u=new URL(String(url)); hosts.push(u.hostname);
+    if(u.hostname==="nfs.faireconomy.media") return new Response("[]",{status:200});
+    if(u.hostname==="www.financialjuice.com") return new Response("<rss><channel></channel></rss>",{status:200});
+    throw new Error("unexpected_market_price_provider:"+u.hostname);
+  };
+  try {
+    resetEventCache();
+    const markets=await correlatedMarkets({TWELVE_DATA_API_KEY:"must-not-be-used"},["EUR/USD","GBPUSDUSDT"]);
+    assert.deepEqual(markets.instruments,[]);
+    assert.equal(markets.configuredProviders.thirdPartyFx,false);
+    const intelligence=await marketIntelligence({TWELVE_DATA_API_KEY:"must-not-be-used"},new Date("2026-12-04T12:00:00Z"));
+    assert.equal(intelligence.highImpactEventBlocked,false);
+    assert.equal(intelligence.eventBlockEnforced,false);
+    assert.deepEqual(intelligence.correlatedMarkets.instruments,[]);
+    assert.ok(!hosts.includes("api.twelvedata.com"));
+  } finally { globalThis.fetch=original; resetEventCache(); }
 });
 
 test("an unreachable calendar is reported as an error and never as a clear one",async()=>{
@@ -215,7 +132,7 @@ test("scheduled signals from every bot reject symbols outside the trading univer
  for(const botId of ["day_atlas","bot_vega"]) assert.equal(validateSignal({...base,symbol:"BTCUSDT",botId},now),null);
 });
 
-test("a release in either currency of the traded pair blocks entries",()=>{
+test("economic releases can be identified for reporting but are not entry vetoes",()=>{
  const now=new Date("2026-12-10T12:00:00Z");
  const events=[{importance:3,currency:"GBP",time:"2026-12-10T12:10:00Z"}];
  assert.equal(blockingEvents(events,now,30).length,0);
