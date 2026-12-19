@@ -650,7 +650,7 @@ object AutoTradeController {
                 put("m5RejectionDirection", side.lowercase())
             }
             val exec = ExecutionRepository.placeOrder(
-                intent, requestedMode = mode, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+                intent, requestedMode = mode, botName = signal.botName, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
                 session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
             )
             if (!exec.accepted) {
