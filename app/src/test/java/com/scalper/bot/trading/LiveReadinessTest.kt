@@ -14,9 +14,10 @@ class LiveReadinessTest {
 
     private fun evaluate(
         nowMs: Long = londonWednesday, accountLive: Boolean = true, serverMode: String? = "live",
-        serverBlocker: String? = null, hasKeys: Boolean = true, suspension: String? = null,
+        serverBlocker: String? = null, hasKeys: Boolean = true, phoneExecution: Boolean = true,
+        autoRunning: Boolean = true, suspension: String? = null,
         pairs: List<LivePairStatus> = listOf(promoted, unpromoted)
-    ) = LiveReadiness.evaluate(nowMs, accountLive, true, serverMode, serverBlocker, hasKeys, true, suspension, pairs)
+    ) = LiveReadiness.evaluate(nowMs, accountLive, autoRunning, serverMode, serverBlocker, hasKeys, phoneExecution, suspension, pairs)
 
     @Test fun readyWhenEveryCheckPassesAndOnePairIsPromoted() {
         val r = evaluate()
