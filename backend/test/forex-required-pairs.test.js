@@ -15,7 +15,7 @@ test('all CFD and spot selections are discarded in perpetual-only mode', () => {
 test('the CFD order route is hard-disabled before any Bitget CFD call', () => {
   const orders = fs.readFileSync(new URL('../functions/api/orders/forex-cfd.js', import.meta.url), 'utf8');
   assert.match(orders, /instrument_not_in_dedicated_perpetual_universe/);
-  assert.match(orders, /Forex CFDs are disabled/);
+  assert.match(orders, /Legacy CFD execution is retired/);
 });
 
 test('the CFD catalogue and saved selection endpoints report no tradable instruments', () => {
