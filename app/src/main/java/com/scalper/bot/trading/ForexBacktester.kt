@@ -35,7 +35,7 @@ object ForexBacktester {
     private const val M5_MS = 5L * 60_000L
     private const val H1_MS = 60L * 60_000L
     private fun allowedSession(at: Long): Boolean =
-        SessionSchedule.status(at).open.isNotEmpty()
+        SessionSchedule.isOpen(TradingSession.LONDON, at) || SessionSchedule.isOpen(TradingSession.NEW_YORK, at)
     /** The same amount of history the live evaluation reads. */
     const val H1_WINDOW = 420
     const val M5_WINDOW = 300
