@@ -71,7 +71,7 @@ class SessionReportAndCriticTest {
         val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
         val trades = listOf(trade(ms("2026-12-03T10:00:00Z"), "FORWARD", 2.0), trade(ms("2026-12-03T11:00:00Z"), "LIVE", -1.0))
         val events = listOf(
-            JournalEvent(ms("2026-12-03T04:00:00Z"), EventType.REWRITE, "BTCUSDT", "Critic rewrote a rule", listOf("rewritten rule: x")),
+            JournalEvent(ms("2026-12-03T12:00:00Z"), EventType.REWRITE, "BTCUSDT", "Critic rewrote a rule", listOf("rewritten rule: x")),
             JournalEvent(ms("2026-12-03T13:00:00Z"), EventType.DISCARDED, "BTCUSDT", "Discarded idea", emptyList())
         )
         val text = SessionReport.lines(window, trades, events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
