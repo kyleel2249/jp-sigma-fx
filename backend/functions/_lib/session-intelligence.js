@@ -8,13 +8,10 @@ export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(S
 const AGENTS = {
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
-  ASIA: ["bot_shade","bot_wraith","bot_nyx","day_sage"],
 };
 export const SESSION_POLICIES = {
   NEW_YORK: { agents: AGENTS.NEW_YORK, mode: "live_eligible_if_strategy_approved", setup: "15m_structure_sweep_displacement_fvg", requirements: ["15m directional bias","liquidity sweep and reclaim","displacement and FVG","CVD and tape-aggression confirmation","spread/slippage/risk pass"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, allowTrend: true, allowReversal: true },
   LONDON: { agents: AGENTS.LONDON, mode: "live_eligible_if_strategy_approved", setup: "sweep_displacement_retest", requirements: ["liquidity sweep","strong displacement","retest confirmation","separate trend-continuation/reversal label","CVD/tape-aggression diagnostics"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, requireRetest: true, allowTrend: true, allowReversal: true },
-  // Sydney and Tokyo hours. Thinner liquidity, so the spread and slippage limits are tighter.
-  ASIA: { agents: AGENTS.ASIA, mode: "live_eligible_if_strategy_approved", setup: "sweep_displacement_retest", requirements: ["liquidity sweep","strong displacement","retest confirmation","CVD/tape-aggression diagnostics"], maxSpreadBps: 10, maxSlippageBps: 6, minConfirmations: 4, requireRetest: true, allowTrend: true, allowReversal: true },
 };
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
@@ -62,7 +59,7 @@ export const EVIDENCE_FAMILIES = ["market_structure","liquidity_behaviour","mome
 const DIRECTIONAL_FAMILIES = ["market_structure","liquidity_behaviour","momentum_volume","order_flow"];
 // Evidence-family metadata supplements, but must not duplicate, the explicit session setup checks below.
 // NY still requires the complete 15m structure/sweep/reclaim/displacement/FVG/CVD/tape trigger.
-const FAMILY_MINIMUMS = { NEW_YORK: 3, LONDON: 3, ASIA: 3 };
+const FAMILY_MINIMUMS = { NEW_YORK: 3, LONDON: 3 };
 export function evaluateEvidenceFamilies(input={}, direction="short", session="NEW_YORK") {
   const normalized = {}, accepted = [], rejected = [], globalGroups = new Set();
   for (const family of EVIDENCE_FAMILIES) {
@@ -153,7 +150,7 @@ export function evaluateSessionSetup(session, x={}) {
     if (!x.liquiditySweep || !x.reclaim) reasons.push("sweep_reclaim_not_confirmed");
     if (!x.displacement || !x.fvgConfirmed) reasons.push("displacement_fvg_not_confirmed");
     if (!x.cvdConfirmed || !x.tapeAggressionConfirmed) reasons.push("orderflow_confirmation_missing");
-  } else if (s === "LONDON" || s === "ASIA") {
+  } else if (s === "LONDON") {
     if (!x.liquiditySweep || !x.displacement || !x.retestConfirmed) reasons.push("sweep_displacement_retest_incomplete");
     if (!(x.cvdConfirmed && x.tapeAggressionConfirmed) && !x.independentOrderflowConfirmation) reasons.push("weak_cvd_tape_combination");
     if (!["trend_continuation","reversal"].includes(x.setupType)) reasons.push("setup_type_not_classified");
