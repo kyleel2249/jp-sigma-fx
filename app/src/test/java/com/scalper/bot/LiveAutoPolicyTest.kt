@@ -11,10 +11,10 @@ import java.time.Instant
 class LiveAutoPolicyTest {
     private fun at(iso: String) = Instant.parse(iso).toEpochMilli()
 
-    @Test fun weekendWindowIsSaturdayAndSundayUtc() {
+    @Test fun perpetualHasNoWeekendClosure() {
         assertFalse(LiveAutoPolicy.weekendClosed(at("2026-12-04T23:59:59Z")))
-        assertTrue(LiveAutoPolicy.weekendClosed(at("2026-12-05T00:00:00Z")))
-        assertTrue(LiveAutoPolicy.weekendClosed(at("2026-12-06T23:59:59Z")))
+        assertFalse(LiveAutoPolicy.weekendClosed(at("2026-12-05T00:00:00Z")))
+        assertFalse(LiveAutoPolicy.weekendClosed(at("2026-12-06T23:59:59Z")))
         assertFalse(LiveAutoPolicy.weekendClosed(at("2026-12-07T00:00:00Z")))
     }
 
@@ -22,7 +22,7 @@ class LiveAutoPolicyTest {
         assertEquals(emptyList<String>(), LiveAutoPolicy.blockers(at("2026-12-07T10:00:00Z"), true, true, true))
     }
 
-    @Test fun everyMissingRequirementIsNamed() {
+    @Test fun staleProviderContextIsNotAnExecutionBlocker() {\n        val out = LiveAutoPolicy.blockers(at("2026-12-07T10:00:00Z"), true, true, false)\n        assertEquals(emptyList<String>(), out)\n    }\n\n    @Test fun onlyOperationalRequirementsAreReported() {
         val out = LiveAutoPolicy.blockers(at("2026-12-05T10:00:00Z"), false, false, false)
         assertEquals(4, out.size)
         assertEquals(LiveAutoPolicy.WEEKEND_REASON, out[0])
