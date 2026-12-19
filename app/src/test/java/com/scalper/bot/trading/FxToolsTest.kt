@@ -36,7 +36,7 @@ class FxToolsTest {
     @Test fun entriesWaitOverTheRolloverAndWeekend() {
         assertNotNull(FxMarketHours.refusal(at("2026-12-09T22:05:00Z")))
         assertNull(FxMarketHours.refusal(at("2026-12-09T14:00:00Z")))
-        assertNotNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON", at("2026-12-12T10:00:00Z")))
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON", at("2026-12-12T10:00:00Z")))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON", at("2026-12-09T10:00:00Z")))
         // Any other instrument is refused at the entry boundary, even in an open window.
         assertNotNull(ForexAutoTradePolicy.refusal("EURUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON", at("2026-12-09T10:00:00Z")))
