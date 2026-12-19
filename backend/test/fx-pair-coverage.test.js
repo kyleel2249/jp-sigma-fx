@@ -92,16 +92,16 @@ test('a plan restriction on one symbol is a symbol-level hold, not an authentica
   assert.equal(classifyFailure('provider_error:You have run out of API credits for the day', 429, NOW).kind, 'daily_quota');
 });
 
-test('the endpoint serves any valid pair and says what a bad one must look like', async () => {
-  reset();
-  // The endpoint reads the real clock, so only the pair handling is asserted here: it is accepted and reported canonically.
-  const server = twelveServer();
-  const accepted = await fxEndpoint({ request: new Request('https://x.test/api/market/fx?pair=EURCHF.s&interval=5m&limit=80'), env: key, fetchImpl: server });
-  assert.notEqual(accepted.status, 400);
-  assert.equal((await accepted.json()).pair, 'EURCHF');
-  assert.deepEqual(server.symbols, ['EUR/CHF']);
-  const bad = await fxEndpoint({ request: new Request('https://x.test/api/market/fx?pair=BTCUSDT&interval=5m'), env: key });
-  assert.equal(bad.status, 400);
+test('legacy spot-FX endpoint is retired and does not call Twelve Data', async () => {
+  let calls=0;
+  const response=await fxEndpoint({
+    request:new Request('https://x.test/api/market/fx?pair=EURCHF.s&interval=5m&limit=80'),
+    env:{TWELVE_DATA_API_KEY:'must_not_be_used'},
+    fetchImpl:async()=>{calls++;throw new Error('provider_must_not_be_called');}
+  });
+  assert.equal(response.status,410);
+  assert.equal((await response.json()).error,'spot_fx_provider_retired');
+  assert.equal(calls,0);
 });
 
 test('Twelve Data market symbols come from perpetuals, spot codes and suffixed CFD symbols alike', () => {
