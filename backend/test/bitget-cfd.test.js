@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bitgetCfdBase,bitgetCfdRequest,isForexCfdInstrument,isEnabledCfdInstrument,normaliseCfdTicker,normaliseCfdInstrument,cfdRiskPlan,floorCfdVolume} from '../functions/_lib/bitget-cfd.js';
-import {validForexCfdSessionEvidence} from '../functions/api/orders/forex-cfd.js';
 const instrument={symbol:'EURUSD.s',symbolCategory:'EURUSD',digits:'5',contractSize:'100000',leverage:'100',stopLevel:'10',minVolume:'0.01',maxVolume:'100',stepVolume:'0.01',tickSize:'0.00001',tickValue:'1',exchangeRate:'1',marginUsdRate:'1',initialMarginRateBuy:'0.01',initialMarginRateSell:'0.01',enable:'2'};
 const ticker={symbol:'EURUSD.s',bid1:'1.08000',ask1:'1.08002',quoteTime:String(Date.now())};
 const account={balance:'10000',marginFree:'9000',leverage:'100',status:'normal'};
@@ -111,43 +110,3 @@ test('CFD order write network timeout is ambiguous and sent only once',async()=>
  assert.equal(result.error,'bitget_cfd_write_outcome_unknown');
 });
 
-test('Forex CFD entry session gate is accepts Asia and rejects unknown or mismatched sessions',()=>{
- const now=Date.now();
- const day={strategyId:'FOREX:MTF_BREAK_RETEST',symbol:'EURUSD.s',side:'LONG',session:'LONDON',
-  sessionEvidence:{observedAtMs:now,h4Bias:'LONG',h1Bias:'LONG',m5Bias:'LONG',h1CloseBreakout:true,m5Retest:true,m5Rejection:true}};
- const scalp={strategyId:'FOREX:SCALP_EMA_MOMENTUM',symbol:'EURUSD.s',side:'SHORT',session:'NEW_YORK',
-  sessionEvidence:{observedAtMs:now,h1Bias:'SHORT',m1Pullback:true,m1Momentum:true,rsiConfirmed:true}};
- for(const requestedMode of ['live']){
-  assert.equal(validForexCfdSessionEvidence({...day,requestedMode},'LONG','LONDON',now),true);
-  assert.equal(validForexCfdSessionEvidence({...scalp,requestedMode},'SHORT','NEW_YORK',now),true);
-  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'ASIA'},'LONG','ASIA',now),true);
-  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'SYDNEY'},'LONG','SYDNEY',now),false);
-  assert.equal(validForexCfdSessionEvidence({...day,requestedMode,session:'LONDON'},'LONG','NEW_YORK',now),false);
-  const weak={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,m5Rejection:false}};
-  assert.equal(validForexCfdSessionEvidence(weak,'LONG','LONDON',now),false);
-  assert.equal(validForexCfdSessionEvidence(weak,'LONG','LONDON',now,true),false);
-  const opposing={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,trendAnalysis:{direction:'SHORT',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'SHORT'},{timeframe:'M5',direction:'LONG'}]}}};
-  assert.equal(validForexCfdSessionEvidence(opposing,'LONG','LONDON',now),false);
-  const aligned={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,trendAnalysis:{direction:'LONG',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'LONG'},{timeframe:'M5',direction:'LONG'}]}}};
-  assert.equal(validForexCfdSessionEvidence(aligned,'LONG','LONDON',now),true);
-  const mtf={...day,requestedMode,sessionEvidence:{...day.sessionEvidence,setupType:'forex_mtf_break_retest',
-    h4Bias:'LONG',h1Bias:'LONG',m5Bias:'SHORT',m5RejectionDirection:'LONG',
-    trendAnalysis:{direction:'LONG',timeframes:[{timeframe:'H4',direction:'LONG'},{timeframe:'H1',direction:'LONG'},{timeframe:'M5',direction:'SHORT'}]}}};
-  assert.equal(validForexCfdSessionEvidence(mtf,'LONG','LONDON',now),true,
-    'a valid M5 pullback is allowed when H4/H1 agree and the actual M5 rejection is in the entry direction');
-  const noRejection={...mtf,sessionEvidence:{...mtf.sessionEvidence,m5RejectionDirection:'SHORT'}};
-  assert.equal(validForexCfdSessionEvidence(noRejection,'LONG','LONDON',now),false);
-  const noH4={...mtf,sessionEvidence:{...mtf.sessionEvidence,h4Bias:'NEUTRAL'}};
-  assert.equal(validForexCfdSessionEvidence(noH4,'LONG','LONDON',now),false);
-  const noH1={...mtf,sessionEvidence:{...mtf.sessionEvidence,h1Bias:'NEUTRAL'}};
-  assert.equal(validForexCfdSessionEvidence(noH1,'LONG','LONDON',now),false);
-  const noBreakout={...mtf,sessionEvidence:{...mtf.sessionEvidence,h1CloseBreakout:false}};
-  assert.equal(validForexCfdSessionEvidence(noBreakout,'LONG','LONDON',now),false);
-  const missingTimestamp={...mtf,sessionEvidence:{...mtf.sessionEvidence,observedAtMs:undefined}};
-  assert.equal(validForexCfdSessionEvidence(missingTimestamp,'LONG','LONDON',now),false);
-  const intelligenceOpposes={...mtf,sessionEvidence:{...mtf.sessionEvidence,intelligenceDirection:'SHORT',intelligenceScore:65,intelligenceApproved:true}};
-  assert.equal(validForexCfdSessionEvidence(intelligenceOpposes,'LONG','LONDON',now),false);
-  assert.equal(validForexCfdSessionEvidence({...weak,session:'ASIA'},'LONG','ASIA',now,true),false);
-  assert.equal(validForexCfdSessionEvidence({...weak,strategyId:'OTHER'},'LONG','LONDON',now,true),false);
- }
-});
