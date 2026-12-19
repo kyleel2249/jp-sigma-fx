@@ -37,7 +37,7 @@ class SelectedPairsScopeTest {
     @Test
     fun tradeEligibilityRequiresTheExactPerpetualContract() {
         assertTrue(SelectedPairs.allows("GBPUSDUSDT"))
-        assertTrue(SelectedPairs.allows("GBPUSDT"))
+        assertFalse(SelectedPairs.allows("GBPUSDT"))
         for (symbol in listOf("GBPUSD", "GBPUSD.s", "EURUSDUSDT", "USDJPYUSDT", "BTCUSDT", "XAUTUSDT")) {
             assertFalse(symbol, SelectedPairs.allows(symbol))
         }
