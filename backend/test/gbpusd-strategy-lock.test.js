@@ -35,6 +35,8 @@ test('the order route has one MTF decision validator and no duplicate veto archi
   const orders = readFileSync(new URL('../functions/api/orders.js', import.meta.url), 'utf8');
   assert.ok(orders.indexOf('validateForexContractSession(body') > 0);
   assert.ok(orders.indexOf('validateForexContractSession(body') < orders.indexOf('validateOrder(body'));
+  assert.match(orders, /const allowedSymbols = isCloseOnly[\\s\\S]*?\['GBPUSDUSDT'\]/);
+  assert.doesNotMatch(orders, /selectedSymbols = await allowedSymbolsFor/);
   for (const legacyGate of ['gbpUsdStrategyRefusal(body)', 'validateAutomatedForexOrder(body', 'evaluateSessionSetup(', 'reviewOrderIntent(', 'marketIntelligence(']) {
     assert.equal(orders.includes(legacyGate), false, legacyGate);
   }
