@@ -49,14 +49,11 @@ export const REQUIRED_FOREX_CFD_PAIRS = Object.freeze([]);
 export function withRequiredForexCfdPairs(list) {
   return [];
 }
-export function validateAutomatedForexOrder(body, currentSession) {
+export function validateAutomatedForexOrder(body, _currentSession = null) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
-  const session = String(body?.session || '').trim().toUpperCase();
   if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };
-  if (isDedicatedGbpPair(symbol) && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
-  if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
-  if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
-  return { ok: true, symbol, session };
+  if (body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
+  return { ok: true, symbol };
 }
 
 /**
