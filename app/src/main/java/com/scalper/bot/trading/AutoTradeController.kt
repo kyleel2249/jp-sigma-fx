@@ -554,52 +554,17 @@ object AutoTradeController {
             d.personaVotes.map { AuditCondition("Advisory ${it.strategyId}", null, "${it.direction} ${it.score}/100: ${it.explanation}") })
     }
 
-    /** Reads one pair for one department. Signals use closed candles only. */
-    private suspend fun evaluate(dept: TradingDept, symbol: String, paused: Set<String>): Evaluated = try {
-        if (dept == TradingDept.DAY && ForexMarketUniverse.isBitgetForexPerpetual(symbol)) {
-            evaluateForexPerpetual(symbol, paused)
+    /** The sole live strategy evaluator. No scalping, DayStyle, persona or generic strategy fallback exists. */
+    private suspend fun evaluate(
+        dept: TradingDept,
+        symbol: String,
+        @Suppress("UNUSED_PARAMETER") paused: Set<String>
+    ): Evaluated =
+        if (dept == TradingDept.DAY && symbol == TradingUniverse.ONLY_SYMBOL) {
+            evaluateForexPerpetual(symbol, emptySet())
         } else {
-        val klines = MarketRepository.klines(symbol, ExchangePolicy.LABEL, dept.interval, dept.candles)
-        if (klines.size < 3) {
-            if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no ${dept.interval} candles; it is skipped until data arrives.")
-            Evaluated(symbol, DeptDecision(null, "no candles"))
-        } else {
-            unavailableLogged.remove(symbol)
-            val closed = Series.from(klines).let { it.slice(0, it.size - 1) }
-            val regime = com.scalper.bot.desk.RegimeDetector.detect(closed).regime
-            returns[symbol] = CorrelationGuard.returns(closed.c.copyOfRange(maxOf(0, closed.size - 120), closed.size))
-            val barMs = if (dept == TradingDept.SCALPING) 60_000L else 15 * 60_000L
-            if (System.currentTimeMillis() - klines.last().t > 2 * barMs) {
-                Evaluated(symbol, DeptDecision(null, "candles are stale"))
-            } else {
-                val decision = if (dept == TradingDept.SCALPING) {
-                    val book = BitgetStream.book(symbol) ?: MarketRepository.orderBook(symbol, ExchangePolicy.LABEL, 20)
-                    val reading = book?.let { depth.getOrPut(symbol) { DepthTracker() }.update(it) }
-                    val now = System.currentTimeMillis()
-                    OrderFlowHub.track(symbol, now)
-                    // The live stream pushes every print into the hub; poll only when it is not delivering.
-                    if (BitgetStream.trades(symbol, now).isEmpty()) OrderFlowHub.onPolledTrades(symbol, MarketRepository.recentTrades(symbol, ExchangePolicy.LABEL), now, book)
-                    val flow = OrderFlowHub.tapeReading(symbol, now)
-                    val measured = OrderFlowHub.snapshot(symbol, now)
-                    val bars = OrderFlowHub.barFlow(symbol, closed.t, 60_000L)
-                    withContext(Dispatchers.Default) { ScalpingStrategy.evaluate(closed, reading, flow, paused, bars, measured) }
-                } else {
-                    withContext(Dispatchers.Default) { DayTradingSquad.evaluate(closed, paused) }
-                }
-                // Asset-agnostic ICT/Fibonacci evidence enriches every selected pair in both departments.
-                // It is advisory and does not veto an otherwise valid strategy signal.
-                val ictFib = decision.signal?.let { signal ->
-                    withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closed, signal.direction) }
-                }
-                Evaluated(symbol, decision, regime, ictFib)
-            }
+            Evaluated(symbol, DeptDecision(null, "Only GBPUSD Multi-Timeframe Strategy is enabled."))
         }
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Evaluated(symbol, DeptDecision(null, "data error: ${e.message ?: e.javaClass.simpleName}"))
-    }
 
     /**
      * Dedicated GBPUSDUSDT perpetual scan: closed H4/H1/M5 candles are evaluated only by the GBPUSD MTF strategy.
