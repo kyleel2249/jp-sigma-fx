@@ -129,15 +129,16 @@ test('a failing provider is not requested again during its cooldown', async () =
   assert.equal(last.attempts[0].status, 'cooling_down');
 });
 
-test('the FX endpoint validates input and answers 503 data_unavailable instead of an empty success', async () => {
+test('spot-FX provider endpoint is retired and cannot call Twelve Data', async () => {
   reset();
-  const ask = (q, env = {}, fetchImpl) => fxEndpoint({ request: new Request(`https://x/api/market/fx?${q}`), env, fetchImpl });
-  assert.equal((await ask('pair=BTCUSD')).status, 400);
-  assert.equal((await ask('pair=AUDUSD&interval=2m')).status, 400);
-  const down = await ask('pair=AUDUSD&interval=15m');
-  assert.equal(down.status, 503);
-  const body = await down.json();
-  assert.equal(body.ok, false); assert.equal(body.status, 'data_unavailable'); assert.equal(body.candles, undefined);
+  let calls = 0;
+  const response = await fxEndpoint({
+    request: new Request('https://x/api/market/fx?pair=GBPUSD&interval=15m'),
+    env: {}, fetchImpl: async () => { calls++; throw new Error('retired provider must not be called'); }
+  });
+  assert.equal(response.status, 410);
+  assert.equal((await response.json()).error, 'spot_fx_provider_retired');
+  assert.equal(calls, 0);
 });
 
 test('cross series combines gold with the currency rate on identical bar times only', () => {
