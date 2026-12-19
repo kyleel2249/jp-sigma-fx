@@ -571,7 +571,7 @@ object ExecutionRouter {
     /** Persist one exchange order lifecycle under its original entry session, even when it closes in another session. */
     private suspend fun persistLifecycle(entry: LedgerEntry, closed: Boolean) {
         val session = entry.entrySession ?: return
-        if (session !in setOf("NEW_YORK", "LONDON", "ASIA") || entry.strategyId == null) return
+        if (session !in setOf("NEW_YORK", "LONDON") || entry.strategyId == null) return
         val token = AuthRepository.idToken() ?: return
         val trade = JSONObject()
             .put("tradeId", entry.clientOrderId)
