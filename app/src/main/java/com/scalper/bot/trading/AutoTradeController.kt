@@ -88,10 +88,9 @@ data class PickedPair(val symbol: String, val broker: String, val price: Double)
  * It now runs in an app-level coroutine scope, kept alive by [AutoTradeService] (foreground service + wake lock), and its
  * state is persisted so it can resume after a process kill. UI screens only observe and send commands.
  *
- * Live execution uses the same continuous agent loop, with new entries only when the FX market is open.
- * Entries are allowed in every session; existing positions continue to be managed while the market is closed to new ones. Day Trading uses closed 15m institutional/SMC
- * confluence, while every Live order still passes the [SafetyGate], the order ledger and exchange-side TP/SL; prices/PnL are never
- * fabricated when the feed is down.
+ * Live entries are produced only by the existing closed-candle GBPUSD H4/H1/M5 Multi-Timeframe Strategy.
+ * The router performs operational exchange checks, order idempotency and reconciliation only; it does not run another strategy vote.
+ * Prices/PnL are never fabricated when market data is unavailable.
  */
 object AutoTradeController {
     private const val PREFS = "jp_sigma_autotrade"
