@@ -41,7 +41,7 @@ class StrategyLabTest {
         return Series(t, o, h, l, c, DoubleArray(n) { 1000.0 })
     }
 
-    private fun target() = LabTarget(LabKind.LIBRARY, "x", "X", "SOLUSDT", "15m")
+    private fun target() = LabTarget(LabKind.DEPARTMENT, "FOREX:MTF_BREAK_RETEST", "GBPUSD Multi-Timeframe Strategy", "GBPUSDUSDT", "5m")
 
     @Test fun metricsMatchHandCalculation() {
         val m = LabMetrics.of(listOf(1.0, -0.5, 2.0, -1.0))
