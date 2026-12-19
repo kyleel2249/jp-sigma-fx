@@ -15,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import com.scalper.bot.AppGraph
-import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.AgentCycle
 import com.scalper.bot.agents.toContextInputs
 import com.scalper.bot.agents.Gates
@@ -138,7 +137,6 @@ object AutoTradeController {
     private val candleRotation = CandleRotation()
     private var pureCursor = 0
     private var lastSessionLabel = ""
-    private var lastStudyMs = 0L
     private var lastCriticMs = 0L
     private var studyKey = ""
     private val studied = HashSet<String>()
@@ -375,10 +373,6 @@ object AutoTradeController {
             lastCriticMs = now
             reviseNextLoss()
         }
-        if (status.studying.isNotEmpty() && now - lastStudyMs >= STUDY_INTERVAL_MS) {
-            lastStudyMs = now
-            study(status, cfg)
-        }
         if (!entriesAllowed()) {
             Audit.note("MARKET", "Session schedule", AuditOutcome.NO_OPPORTUNITY, "The GBPUSD MTF strategy is outside its configured London/New York scan windows.", AuditStage.SYSTEM, mode)
             return
@@ -430,17 +424,6 @@ object AutoTradeController {
         log("[SESSION] $text")
         TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.SESSION, "MARKET", text,
             SessionStore.opportunities.map { "watching ${it.symbol} (${it.broker}): ${it.note}" }))
-    }
-
-    /** Pre-session study uses only the dedicated GBPUSD H4/H1/M5 backtester. */
-    private suspend fun study(@Suppress("UNUSED_PARAMETER") status: SessionStatus, @Suppress("UNUSED_PARAMETER") cfg: AutoConfig) {
-        val report = AgentCycleRunner.backtestAllForexPairs().singleOrNull()
-        if (report == null) {
-            log("[MTF STUDY] GBPUSDUSDT: dedicated validation report unavailable.")
-            return
-        }
-        log("[MTF STUDY] GBPUSDUSDT " + report.status + ": trades=" + report.trades.size +
-            ", expectancy=" + String.format(Locale.US, "%.4f", report.expectancyPct) + "%, PF=" + report.profitFactor + ".")
     }
 
     /** Generic strategy rewrites are retired; the dedicated MTF rule set is not auto-mutated after a loss. */
@@ -572,11 +555,6 @@ object AutoTradeController {
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
                 }
-            }
-            // Fresh history tests every day, so promotion never rests on an old result.
-            if (live && now - ValidationRegistry.newestMs() > 20L * 3_600_000L && now - validationTriedMs > 3_600_000L) {
-                validationTriedMs = now
-                AgentCycleRunner.backtestAllForexPairs()
             }
             if (targets.isEmpty()) continue
             val paused = emptySet<String>() // Strategy performance status remains analytics, not an independent veto.
