@@ -25,9 +25,6 @@ object BacktestData {
     const val FOREX_H1_BARS = 1_500
 
     private const val PERPETUAL_GAP_MS = 120L
-    private const val CFD_GAP_MS = 4_000L
-    private const val SPOT_GAP_MS = 8_000L
-    private const val MIN_SPOT_BARS = 500
     private val lock = Mutex()
 
     private val barMs = mapOf("1m" to 60_000L, "5m" to 300_000L, "15m" to 900_000L, "1h" to 3_600_000L, "4h" to 14_400_000L)
@@ -45,15 +42,10 @@ object BacktestData {
         }
     }
 
-    /**
-     * Forex history for a selected perpetual, or for any selected currency pair however it is written (spot code or suffixed
-     * Bitget CFD): Bitget perpetual and CFD candles only.
-     */
-    suspend fun forex(symbol: String, interval: String, target: Int): List<Kline> {
-        if (!SelectedPairs.allows(symbol)) return emptyList()
-        if (ForexMarketUniverse.isBitgetForexPerpetual(symbol)) return perpetual(symbol, interval, target)
-        return load("cfd_${symbol}_$interval", interval, target, CFD_GAP_MS) { end -> MarketRepository.cfdKlines(symbol, interval, end) }
-    }
+    /** The sole GBPUSDUSDT strategy history source: Bitget USDT perpetual candles. */
+    suspend fun forex(symbol: String, interval: String, target: Int): List<Kline> =
+        if (symbol.equals(TradingUniverse.ONLY_SYMBOL, ignoreCase = true)) perpetual(TradingUniverse.ONLY_SYMBOL, interval, target)
+        else emptyList()
 
     private suspend fun load(key: String, interval: String, target: Int, gapMs: Long, source: CandlePageSource): List<Kline> {
         val bar = barMs[interval] ?: return emptyList()
