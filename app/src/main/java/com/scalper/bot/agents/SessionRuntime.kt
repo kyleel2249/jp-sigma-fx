@@ -49,7 +49,6 @@ object SessionRuntime {
     private val assignments = mapOf(
         TradingSession.NEW_YORK to listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"),
         TradingSession.LONDON to listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"),
-        TradingSession.ASIA to listOf("bot_shade","bot_wraith","bot_nyx","day_sage")
     )
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
     /** Every bot and agent, in every session, is limited to the [TradingUniverse]. */
@@ -71,7 +70,7 @@ object SessionRuntime {
     }
     private val FAMILIES = setOf("trend","momentum","meanrev")
     /** Every strategy family may trade in every session; only a closed market (no session) allows none. */
-    fun allowedFamily(session:TradingSession?,family:String)=session!=null && family in FAMILIES
+    fun allowedFamily(session:TradingSession?,family:String)=session in setOf(TradingSession.NEW_YORK, TradingSession.LONDON) && family in FAMILIES
     /** True when the newest candle opened recently enough to describe the market now; a stalled feed is not fresh. */
     fun candlesCurrent(candles: List<MarketCandle>, intervalMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
         candles.isNotEmpty() && nowMs - candles.last().openTime <= MAX_CANDLE_AGE_INTERVALS * intervalMs
@@ -166,6 +165,7 @@ object SessionRuntime {
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         if(direction != null && e?.setupDirection?.let { it != direction.lowercase() } == true) reasons+="sweep_setup_points_the_other_way"
         when(session) {
+            TradingSession.ASIA -> reasons+="inactive_strategy_session"
             TradingSession.NEW_YORK -> {
                 if(e?.bias==null) reasons+="15m_bias_missing"
                 if(e?.bosConfirmed!=true) reasons+="15m_break_of_structure_missing"
