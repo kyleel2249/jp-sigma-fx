@@ -383,16 +383,6 @@ object AutoTradeController {
             Audit.note("MARKET", "Session clock", AuditOutcome.REJECTED, "No new entries: the FX market is closed or rolling over", AuditStage.SYSTEM, mode)
             return
         }
-        DeptRecords.refreshCalendar()
-        val blackout = DeptRecords.blackout(now)
-        if (blackout != lastBlackout) {
-            lastBlackout = blackout
-            log(if (blackout != null) "[NEWS] No new entries: $blackout. Open positions stay managed." else "[NEWS] Blackout over; entries resume.")
-        }
-        if (blackout != null) {
-            Audit.note("MARKET", "News calendar", AuditOutcome.REJECTED, "No new entries: $blackout", AuditStage.SYSTEM, mode)
-            return
-        }
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
@@ -410,7 +400,7 @@ object AutoTradeController {
     }
 
     private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
-        d.universe == PairUniverse.DEPARTMENTS && (d.scalpingEnabled || d.dayEnabled)
+        d.universe == PairUniverse.DEPARTMENTS && d.enabled(TradingDept.DAY)
 
     private fun universeLine(): String {
         val d = DepartmentStore.config
