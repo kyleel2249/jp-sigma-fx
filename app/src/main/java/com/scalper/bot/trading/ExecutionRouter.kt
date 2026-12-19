@@ -322,8 +322,7 @@ object ExecutionRouter {
             intent.symbol, exchange, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
             entrySession = session,
-            strategyVersion = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
-            clientOrderId = requestedClientId
+            strategyVersion = ForexMultiTimeframeBreakRetest.STRATEGY_ID
         )) {
             is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) {
                 it.copy(invalidationPrice = intent.invalidationPrice)
@@ -448,9 +447,6 @@ object ExecutionRouter {
             ?: return reject("$backendNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
         val inst = InstrumentRepository.resolve(ex, intent.symbol)
             ?: return reject("$backendNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
-        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
-        if (!verdict.allowed) return reject("Direct route blocked by the risk guard: ${verdict.reasons.joinToString(" ")}")
-
         // Application exposure ceilings and duplicate-position blocks are disabled.
         // Bitget enforces available margin and its live contract quantity/notional/leverage rules.
 
