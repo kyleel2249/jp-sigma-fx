@@ -55,50 +55,29 @@ test('pair health endpoint returns all reports without touching upstream APIs',a
 });
 
 
-test('live Bitget CFD candle retrieval persists venue-specific history without blending spot prices',async()=>{
-  const env={LEDGER_DB:makeD1(),BITGET_BASE_URL:'https://api.bitget.com',BITGET_API_KEY:'test-key',
-    BITGET_SECRET_KEY:'test-secret',BITGET_API_PASSPHRASE:'test-passphrase'};
-  const now=Date.now(),step=3600000,last=Math.floor(now/step)*step-step;
-  const rows=Array.from({length:25},(_,i)=>{const t=last-(24-i)*step;return [String(t),'1.1000','1.1010','1.0990','1.1005'];});
+test('legacy CFD candle endpoint is retired and never contacts a provider',async()=>{
   let fetchCalls=0;
-  const fetchImpl=async(url)=>{
-    fetchCalls++;
-    const path=new URL(url).pathname;
-    if(path.endsWith('/api/v3/cfd/account/instruments')) return new Response(JSON.stringify({code:'00000',data:[{symbol:'EURUSD.s',symbolCategory:'EURUSD',enable:'2'}]}));
-    if(path.endsWith('/api/v3/cfd/market/history-candlestick')) return new Response(JSON.stringify({code:'00000',data:rows}));
-    throw new Error('unexpected_bitget_endpoint:'+path);
-  };
-  const response=await forexCfdCandles({request:new Request('https://x/api/market/forex-candles?pair=EURUSD.s&interval=1h&limit=25&endTime='+now),env,fetchImpl});
-  assert.equal(response.status,200);
-  const payload=await response.json();
-  assert.equal(payload.historyPersisted,true);
-  assert.equal(payload.provider,'bitget-cfd');
-  const stored=env.LEDGER_DB._raw.prepare("SELECT provider,COUNT(*) AS n FROM fx_candle_observations WHERE pair='EURUSD' GROUP BY provider").get();
-  assert.equal(stored.provider,'bitget_cfd');
-  assert.equal(stored.n,25);
-  assert.equal(env.LEDGER_DB._raw.prepare("SELECT COUNT(*) AS n FROM fx_candle_observations WHERE provider='twelve_data'").get().n,0);
-  const cached=await forexCfdCandles({request:new Request('https://x/api/market/forex-candles?pair=EURUSD.s&interval=1h&limit=25&endTime='+now),env,fetchImpl:async()=>{throw new Error('upstream_should_not_be_called');}});
-  assert.equal(cached.status,200);
-  assert.equal((await cached.json()).cached,true);
-  assert.equal(fetchCalls,2);
+  const response=await forexCfdCandles({
+    request:new Request('https://x/api/market/forex-candles?pair=EURUSD.s&interval=1h&limit=25'),
+    env:{BITGET_API_KEY:'test-key'},
+    fetchImpl:async()=>{fetchCalls++;throw new Error('provider_must_not_be_called');}
+  });
+  assert.equal(response.status,410);
+  assert.equal((await response.json()).error,'forex_cfd_feed_retired');
+  assert.equal(fetchCalls,0);
 });
 
-
-test('data governance accepts and reports additional selected fiat FX pairs',async()=>{
-  assert.equal(isFxPairCode('GHSJPY'),true);
-  assert.equal(isFxPairCode('EURUSD.s'),true);
-  assert.equal(isFxPairCode('BTCUSD'),false);
+test('data governance records only the dedicated GBPUSDUSDT perpetual instrument',async()=>{
+  assert.equal(isFxPairCode('GBPUSDUSDT'),true);
+  assert.equal(isFxPairCode('GHSJPY'),false);
+  assert.equal(isFxPairCode('EURUSD.s'),false);
   const env={LEDGER_DB:makeD1()};
-  const candles=[{t:Date.UTC(2026,11,10,8),o:180,h:181,l:179,c:180.5,v:0}];
-  await persistCandleObservations(env,'GHSJPY','1h','bitget_cfd',candles,Date.UTC(2026,11,10,9));
-  const response=await health({request:new Request('https://x/api/market/data-health?timeframe=1h'),env,nowMs:Date.UTC(2026,11,10,10)});
-  assert.equal(response.status,200);
-  const reports=(await response.json()).reports;
-  const report=reports.find(x=>x.pair==='GHSJPY');
-  assert.ok(report);
-  assert.equal(report.providers[0].provider,'bitget_cfd');
-  assert.equal(report.coverage.candles,1);
+  const candles=[{t:Date.UTC(2026,11,10,8),o:1.25,h:1.26,l:1.24,c:1.255,v:1}];
+  await persistCandleObservations(env,'GBPUSDUSDT','1h','bitget_perpetual',candles,Date.UTC(2026,11,10,9));
+  const rows=env.LEDGER_DB._raw.prepare("SELECT pair,provider,COUNT(*) AS n FROM fx_candle_observations GROUP BY pair,provider").all();
+  assert.deepEqual(rows,[{pair:'GBPUSDUSDT',provider:'bitget_perpetual',n:1}]);
 });
+
 
 
 test('historical backfill provider cooldown persists across Worker invocations',async()=>{
