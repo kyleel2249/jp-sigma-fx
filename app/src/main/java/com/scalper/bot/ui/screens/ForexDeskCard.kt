@@ -69,7 +69,7 @@ fun ForexDeskCard() {
             price = if (pair.endsWith("USDT")) MarketRepository.lastPrice(pair, ExchangePolicy.LABEL)
                 else MarketRepository.forexKlines(pair, "1h", 2).lastOrNull()?.c
             strength = CurrencyStrength.ranked(AppGraph.hub.marketContext(pair, ExchangePolicy.LABEL).correlatedMarkets)
-            strengthNote = if (strength.isEmpty()) "Currency strength needs the backend and its Twelve Data key." else "Daily moves of the major pairs."
+            strengthNote = if (strength.isEmpty()) "Currency strength needs the backend and its Bitget market data." else "Daily move of the Bitget GBPUSDUSDT perpetual."
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

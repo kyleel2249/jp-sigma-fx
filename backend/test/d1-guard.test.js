@@ -46,7 +46,7 @@ test('the limit error D1 raises is recognised from its message or code', () => {
 test('the loose index scan returns the same pairs as SELECT DISTINCT and reads far fewer rows', async () => {
   const db = makeD1();
   const ins = db.prepare('INSERT INTO fx_candle_observations (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at) VALUES (?1,?2,?3,?4,1,1,1,1,0,0)');
-  for (const pair of ['EURUSD', 'GBPUSD', 'USDJPY']) for (let t = 0; t < 400; t += 1) await ins.bind(pair, '1h', 'twelve_data', t).run();
+  for (const pair of ['EURUSD', 'GBPUSD', 'USDJPY']) for (let t = 0; t < 400; t += 1) await ins.bind(pair, '1h', 'bitget_usdt_futures', t).run();
   const fast = (await db.prepare(DISTINCT_OBSERVED_PAIRS).all()).results.map((r) => r.pair);
   const slow = (await db.prepare('SELECT DISTINCT pair FROM fx_candle_observations ORDER BY pair').all()).results.map((r) => r.pair);
   assert.deepEqual(fast, slow);
@@ -164,7 +164,7 @@ test('cache tables are read through a short cache that a write clears', async ()
   const before = db.calls.length;
   assert.equal((await read()).results.length, 0);
   assert.equal(db.calls.length, before, 'second read is served from the cache');
-  await env.LEDGER_DB.prepare('INSERT INTO fx_provider_holds (provider, reason, until_ms) VALUES (?1, ?2, ?3)').bind('twelve_data', 'rate_limit', 5).run();
+  await env.LEDGER_DB.prepare('INSERT INTO fx_provider_holds (provider, reason, until_ms) VALUES (?1, ?2, ?3)').bind('bitget_usdt_futures', 'rate_limit', 5).run();
   assert.equal((await read()).results.length, 1, 'a write invalidates the cached read');
   assert.equal(d1UsageSnapshot(env, NOON).cache.hits, 1);
 });
@@ -238,7 +238,7 @@ test('middleware guards the binding, and a shed read becomes a 503 with the retr
   assert.equal(spend.status, 200);
   await env.LEDGER_DB.prepare('INSERT INTO user_trading_pairs (uid, symbols_json, updated_at) VALUES (?1, ?2, ?3)').bind('u', '[]', 1).run();
   await env.LEDGER_DB.prepare('SELECT uid FROM user_trading_pairs').all(); // 1 row read, but budget is tiny
-  const res = await onRequest(ctx('/api/market/fx-history', async () => { await env.LEDGER_DB.prepare('SELECT date FROM fx_daily LIMIT 1').all(); return Response.json({ ok: true }); }));
+  const res = await onRequest(ctx('/api/market/candle-history', async () => { await env.LEDGER_DB.prepare('SELECT candle_at FROM fx_candle_observations LIMIT 1').all(); return Response.json({ ok: true }); }));
   assert.equal(res.status, 503);
   const body = await res.json();
   assert.equal(body.error, 'd1_read_budget');

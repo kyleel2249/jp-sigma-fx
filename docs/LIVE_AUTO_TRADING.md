@@ -22,6 +22,7 @@ Switching Auto on in Live writes `[LIVE CHECK]` lines to the log naming anything
 1. A weekday (UTC) with the FX market open, in any session.
 2. Bitget keys saved in the app (Assets > API vault).
 3. Device execution on (offered when Auto is switched on). See [DEVICE_EXECUTION.md](DEVICE_EXECUTION.md).
-4. `TWELVE_DATA_API_KEY` set as a GitHub Actions secret and deployed. Without it, strategy and Gold orders are vetoed
-   (`twelve_data_market_context_unavailable`). Department orders do not use it.
+4. Fresh Bitget GBPUSDUSDT USDT-FUTURES candles. Bitget is the only market-data source: there is no third-party price key
+   to configure, and no other provider can stand in for it. If Bitget is unreachable or stale the cycle reports
+   `data_unavailable` and abstains. See [MARKET_DATA_PROVIDERS.md](MARKET_DATA_PROVIDERS.md).
 5. A signal that passes the strategy, session, risk and exposure checks. Switching Auto on does not force a trade.

@@ -26,7 +26,7 @@ function meteredDatabase(base) {
 function insertCandle(db, at) {
   return db.prepare(`INSERT INTO fx_candle_observations
     (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
-    VALUES (?1,'1h','twelve_data',?2,1,1.1,0.9,1.05,10,?2)`).bind('EURUSD', at).run();
+    VALUES (?1,'1h','bitget_usdt_futures',?2,1,1.1,0.9,1.05,10,?2)`).bind('EURUSD', at).run();
 }
 
 test('research writes are shed at the configured daily write threshold while essential order settings remain writable', async () => {

@@ -23,4 +23,14 @@ Historical and forward-test records retain source, instrument, timeframe and obs
 
 ## Retired components
 
-Twelve Data and Alpha Vantage credentials, quota controls, backfill workflows and ingestion routes are retired. The legacy third-party FX backfill endpoint returns HTTP 410. Historical research must be rebuilt from Bitget candle history, not daily noon FX reference rates.
+Twelve Data and Alpha Vantage credentials, quota controls, backfill workflows and ingestion routes are retired. The legacy third-party FX backfill endpoint returns HTTP 410. Historical research is rebuilt from Bitget candle history, not daily noon FX reference rates. The FRED daily-rate store (`fx_daily`) was dropped in migration 0024; `fx_analysis_snapshot` remains as the data-health report cache.
+
+## Research routes (Bitget daily candles)
+
+| Route | Behaviour |
+|---|---|
+| `GET /api/market/fx-history?pair=GBPUSD[&from&to&limit&meta=1&format=csv&newest=1]` | Daily OHLCV of GBPUSDUSDT read live from Bitget `1D` candles; closed, validated bars only. |
+| `GET /api/market/fx-analysis?pair=GBPUSD` | Volatility regime and EWMA price bands computed live from those closes. Always `tradable:false`; reports `insufficient_history` when Bitget has too few bars. |
+| `POST /api/market/fx-history`, `POST /api/market/fx-analysis` | HTTP 410: external uploads are retired. |
+
+A Bitget outage returns HTTP 502 `data_unavailable`; it never falls back to another source.

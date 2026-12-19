@@ -35,7 +35,7 @@ A numeric score is necessary but not sufficient. Approval is quarantined unless 
 Use one stable tradeId/countingKey for the complete position. Persist entrySession/entryTime once, and exitSession/exitTime on close. A position crossing a session boundary remains one trade and is attributed to its entry session for entry-strategy performance; report exit-session management separately. Partial fills/exits aggregate to that same tradeId. Do not count the close as a second trade.
 
 ## Economic events and correlated markets
-Configure server-only secrets: `TRADING_ECONOMICS_API_KEY`, `TWELVE_DATA_API_KEY`, `FRED_API_KEY`. Optional Cboe VIX source: `CBOE_VIX_URL` and `CBOE_VIX_BEARER_TOKEN`. Optional `EVENT_BLOCK_MINUTES` (default 30). Never commit keys. Authenticated `GET /api/intelligence` returns economic events, quotes/macro series, freshness and provider status. Twelve Data quotes are requested for XAUT, SOL and SOPH only (fixed in `trading-universe.js`); FRED fetches DGS2, DGS10, DFII10 and T10YIE. Cboe is only called when a licensed/approved endpoint is configured. Missing feeds remain unknown, never neutral. Compute rolling 20/50/100-bar correlations from aligned returns in the consuming analytics layer; quotes/macro daily series are not tick order flow.
+Configure server-only secrets: `TRADING_ECONOMICS_API_KEY`, `FRED_API_KEY` (calendar and macro-release data only; no price data). Optional Cboe VIX source: `CBOE_VIX_URL` and `CBOE_VIX_BEARER_TOKEN`. Optional `EVENT_BLOCK_MINUTES` (default 30). Never commit keys. Authenticated `GET /api/intelligence` returns economic events, quotes/macro series, freshness and provider status. Market context comes from the Bitget GBPUSDUSDT perpetual only (fixed in `trading-universe.js`); FRED fetches DGS2, DGS10, DFII10 and T10YIE. Cboe is only called when a licensed/approved endpoint is configured. Missing feeds remain unknown, never neutral. Compute rolling 20/50/100-bar correlations from aligned returns in the consuming analytics layer; quotes/macro daily series are not tick order flow.
 
 ## API
 - `GET /api/intelligence`: session policy plus configured event/correlated-market context.
@@ -61,20 +61,18 @@ Every bot-originated Live order must obtain a current same-symbol, same-side app
 The backend `/api/intelligence` adapter supports the following server-side credentials:
 
 - `TRADING_ECONOMICS_API_KEY`: primary economic-calendar provider.
-- `FINNHUB_API_KEY`: economic-calendar fallback when Trading Economics is unavailable; also supplies daily FX candle context when Twelve Data is not configured.
-- `TWELVE_DATA_API_KEY`: daily time-series for configured cross-asset symbols. The adapter aligns daily returns by date and calculates rolling Pearson correlation to `XAU/USD` when at least eight matched returns are available.
-- `FRED_API_KEY`: Treasury nominal/real-yield and breakeven context.
+- `FINNHUB_API_KEY`: economic-calendar fallback when Trading Economics is unavailable. It supplies no price or candle data.
+- `FRED_API_KEY`: Treasury nominal/real-yield and breakeven context (macro releases, not FX prices).
 
-Set Trading Economics and Twelve Data as encrypted Cloudflare Pages secrets for the `jp-bots` project (do not put keys in source control or Android configuration):
+Set the Trading Economics key as an encrypted Cloudflare Pages secret for the `jp-bots` project (do not put keys in source control or Android configuration):
 
 ```sh
 npx wrangler pages secret put TRADING_ECONOMICS_API_KEY --project-name jp-bots
-npx wrangler pages secret put TWELVE_DATA_API_KEY --project-name jp-bots
 ```
 
-The same names are listed in `backend/.dev.vars.example` for local development. After setting secrets, verify `/api/intelligence` reports `economicEvents.status = ok`, `configuredProviders.tradingEconomics = true`, `configuredProviders.twelveData = true`, and fresh instrument rows. A provider being configured does not guarantee that every symbol is available on its subscription tier.
+The same names are listed in `backend/.dev.vars.example` for local development. After setting secrets, verify `/api/intelligence` reports `economicEvents.status = ok` and `configuredProviders.tradingEconomics = true`. Price context (`oracleMarketContext`) is always read from Bitget; `configuredProviders.thirdPartyFx` is always `false`.
 
-Twelve Data's daily cross-asset returns are macro context, not tick-level order flow. The app passes the correlation and daily-return fields to Meridian; CVD, tape aggression, spread, and expected slippage continue to come from exchange market data.
+The daily GBPUSDUSDT move that feeds the context agents is macro context, not tick-level order flow. CVD, tape aggression, spread, and expected slippage continue to come from Bitget market data.
 
 ## Why the agents may scan without entering
 

@@ -17,7 +17,7 @@ const CACHE_MAX = 200;
 export const CACHE_TABLES = new Set(['fx_candle_cache', 'fx_provider_holds']);
 export const RESEARCH_TABLES = new Set([
   'fx_candle_observations', 'economic_release_vintages', 'fx_pair_provider_stats',
-  'market_data_provider_stats', 'fx_history_backfill_state', 'fx_daily', 'fx_analysis_snapshot',
+  'market_data_provider_stats', 'fx_history_backfill_state', 'fx_analysis_snapshot',
   'market_data_schedule',
 ]);
 const SHEDDABLE = new Set([...CACHE_TABLES, ...RESEARCH_TABLES]);

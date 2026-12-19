@@ -20,16 +20,15 @@ A failed calendar feed is represented as unknown/stale, never as a clean calenda
 ## Strategy qualification
 Insufficient OOS trades means insufficient evidence, not a failed strategy. Keep the existing forward/live qualification thresholds, sealed holdout, 2x-cost, drawdown, regime, execution and owner-approval gates. Candidates should collect independent forward-forward evidence until they can be judged; do not convert a low sample into terminal rejection or bypass full Live qualification.
 
-## Market-data and provider-quota alternatives
+## Market-data throughput (Bitget only)
 
-Keep the configured Twelve Data request ceiling at 8 requests/minute. Improve throughput without raising the quota by:
+All candles, tickers, order-book and tape data come from Bitget GBPUSDUSDT USDT-FUTURES. There is no third-party price provider, no provider fallback and no provider quota to ration. Keep Bitget public-endpoint load low by:
 - coalescing identical pair/timeframe requests across bots and agents into one in-flight fetch;
-- using a shared priority queue (active London/New York execution pairs first, then context pairs, then research);
 - caching validated closed candles by pair/timeframe and reusing the last-good series only within its explicit freshness limit;
-- applying provider-aware exponential backoff with jitter after 429/5xx responses, rather than retry storms;
-- reserving quota headroom for order-time validation and reconciliation instead of letting background scans consume every request;
-- recording provider, candle close time, age, fallback source and rejection reason for every candidate.
-If another provider is later configured, use it only after schema, timestamp, spread and candle-integrity validation. A fallback can restore a missing observation; it must not disguise stale prices or claim that daily bars are tick-level CVD/tape data. Never exceed the configured provider quota.
+- backing off with jitter after 429/5xx responses, rather than retry storms;
+- keeping background scans from starving order-time validation and reconciliation;
+- recording source, candle close time, age and rejection reason for every candidate.
+If Bitget is unavailable or stale, report `data_unavailable` and abstain. Never substitute another price source, and never present daily bars as tick-level CVD/tape data.
 
 ## Production economic-event configuration
 

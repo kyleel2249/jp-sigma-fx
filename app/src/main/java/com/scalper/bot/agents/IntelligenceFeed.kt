@@ -13,7 +13,7 @@ object IntelligenceFeed {
     private val held = ConcurrentHashMap<String, Held>()
 
     suspend fun get(symbol: String): HttpResult {
-        // An FX pair is sent as its six-letter code ("AUDCAD.s" -> "AUDCAD"): stripping the suffix's dot would hide it from Twelve Data.
+        // An FX pair is sent as its six-letter code ("AUDCAD.s" -> "AUDCAD"): stripping the suffix's dot would hide it from the backend's pair lookup.
         val pair = ForexMarketUniverse.canonicalForexPair(symbol.replace("/", ""))
         val key = if (ForexMarketUniverse.legs(pair) != null) pair else symbol.uppercase().filter { it.isLetterOrDigit() }
         val now = System.currentTimeMillis()

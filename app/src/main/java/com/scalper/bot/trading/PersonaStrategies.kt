@@ -50,8 +50,8 @@ object PersonaStrategies {
             market == null || market.symbol.isBlank() -> "Abstains: no live market data supplied (backtests never use today's data)"
             market.eventBlocked -> "Abstains: a high-impact USD release is inside the block window"
             lean == 0 -> "Abstains: the live data does not lean either way"
-            oracle -> "Macro proxies from Twelve Data favour this side"
-            else -> "The traded asset's daily move from Twelve Data supports this side"
+            oracle -> "Macro proxies from Bitget market data favour this side"
+            else -> "The traded asset's daily move on Bitget supports this side"
         }
         val direction = when { lean > 0 -> SetupDirection.LONG; lean < 0 -> SetupDirection.SHORT; else -> SetupDirection.NEUTRAL }
         StrategySignal(id, if (lean == 0) StrategyFamily.VOLATILITY_FILTER else StrategyFamily.TREND_FOLLOWING, direction, if (lean == 0) 0 else CONTEXT_SCORE, why)

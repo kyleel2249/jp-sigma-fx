@@ -1,6 +1,6 @@
 import { corsHeaders, rateLimit, clientKey } from '../../_lib/http.js';
 
-/** Retired spot-FX/Twelve Data feed. Live MTF candles are sourced only from Bitget GBPUSDUSDT USDT-FUTURES. */
+/** Retired third-party spot-FX feed. Live MTF candles are sourced only from Bitget GBPUSDUSDT USDT-FUTURES. */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit('fx:' + clientKey(request), 60, 60_000)) {

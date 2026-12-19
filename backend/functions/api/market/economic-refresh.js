@@ -1,6 +1,6 @@
 import { corsHeaders, error, log } from '../../_lib/http.js';
 import { d1LimitResponse } from '../../_lib/d1-guard.js';
-import { schedulerAuthorised } from '../../_lib/fx-history.js';
+import { schedulerAuthorised } from '../../_lib/scheduler-auth.js';
 import { fetchEventIntelligence } from '../../_lib/event-intelligence.js';
 import { fetchFredVintageHistory } from '../../_lib/macro-news-intelligence.js';
 

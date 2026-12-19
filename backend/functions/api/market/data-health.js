@@ -1,7 +1,7 @@
 import { REQUIRED_FOREX_CFD_PAIRS } from '../../_lib/forex-policy.js';
 import { corsHeaders, error, log, rateLimit, clientKey } from '../../_lib/http.js';
 import { d1LimitResponse } from '../../_lib/d1-guard.js';
-import { schedulerAuthorised } from '../../_lib/fx-history.js';
+import { schedulerAuthorised } from '../../_lib/scheduler-auth.js';
 import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
 import { cachedCompletenessReport, marketDataPriority, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
 
