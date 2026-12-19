@@ -27,30 +27,30 @@ test('unchanged candles are not rewritten, changed ones are', async () => {
   const { env, sql } = setup();
   const changes = () => Number(sql.prepare('SELECT total_changes() AS n').get().n);
   const candleTimes = () => sql.prepare('SELECT fetched_at FROM fx_candle_observations ORDER BY candle_at').all().map((r) => Number(r.fetched_at));
-  await persistCandleObservations(env, 'EURUSD', '1h', 'twelve_data', bars, 1000);
+  await persistCandleObservations(env, 'GBPUSD', '1h', 'bitget_usdt_futures', bars, 1000);
   const before = changes();
-  await persistCandleObservations(env, 'EURUSD', '1h', 'twelve_data', bars, 2000);
+  await persistCandleObservations(env, 'GBPUSD', '1h', 'bitget_usdt_futures', bars, 2000);
   assert.equal(changes() - before, 2); // the two provider-stat rows only
   assert.deepEqual(candleTimes(), [1000, 1000, 1000]);
-  await persistCandleObservations(env, 'EURUSD', '1h', 'twelve_data', [{ ...bars[2], c: 1.16 }], 3000);
+  await persistCandleObservations(env, 'GBPUSD', '1h', 'bitget_usdt_futures', [{ ...bars[2], c: 1.16 }], 3000);
   assert.deepEqual(candleTimes(), [1000, 1000, 3000]);
 });
 
 test('completeness report is reused, keeps freshness live and can be forced', async () => {
   const { env, log } = setup();
   const now = T0 + 3 * HOUR;
-  await persistCandleObservations(env, 'EURUSD', '1h', 'twelve_data', bars, now);
-  const first = await cachedCompletenessReport(env, 'EURUSD', '1h', now);
+  await persistCandleObservations(env, 'GBPUSD', '1h', 'bitget_usdt_futures', bars, now);
+  const first = await cachedCompletenessReport(env, 'GBPUSD', '1h', now);
   assert.equal(first.coverage.candles, 3);
   assert.equal(first.coverage.lastUpdate, now);
 
-  await persistCandleObservations(env, 'EURUSD', '1h', 'twelve_data', [{ ...bars[2], t: T0 + 3 * HOUR }], now);
+  await persistCandleObservations(env, 'GBPUSD', '1h', 'bitget_usdt_futures', [{ ...bars[2], t: T0 + 3 * HOUR }], now);
   log.length = 0;
-  const cached = await cachedCompletenessReport(env, 'EURUSD', '1h', now + 60_000);
+  const cached = await cachedCompletenessReport(env, 'GBPUSD', '1h', now + 60_000);
   assert.equal(log.length, 2);
   assert.equal(cached.coverage.candles, 3);
   assert.equal(cached.coverage.lastAt, T0 + 3 * HOUR);
 
-  assert.equal((await cachedCompletenessReport(env, 'EURUSD', '1h', now + 60_000, { fresh: true })).coverage.candles, 4);
-  assert.equal((await cachedCompletenessReport(env, 'EURUSD', '1h', now + 7 * HOUR)).cachedAt, undefined);
+  assert.equal((await cachedCompletenessReport(env, 'GBPUSD', '1h', now + 60_000, { fresh: true })).coverage.candles, 4);
+  assert.equal((await cachedCompletenessReport(env, 'GBPUSD', '1h', now + 7 * HOUR)).cachedAt, undefined);
 });
