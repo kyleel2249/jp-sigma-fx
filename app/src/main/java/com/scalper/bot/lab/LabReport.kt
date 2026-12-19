@@ -1,6 +1,5 @@
 package com.scalper.bot.lab
 
-import com.scalper.bot.research.MonthlyResearch
 import com.scalper.bot.trading.ForwardCheck
 import com.scalper.bot.trading.ForwardComparison
 import com.scalper.bot.trading.ForwardState
@@ -91,7 +90,7 @@ object LabReport {
     }
 
     fun marketLine(v: MarketView): String =
-        currentMarketLine(v) + (MonthlyResearch.contextLine(v.symbol)?.let { "; $it" } ?: "")
+        currentMarketLine(v)
 
     private fun currentMarketLine(v: MarketView): String =
         "${v.symbol}: market ${v.regime.lowercase(Locale.US).replace('_', ' ')}, volatility (ATR) ${f(v.atrPct)}%, 24h move ${String.format(Locale.US, "%+.2f", v.moveDayPct)}%, " +
