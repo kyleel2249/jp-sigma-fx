@@ -462,7 +462,7 @@ object AutoTradeController {
         val ictFib: IctFibEvidence? = null
     )
 
-    private suspend fun scanDepartments(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
+    private suspend fun scanDepartments(cfg: AutoConfig, mode: String, @Suppress("UNUSED_PARAMETER") departments: DepartmentConfig) {
         if (mode != TradingModeStore.LIVE) return
         // Resolve the actual venue catalogue before scanning department symbols. This is especially important for
         // the curated Solana ecosystem list: delisted or unsupported contracts must never become synthetic candidates.
@@ -476,9 +476,8 @@ object AutoTradeController {
             val now = System.currentTimeMillis()
             if (now - (deptScanAt[dept] ?: 0L) < 60_000L) continue
             deptScanAt[dept] = now
-            val live = mode == TradingModeStore.LIVE
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
-            val deptPairs = if (dept == TradingDept.DAY) dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL } else emptyList()
+            val deptPairs = dept.pairs.filter { it.trim().uppercase() == TradingUniverse.ONLY_SYMBOL }
             // An open position on a pair no longer excludes it from scanning: positions are not capped.
             val targets = deptPairs.filter { symbol -> symbol in listedBitgetUsdt }
             for (symbol in deptPairs.filter { it !in targets }) {
@@ -641,7 +640,6 @@ object AutoTradeController {
     ) {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
-        val live = mode == TradingModeStore.LIVE
         Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
             signal.tags.map { AuditCondition(it, true) } + listOfNotNull(ictFib?.let {
                 AuditCondition("ICT/Fibonacci confluence", true,
@@ -660,7 +658,6 @@ object AutoTradeController {
             return
         }
         // The user may have stopped the bot, switched account or changed settings while the price was loading.
-        val departments = DepartmentStore.config
         if (!isRunning || TradingModeStore.current() != mode) return
         val side = signal.side
         val ictSummary = ictFib?.let {
