@@ -24,7 +24,7 @@ class LiveAutoPolicyTest {
 
     @Test fun staleProviderContextIsNotAnExecutionBlocker() {\n        val out = LiveAutoPolicy.blockers(at("2026-12-07T10:00:00Z"), true, true, false)\n        assertEquals(emptyList<String>(), out)\n    }\n\n    @Test fun onlyOperationalRequirementsAreReported() {
         val out = LiveAutoPolicy.blockers(at("2026-12-05T10:00:00Z"), false, false, false)
-        assertEquals(4, out.size)
-        assertEquals(LiveAutoPolicy.WEEKEND_REASON, out[0])
+        assertEquals(3, out.size)
+        assertTrue(out.none { it.contains("Twelve Data") || it.contains("weekend") })
     }
 }
