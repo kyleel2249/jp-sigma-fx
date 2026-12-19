@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
 import { onRequestPost as forexCfdOrder } from '../functions/api/orders/forex-cfd.js';
 
-test('calendar outage defaults to degraded mode; strict remains an explicit owner setting', () => {
+test('economic calendar policy is advisory in every legacy entry mode', () => {
   assert.equal(entryPolicy({}), 'degraded');
   assert.equal(entryPolicy({ENTRY_POLICY:'degraded'}), 'degraded');
   assert.equal(entryPolicy({ENTRY_POLICY:'open'}), 'degraded');
-  assert.equal(entryPolicy({ENTRY_POLICY:'strict'}), 'strict');
+  assert.equal(entryPolicy({ENTRY_POLICY:'strict'}), 'degraded');
 });
 
 test('spot Forex execution is disabled in perpetual-only mode', () => {
