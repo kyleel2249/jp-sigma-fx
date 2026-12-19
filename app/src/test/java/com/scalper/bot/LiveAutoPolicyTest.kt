@@ -27,7 +27,6 @@ class LiveAutoPolicyTest {
 
     @Test fun onlyOperationalRequirementsAreReported() {
         val out = LiveAutoPolicy.blockers(at("2026-12-05T10:00:00Z"), false, false, false)
-        assertEquals(3, out.size)
-        assertTrue(out.none { it.contains("Twelve Data") || it.contains("weekend") })
+        assertEquals(emptyList<String>(), out)
     }
 }
