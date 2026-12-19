@@ -222,7 +222,7 @@ object ExecutionRouter {
                 runCatching { note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route") }
                 OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId)
             } else if (response.code in 400..499 ||
-                (payload?.optString("error") == "bitget_egress_blocked" || payload?.optString("error") == "bitget_ticker_unavailable")) {
+                payload?.optString("error")?.startsWith("bitget_", ignoreCase = true) == true) {
                 val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() }
                     ?: payload?.optString("error")?.takeIf { !it.isNullOrBlank() }
                     ?: "The MTF strategy order was rejected by the execution endpoint."
