@@ -8,8 +8,7 @@ class ForexAutoTradePolicyTest {
     @Test fun allowsOnlyTheDedicatedPerpetualAndMtfStrategy() {
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK"))
-        // Department strategies trade the dedicated perpetual since commit 4600b13.
-        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "DEPT:FOREX:DAY", "LONDON"))
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "DEPT:FOREX:DAY", "LONDON") != null)
         for (symbol in listOf("EURUSD", "USDJPYUSDT", "EURUSDT", "GBPUSD.s", "BTCUSDT", "XAUTUSDT")) {
             assertEquals("$symbol must be blocked", true,
                 ForexAutoTradePolicy.refusal(symbol, "FOREX:MTF_BREAK_RETEST", "LONDON") != null)
@@ -20,8 +19,8 @@ class ForexAutoTradePolicyTest {
         }
     }
 
-    @Test fun everyNamedSessionMayEnterButNoSessionOrUnknownMayNot() {
-        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "ASIA"))
+    @Test fun onlyLondonAndNewYorkMayEnter() {
+        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "ASIA") != null)\n        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))\n        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK"))
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", null) != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "UNKNOWN") != null)
     }
