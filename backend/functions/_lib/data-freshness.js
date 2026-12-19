@@ -3,11 +3,9 @@
 // reads nothing from D1, so it adds no database load.
 //
 // Two jobs:
-//  1. seriesFreshness: is the newest closed candle of a series recent enough to describe the market now? Lag is counted in
-//     market-open time (weekends and the Christmas / New Year closures do not count), the same rule the live feed uses.
+//  1. seriesFreshness: is the newest closed candle of a 24/7 Bitget perpetual series recent enough to describe the market now?
 //  2. pruneForwardEntries: which stored forward-test entries still describe the current universe and rules, which are only
 //     waiting for fresh data, and which are stale and must be removed.
-import { fxOpenMsBetween } from './fx-market-hours.js';
 
 /** Closed bars the newest candle may trail the newest bar that should exist before a series is treated as stale. */
 export const DEFAULT_MAX_STALE_BARS = 4;
@@ -28,7 +26,7 @@ export function seriesFreshness({ bars, stepMs, now, maxLagBars = DEFAULT_MAX_ST
   if (lastBarAt === null) return { fresh: false, lastBarAt: null, lastBarIso: null, lagBars: null, ageMs: null, reason: 'no_bars' };
   // Open time of the newest candle that has already closed at `now`.
   const newestClosedOpen = Math.floor(at / step) * step - step;
-  const lagMs = lastBarAt >= newestClosedOpen ? 0 : fxOpenMsBetween(lastBarAt + step, newestClosedOpen + step);
+  const lagMs = Math.max(0, newestClosedOpen - lastBarAt);
   const lagBars = Math.floor(lagMs / step);
   const fresh = lagBars <= Math.max(0, Number(maxLagBars) || 0);
   return {
