@@ -578,33 +578,37 @@ jobs:
           }
           NODE
 
-      - name: Verify Bitget CFD Forex account, quotes and position permissions
+      - name: Verify the dedicated GBPUSDUSDT USDT perpetual contract and live quote
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         shell: bash
         run: |
           node --input-type=module <<'NODE'
-          import { bitgetCfdRequest, isForexCfdInstrument, isEnabledCfdInstrument, normaliseCfdTicker } from './functions/_lib/bitget-cfd.js';
-          const checks = [
-            ['/api/v3/cfd/account/instruments', x => Array.isArray(x?.data) && x.data.some(i => isForexCfdInstrument(i) && isEnabledCfdInstrument(i))],
-            ['/api/v3/cfd/market/tickers', x => Array.isArray(x?.data) && x.data.some(t => normaliseCfdTicker(t))],
-            ['/api/v3/cfd/account/fund-detail', x => x?.data && String(x.data.status || '').toLowerCase() === 'normal' && Number.isFinite(Number(x.data.marginFree))],
-            ['/api/v3/cfd/trade/current-positions', x => Array.isArray(x?.data)]
-          ];
-          for (const [path, valid] of checks) {
-            const result = await bitgetCfdRequest(process.env, path);
-            if (!result.ok || !valid(result.payload)) {
-              console.error('Bitget CFD readiness failed for ' + path + ': ' + (result.error || 'unexpected response shape'));
-              if (result.error === 'bitget_cfd_uta_access_denied') {
-                console.error("Bitget error 40084: confirm the account migration to UTA is complete, this API key has UTA account-read and trade-read permissions, and the CFD API is enabled for this account. Existing API keys should gain UTA access after migration; replace the key only if permissions remain unavailable. Keep withdrawals disabled.nfigured API key belongs to a Classic account. CFD Open API requires a UTA account/API key. Upgrade the Bitget account to UTA first. Bitget upgrade guidance says existing API keys gain UTA access automatically; verify that the key has UTA account-read and trade-read permissions, and only create/replace the key if those permissions are still unavailable. Keep withdrawals disabled.");
-              } else {
-                console.error('Open/activate the Bitget CFD account and grant UTA trade/account read permissions before deploying the CFD Live route.');
-              }
-              process.exit(1);
+          const base = String(process.env.BITGET_BASE_URL || 'https://api.bitget.com').replace(/\/+$/, '');
+          async function get(path) {
+            const response = await fetch(base + path, { headers: { accept: 'application/json' } });
+            const payload = await response.json().catch(() => null);
+            if (!response.ok || payload?.code !== '00000') {
+              throw new Error(path + ': ' + (payload?.msg || ('HTTP ' + response.status)));
             }
-            console.log('Bitget CFD read permission verified: ' + path);
+            return payload.data;
           }
-          console.log('Bitget CFD account, Forex catalogue, market quotes and positions are reachable. Order-write permission will be confirmed by Bitget on the first authorised order; no test order was placed.');
+          const contracts = await get('/api/v2/mix/market/contracts?productType=USDT-FUTURES');
+          const contract = Array.isArray(contracts) ? contracts.find(item =>
+            String(item.symbol || '').toUpperCase() === 'GBPUSDUSDT' &&
+            String(item.symbolStatus || '').toLowerCase() === 'normal') : null;
+          if (!contract) {
+            console.error('Bitget does not list an active GBPUSDUSDT USDT-FUTURES contract.');
+            process.exit(1);
+          }
+          const tickers = await get('/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=GBPUSDUSDT');
+          const ticker = Array.isArray(tickers) ? tickers[0] : tickers;
+          if (!(Number(ticker?.lastPr) > 0)) {
+            console.error('Bitget GBPUSDUSDT USDT-FUTURES ticker is unavailable or invalid.');
+            process.exit(1);
+          }
+          console.log('Bitget GBPUSDUSDT USDT-FUTURES contract is active and its public ticker is available.');
+          console.log('Read-only market check completed; no order was placed.');
           NODE
 
       - name: Mask live allowlist in subsequent workflow output
