@@ -352,7 +352,7 @@ export async function onRequestPost({ request, env }) {
     const r = await placeBitgetLiveOrder(v.order, env, fetch, price);
     log('order_live', { uid: auth.uid, exchange: 'bitget', symbol: v.order.symbol, ok: r.ok });
     if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error }, r.status, cors);
-    return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
+    return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, entryPrice: price, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
       // The message must match what was actually attached: with STOP_LOSS_ENABLED=false only take-profit is sent.
       message: r.stopLossPrice != null
         ? 'Bitget entry accepted with exchange-attached structural stop-loss and take-profit.'
