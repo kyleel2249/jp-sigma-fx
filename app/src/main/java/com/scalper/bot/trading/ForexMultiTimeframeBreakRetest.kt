@@ -60,10 +60,7 @@ object ForexMultiTimeframeBreakRetest {
             m5.t[i] >= breakoutClosedAt && (if (dir > 0) m5.l[i] <= zone + tolerance else m5.h[i] >= zone - tolerance)
         if (!(from..last).any { touchedAt(it) }) return DeptDecision(null, "waiting for M5 retest of the broken H4 zone")
         ForexEntryFilters.structureRefusal(h1, breakout, zone, dir, h1Atr, m5.c[last], m5.t[last])
-            ?.let {
-                // A closed market always blocks; a failed or extended breakout is a quality judgement.
-                if (ForexEntryFilters.marketClosed(m5.t[last] + 5 * 60_000L) || !EntryPolicy.bypass("Breakout structure")) return DeptDecision(null, it)
-            }
+            ?.let { return DeptDecision(null, it) }
         /** A directional close at [k]: body with the trend, close beyond the zone and, unless [relaxShape], a real rejection wick and close location. */
         fun rejectsAt(k: Int, relaxShape: Boolean): Boolean {
             val candleRange = m5.h[k] - m5.l[k]
@@ -78,7 +75,6 @@ object ForexMultiTimeframeBreakRetest {
         // already ran on the current price, so a stale or run-away setup is refused.
         val earliest = max(from, last - CONFIRM_GRACE_BARS + 1)
         var confirm: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
-        if (confirm == null && rejectsAt(last, true) && EntryPolicy.bypass("M5 rejection shape")) confirm = last
         if (confirm == null) {
             return DeptDecision(null, if (m5.h[last] - m5.l[last] <= 0.0) "M5 confirmation candle is invalid" else "M5 retest has not produced a directional rejection close")
         }
