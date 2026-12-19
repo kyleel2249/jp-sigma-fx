@@ -133,6 +133,7 @@ export function validateForexContractSession(body, now = Date.now(), { currentSe
   if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
+  if (currentSession && String(currentSession).toUpperCase() !== session) errors.push('forex_session_mismatch');
   if (e.setupType !== 'forex_mtf_break_retest') errors.push('mtf_strategy_decision_missing');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
@@ -141,6 +142,5 @@ export function validateForexContractSession(body, now = Date.now(), { currentSe
   if (e.h1CloseBreakout !== true) errors.push('h1_close_breakout_missing');
   if (e.m5Retest !== true) errors.push('m5_retest_missing');
   if (e.m5Rejection !== true || e.m5RejectionDirection !== side) errors.push('m5_rejection_direction_mismatch');
-  const split = splitEvidence(errors, open);
-  return { ok: split.errors.length === 0, errors: split.errors, advisories: split.advisories, symbol, side, session };
+  return { ok: errors.length === 0, errors, advisories: [], symbol, side, session };
 }
