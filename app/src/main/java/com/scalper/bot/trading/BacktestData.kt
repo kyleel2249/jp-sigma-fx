@@ -2,7 +2,6 @@ package com.scalper.bot.trading
 
 import com.scalper.bot.data.CandleHistory
 import com.scalper.bot.data.CandlePageSource
-import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.data.Kline
 import com.scalper.bot.data.MarketRepository
 import kotlinx.coroutines.delay
@@ -14,8 +13,7 @@ import kotlinx.coroutines.sync.withLock
  * strategy on the same coverage. One download runs at a time and requests are spaced to leave room for live trading.
  * An empty answer means current candles could not be read: nothing is tested on an out-of-date copy alone.
  *
- * Selected pairs only: history is never downloaded for a pair the user has not selected ([SelectedPairs]); that request
- * is answered with an empty list, which every caller already treats as "no data, skip".
+ * The strategy universe is fixed to GBPUSDUSDT. Legacy saved-pair selections cannot suppress its history requests.
  */
 object BacktestData {
     const val SCALPING_BARS = 10_000
