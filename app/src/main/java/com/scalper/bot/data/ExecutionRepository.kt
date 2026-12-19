@@ -6,10 +6,8 @@ import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.AgentControls
 import com.scalper.bot.trading.Audit
-import com.scalper.bot.trading.ExchangePolicy
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.TradingSettings
-import com.scalper.bot.trading.TradingUniverse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -42,8 +40,6 @@ object ExecutionRepository {
         val blocked = when {
             requestedMode != TradingModeStore.LIVE -> "Live is the only supported execution mode."
             TradingModeStore.current() != TradingModeStore.LIVE -> "Live execution mode is unavailable."
-            automated && (strategyId != "FOREX:MTF_BREAK_RETEST" || intent.symbol.uppercase() != "GBPUSDUSDT") ->
-                "Only GBPUSD Multi-Timeframe Strategy may create GBPUSDUSDT entries."
             !automated -> "Manual entries are disabled; new positions must originate from GBPUSD Multi-Timeframe Strategy."
             else -> null
         }
@@ -89,12 +85,7 @@ object ExecutionRepository {
         sessionEvidence: JSONObject?,
         agent: String?
     ): OrderResult {
-        if (!ExchangePolicy.allowed(intent.broker)) return OrderResult(false, "none", ExchangePolicy.rejection(intent.broker), null)
         accountMismatch(TradingModeStore.LIVE, TradingModeStore.current())?.let { return OrderResult(false, "none", it, null) }
-        if (strategyId != "FOREX:MTF_BREAK_RETEST" || intent.symbol.uppercase() != "GBPUSDUSDT") {
-            return OrderResult(false, "none", "Only GBPUSD Multi-Timeframe Strategy may create new entries.", null)
-        }
-        if (!TradingUniverse.allows(intent.symbol)) return OrderResult(false, "none", TradingUniverse.rejection(intent.symbol), null)
         val liveStrategy = strategyId
         val evidence = sessionEvidence?.let { JSONObject(it.toString()).put("session", session ?: JSONObject.NULL) }
             ?: session?.let { JSONObject().put("session", it) }
