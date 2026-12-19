@@ -106,7 +106,8 @@ object OrderLedger {
     fun begin(
         symbol: String, exchange: String, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double,
         mode: String, botName: String, strategyId: String?, now: Long = System.currentTimeMillis(),
-        entrySession: String? = null, strategyVersion: String? = null
+        entrySession: String? = null, strategyVersion: String? = null,
+        clientOrderId: String = UUID.randomUUID().toString()
     ): BeginResult {
         require(mode == TradingModeStore.LIVE) { "Only Live exchange orders can be recorded." }
         val ex = exchange.lowercase()
@@ -115,7 +116,7 @@ object OrderLedger {
         val recent = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.side == side && now - it.createdAt < COOLDOWN_MS && it.state != OrderState.REJECTED }
         if (recent != null) return BeginResult.Duplicate("Duplicate prevented: $symbol $side was submitted ${(now - recent.createdAt) / 1000}s ago.")
         val entry = LedgerEntry(
-            UUID.randomUUID().toString(), symbol, ex, side, capitalUsd, leverage, tpPercent, slPercent, mode, "pending", OrderState.PENDING,
+            clientOrderId, symbol, ex, side, capitalUsd, leverage, tpPercent, slPercent, mode, "pending", OrderState.PENDING,
             null, null, capitalUsd * leverage, now, now, "", false, botName, strategyId, false,
             entrySession = entrySession, strategyVersion = strategyVersion
         )
