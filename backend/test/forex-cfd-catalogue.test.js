@@ -53,9 +53,8 @@ test('forex-instruments catalogue is empty in perpetual-only mode',async()=>{
  assert.equal(body.instrumentPolicy,'GBPUSDUSDT_PERPETUAL_ONLY');
 });
 
-test('forex-tickers quotes close-only forex CFDs too',()=>withBitget(url=>url.includes('/tickers')
- ?ok([{symbol:'EURGBP.s',bid1:'0.85',ask1:'0.8501',quoteTime:String(Date.now())},{symbol:'XAUUSD.s',bid1:'2000',ask1:'2000.5',quoteTime:String(Date.now())}])
- :ok(catalogue),async()=>{
- const body=await (await tickersRoute({request:new Request('https://x.test/api/market/forex-tickers?r=3'),env})).json();
- assert.deepEqual(body.tickers.map(t=>t.symbol),['EURGBP.s']);
-}));
+test('forex-ticker CFD endpoint is retired in perpetual-only mode',async()=>{
+ const response=await tickersRoute({request:new Request('https://x.test/api/market/forex-tickers?r=3'),env});
+ assert.equal(response.status,410);
+ assert.equal((await response.json()).error,'forex_cfd_tickers_retired');
+});
