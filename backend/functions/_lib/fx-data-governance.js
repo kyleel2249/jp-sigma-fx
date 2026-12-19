@@ -159,7 +159,7 @@ export async function cachedCompletenessReport(env, pair, timeframe, now = Date.
       if(row && age>=0 && age<ttl) {
         const report=JSON.parse(row.report_json);
         const newest=await database.prepare('SELECT MAX(candle_at) AS last_at FROM fx_candle_observations WHERE pair=?1 AND timeframe=?2').bind(pair,timeframe).first();
-        const latest=Number(newest?.last_at)||0, marketOpen=isFxMarketOpen(now);
+        const latest=Number(newest?.last_at)||0, marketOpen=true;
         const stale=!latest||(marketOpen&&now-latest>INTERVAL_MS[timeframe]*2+60_000);
         return {...report,cachedAt:Number(row.generated_at),coverage:{...report.coverage,lastAt:latest||null},
           freshness:{marketOpen,ageSeconds:latest?Math.max(0,Math.round((now-latest)/1000)):null,stale},
@@ -225,14 +225,13 @@ export async function dataCompletenessReport(env, pair, timeframe, now = Date.no
   const stamps=(timeline.results||[]).map(r=>Number(r.candle_at));
   for(let i=1;i<stamps.length;i++){
     for(let t=stamps[i-1]+barMs;t<stamps[i];t+=barMs){
-      if(!isFxMarketOpen(t)) continue;
       missingCount++;
       if(gapStart==null) gapStart=t;
       gapEnd=t;
     }
     if(gapEnd!=null) flushGap();
   }
-  const marketOpen=isFxMarketOpen(now);
+  const marketOpen=true;
   const staleAfter=barMs*2+60_000;
   const missingEstimate=merged?.first_at==null?null:missingCount;
   const scope={bars:full?null:HEALTH_WINDOW_BARS,from:windowFrom};
