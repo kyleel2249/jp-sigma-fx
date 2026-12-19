@@ -27,6 +27,7 @@ import com.scalper.bot.trading.RetestAgent
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.StrategyValidation
 import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.TradingSession
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.ValidationRegistry
 import kotlinx.coroutines.CancellationException
