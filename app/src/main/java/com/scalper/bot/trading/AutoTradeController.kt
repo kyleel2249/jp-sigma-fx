@@ -279,7 +279,6 @@ object AutoTradeController {
         unavailableLogged.clear()
         deptScanAt.clear()
         dayBotActivity.clear()
-        liveCooldownUntilMs = 0L
         candleRotation.clear()
         isRunning = true
         persist()
