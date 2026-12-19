@@ -309,7 +309,7 @@ export async function onRequestPost({ request, env }) {
   const allowedSymbols = isCloseOnly
     ? await allowedSymbolsFor(env, auth.uid)
     : ['GBPUSDUSDT'];
-  if (!isTradableSymbol(body.symbol, allowedSymbols)) {
+  if (isCloseOnly && !isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
   if (!isCloseOnly) {
