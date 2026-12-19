@@ -9,8 +9,8 @@ const AGENTS = {
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
 };
 export const SESSION_POLICIES = {
-  NEW_YORK: { agents: AGENTS.NEW_YORK, mode: "live_eligible_if_strategy_approved", setup: "15m_structure_sweep_displacement_fvg", requirements: ["15m directional bias","liquidity sweep and reclaim","displacement and FVG","CVD and tape-aggression confirmation","spread/slippage/risk pass"], maxSpreadBps: 8, maxSlippageBps: 8, minConfirmations: 4, allowTrend: true, allowReversal: true },
-  LONDON: { agents: AGENTS.LONDON, mode: "live_eligible_if_strategy_approved", setup: "sweep_displacement_retest", requirements: ["liquidity sweep","strong displacement","retest confirmation","separate trend-continuation/reversal label","CVD/tape-aggression diagnostics"], maxSpreadBps: 12, maxSlippageBps: 8, minConfirmations: 4, requireRetest: true, allowTrend: true, allowReversal: true },
+  NEW_YORK: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
+  LONDON: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
 };
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
@@ -93,72 +93,28 @@ export function evaluateEvidenceFamilies(input={}, direction="short", session="N
   if(missingGates.length) reasons.push("missing_hard_gate_families:"+missingGates.join(","));
   return {allowed:reasons.length===0,direction,session:s,familyCount:directional.length,minimumRequired:minimum,confirmedFamilies:directional,hardGates:gates.filter(f=>normalized[f]?.confirmed),missingRequired,missingGates,reasons,normalized,rejectedSignals:rejected,voteCount:directional.length,note:"Three independent directional families are sufficient when market structure, liquidity, and momentum or order flow are represented. Explicit session setup confirmations and execution/risk hard gates remain mandatory. Correlated indicators sharing a correlationGroup are deduplicated."};
 }
-export function evaluateSessionSetup(session, x={}) {
-  const s = String(session||"").toUpperCase(), p = sessionPolicy(s);
-  if (!p) return { allowed:false, session:s, reasons:["unknown_session"] };
-  const reasons = [];
-  const familyResult = evaluateEvidenceFamilies(x.evidenceFamilies || {}, x.direction || x.bias || "short", s);
-  if (!familyResult.allowed) reasons.push(...familyResult.reasons);
-  const requestedDirection=String(x.direction||"").toLowerCase();
-  const counterTrendReversalConfirmed = Boolean(requestedDirection && x.bias &&
-    String(x.bias).toLowerCase() !== requestedDirection &&
-    String(x.setupDirection || "").toLowerCase() === requestedDirection &&
-    x.setupType === "reversal" && x.liquiditySweep === true && x.reclaim === true &&
-    x.displacement === true && x.fvgConfirmed === true && x.bosConfirmed === true &&
-    x.retestConfirmed === true && x.cvdConfirmed === true && x.tapeAggressionConfirmed === true);
-  if (x.bias && requestedDirection &&
-      String(x.bias).toLowerCase() !== requestedDirection && !counterTrendReversalConfirmed) {
-    reasons.push("15m_bias_conflicts_with_entry");
-  }
-  // A timeframe is a context observation, not an extra vote. But a confirmed opposing directional
-  // timeframe must never be silently relabelled to match the requested order side.
-  const mtfRetest=x.setupType==="forex_mtf_break_retest";
-  const directionalFields=mtfRetest?["h4Bias","h1Bias"]:["h4Bias","h1Bias","m15Bias","m5Bias"];
-  for (const field of directionalFields) {
-    const observed=String(x[field]||"").toLowerCase();
-    if (requestedDirection && ["long","short"].includes(observed) && observed!==requestedDirection && !counterTrendReversalConfirmed) {
-      reasons.push("timeframe_direction_conflict:"+field);
-    }
-  }
-  if (mtfRetest && (String(x.h4Bias||"").toLowerCase()!==requestedDirection ||
-      String(x.h1Bias||"").toLowerCase()!==requestedDirection)) {
-    reasons.push("forex_mtf_h4_h1_alignment_missing");
-  }
-  if (mtfRetest) {
-    const m5Bias=String(x.m5Bias||"").toLowerCase();
-    const m5Rejection=String(x.m5RejectionDirection||"").toLowerCase()===requestedDirection &&
-      x.m5Retest===true && x.m5Rejection===true;
-    if (["long","short"].includes(m5Bias) && m5Bias!==requestedDirection && !m5Rejection) {
-      reasons.push("m5_retest_direction_not_confirmed");
-    }
-  }
-  const intelligenceDirection=String(x.intelligenceDirection||"").toLowerCase();
-  if (requestedDirection && ["long","short"].includes(intelligenceDirection) && intelligenceDirection!==requestedDirection) {
-    reasons.push("intelligence_direction_conflict");
-  }
-  if (finite(x.intelligenceScore) && Number(x.intelligenceScore)<=0) reasons.push("intelligence_score_zero");
-  if (x.intelligenceApproved===false) reasons.push("intelligence_explicitly_not_approved");
-  if (mtfRetest) {
-    if (!x.h1CloseBreakout) reasons.push("h1_close_breakout_missing");
-    if (!x.m5Retest || !x.m5Rejection || String(x.m5RejectionDirection||"").toLowerCase()!==requestedDirection) {
-      reasons.push("m5_retest_rejection_not_aligned");
-    }
-  } else if (s === "NEW_YORK") {
-    if (!x.structure15m || !["long","short"].includes(x.bias)) reasons.push("15m_structure_or_bias_missing");
-    if (x.bosConfirmed !== true) reasons.push("15m_break_of_structure_missing");
-    if (!x.liquiditySweep || !x.reclaim) reasons.push("sweep_reclaim_not_confirmed");
-    if (!x.displacement || !x.fvgConfirmed) reasons.push("displacement_fvg_not_confirmed");
-    if (!x.cvdConfirmed || !x.tapeAggressionConfirmed) reasons.push("orderflow_confirmation_missing");
-  } else if (s === "LONDON") {
-    if (!x.liquiditySweep || !x.displacement || !x.retestConfirmed) reasons.push("sweep_displacement_retest_incomplete");
-    if (!(x.cvdConfirmed && x.tapeAggressionConfirmed) && !x.independentOrderflowConfirmation) reasons.push("weak_cvd_tape_combination");
-    if (!["trend_continuation","reversal"].includes(x.setupType)) reasons.push("setup_type_not_classified");
-  }
-  if (!finite(x.spreadBps) || num(x.spreadBps, Infinity) > p.maxSpreadBps) reasons.push("spread_filter_failed_or_missing");
-  if (!finite(x.expectedSlippageBps) || num(x.expectedSlippageBps, Infinity) > p.maxSlippageBps) reasons.push("slippage_filter_failed_or_missing");
-  if (x.marketDataFresh !== true) reasons.push("market_data_stale_or_missing");
-   return { allowed: reasons.length===0, session:s, agents:p.agents, evidence:familyResult, executionMode:"live", reasons, policy:p.setup };
+/**
+ * Informational session description only. The GBPUSD MTF strategy evaluator is the sole entry decision authority;
+ * this endpoint never re-runs its signal logic or applies spread, slippage, event or evidence-family vetoes.
+ */
+export function evaluateSessionSetup(session, _input = {}) {
+  const s = String(session || "").toUpperCase();
+  const policy = sessionPolicy(s);
+  if (!policy) return { allowed: false, session: s, reasons: ["unknown_session"], advisoryOnly: true };
+  return {
+    allowed: true,
+    session: s,
+    agents: policy.agents,
+    executionMode: "live",
+    strategyId: "FOREX:MTF_BREAK_RETEST",
+    policy: policy.setup,
+    requirements: policy.requirements,
+    reasons: [],
+    advisoryOnly: true,
+    note: "Descriptive session metadata only; the GBPUSD Multi-Timeframe Strategy makes the trade decision."
+  };
 }
+
 function parseJson(r) { return r.json().catch(()=>({})); }
 async function fetchJson(url, init={}) {
   const controller = new AbortController(), timer = setTimeout(()=>controller.abort(), 9000);
