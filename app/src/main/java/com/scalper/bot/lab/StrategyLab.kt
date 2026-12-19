@@ -55,7 +55,6 @@ import java.io.File
  * (UNPROVEN, PROMISING, VALIDATED or FAILED) is kept separate from market regime. Thin evidence is not labelled
  * as a strategy failure.
  */
-object StrategyLab
 object StrategyLab {
     private const val FORWARD_CAP = 500
     private const val MAX_PROBLEMS_SHOWN = 3
