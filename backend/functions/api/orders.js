@@ -139,7 +139,7 @@ export async function reconcileBitgetOrder({ base, credentials, symbol, clientOi
   }
 }
 
-/** Places a Bitget futures market order with exchange-attached structural SL and TP protection. */
+/** Places a Bitget USDT-perpetual market order; take-profit is configured and stop-loss remains optional by server policy. */
 export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
     return { ok: false, status: 503, error: 'bitget_credentials_not_configured' };
