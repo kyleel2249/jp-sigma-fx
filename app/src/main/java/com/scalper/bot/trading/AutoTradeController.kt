@@ -540,7 +540,6 @@ object AutoTradeController {
             val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId, agent = botId)
             if (!exec.accepted) {
                 log("[ORDER REJECTED] $symbol $agent: ${exec.message}")
-                liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 return@withContext
             }
             persist()
@@ -588,12 +587,10 @@ object AutoTradeController {
             val targets = deptPairs.filter { symbol ->
                 symbol in listedBitgetUsdt &&
                 // Owner decision: council rulings and the promotion gate no longer exclude pairs from Live scans.
-                (deptCooldown["${dept.name}:$symbol"] ?: 0L) <= now
             }
             for (symbol in deptPairs.filter { it !in targets }) {
                 when {
                     symbol !in listedBitgetUsdt -> Audit.broken(symbol, "Bitget catalogue", "${dept.label}: contract is not in the loaded Bitget list", mode, stage = AuditStage.EVALUATION)
-                    (deptCooldown["${dept.name}:$symbol"] ?: 0L) > now -> Audit.refused(symbol, "Cooldown", "${dept.label}: waiting after the last trade or refusal", mode, null)
                 }
             }
             // Fresh history tests every day, so promotion never rests on an old result.
@@ -647,8 +644,7 @@ object AutoTradeController {
                 val signal = r.decision.signal!!
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
-                if (live && System.currentTimeMillis() < liveCooldownUntilMs) break
-                enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
+                    enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
             }
         }
     }
@@ -838,7 +834,6 @@ object AutoTradeController {
         // No per-bot position limit or per-bot daily loss cap: neither is evaluated before an order.
         val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
         // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
-        if (!entriesAllowed()) return
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
             val orderStrategyId = if (ForexMultiTimeframeBreakRetest.TAG in signal.tags)
@@ -863,8 +858,6 @@ object AutoTradeController {
             if (!exec.accepted) {
                 AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED)
                 log("[ORDER REJECTED] $symbol ${dept.label}: ${exec.message}")
-                deptCooldown[key] = System.currentTimeMillis() + LIVE_RISK_BLOCK_COOLDOWN_MS
-                if (live) liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
                 persist()
             } else {
                 persist()
