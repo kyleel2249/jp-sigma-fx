@@ -386,7 +386,7 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
-            BitgetStream.ensure((departments.activePairs().filter { TradingUniverse.allows(it) } + OrderFlowHub.tracked()).toSet())
+            BitgetStream.ensure((setOf(TradingUniverse.ONLY_SYMBOL) + OrderFlowHub.tracked()).toSet())
             scanDepartments(cfg, mode, departments)
         } else {
             // Agents still need real prints and depth for the symbols they are analysing.
@@ -396,8 +396,8 @@ object AutoTradeController {
         // Legacy scalp/CFD and parallel Forex runners are disabled; the MTF scan above owns all entries.
     }
 
-    private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
-        d.universe == PairUniverse.DEPARTMENTS && d.enabled(TradingDept.DAY)
+    private fun usesDepartmentStrategies(@Suppress("UNUSED_PARAMETER") d: DepartmentConfig, mode: String): Boolean =
+        mode == TradingModeStore.LIVE
 
     private fun universeLine(): String {
         val d = DepartmentStore.config
@@ -559,9 +559,9 @@ object AutoTradeController {
             .map { it.symbol }
             .toSet()
         for (dept in TradingDept.values()) {
-            if (dept != TradingDept.DAY || !departments.enabled(dept)) continue
+            if (dept != TradingDept.DAY) continue
             val now = System.currentTimeMillis()
-            if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
+            if (now - (deptScanAt[dept] ?: 0L) < 60_000L) continue
             deptScanAt[dept] = now
             val live = mode == TradingModeStore.LIVE
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
@@ -753,7 +753,7 @@ object AutoTradeController {
         }
         // The user may have stopped the bot, switched account or changed settings while the price was loading.
         val departments = DepartmentStore.config
-        if (!isRunning || TradingModeStore.current() != mode || !usesDepartmentStrategies(departments, mode) || !departments.enabled(dept)) return
+        if (!isRunning || TradingModeStore.current() != mode) return
         val side = signal.side
         val ictSummary = ictFib?.let {
             "ICT/Fibonacci ${it.score}/100 (${it.scoreBand}); ${it.note}; OTE ${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}"
