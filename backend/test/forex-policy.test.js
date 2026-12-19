@@ -40,12 +40,12 @@ test('Bitget perpetual classifier accepts only GBPUSDUSDT', () => {
   for (const symbol of ['BTCUSDT','XAUTUSDT','SOLUSDT','SOPHUSDT','EURUSD']) assert.equal(isForexBitgetPerpetual(symbol), false, symbol);
 });
 
-test('backend order boundary checks only strategy identity, instrument and side', () => {
+test('backend MTF validator checks strategy identity and direction only', () => {
   const body = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT' };
   assert.equal(validateForexContractSession(body).ok, true);
   // Instrument identity is checked once by the order route's fixed allowedSymbols list.
   assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }).ok, true);
   assert.equal(validateForexContractSession({ ...body, strategyId: 'FOREX:SCALP' }).ok, false);
   assert.equal(validateForexContractSession({ ...body, side: 'BUY' }).ok, false);
   // Session labels and duplicated H4/H1/M5 evidence are not re-evaluated at the execution boundary.
