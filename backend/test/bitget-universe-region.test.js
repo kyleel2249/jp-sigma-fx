@@ -54,7 +54,7 @@ test('only the Forex default passes server risk validation, and only on Bitget',
 
 test('the order endpoint refuses other symbols and exchanges in Live without calling Bitget', async () => {
   const symbol = await send({ ...order, symbol: 'XRPUSDT', requestedMode: 'live' });
-  assert.equal(symbol.body.error, 'dedicated_gbpusdusdt_perpetual_required');
+  assert.equal(symbol.body.error, 'symbol_not_in_trading_universe');
   assert.equal(symbol.calls.length, 0);
   const exchange = await send({ ...order, exchange: 'bybit', requestedMode: 'live' });
   assert.equal(exchange.body.error, 'unsupported_exchange');
@@ -64,8 +64,8 @@ test('the order endpoint refuses other symbols and exchanges in Live without cal
 test('manual new entries are also restricted to GBPUSDUSDT perpetual', async () => {
   const manual = { ...order, symbol: 'EURUSDUSDT', strategyId: undefined, agentId: undefined, botId: undefined, agent: undefined };
   const result = await send(manual);
-  assert.equal(result.status, 403);
-  assert.equal(result.body.error, 'dedicated_gbpusdusdt_perpetual_required');
+  assert.equal(result.status, 422);
+  assert.equal(result.body.error, 'symbol_not_in_trading_universe');
   assert.equal(result.calls.length, 0);
 });
 
