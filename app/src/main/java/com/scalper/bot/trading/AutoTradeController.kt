@@ -394,8 +394,6 @@ object AutoTradeController {
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
         // Legacy scalp/CFD and parallel Forex runners are disabled; the MTF scan above owns all entries.
-        // Live-only pipeline: all entries go through the exchange order repository.
-        scanAndEnter(cfg, mode)
     }
 
     private fun usesDepartmentStrategies(d: DepartmentConfig, mode: String): Boolean =
@@ -488,11 +486,7 @@ object AutoTradeController {
     }
 
     /** The generic multi-strategy entry loop is retired; only the dedicated Forex Day MTF path may open entries. */
-    private suspend fun scanAndEnter(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig, @Suppress("UNUSED_PARAMETER") mode: String) = Unit
-
     /** Legacy multi-strategy DayStyle bots are disabled; only GBPUSD MTF is eligible. */
-    private suspend fun scanDayStyle(@Suppress("UNUSED_PARAMETER") cfg: AutoConfig) = Unit
-
     private suspend fun enterDayStyle(cfg: AutoConfig, symbol: String, botId: String, signal: DayStyleSignal) {
         val mode = TradingModeStore.LIVE
         val agent = "Day style [$botId]"
@@ -748,7 +742,7 @@ object AutoTradeController {
         if (ForexMultiTimeframeBreakRetest.TAG !in signal.tags) return
         ForexScanStatus.record(symbol, "${signal.side} MTF strategy decision; preparing exchange submission")
         if (dept == TradingDept.DAY) {
-            AgentActivityBus.operation(symbol, "DAY BOT SIGNAL", "${signal.botName} [${signal.botId}] selected on closed 15m bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}% / SL ${signal.slPercent}%.", signal.side, CycleDecision.TRADE)
+            AgentActivityBus.operation(symbol, "MTF STRATEGY SIGNAL", "${signal.botName} [${signal.botId}] selected on closed H4/H1/M5 bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE)
         }
         val ticker = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)
         val price = ticker?.last
@@ -761,15 +755,12 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         if (!isRunning || TradingModeStore.current() != mode || !usesDepartmentStrategies(departments, mode) || !departments.enabled(dept)) return
         val side = signal.side
-        val seenAt = System.currentTimeMillis()
         val ictSummary = ictFib?.let {
             "ICT/Fibonacci ${it.score}/100 (${it.scoreBand}); ${it.note}; OTE ${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}"
         }
         val why = (signal.reasons + listOfNotNull(ictSummary)).joinToString("; ")
         val details = listOf("department: ${dept.label}", "bot: ${signal.botName} (${signal.botId})", "strategy: ${signal.tags.joinToString(", ")}", "score ${signal.score}/100: $why",
             "TP ${String.format(Locale.US, "%.3f", signal.tpPercent)}% SL ${String.format(Locale.US, "%.3f", signal.slPercent)}%")
-        val candidate = TradableCandidate(symbol, ExchangePolicy.LABEL, "Perp", price, true, true,
-            if (signal.direction > 0) TradeSignalType.BUY else TradeSignalType.SELL, signal.score, dept.label)
 
         // No position-size scaling: every order uses the configured capital as it is.
         val capital = cfg.capitalUsd
@@ -778,7 +769,6 @@ object AutoTradeController {
         // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
-            val orderStrategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID
             OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true))
             val strategySession = SessionRuntime.current()?.name ?: return@withContext
             val strategyEvidence = JSONObject().apply {
