@@ -67,13 +67,14 @@ test('legacy CFD candle endpoint is retired and never contacts a provider',async
   assert.equal(fetchCalls,0);
 });
 
-test('data governance records only the dedicated GBPUSDUSDT perpetual instrument',async()=>{
-  assert.equal(isFxPairCode('GBPUSDUSDT'),true);
+test('fiat-FX observation store does not absorb GBPUSDUSDT perpetual candles',async()=>{
+  assert.equal(isFxPairCode('GBPUSDUSDT'),false);
   const env={LEDGER_DB:makeD1()};
   const candles=[{t:Date.UTC(2026,11,10,8),o:1.25,h:1.26,l:1.24,c:1.255,v:1}];
-  await persistCandleObservations(env,'GBPUSDUSDT','1h','bitget_perpetual',candles,Date.UTC(2026,11,10,9));
-  const row=env.LEDGER_DB._raw.prepare("SELECT pair,provider,COUNT(*) AS n FROM fx_candle_observations GROUP BY pair,provider").get();
-  assert.deepEqual(row,{pair:'GBPUSDUSDT',provider:'bitget_perpetual',n:1});
+  const saved=await persistCandleObservations(env,'GBPUSDUSDT','1h','bitget_perpetual',candles,Date.UTC(2026,11,10,9));
+  assert.equal(saved,0);
+  const row=env.LEDGER_DB._raw.prepare("SELECT COUNT(*) AS n FROM fx_candle_observations").get();
+  assert.equal(row.n,0);
 });
 
 
