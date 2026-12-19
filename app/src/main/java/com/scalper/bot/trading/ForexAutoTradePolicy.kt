@@ -12,7 +12,14 @@ object ForexAutoTradePolicy {
 
     private fun instrumentAndSessionRefusal(symbol: String, session: String?, nowMs: Long?): String? {
         if (symbol != TradingUniverse.ONLY_SYMBOL) return "Only GBPUSDUSDT Bitget perpetual is enabled."
-        if (session?.uppercase() !in setOf("LONDON", "NEW_YORK")) return "Automated GBPUSDUSDT strategy entries are limited to London and New York sessions."
+        val active = when (session?.uppercase()) {
+            "LONDON" -> TradingSession.LONDON
+            "NEW_YORK" -> TradingSession.NEW_YORK
+            else -> return "Automated GBPUSDUSDT entries require an active London or New York strategy session."
+        }
+        if (nowMs != null && !SessionSchedule.isOpen(active, nowMs)) {
+            return "The GBPUSD MTF strategy session has ended; wait for the next configured session."
+        }
         return null
     }
 
