@@ -226,15 +226,15 @@ object ExecutionRouter {
                 val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() }
                     ?: payload?.optString("error")?.takeIf { !it.isNullOrBlank() }
                     ?: "The MTF strategy order was rejected by the execution endpoint."
-                resolve(entry, OrderState.REJECTED, "backend", null, message, null)
-                note("backend", "Rejected: $message")
+                runCatching { resolve(entry, OrderState.REJECTED, "backend", null, message, null) }
+                runCatching { note("backend", "Rejected: $message") }
                 fail(message)
             } else {
                 orderFailures++
                 val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() }
                     ?: "The backend response was ambiguous (HTTP ${response.code})."
-                resolve(entry, OrderState.AMBIGUOUS, "backend", null, message, price)
-                note("backend", message)
+                runCatching { resolve(entry, OrderState.AMBIGUOUS, "backend", null, message, price) }
+                runCatching { note("backend", message) }
                 fail("$message The order was not resubmitted; reconcile it by client order ID before any retry.")
             }
         } catch (e: CancellationException) {
@@ -242,8 +242,8 @@ object ExecutionRouter {
         } catch (e: Exception) {
             orderFailures++
             val message = "Backend submission outcome is unknown: ${e.message ?: e.javaClass.simpleName}."
-            resolve(entry, OrderState.AMBIGUOUS, "backend", null, message, price)
-            note("backend", message)
+            runCatching { resolve(entry, OrderState.AMBIGUOUS, "backend", null, message, price) }
+            runCatching { note("backend", message) }
             fail("$message No direct fallback or blind retry was attempted.")
         }
     }
