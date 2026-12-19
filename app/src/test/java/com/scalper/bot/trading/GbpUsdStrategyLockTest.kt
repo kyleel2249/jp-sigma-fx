@@ -30,9 +30,9 @@ class GbpUsdStrategyLockTest {
             assertNotNull(symbol, GbpUsdStrategyLock.refusal(symbol, mtf))
             assertFalse(GbpUsdStrategyLock.allows(symbol, mtf))
         }
-        // Department strategies (DEPT:) trade the one perpetual since commit 4600b13.
-        assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:DAY:day_vector"))
-        assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:SCALPING:x"))
+        // Department strategies are not the approved GBPUSD MTF strategy.
+        assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:DAY:day_vector"))
+        assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:SCALPING:x"))
         for (other in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD", "bollinger_rsi_reversion", "")) {
             assertNotNull(other, GbpUsdStrategyLock.refusal("GBPUSDUSDT", other))
             assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", other))
