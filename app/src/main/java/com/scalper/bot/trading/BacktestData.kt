@@ -35,8 +35,8 @@ object BacktestData {
 
     /** Bitget USDT perpetual history, for a selected pair only. */
     suspend fun perpetual(symbol: String, interval: String, target: Int): List<Kline> {
-        if (!SelectedPairs.allows(symbol)) return emptyList()
-        return load("perp_${symbol}_$interval", interval, target, PERPETUAL_GAP_MS) { end ->
+        if (!symbol.equals(TradingUniverse.ONLY_SYMBOL, ignoreCase = true)) return emptyList()
+        return load("perp_${TradingUniverse.ONLY_SYMBOL}_$interval", interval, target, PERPETUAL_GAP_MS) { end ->
             if (end == null) MarketRepository.klines(symbol, ExchangePolicy.LABEL, interval, minOf(target, 1000))
             else MarketRepository.klinesBefore(symbol, ExchangePolicy.LABEL, interval, end)
         }
