@@ -4,10 +4,11 @@ import { onRequestGet as health, liveReadiness } from '../functions/api/health.j
 import { onRequestGet as klines } from '../functions/api/market/klines.js';
 import {
   onRequestPost as orders, tradingMode, placeBitgetLiveOrder, resolveBitgetBaseUrl,
-  resolveExecution, liveTradingUids, hasRequiredStrategyMetadata, floorToStep, roundToTick, reconcileBitgetOrder, normalizeBitgetClientOid,
+  resolveExecution, liveTradingUids, floorToStep, roundToTick, reconcileBitgetOrder, normalizeBitgetClientOid,
 } from '../functions/api/orders.js';
 import { rateLimit } from '../functions/_lib/http.js';
 import { requireUser, defaultUserId } from '../functions/_lib/auth.js';
+import { FOREX_STRATEGY_ID, validateForexContractSession } from '../functions/_lib/forex-policy.js';
 
 const req = (url, init) => new Request(url, init);
 
@@ -62,14 +63,17 @@ test('Simulated, paper and missing execution modes are rejected instead of simul
   assert.equal(off.status, 403);
 });
 
-test('UNPROVEN MTF needs strategy identity but not a sealed-holdout promotion approval to collect Live evidence', () => {
-  assert.equal(hasRequiredStrategyMetadata({ strategyId: 'FOREX:MTF_BREAK_RETEST' }), true);
-  assert.equal(hasRequiredStrategyMetadata({
-    strategyId: 'FOREX:MTF_BREAK_RETEST', strategyVersion: undefined,
-    holdoutFingerprint: undefined, strategyApproval: undefined
-  }), true);
-  assert.equal(hasRequiredStrategyMetadata({ strategyId: 'fx-break-retest' }), false);
-  assert.equal(hasRequiredStrategyMetadata({}), false);
+test('only a current GBPUSD MTF strategy decision may create a new Live entry', () => {
+  const now = Date.now();
+  const body = {
+    strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'LONG', session: 'LONDON',
+    sessionEvidence: { setupType: 'forex_mtf_break_retest', observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG',
+      h1CloseBreakout: true, m5Retest: true, m5Rejection: true, m5RejectionDirection: 'LONG' }
+  };
+  assert.equal(validateForexContractSession(body, now, { currentSession: 'LONDON' }).ok, true);
+  assert.equal(validateForexContractSession({ ...body, strategyId: 'fx-break-retest' }, now, { currentSession: 'LONDON' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, sessionEvidence: undefined }, now, { currentSession: 'LONDON' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now, { currentSession: 'ASIA' }).ok, false);
 });
 
 test('Live requires a UID allowlist; an explicit * entry (owner decision) authorizes any caller', () => {
