@@ -9,8 +9,8 @@ const WED = Date.UTC(2026, 11, 16, 10, 7);
 
 test('a series that holds the newest closed candle is fresh', () => {
   const r = seriesFreshness({ bars: [{ t: Date.UTC(2026, 11, 16, 9, 30) }, { t: Date.UTC(2026, 11, 16, 9, 45) }], stepMs: M15, now: WED });
-  assert.equal(r.fresh, false);
-  assert.ok(r.lagBars > DEFAULT_MAX_STALE_BARS);
+  assert.equal(r.fresh, true);
+  assert.equal(r.lagBars, 0);
   assert.equal(r.reason, null);
   assert.equal(r.lastBarIso, '2026-12-16T09:45:00.000Z');
 });
@@ -38,8 +38,8 @@ test('perpetual candle age continues through the weekend', () => {
   // Friday 11 December 21:45 UTC to Saturday noon is more than four missing 15m candles.
   const saturdayNoon = Date.UTC(2026, 11, 12, 12, 0);
   const r = seriesFreshness({ bars: [{ t: Date.UTC(2026, 11, 11, 21, 45) }], stepMs: M15, now: saturdayNoon });
-  assert.equal(r.fresh, true);
-  assert.equal(r.lagBars, 0);
+  assert.equal(r.fresh, false);
+  assert.ok(r.lagBars > DEFAULT_MAX_STALE_BARS);
 });
 
 test('an empty or unusable series is stale', () => {
