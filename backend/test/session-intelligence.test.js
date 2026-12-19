@@ -17,7 +17,6 @@ const families={
 test("session agents are assigned exactly by desk",()=>{
  assert.deepEqual(SESSION_POLICIES.NEW_YORK.agents,["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"]);
  assert.deepEqual(SESSION_POLICIES.LONDON.agents,["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"]);
- assert.deepEqual(SESSION_POLICIES.ASIA.agents,["bot_shade","bot_wraith","bot_nyx","day_sage"]);
 });
 test("New York requires structure sweep reclaim displacement FVG CVD and tape",()=>{
  const ok=evaluateSessionSetup("NEW_YORK",{...base,evidenceFamilies:families,structure15m:true,bosConfirmed:true,bias:"short",liquiditySweep:true,reclaim:true,displacement:true,fvgConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,strategyApproval:"live_approved"});
@@ -32,15 +31,10 @@ test("London rejects unconfirmed sweeps and weak CVD/tape; classifies setup",()=
  assert.equal(evaluateSessionSetup("LONDON",x).allowed,true);
  assert.ok(evaluateSessionSetup("LONDON",{...x,cvdConfirmed:false,tapeAggressionConfirmed:false}).reasons.includes("weak_cvd_tape_combination"));
 });
-test("Asia can execute on the same evidence standard with tighter cost limits",()=>{
- const x={...base,evidenceFamilies:families,direction:"short",bias:"short",setupType:"reversal",liquiditySweep:true,reclaim:true,displacement:true,
-   retestConfirmed:true,cvdConfirmed:true,tapeAggressionConfirmed:true,spreadBps:4,expectedSlippageBps:4,strategyApproval:"live_approved"};
- const ok=evaluateSessionSetup("ASIA",x);
- assert.deepEqual(ok.reasons,[]);
- assert.equal(ok.executionMode,"live");
- assert.ok(evaluateSessionSetup("ASIA",{...x,spreadBps:11}).reasons.includes("spread_filter_failed_or_missing"));
- assert.ok(evaluateSessionSetup("ASIA",{...x,retestConfirmed:false}).reasons.includes("sweep_displacement_retest_incomplete"));
- assert.ok(evaluateSessionSetup("SYDNEY",x).reasons.includes("unknown_session"));
+test("Asia and Sydney are retired execution sessions",()=>{
+ assert.equal(SESSION_POLICIES.ASIA, undefined);
+ assert.ok(evaluateSessionSetup("ASIA",base).reasons.includes("unknown_session"));
+ assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
 });
 test("Critic uses ordinary-cost evidence gates without sealed holdout or 2x-cost requirements",()=>{
  const good={outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
