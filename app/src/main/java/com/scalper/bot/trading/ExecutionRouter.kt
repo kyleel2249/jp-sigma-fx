@@ -225,8 +225,11 @@ object ExecutionRouter {
                 OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) }
                 note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route")
                 OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId)
-            } else if (response.code in 400..499 && payload != null) {
-                val message = payload.optString("message").ifBlank { payload.optString("error", "The MTF strategy order was rejected by the execution endpoint.") }
+            } else if (response.code in 400..499 ||
+                payload?.optString("error") in setOf("bitget_egress_blocked", "bitget_ticker_unavailable")) {
+                val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() }
+                    ?: payload?.optString("error")?.takeIf { !it.isNullOrBlank() }
+                    ?: "The MTF strategy order was rejected by the execution endpoint."
                 resolve(entry, OrderState.REJECTED, "backend", null, message, null)
                 note("backend", "Rejected: $message")
                 fail(message)
