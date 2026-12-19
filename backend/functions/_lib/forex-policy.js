@@ -1,20 +1,10 @@
 import { FX_CURRENCIES } from './bitget-cfd.js';
 
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
-/**
- * "degraded" (default): an unavailable calendar is logged but does not become a fabricated event or a blanket outage lock.
- * "strict" explicitly blocks when every calendar provider is unavailable; "open" is retained as a legacy alias for degraded.
- * Economic-event restrictions are OFF unless this is "strict": a high-impact release or an unavailable calendar is reported
- * (highImpactEventNear, blockingEvents) but never stops an entry. Instrument, session, quote, spread, exposure and risk checks block in every mode.
- * UNPROVEN/PROMISING status is not an entry veto; the MTF identity and independent execution/exchange gates remain mandatory.
- * The strict code default avoids consuming another Cloudflare Worker variable under the 64-entry deployment limit.
- */
-export const entryPolicy = (env = {}) => {
-  const value = String(env.ENTRY_POLICY || 'degraded').trim().toLowerCase();
-  return value === 'strict' ? 'strict' : value === 'open' ? 'degraded' : 'degraded';
-};
-/** True only under ENTRY_POLICY=strict: only then may economic events or an unavailable calendar stop an entry. */
-export const eventBlockEnforced = (env = {}) => false;
+/** Legacy ENTRY_POLICY configuration is retained for compatibility; economic events are advisory in every mode. */
+export const entryPolicy = (_env = {}) => 'degraded';
+/** Economic-event feeds never veto a GBPUSDUSDT perpetual entry. */
+export const eventBlockEnforced = (_env = {}) => false;
 /** The only spot reference feed; spot order intents are always refused in perpetual-only mode. */
 export const FOREX_SPOT_PAIRS = Object.freeze(['GBPUSD']);
 const isSpotPair = (s) => /^[A-Z]{6}$/.test(s) && s.slice(0, 3) !== s.slice(3) && FX_CURRENCIES.has(s.slice(0, 3)) && FX_CURRENCIES.has(s.slice(3));
