@@ -7,6 +7,7 @@ import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.data.AuthRepository
+import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.BackendConfig
 import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.MarketRepository
