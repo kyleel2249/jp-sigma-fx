@@ -53,10 +53,11 @@ object SafetyGate {
     /** Restores a latched suspension after a restart. */
     fun restore() {
         TradingSettings.latchedReason?.let { reason ->
-            if (reason.startsWith("Loss streak:") || reason.startsWith("Daily loss limit:")) {
-                TradingSettings.latchedReason = null // retire legacy capital-preservation stop from older builds
-            } else {
+            if (reason.startsWith("Order failures:")) {
                 _suspension.value = SuspensionState(SuspendKind.LATCHED, reason, System.currentTimeMillis())
+            } else {
+                // Discard legacy policy latches (loss limits, stop/protection requirements and strategy vetoes).
+                TradingSettings.latchedReason = null
             }
         }
     }
