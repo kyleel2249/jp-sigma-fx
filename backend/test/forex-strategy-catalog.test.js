@@ -28,9 +28,14 @@ test('an implemented or building-block entry points only at files that exist; ot
   }
 });
 
-test('the committed markdown matches the catalog', () => {
+test('the committed active-strategy policy identifies only GBPUSD MTF as tradable', () => {
   const doc = fs.readFileSync(path.join(root, 'docs/FOREX_STRATEGY_CATALOG.md'), 'utf8');
-  assert.equal(doc.trimEnd(), renderCatalogMarkdown().trimEnd());
+  assert.match(doc, /^# Active Forex strategy catalog/m);
+  assert.match(doc, /one active instrument and one entry strategy/);
+  assert.match(doc, /GBPUSDUSDT Bitget USDT-FUTURES/);
+  assert.match(doc, /FOREX:MTF_BREAK_RETEST/);
+  assert.match(doc, /All other FX scalping, 15m\/1h retest, spot-FX, CFD and multi-pair strategies are retired or disabled/);
+  assert.doesNotMatch(doc, /77 strategies:/);
 });
 
 test('filters by family, status and text; unknown values match nothing', () => {
