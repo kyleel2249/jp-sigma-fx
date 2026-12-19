@@ -375,7 +375,7 @@ object StrategyLab {
                     problems += "$symbol $interval: only ${klines.size} candles received"
                     continue
                 }
-                val h1 = if (kind == LabKind.RETEST) Series.from(latestCandles(symbol, "1h", 500)) else null
+                val h1 = if (kind == LabKind.RETEST || list.any { it.target.id == ForexMultiTimeframeBreakRetest.STRATEGY_ID }) Series.from(latestCandles(symbol, "1h", ForexBacktester.H1_WINDOW)) else null
                 val minStart = list.minOf { it.startMs }
                 val sessionsOnly = SessionStore.sessionsOnly
                 val fresh = withContext(Dispatchers.Default) {
@@ -415,6 +415,11 @@ object StrategyLab {
         forwardStatus = "Updated ${entries.size} forward test(s) at ${LabReport.time(System.currentTimeMillis())}: $newTrades new closed trade(s).$pausedNote$tail"
     }
 
+    private fun toKlines(series: Series): List<Kline> =
+        (0 until series.size).map { i ->
+            Kline(series.t[i], series.o[i], series.h[i], series.l[i], series.c[i], series.v[i])
+        }
+
     /** Trades each forward strategy would have made, recomputed from the newest candles. */
     private fun freshTrades(
         kind: LabKind, s: Series, h1: Series?, list: List<ForwardEntry>, minStart: Long, sessionsOnly: Boolean, check: () -> Unit
@@ -433,14 +438,24 @@ object StrategyLab {
                 }
             }
             LabKind.DEPARTMENT -> for (e in list) {
-                // A Day setup tested on its own (Magic Lines, session cycle, break-and-retest) or a whole department.
-                val setup = LabSetup.byId(e.target.id)
-                if (setup != null) {
-                    out[e.target.key] = LabSetups.trades(s, setup, check)
-                    continue
+                if (e.target.id == ForexMultiTimeframeBreakRetest.STRATEGY_ID) {
+                    val h1Bars = h1 ?: continue
+                    val report = ForexBacktester.run(
+                        e.target.symbol, toKlines(h1Bars), toKlines(s), sessionsOnly = true
+                    )
+                    out[e.target.key] = report.trades.map { trade ->
+                        LabTrade(
+                            entryMs = trade.entryAt,
+                            exitMs = trade.exitAt,
+                            side = if (trade.side.equals("LONG", true)) 1 else -1,
+                            netPct = trade.netPct,
+                            reason = trade.result,
+                            session = SessionSchedule.status(trade.entryAt).open
+                                .filter { it == TradingSession.LONDON || it == TradingSession.NEW_YORK }
+                                .joinToString("+") { it.name }
+                        )
+                    }
                 }
-                val dept = TradingDept.values().firstOrNull { it.name == e.target.id } ?: continue
-                out[e.target.key] = LabRunner.deptTrades(DeptBacktester.run(dept, e.target.symbol, s, sessionsOnly), dept)
             }
             LabKind.RETEST -> if (h1 != null) {
                 val trades = LabRunner.retestTrades(s, h1, check)
