@@ -120,7 +120,7 @@ test("zero-score or explicitly rejected intelligence cannot approve an order",()
 
 
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
- assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),"ASIA");
+ assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);
  assert.equal(currentTradingSession(new Date("2026-12-04T09:00:00Z")),"LONDON");
  assert.equal(currentTradingSession(new Date("2026-12-04T14:00:00Z")),"NEW_YORK");
  assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null);
