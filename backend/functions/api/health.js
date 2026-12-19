@@ -64,8 +64,7 @@ export async function liveReadiness(env, fetchImpl = fetch) {
   if (!allowlistConfigured) blockers.push('LIVE_TRADING_UIDS is empty; set explicit owner IDs, or *, to authorize server Live trading.');
   if (!bitgetCredentialsConfigured) blockers.push('Bitget API key, secret or passphrase is missing.');
   if (!bitgetProductionEndpoint) blockers.push('BITGET_BASE_URL is not a Bitget production endpoint.');
-  if (bitgetEgressBlocked) blockers.push('Bitget is refusing requests from Cloudflare; turn on Device execution in the app; the Worker region is set in wrangler.toml (see docs/BITGET_CONNECTIVITY.md).');
-  else if (liveMode && exchangeCredentialsConfigured && !bitgetApiAuthenticated) blockers.push(`Bitget authentication failed (${bitgetApiErrorCode}).`);
+  if (!bitgetEgressBlocked && liveMode && exchangeCredentialsConfigured && !bitgetApiAuthenticated) blockers.push(`Bitget authentication failed (${bitgetApiErrorCode}).`);
 
   return {
     blockers,

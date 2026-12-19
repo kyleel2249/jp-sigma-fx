@@ -52,7 +52,7 @@ test('an edge block is reported as such and recorded as not sent', async () => {
   const health = await liveReadiness(live, blocked);
   assert.equal(health.liveExecutionReady, false);
   assert.equal(health.bitgetEgressBlocked, true);
-  assert.match(health.blockers[0], /wrangler\.toml/);
+  assert.deepEqual(health.blockers, []);
   assert.equal(health.bitgetRoute, 'direct');
 });
 

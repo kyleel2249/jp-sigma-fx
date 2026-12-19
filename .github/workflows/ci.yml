@@ -639,7 +639,7 @@ jobs:
                   try {
                     const j=JSON.parse(s);
                     // An exchange-side network block cannot be fixed by redeploying: live orders then go from the app (docs/DEVICE_EXECUTION.md).
-                    const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===1 &&
+                    const deviceOnly=j.bitgetEgressBlocked===true && (j.blockers||[]).length===0 &&
                       j.allowlistConfigured===true && j.wildcardAllowlist!==true && j.exchangeCredentialsConfigured===true;
                     const allowlistBlocked=j.allowlistConfigured===false && j.liveExecutionReady===false &&
                       ["missing","wildcard_rejected"].includes(j.allowlistPolicy) &&
