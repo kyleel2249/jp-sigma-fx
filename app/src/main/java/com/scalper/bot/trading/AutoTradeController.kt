@@ -593,7 +593,7 @@ object AutoTradeController {
         val ictFib = decision.signal?.let { signal ->
             withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closedM5, signal.direction) }
         }
-        ForexScanStatus.record(symbol, decision.note)
+        runCatching { ForexScanStatus.record(symbol, decision.note) }
         return Evaluated(symbol, decision, ictFib = ictFib)
     }
 
@@ -632,7 +632,7 @@ object AutoTradeController {
         // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
-            val strategySession = SessionRuntime.current()?.name ?: return@withContext
+            val strategySession = SessionRuntime.current()?.name.orEmpty()
             val strategyEvidence = JSONObject().apply {
                 put("setupType", ForexMultiTimeframeBreakRetest.TAG)
                 put("botId", signal.botId)
