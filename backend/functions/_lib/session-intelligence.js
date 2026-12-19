@@ -164,6 +164,11 @@ export function blockingEvents(events,now,minutes,currencies=["USD"],windows={})
  * are sourced from the Bitget GBPUSDUSDT perpetual endpoints by the trading data layer.
  * This compatibility response intentionally contains no third-party price observations.
  */
+/** Relative GBP/USD strength from the one supported Bitget perpetual; this is context, not a trade signal. */
+export function currencyStrength(instruments = []) {
+  const row = instruments.find(item => item?.symbol === "GBPUSDUSDT" && item.status === "ok" && Number.isFinite(item.changePercent));
+  return row ? { GBP: row.changePercent, USD: -row.changePercent } : {};
+}
 /** Read daily market context from the same Bitget perpetual that drives strategy and execution. */
 async function bitgetDailyMarketContext(env,now) {
   const symbol='GBPUSDUSDT';
