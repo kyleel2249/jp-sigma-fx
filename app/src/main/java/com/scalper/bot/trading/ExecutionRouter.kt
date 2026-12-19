@@ -51,10 +51,9 @@ data class RouteStatus(
 )
 
 /**
- * Sends live orders through the backend while it is healthy and switches to signed direct Bitget execution when it
- * is not. The same client order id travels on both routes. Every order passes the independent [SafetyGate] and a durable
- * [OrderLedger] first. A request whose outcome is unknown is never resubmitted; it is reconciled by client order id.
- * A background loop reconciles positions and orders, re-checks safety and syncs direct trades back after a reconnect.
+ * Submits only decisions emitted by GBPUSD Multi-Timeframe Strategy. This layer does not re-evaluate market direction,
+ * strategy quality, Critic votes, department approvals or evidence-family ballots. It handles exchange readiness,
+ * idempotency, order submission and reconciliation only.
  */
 object ExecutionRouter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
