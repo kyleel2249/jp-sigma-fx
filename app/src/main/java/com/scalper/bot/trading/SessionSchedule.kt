@@ -44,7 +44,7 @@ object SessionSchedule {
 
     /** Next opening strictly after [nowMs]. */
     fun nextOpen(s: TradingSession, nowMs: Long): Long {
-        require(s != TradingSession.ASIA) { "Asia is not an active JP SIGMA FX session" }
+        if (s == TradingSession.ASIA) return upcoming(nowMs).second
         val local = Instant.ofEpochMilli(nowMs).atZone(s.zone)
         var day = local
         while (weekend(day) || at(s, day, s.openHour) <= nowMs) day = day.plusDays(1)
