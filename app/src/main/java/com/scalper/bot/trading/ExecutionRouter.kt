@@ -164,10 +164,6 @@ object ExecutionRouter {
         val intent = requested
         val exchange = intent.broker.trim().lowercase()
         if (exchange != "bitget") return fail("Only Bitget execution is supported.")
-        if (intent.symbol.uppercase() != TradingUniverse.ONLY_SYMBOL) return fail("Only GBPUSDUSDT is enabled.")
-        if (strategyId != ForexMultiTimeframeBreakRetest.STRATEGY_ID) {
-            return fail("Only GBPUSD Multi-Timeframe Strategy may create new entries.")
-        }
         if (callerEvidence?.optString("setupType") != ForexMultiTimeframeBreakRetest.TAG) {
             return fail("The order is not linked to a GBPUSD MTF strategy decision.")
         }
