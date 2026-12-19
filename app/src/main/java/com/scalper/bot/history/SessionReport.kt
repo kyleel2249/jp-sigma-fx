@@ -18,7 +18,7 @@ object SessionReport {
     /** Sessions whose closing time falls in ([afterMs], [upToMs]], oldest first. */
     fun ended(afterMs: Long, upToMs: Long): List<SessionWindow> {
         val out = ArrayList<SessionWindow>()
-        for (s in TradingSession.values()) {
+        for (s in listOf(TradingSession.LONDON, TradingSession.NEW_YORK)) {
             var open = SessionSchedule.nextOpen(s, afterMs - 48 * HOUR)
             while (open <= upToMs) {
                 val local = Instant.ofEpochMilli(open).atZone(s.zone)
