@@ -153,7 +153,6 @@ object SessionRuntime {
         val reasons=mutableListOf<String>()
         if(session==null) reasons+="outside_configured_trading_sessions"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
-        if(eventBlocked) reasons+="high_impact_event_window"
         val counterTrendReversalConfirmed = direction != null && e != null &&
             e.bias?.equals(direction, ignoreCase = true) == false &&
             e.setupDirection?.equals(direction, ignoreCase = true) == true &&
