@@ -133,7 +133,7 @@ export function validateForexContractSession(body, now = Date.now(), { currentSe
   if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
-  if (currentSession && String(currentSession).toUpperCase() !== session) errors.push('forex_session_mismatch');
+  if (String(currentSession || '').toUpperCase() !== session) errors.push('forex_session_mismatch');
   if (e.setupType !== 'forex_mtf_break_retest') errors.push('mtf_strategy_decision_missing');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
