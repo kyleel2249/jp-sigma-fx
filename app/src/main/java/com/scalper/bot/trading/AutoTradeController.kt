@@ -108,8 +108,6 @@ object AutoTradeController {
     private const val RESUME_LIVE_AFTER_PROCESS_DEATH = true
 
     /** Pause between Live entry attempts (accepted, rejected or risk-blocked) so the bot never hammers the exchange. */
-    private const val LIVE_ENTRY_COOLDOWN_MS = 0L
-    private const val LIVE_RISK_BLOCK_COOLDOWN_MS = 0L
 
 
 
@@ -128,12 +126,10 @@ object AutoTradeController {
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
     private val forexCfdScanAt = HashMap<String, Long>()
-    private val deptCooldown = HashMap<String, Long>()
     private val dayBotActivity = HashMap<String, String>()
     private val depth = HashMap<String, DepthTracker>()
     private val returns = HashMap<String, DoubleArray>()
     private var lastBlackout: String? = null
-    @Volatile private var liveCooldownUntilMs = 0L
     private val candleRotation = CandleRotation()
     private var pureCursor = 0
     private var lastSessionLabel = ""
@@ -142,7 +138,6 @@ object AutoTradeController {
     private val studied = HashSet<String>()
     private var briefCursor = 0
 
-    private const val STUDY_INTERVAL_MS = 20_000L
     private const val CRITIC_INTERVAL_MS = 60_000L
     private const val STUDY_PAIRS = 30
     private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
@@ -434,20 +429,6 @@ object AutoTradeController {
      * Position-count, same-symbol and per-bot daily-loss restrictions are removed; correlation and currency
      * concentration remain analytical only.
      */
-    internal fun liveMirrorRefusal(intent: OrderIntent, @Suppress("UNUSED_PARAMETER") agent: String): String? {
-        val verdict = AppGraph.riskGuardFor(TradingModeStore.LIVE).evaluate(intent)
-        if (!verdict.allowed) return verdict.reasons.joinToString(" ")
-        val liveOpen = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }.map { it.symbol to it.side }
-        CurrencyExposure.refusal(liveOpen, intent.symbol, intent.side, TradingSettings.maxPerCurrency)?.let { return it }
-        return correlationRefusal(TradingModeStore.LIVE, intent.symbol, intent.side, intent.capitalUsd * intent.leverage)
-    }
-
-    private fun correlationRefusal(mode: String, symbol: String, side: String, notional: Double): String? {
-        val open = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
-            .map { Exposure(it.symbol, it.side, it.notionalUsd) }
-        return CorrelationGuard.refusal(open, Exposure(symbol, side, notional), returns, TradingSettings.risk.maxTotalExposureUsd / 2.0)
-    }
-
     private fun queueIfLost(pos: ActiveScalpPosition, realized: Double, strategyId: String?, entrySession: String) {
         if (realized >= 0.0) return
         val id = strategyId?.removePrefix(PureStrategy.ID_PREFIX)
@@ -470,60 +451,11 @@ object AutoTradeController {
 
     /** The generic multi-strategy entry loop is retired; only the dedicated Forex Day MTF path may open entries. */
     /** Legacy multi-strategy DayStyle bots are disabled; only GBPUSD MTF is eligible. */
-    private suspend fun enterDayStyle(cfg: AutoConfig, symbol: String, botId: String, signal: DayStyleSignal) {
-        val mode = TradingModeStore.LIVE
-        val agent = "Day style [$botId]"
-        val key = "$botId:$symbol"
-        if (DayStyleStore.usedBar(key) == signal.barT) return
-        // Sent as a Day-department order carrying this bot's id, so the router applies the department signal approval.
-        val strategyId = DeptTradeCodec.strategyId(TradingDept.DAY, botId, signal.tags)
-        val side = if (signal.direction > 0) "LONG" else "SHORT"
-        val price = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)?.last
-        if (price == null || !price.isFinite() || price <= 0.0) {
-            Audit.broken(symbol, agent, "No fresh executable price", mode)
-            return
-        }
-        val capital = cfg.capitalUsd
-        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, side, capital, cfg.leverage, signal.tpPercent, signal.slPercent)
-        // No per-bot or per-symbol position limit: only the shared pre-order checks apply.
-        val refusal = liveMirrorRefusal(intent, botId)
-        if (refusal != null) {
-            Audit.refused(symbol, "$agent pre-order checks", refusal, mode, null)
-            return
-        }
-        if (!isRunning || TradingModeStore.current() != mode) return
-        if (!entriesAllowed()) {
-            Audit.refused(symbol, "Session clock", "Execution window closed before submission", mode)
-            return
-        }
-        Audit.signal(symbol, agent, "$side on closed 15m bars, score ${signal.score}", mode)
-        withContext(NonCancellable) {
-            DayStyleStore.markBar(key, signal.barT)
-            SessionRuntime.current()?.let { session ->
-                DeptApprovals.put(symbol, DeptApproval(strategyId, side, session, System.currentTimeMillis()))
-            }
-            OrderBallots.put(symbol, EvidenceFamilies.fromTags(agent, signal.tags, true, true))
-            val exec = ExecutionRepository.placeOrder(intent, requestedMode = mode, strategyId = strategyId, agent = botId)
-            if (!exec.accepted) {
-                log("[ORDER REJECTED] $symbol $agent: ${exec.message}")
-                return@withContext
-            }
-            persist()
-            liveCooldownUntilMs = System.currentTimeMillis() + LIVE_ENTRY_COOLDOWN_MS
-            val name = DayStyle.bots.firstOrNull { it.first == botId }?.second ?: botId
-            journalEntry(symbol, side, price, "$name day version, Live", null,
-                listOf("15m day version", "score ${signal.score}", String.format(Locale.US, "TP %.3f%% SL %.3f%%", signal.tpPercent, signal.slPercent)))
-            AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "$name day version $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}", side, CycleDecision.TRADE)
-            log("[LIVE ORDER ACCEPTED] $name day version: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. Confirming on the exchange.")
-        }
-    }
-
     // ---- FX break-and-retest agents ---------------------------------------------------------------------------------
 
 
     // Legacy 15m/1h retest-agent data and entry pipeline removed; GBPUSD MTF is the sole strategy.
 
-    private var validationTriedMs = 0L
 
     private class Evaluated(
         val symbol: String,
