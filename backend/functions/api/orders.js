@@ -5,7 +5,7 @@ import { limitsFromEnv, riskPolicyFromEnv, validateOrder, validatePortfolioExpos
 import { normalizeBitgetPositions } from '../_lib/positions.js';
 import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
-import { evaluateSessionSetup, marketIntelligence, currentTradingSession, fxEntryClosed } from '../_lib/session-intelligence.js';
+import { evaluateSessionSetup, marketIntelligence, currentTradingSession } from '../_lib/session-intelligence.js';
 import { reviewOrderIntent } from '../_lib/order-critic.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
@@ -335,9 +335,6 @@ export async function onRequestPost({ request, env }) {
       log('gbpusd_strategy_locked', { uid: auth.uid, mode, strategyId: String(body.strategyId || '').slice(0, 80) });
       return json({ ok: false, mode, error: gbpLock.error, message: gbpLock.message }, 403, cors);
     }
-    if (fxEntryClosed(new Date())) {
-      return json({ ok: false, mode, error: 'automated_fx_market_closed', message: 'The FX market is closed or rolling over: automated entries wait.' }, 403, cors);
-    }
     // The dedicated MTF identity, exact perpetual contract and London/New York session are mandatory.
     const autoPolicy = validateAutomatedForexOrder(body, currentTradingSession(new Date()));
     if (!autoPolicy.ok) {
@@ -358,11 +355,8 @@ export async function onRequestPost({ request, env }) {
     // UNPROVEN/PROMISING are not pre-trade vetoes. The MTF identity and closed-candle evidence are
     // validated above; the Critic ballot, durable audit, Live authorization and exchange gates remain mandatory.
     const forexIntelligence = await marketIntelligence(env, new Date(), [body.symbol]);
-    if (forexIntelligence.economicEvents?.status !== 'ok' && entryPolicy(env) === 'strict') {
-      return json({ok:false,mode,error:'forex_economic_calendar_unavailable'},503,cors);
-    }
-    if (forexIntelligence.highImpactEventBlocked) {
-      return json({ok:false,mode,error:'forex_high_impact_event_block',events:forexIntelligence.blockingEvents || []},403,cors);
+    if (forexIntelligence.economicEvents?.status !== 'ok' || forexIntelligence.highImpactEventBlocked) {
+      log('forex_event_context_advisory', { uid: auth.uid, mode, status:forexIntelligence.economicEvents?.status || 'unknown', events:forexIntelligence.blockingEvents || [] });
     }
   }
   // Bitget is the only exchange, and only the traded contracts may be opened in any mode.
