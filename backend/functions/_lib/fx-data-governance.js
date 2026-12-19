@@ -1,6 +1,5 @@
 import { FX_PAIRS, FX_INTERVALS } from './fx-feed.js';
 import { INTERVAL_MS } from './feed-validation.js';
-import { isFxMarketOpen } from './fx-market-hours.js';
 import { FX_CURRENCIES } from './bitget-cfd.js';
 
 const db = (env) => env?.LEDGER_DB?.prepare ? env.LEDGER_DB : null;
@@ -17,7 +16,7 @@ export function marketDataPriority(now = new Date()) {
   const overlap = london && newYork;
   return {
     london, newYork, overlap,
-    marketOpen: isFxMarketOpen(now.getTime()),
+    marketOpen: true,
     marketDataTier: overlap ? 'critical' : (london || newYork) ? 'high' : 'normal',
     recommendedRefreshSeconds: overlap ? 15 : (london || newYork) ? 30 : 300,
     economicRefreshSeconds: 900,

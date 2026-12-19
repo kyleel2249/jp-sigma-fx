@@ -1,6 +1,9 @@
 // Session-scoped trading policy, external intelligence adapters and normalized market context.
 import { TRADING_SYMBOLS } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
+import { bitgetFetch } from "./bitget.js";
+import { bitgetKlinesUrl, normalizeBitgetKlines } from "./exchanges.js";
+import { closedCandles } from "./feed-validation.js";
 // Bots and agents trade currency pairs only (see trading-universe.js).
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
@@ -115,19 +118,6 @@ export function evaluateSessionSetup(session, _input = {}) {
   };
 }
 
-function parseJson(r) { return r.json().catch(()=>({})); }
-async function fetchJson(url, init={}) {
-  const controller = new AbortController(), timer = setTimeout(()=>controller.abort(), 9000);
-  try { const r=await fetch(url,{...init,signal:controller.signal,headers:{accept:"application/json",...(init.headers||{})}}); if(!r.ok) throw new Error("provider_http_"+r.status); return await parseJson(r); }
-  finally { clearTimeout(timer); }
-}
-function iso(d) { return d.toISOString().slice(0,10); }
-/**
- * Twelve Data is the only configured external market-data source.
- * It does not provide a scheduled economic calendar; event risk is therefore
- * explicitly unknown rather than being represented as a clear calendar.
- */
-/** Scheduled releases from Forex Factory and Finnhub. Twelve Data has no calendar. */
 export async function economicEvents(env={},now=new Date()) {
   return (await fetchEventIntelligence(env,now)).economicEvents;
 }
@@ -174,51 +164,32 @@ export function blockingEvents(events,now,minutes,currencies=["USD"],windows={})
  * are sourced from the Bitget GBPUSDUSDT perpetual endpoints by the trading data layer.
  * This compatibility response intentionally contains no third-party price observations.
  */
-export async function correlatedMarkets(_env = {}, _requested = []) {
-  const fetchedAt = new Date().toISOString();
-  return {
-    instruments: [],
-    configuredProviders: { bitget: true, thirdPartyFx: false },
-    fetchedAt,
-    oracleMarketContext: {
-      provider: "bitget",
-      status: "not_requested",
-      availableSymbols: ["GBPUSDUSDT"],
-      fetchedAt
-    },
-    note: "Third-party FX price feeds are retired. Trading price and candle data comes from Bitget GBPUSDUSDT USDT-FUTURES."
-  };
+/** Read daily market context from the same Bitget perpetual that drives strategy and execution. */
+async function bitgetDailyMarketContext(env,now) {
+  const symbol='GBPUSDUSDT';
+  try {
+    const response=await bitgetFetch(env)(bitgetKlinesUrl({symbol,interval:'1d',limit:40}));
+    if(!response.ok)throw new Error('bitget_http_'+response.status);
+    const payload=await response.json().catch(()=>null),rows=normalizeBitgetKlines(payload);
+    if(!rows)throw new Error('bitget_invalid_candle_payload');
+    const closed=closedCandles(rows,'1d',now.getTime());
+    if(closed.length<2)return{symbol,source:'bitget_usdt_futures',status:'insufficient_history',observations:closed.length};
+    const latest=closed.at(-1),previous=closed.at(-2);
+    return{symbol,price:latest.c,changePercent:(latest.c/previous.c-1)*100,timestamp:new Date(latest.t).toISOString(),volume:latest.v,observations:closed.length,source:'bitget_usdt_futures',status:'ok'};
+  }catch(error){return{symbol,source:'bitget_usdt_futures',status:'error',error:String(error?.message||error).slice(0,120)};}
 }
-
-/** Currency-strength analytics are unavailable without the retired external cross-pair feed. */
-export function currencyStrength(_instruments = []) { return {}; }
-
-/** Economic events remain informational; they never veto the MTF strategy's entry decision. */
-export async function marketIntelligence(env = {}, now = new Date(), requested = []) {
-  const news = await fetchEventIntelligence(env, now);
-  const markets = await correlatedMarkets(env, requested);
-  return {
-    ok: true,
-    asOf: now.toISOString(),
-    economicEvents: news.economicEvents,
-    cryptoEvents: news.cryptoEvents,
-    financialNews: news.financialNews,
-    providerHealth: news.providerHealth,
-    correlatedMarkets: markets,
-    oracleMarketContext: markets.oracleMarketContext,
-    highImpactEventNear: false,
-    eventBlockEnforced: false,
-    highImpactEventBlocked: false,
-    eventBlockMinutes: eventBlockMinutes(env),
-    eventBlockWindows: eventBlockWindows(env),
-    eventRiskStatus: news.economicEvents.status === "ok" ? "current" : "unknown",
-    blockingEvents: [],
-    dataQuality: {
-      events: news.economicEvents.status,
-      oracleMarket: "not_requested",
-      marketInstruments: 0,
-      totalInstruments: 0
-    },
-    cached: false
-  };
+export async function correlatedMarkets(env={},requested=[],now=new Date()) {
+  const instrument=await bitgetDailyMarketContext(env,now),instruments=[instrument],status=instrument.status;
+  const oracleMarketContext={provider:'bitget_usdt_futures',status,availableSymbols:status==='ok'?['GBPUSDUSDT']:[],coreProxyCount:status==='ok'?1:0,currencyStrength:currencyStrength(instruments),fetchedAt:new Date().toISOString()};
+  return{instruments,configuredProviders:{bitget:true,thirdPartyFx:false},fetchedAt:new Date().toISOString(),oracleMarketContext,
+    note:'Market-derived context uses Bitget GBPUSDUSDT USDT-FUTURES candles only. No spot-FX, CFD, synthetic cross or third-party price source is used.'};
+}
+export async function marketIntelligence(env={},now=new Date(),requested=[]) {
+  const[news,markets]=await Promise.all([fetchEventIntelligence(env,now),correlatedMarkets(env,requested,now)]);
+  const oracle=markets.oracleMarketContext;
+  return{ok:true,asOf:now.toISOString(),economicEvents:news.economicEvents,cryptoEvents:news.cryptoEvents,financialNews:news.financialNews,
+    providerHealth:{...news.providerHealth,bitget:oracle.status},correlatedMarkets:markets,oracleMarketContext:oracle,
+    highImpactEventNear:false,eventBlockEnforced:false,highImpactEventBlocked:false,eventBlockMinutes:eventBlockMinutes(env),eventBlockWindows:eventBlockWindows(env),
+    eventRiskStatus:news.economicEvents.status==='ok'?'current':'unknown',blockingEvents:[],
+    dataQuality:{events:news.economicEvents.status,oracleMarket:oracle.status,marketInstruments:markets.instruments.filter(x=>x.status==='ok').length,totalInstruments:markets.instruments.length},cached:false};
 }
