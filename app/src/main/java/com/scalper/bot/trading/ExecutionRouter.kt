@@ -166,12 +166,7 @@ object ExecutionRouter {
         if (exchange != "bitget") return fail("Only Bitget execution is supported.")
         if (BackendConfig.isConfigured.not()) return fail("The Cloudflare live execution endpoint is not configured.")
         val token = AuthRepository.idToken() ?: return fail("Sign in to the authorised JP SIGMA FX account before live execution.")
-        if (callerEvidence?.optString("setupType") != ForexMultiTimeframeBreakRetest.TAG) {
-            return fail("The order is not linked to a GBPUSD MTF strategy decision.")
-        }
-        val session = callerEvidence.optString("session").takeIf { it.isNotBlank() }
-            ?: return fail("The MTF strategy decision has no session context.")
-        ForexAutoTradePolicy.refusal(intent.symbol, strategyId, session, System.currentTimeMillis())?.let { return fail(it) }
+        val session = callerEvidence?.optString("session")?.takeIf { it.isNotBlank() }
 
         val now = System.currentTimeMillis()
         if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, now)) tick(full = true)
@@ -184,7 +179,7 @@ object ExecutionRouter {
             intent.symbol, exchange, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
             entrySession = session,
-            strategyVersion = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+            strategyVersion = strategyId,
             clientOrderId = requestedClientId ?: java.util.UUID.randomUUID().toString()
         )) {
             is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) {
@@ -193,7 +188,8 @@ object ExecutionRouter {
             is BeginResult.Duplicate -> return fail(begin.reason)
         }
 
-        val evidence = JSONObject(callerEvidence.toString()).put("session", session)
+        val evidence = callerEvidence?.let { JSONObject(it.toString()) } ?: JSONObject()
+        if (session != null) evidence.put("session", session)
         val body = JSONObject()
             .put("clientOrderId", entry.clientOrderId)
             .put("requestedMode", TradingModeStore.LIVE)
@@ -204,12 +200,12 @@ object ExecutionRouter {
             .put("leverage", intent.leverage)
             .put("tpPercent", intent.tpPercent)
             .put("slPercent", intent.slPercent)
-            .put("agentExecution", true)
-            .put("strategyId", ForexMultiTimeframeBreakRetest.STRATEGY_ID)
-            .put("strategyVersion", ForexMultiTimeframeBreakRetest.STRATEGY_ID)
-            .put("botId", callerEvidence.optString("botId").ifBlank { botName })
-            .put("session", session)
-            .put("setupType", ForexMultiTimeframeBreakRetest.TAG)
+            .put("agentExecution", strategyId != null)
+            .put("strategyId", strategyId ?: JSONObject.NULL)
+            .put("strategyVersion", strategyId ?: JSONObject.NULL)
+            .put("botId", callerEvidence?.optString("botId")?.ifBlank { botName } ?: botName)
+            .put("session", session ?: JSONObject.NULL)
+            .put("setupType", callerEvidence?.optString("setupType") ?: JSONObject.NULL)
             .put("sessionEvidence", evidence)
 
         OrderLedger.update(entry.clientOrderId) { it.copy(state = OrderState.SENT, route = "backend") }
