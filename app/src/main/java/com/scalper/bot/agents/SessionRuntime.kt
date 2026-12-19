@@ -1,7 +1,6 @@
 package com.scalper.bot.agents
 
 import com.scalper.bot.trading.EntryPolicy
-import com.scalper.bot.trading.FxMarketHours
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
 import java.time.DayOfWeek
@@ -63,11 +62,10 @@ object SessionRuntime {
             val t=local.toLocalTime()
             return !t.isBefore(start) && t.isBefore(end)
         }
-        // Every session is tradable. Hours outside London and New York are the Asia-Pacific (Sydney/Tokyo) session.
+        // This system activates only London and New York; the perpetual contract remains exchange-tradable 24/7.
         return when {
             active("America/New_York",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.NEW_YORK
             active("Europe/London",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.LONDON
-            FxMarketHours.isOpen(now.toInstant().toEpochMilli())->TradingSession.ASIA
             else->null
         }
     }
@@ -157,7 +155,6 @@ object SessionRuntime {
         if(session==null) reasons+="outside_configured_trading_sessions"
         if(e==null||!e.marketDataFresh) reasons+="fresh_15m_context_missing"
         if(eventBlocked) reasons+="high_impact_event_window"
-        if(e?.marketIntelligenceAvailable!=true) reasons+="twelve_data_market_context_unavailable"
         val counterTrendReversalConfirmed = direction != null && e != null &&
             e.bias?.equals(direction, ignoreCase = true) == false &&
             e.setupDirection?.equals(direction, ignoreCase = true) == true &&
