@@ -208,7 +208,7 @@ object ExecutionRouter {
         val creds = credentialsFor(ex)
             ?: return reject("$strategyNote No $venue API keys are saved on this device (Assets > API vault), so there is no direct route.")
         val inst = InstrumentRepository.resolve(ex, intent.symbol)
-            ?: return reject("$backendNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
+            ?: return reject("$strategyNote ${intent.symbol} contract rules are unavailable, so the order cannot be sized safely.")
         // Application exposure ceilings and duplicate-position blocks are disabled.
         // Bitget enforces available margin and its live contract quantity/notional/leverage rules.
 
@@ -220,7 +220,7 @@ object ExecutionRouter {
             DirectStatus.ACCEPTED -> {
                 orderFailures = 0
                 resolve(entry, OrderState.CONFIRMED, "direct-$ex", out.exchangeOrderId, out.message, price)
-                note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($backendNote)")
+                note("direct-$ex", "${intent.symbol} ${intent.side} accepted via direct $venue ($strategyNote)")
                 scope.launch { try { syncDirectOrders() } catch (e: CancellationException) { throw e } catch (_: Exception) { } }
                 OrderResult(true, "live", "$venue order accepted from this device.", out.exchangeOrderId)
             }
@@ -230,7 +230,7 @@ object ExecutionRouter {
                 note("direct-$ex", out.message)
                 fail("${out.message} The order was NOT resubmitted; trading is paused until it is reconciled.")
             }
-            DirectStatus.NOT_SENT -> reject("$backendNote ${out.message}", countFailure = true)
+            DirectStatus.NOT_SENT -> reject("$strategyNote ${out.message}", countFailure = true)
             DirectStatus.REJECTED -> reject(out.message, countFailure = !out.message.startsWith("Capital") && !out.message.startsWith("Order size") && !out.message.startsWith("Notional"))
         }
     }
