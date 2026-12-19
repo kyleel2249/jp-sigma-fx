@@ -305,7 +305,7 @@ object ExecutionRouter {
         }
         val session = callerEvidence.optString("session").takeIf { it.isNotBlank() }
             ?: return fail("The MTF strategy decision has no session context.")
-        ForexAutoTradePolicy.refusal(intent.symbol, strategyId, session)?.let { return fail(it) }
+        ForexAutoTradePolicy.refusal(intent.symbol, strategyId, session, System.currentTimeMillis())?.let { return fail(it) }
 
         // Operational checks only: reconcile uncertain exchange state and preserve order idempotency.
         val now = System.currentTimeMillis()
