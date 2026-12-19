@@ -322,7 +322,8 @@ object ExecutionRouter {
             intent.symbol, exchange, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
             entrySession = session,
-            strategyVersion = ForexMultiTimeframeBreakRetest.STRATEGY_ID
+            strategyVersion = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+            clientOrderId = requestedClientId ?: java.util.UUID.randomUUID().toString()
         )) {
             is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) {
                 it.copy(invalidationPrice = intent.invalidationPrice)
