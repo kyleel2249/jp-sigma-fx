@@ -127,7 +127,6 @@ export function validateForexContractSession(body, _now = Date.now(), _options =
   const side = String(body?.side || '').trim().toUpperCase();
   const errors = [];
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
-  if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   return { ok: errors.length === 0, errors, advisories: [], symbol, side };
 }
