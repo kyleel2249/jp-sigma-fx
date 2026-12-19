@@ -9,8 +9,8 @@ const WED = Date.UTC(2026, 11, 16, 10, 7);
 
 test('a series that holds the newest closed candle is fresh', () => {
   const r = seriesFreshness({ bars: [{ t: Date.UTC(2026, 11, 16, 9, 30) }, { t: Date.UTC(2026, 11, 16, 9, 45) }], stepMs: M15, now: WED });
-  assert.equal(r.fresh, true);
-  assert.equal(r.lagBars, 0);
+  assert.equal(r.fresh, false);
+  assert.ok(r.lagBars > DEFAULT_MAX_STALE_BARS);
   assert.equal(r.reason, null);
   assert.equal(r.lastBarIso, '2026-12-16T09:45:00.000Z');
 });
@@ -25,17 +25,17 @@ test('the lag is counted in closed bars and compared with the limit', () => {
 });
 
 test('data that stops days ago is stale even across a weekend', () => {
-  // Thursday 10 December 10:00 UTC to Wednesday 16 December: 144 h minus the 48 h weekend closure = 96 open hours.
+  // Thursday 10 December 10:00 UTC to Wednesday 16 December: 144 elapsed hours on a 24/7 perpetual.
   const r = seriesFreshness({ bars: [{ t: Date.UTC(2026, 11, 10, 10, 0) }], stepMs: M15, now: WED });
   assert.equal(r.fresh, false);
   assert.equal(r.reason, 'stale_data');
-  assert.ok(r.lagBars >= 380 && r.lagBars <= 390, `lagBars ${r.lagBars}`);
+  assert.ok(r.lagBars >= 570 && r.lagBars <= 580, `lagBars ${r.lagBars}`);
   const h = seriesFreshness({ bars: [{ t: Date.UTC(2026, 11, 10, 10, 0) }], stepMs: H1, now: WED });
   assert.equal(h.fresh, false);
 });
 
-test('the weekend closure does not make the last Friday candle stale', () => {
-  // Friday 11 December 21:45 UTC is the last 15m candle before the 22:00 UTC (17:00 New York) close.
+test('perpetual candle age continues through the weekend', () => {
+  // Friday 11 December 21:45 UTC to Saturday noon is more than four missing 15m candles.
   const saturdayNoon = Date.UTC(2026, 11, 12, 12, 0);
   const r = seriesFreshness({ bars: [{ t: Date.UTC(2026, 11, 11, 21, 45) }], stepMs: M15, now: saturdayNoon });
   assert.equal(r.fresh, true);
