@@ -1,15 +1,18 @@
 import { corsHeaders, error } from '../../_lib/http.js';
 import { schedulerAuthorised } from '../../_lib/fx-history.js';
-import { FX_PAIRS, FX_INTERVALS } from '../../_lib/fx-feed.js';
+import { FX_INTERVALS, BITGET_PROVIDER } from '../../_lib/fx-feed.js';
 import { INTERVAL_MS, validateCandles, closedCandles } from '../../_lib/feed-validation.js';
 import { persistCandleObservations, isFxPairCode, normaliseFxPairCode } from '../../_lib/fx-data-governance.js';
+
+// Bitget USDT-FUTURES candles are the only history that may be stored.
+const HISTORICAL_PROVIDERS = [BITGET_PROVIDER];
 
 export async function onRequestGet({request,env,nowMs}) {
   const cors=corsHeaders(request,env);
   if(!schedulerAuthorised(request,env)) return error(401,'unauthorized_scheduler');
   if(!env?.LEDGER_DB?.prepare) return error(503,'history_database_unavailable');
-  const provider=new URL(request.url).searchParams.get('provider')||'twelve_data';
-  if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
+  const provider=new URL(request.url).searchParams.get('provider')||BITGET_PROVIDER;
+  if(!HISTORICAL_PROVIDERS.includes(provider)) return error(400,'unsupported_historical_provider');
   const now=Number(nowMs)||Date.now();
   try {
     const row=await env.LEDGER_DB.prepare('SELECT next_due_at,last_status FROM market_data_schedule WHERE task=?1')
@@ -25,9 +28,9 @@ export async function onRequestPost({request,env,nowMs}) {
   if(!schedulerAuthorised(request,env)) return error(401,'unauthorized_scheduler');
   if(!env?.LEDGER_DB?.prepare) return error(503,'history_database_unavailable');
   let body;try{body=await request.json();}catch{return error(400,'invalid_json');}
-  const provider=String(body?.provider||'twelve_data');
+  const provider=String(body?.provider||BITGET_PROVIDER);
   if(body?.pauseUntil!=null||body?.clearPause===true) {
-    if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
+    if(!HISTORICAL_PROVIDERS.includes(provider)) return error(400,'unsupported_historical_provider');
     const now=Number(nowMs)||Date.now(),retryAt=body.clearPause===true?now:Number(body.pauseUntil);
     if(!Number.isFinite(retryAt)||retryAt<now||retryAt>now+31*86400000) return error(400,'invalid_backfill_pause');
     try {
@@ -48,7 +51,7 @@ export async function onRequestPost({request,env,nowMs}) {
   }
   const pair=normaliseFxPairCode(body?.pair),timeframe=String(body?.timeframe||'');
   if(!isFxPairCode(pair)||!FX_INTERVALS[timeframe]) return error(400,'unsupported_pair_or_timeframe');
-  if(!['twelve_data','alpha_vantage'].includes(provider)) return error(400,'unsupported_historical_provider');
+  if(!HISTORICAL_PROVIDERS.includes(provider)) return error(400,'unsupported_historical_provider');
   const now=Number(nowMs)||Date.now();
   if(body?.historyComplete===true && (!Array.isArray(body?.candles)||body.candles.length===0)) {
     try {
