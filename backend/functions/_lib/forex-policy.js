@@ -123,7 +123,7 @@ export function isForexBitgetPerpetual(symbol) {
 /** Legacy export retained for callers that display the original GBPUSDT route. */
 export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDUSDT']);
 
-export function validateForexContractSession(body, now = Date.now(), { open = false } = {}) {
+export function validateForexContractSession(body, now = Date.now(), { currentSession = null } = {}) {
   const errors = [];
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const session = String(body?.session || '').trim().toUpperCase();
