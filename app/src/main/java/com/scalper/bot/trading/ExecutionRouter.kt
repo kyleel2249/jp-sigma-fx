@@ -286,139 +286,51 @@ object ExecutionRouter {
     // Order placement
     // ---------------------------------------------------------------------------------------------------------------
 
-    @Suppress("UNUSED_PARAMETER")
-    suspend fun executeLive(requested: OrderIntent, requestedClientId: String? = null, botName: String = "", strategyId: String? = null, callerEvidence: JSONObject? = null): OrderResult {
-        // This is the final device-side execution boundary. Device execution bypasses Pages Functions,
-        // so it must independently enforce the same forex-only and market-hours policy as the server.
-        val callerSession = callerEvidence?.optString("session")?.takeIf { it.isNotBlank() }
-            ?: SessionRuntime.current()?.name
-        ForexAutoTradePolicy.refusal(requested.symbol, strategyId, callerSession, System.currentTimeMillis())?.let {
-            return fail(it)
-        }
-        // Refresh exchange positions before a new entry if the background reconciliation is aging out.
-        // If the exchange cannot be read, the existing safety gate still fails closed.
-        val reconcileNow = System.currentTimeMillis()
-        if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, reconcileNow)) tick(full = true)
-        // Session council rulings apply to automated Live orders only, and can only refuse or shrink them.
-        // Owner decision: council rulings no longer refuse Live orders.
-        // Preserve the requested order capital; strategy-level council allocations are not execution ceilings.
+    suspend fun executeLive(
+        requested: OrderIntent,
+        requestedClientId: String? = null,
+        botName: String = "",
+        strategyId: String? = null,
+        callerEvidence: JSONObject? = null
+    ): OrderResult {
         val intent = requested
-        val ex = intent.broker.trim().lowercase()
-        if (ex != "bitget") {
-            return fail("${intent.broker} live execution is not available: only Bitget can be traded live.")
+        val exchange = intent.broker.trim().lowercase()
+        if (exchange != "bitget") return fail("Only Bitget execution is supported.")
+        if (intent.symbol.uppercase() != TradingUniverse.ONLY_SYMBOL) return fail("Only GBPUSDUSDT is enabled.")
+        if (strategyId != ForexMultiTimeframeBreakRetest.STRATEGY_ID) {
+            return fail("Only GBPUSD Multi-Timeframe Strategy may create new entries.")
         }
-        val price = MarketRepository.lastPrice(intent.symbol, ex) ?: return fail("No live price for ${intent.symbol}; order not sent.")
-        if (strategyId == "FOREX:MTF_BREAK_RETEST" && callerEvidence?.optString("setupType") != "forex_mtf_break_retest") {
-            return fail("Forex MTF Live orders require explicit H4/H1/M5 breakout-retest evidence.")
+        if (callerEvidence?.optString("setupType") != ForexMultiTimeframeBreakRetest.TAG) {
+            return fail("The order is not linked to a GBPUSD MTF strategy decision.")
         }
-        callerEvidenceRefusal(callerEvidence, intent.side, System.currentTimeMillis())?.let {
-            Audit.note(intent.symbol, "Caller directional evidence", AuditOutcome.REJECTED, it, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
-            return fail(it)
-        }
-        var approvedReport: CycleReport? = null
-        // Department orders carry their own signal approval; they are not products of the 15m strategy cycle.
-        val deptOrder = DeptApprovals.isDepartmentId(strategyId)
-        val deptApproval = if (deptOrder) DeptApprovals.take(intent.symbol) else null
-        val deptRefusal: String? = if (deptOrder) DeptApprovals.refusal(deptApproval, strategyId, intent.side, SessionRuntime.current(), System.currentTimeMillis()) else null
-        if (deptOrder && deptRefusal != null) {
-            Audit.note(intent.symbol, "Department approval", AuditOutcome.REJECTED, deptRefusal, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
-            return fail("Department signal approval failed: $deptRefusal")
-        }
-        if (strategyId?.startsWith("FXBR:") == true && !RetestPolicy.LIVE_ORDERS) return fail(RetestPolicy.LIVE_REFUSAL)
-        val retestApproval = if (strategyId?.startsWith("FXBR:") == true) RetestSessionApprovals.take(intent.symbol) else null
-        if (strategyId?.startsWith("FXBR:") == true && (retestApproval == null || !retestApproval.gate.allowed || retestApproval.session != SessionRuntime.current())) {
-            val reason = "Missing, refused or wrong-session retest approval for this exact symbol and side."
-            Audit.note(intent.symbol, "Retest session evidence", AuditOutcome.REJECTED, reason, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
-            return fail(reason)
-        }
-        // A caller with its own evidence (the Forex multi-timeframe agent) is not a product of the 15m strategy cycle.
-        if (strategyId != null && !deptOrder && !strategyId.startsWith("FXBR:") && callerEvidence == null) {
-            var report = AppGraph.hub.lastReport
-            val current = SessionRuntime.current()
-            val alreadyApproved = report?.decision == com.scalper.bot.agents.CycleDecision.TRADE &&
-                report.intent?.symbol == intent.symbol && report.side == intent.side &&
-                report.sessionGate?.allowed == true && report.session == current && report.strategyVersion == strategyId &&
-                System.currentTimeMillis() - report.atMs in 0..30_000L
-            if (!alreadyApproved) {
-                report = AgentCycleRunner.run(intent.symbol, ex, intent.capitalUsd, intent.leverage, strategyId, interval = "15m")
-            }
-            if (report == null || report.strategyVersion != strategyId || report.decision != com.scalper.bot.agents.CycleDecision.TRADE || report.intent?.symbol != intent.symbol ||
-                report.side != intent.side || report.sessionGate?.allowed != true || report.session != current) {
-                val reason = "The strategy cycle did not approve this exact symbol, side, strategy version and session."
-                Audit.note(intent.symbol, "Session strategy cycle", AuditOutcome.REJECTED, reason, mode = TradingModeStore.LIVE, flowId = DecisionAudit.flowFor(intent.symbol))
-                return fail(reason)
-            }
-            if (report != null) {
-                AppGraph.hub.lastReport = report
-                approvedReport = report
-            }
-        }
-        val health = BackendHealthMonitor.health.value
-        val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(ex) == true }
-        val callerAuthorized = isCallerAuthorizationCurrent(
-            health.liveUserAuthorized, health.liveAuthorizedUid, AuthRepository.currentUserId,
-            health.lastCheckAt, System.currentTimeMillis()
-        )
-        // Every Live order is signed and sent from this phone with the saved Bitget keys; the server is never in the order path.
-        val deviceReady = ex == "bitget" && hasKeys
-        // Even when /api/health reports Bitget egress blocked, automated non-department orders must still
-        // reach /api/orders so server-side D1 approval, Critic, evidence and session checks run before fallback.
-        val device = deviceReady
-        if (!device) {
-            return fail("Orders are sent from this phone. Save your Bitget API keys in the API vault.")
-        }
-        val backendUsable = !device && BackendConfig.isConfigured && health.usable
-        val verdict = SafetyGate.evaluate(context(intent, backendUsable, device || directReady(ex)))
-        if (!verdict.allowed) return fail("Blocked by the safety gate: ${verdict.reasons.joinToString("; ")}")
+        val session = callerEvidence.optString("session").takeIf { it.isNotBlank() }
+            ?: return fail("The MTF strategy decision has no session context.")
+        ForexAutoTradePolicy.refusal(intent.symbol, strategyId, session)?.let { return fail(it) }
+
+        // Operational checks only: reconcile uncertain exchange state and preserve order idempotency.
+        val now = System.currentTimeMillis()
+        if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, now)) tick(full = true)
+        val price = MarketRepository.lastPrice(intent.symbol, exchange)
+            ?: return fail("No current Bitget price for ${intent.symbol}; order not sent.")
+        val hasKeys = withContext(Dispatchers.IO) { AppGraph.secureStore?.has(exchange) == true }
+        if (!hasKeys) return fail("Save Bitget API credentials in the API vault before live execution.")
+
+        val verdict = SafetyGate.evaluate(context(intent, backendUsable = false, directReady = true))
+        if (!verdict.allowed) return fail("Exchange execution is not ready: ${verdict.reasons.joinToString("; ")}")
 
         val entry = when (val begin = OrderLedger.begin(
-            intent.symbol, ex, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
+            intent.symbol, exchange, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent,
             TradingModeStore.LIVE, botName, strategyId,
-            entrySession = approvedReport?.session?.name ?: retestApproval?.session?.name ?: deptApproval?.session?.name ?: SessionRuntime.current()?.name,
-            strategyVersion = approvedReport?.strategyVersion ?: retestApproval?.strategyVersion ?: strategyId,
+            entrySession = session,
+            strategyVersion = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+            clientOrderId = requestedClientId
         )) {
-            is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) { it.copy(invalidationPrice = intent.invalidationPrice) } ?: begin.entry
+            is BeginResult.Allowed -> OrderLedger.update(begin.entry.clientOrderId) {
+                it.copy(invalidationPrice = intent.invalidationPrice)
+            } ?: begin.entry
             is BeginResult.Duplicate -> return fail(begin.reason)
         }
-
-        var backendNote = ""
-        if (device) {
-            backendNote = if (deptOrder) "Department order: device execution is on." else "Bitget is refusing the server; device execution is on."
-        } else if (backendUsable) {
-            val requestUid = AuthRepository.currentUserId
-            when (val attempt = tryBackend(entry, intent, ex, strategyId, retestApproval, callerEvidence)) {
-                is BackendAttempt.Done -> {
-                    // The block comes and goes, so health may not have shown it yet. The server states nothing was sent.
-                    // The authenticated order endpoint only emits this refusal after its own UID authorization passed.
-                    // Re-check the signed-in UID so an account switch during the request cannot reuse that authorization.
-                    if (attempt.egressBlocked && requestUid != null && requestUid == AuthRepository.currentUserId &&
-                        useDeviceRoute(TradingSettings.deviceExecution, ex, hasKeys, true, liveUserAuthorized = true)) {
-                        BackendHealthMonitor.kick()
-                        return runDirect(entry, intent, ex, price, "Bitget refused the server; device execution is on.", device = true)
-                    }
-                    return finishBackend(entry, attempt, price, ex)
-                }
-                is BackendAttempt.Ambiguous -> {
-                    resolve(entry, OrderState.AMBIGUOUS, "backend", null, attempt.reason, price)
-                    BackendHealthMonitor.reportFailure(attempt.reason)
-                    orderFailures++
-                    note("backend", "Outcome unknown: ${attempt.reason}")
-                    return fail("${attempt.reason} The order was NOT resubmitted. It will be reconciled automatically when the backend answers; trading is paused until then.")
-                }
-                is BackendAttempt.NotSent -> {
-                    if (attempt.backendFault) BackendHealthMonitor.reportFailure(attempt.reason)
-                    backendNote = attempt.reason
-                }
-            }
-        } else {
-            backendNote = if (!BackendConfig.isConfigured) "Backend is not configured." else "Backend is offline (${BackendHealthMonitor.health.value.detail})."
-        }
-        if (strategyId != null && !device) {
-            val msg = "Automated live orders require the backend online for server-side session validation; direct fallback is blocked."
-            resolve(entry, OrderState.REJECTED, "backend", null, msg, null)
-            return fail(msg)
-        }
-        return runDirect(entry, intent, ex, price, backendNote, device)
+        return runDirect(entry, intent, exchange, price, "GBPUSD MTF strategy decision", device = true)
     }
 
     private suspend fun tryBackend(entry: LedgerEntry, intent: OrderIntent, ex: String, strategyId: String?, retestApproval: RetestSessionApproval? = null, callerEvidence: JSONObject? = null): BackendAttempt {
