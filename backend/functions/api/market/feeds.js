@@ -3,7 +3,7 @@ import { fxFeedHealthShared } from '../../_lib/fx-feed.js';
 
 /**
  * GET /api/market/feeds. The retired FX retest-agent catalogue is not exposed by the dedicated GBPUSDUSDT app.
- * This endpoint reports only the executable perpetual and the optional GBP/USD reference-feed provider health.
+ * This endpoint reports only the executable perpetual and the health of the Bitget candle feed, the only market-data source.
  */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
@@ -14,11 +14,10 @@ export async function onRequestGet({ request, env }) {
     ok: true,
     checkedAt: now,
     bitgetSymbols: ['GBPUSDUSDT'],
-    referenceSymbols: ['GBP/USD'],
     fx,
     agents: [],
     retiredAgentCount: 0,
-    note: 'Only GBPUSDUSDT perpetual is tradable. Legacy 15m/1h retest agents are disabled.'
+    note: 'Only GBPUSDUSDT perpetual is tradable. All market data comes from Bitget USDT-FUTURES. Legacy 15m/1h retest agents are disabled.'
   }), {
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...cors },
   });
