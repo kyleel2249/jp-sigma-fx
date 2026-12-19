@@ -630,52 +630,8 @@ object AutoTradeController {
             for (r in signals) {
                 val signal = r.decision.signal!!
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
-                if (!isRunning || TradingModeStore.current() != mode || !entriesAllowed()) return
+                if (!isRunning || TradingModeStore.current() != mode) return
                     enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
-            }
-        }
-    }
-
-    /** Runs the dedicated GBPUSDUSDT MTF perpetual path; legacy spot/CFD selections are ignored. */
-    private suspend fun scanForexCfd(cfg: AutoConfig, mode: String, departments: DepartmentConfig) {
-        val selected = ForexPairStore.selection
-        val now = System.currentTimeMillis()
-        if (departments.enabled(TradingDept.SCALPING)) {
-            // Every selected pair gets a turn: the least recently scanned go first when more are selected than the scan cap.
-            for (symbol in selected.scalping.filter { !GbpUsdStrategyLock.disabledFor(it) }.sortedBy { forexCfdScanAt["SCALP:$it"] ?: 0L }) {
-                val key = "SCALP:$symbol"
-                if (now - (forexCfdScanAt[key] ?: 0L) < 60_000L) continue
-                forexCfdScanAt[key] = now
-                val report = AgentCycleRunner.runForexScalp(symbol, cfg.capitalUsd, cfg.leverage)
-                if (report != null) {
-                    ForexScanStatus.record(symbol, "Scalp ${report.executionStatus}: ${report.executionMessage}")
-                    AgentActivityBus.operation(symbol, "FOREX SCALP ${report.executionStatus}",
-                        report.executionMessage, report.decision.signal?.side)
-                    if (report.executionStatus !in setOf("NO_SIGNAL", "WAITING", "DATA_UNAVAILABLE")) {
-                        log("[FOREX SCALP] $symbol: ${report.executionStatus} — ${report.executionMessage}")
-                    }
-                }
-            }
-        }
-        if (departments.enabled(TradingDept.DAY)) {
-            // Only GBPUSDUSDT perpetual is eligible; the legacy GBPUSDT alias is normalized before execution.
-            val gbpUsd = (selected.day + TradingUniverse.selection.day).filter { GbpUsdStrategyLock.isGbpUsd(it) }
-                .map { GbpUsdStrategyLock.canonicalSymbol(it) }.distinct()
-            val others = selected.day.filter { !GbpUsdStrategyLock.isGbpUsd(it) }
-                .sortedBy { forexCfdScanAt["DAY:$it"] ?: 0L }
-            for (symbol in gbpUsd + others) {
-                val key = "DAY:$symbol"
-                if (now - (forexCfdScanAt[key] ?: 0L) < 5 * 60_000L) continue
-                forexCfdScanAt[key] = now
-                val report = AgentCycleRunner.runForex(symbol, cfg.capitalUsd, cfg.leverage)
-                if (report != null) {
-                    ForexScanStatus.record(symbol, "Day ${report.executionStatus}: ${report.executionMessage}")
-                    AgentActivityBus.operation(symbol, "FOREX DAY ${report.executionStatus}",
-                        report.executionMessage, report.decision.signal?.side)
-                    if (report.executionStatus !in setOf("NO_SIGNAL", "WAITING", "DATA_UNAVAILABLE")) {
-                        log("[FOREX DAY] $symbol: ${report.executionStatus} — ${report.executionMessage}")
-                    }
-                }
             }
         }
     }
