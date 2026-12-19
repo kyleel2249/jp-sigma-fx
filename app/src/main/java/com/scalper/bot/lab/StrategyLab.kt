@@ -15,6 +15,8 @@ import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.DeptRecords
 import com.scalper.bot.trading.BacktestData
+import com.scalper.bot.trading.ForexBacktester
+import com.scalper.bot.trading.ForexMultiTimeframeBreakRetest
 import com.scalper.bot.trading.DeptBacktester
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.ExchangePolicy
@@ -209,168 +211,68 @@ object StrategyLab {
     private class Batch(val results: List<LabResult>, val market: MarketView?, val silent: List<String>)
 
     private suspend fun execute() {
+        val symbol = TradingUniverse.ONLY_SYMBOL
         val chosen = depth
-        val symbols = labSymbols()
-        if (symbols.isEmpty()) {
-            status = "No pairs are selected, so nothing was analysed or backtested. Select the pairs to trade, then run the backtest."
+        status = "Fetching $symbol H1 and M5 Bitget perpetual candles..."
+        val h1 = BacktestData.forex(symbol, "1h", ForexBacktester.H1_WINDOW)
+        val m5 = BacktestData.forex(symbol, "5m", maxOf(chosen.bars, ForexBacktester.M5_WINDOW))
+        if (h1.size < ForexMultiTimeframeBreakRetest.MIN_H4_BARS * 4 ||
+            m5.size < ForexBacktester.M5_WINDOW) {
+            val reason = "Insufficient Bitget perpetual history for the GBPUSD MTF strategy (H1 ${h1.size}, M5 ${m5.size})."
+            results = emptyList()
+            markets = emptyList()
+            coverage = ForexLabCoverage.build(listOf(symbol), emptySet(), mapOf(symbol to reason))
+            status = reason
             progress = 1f
+            save()
             return
         }
-        val config = DepartmentStore.config
-        val departments = TradingDept.values().filter { config.enabled(it) }
-        // Retest agents are tested only when their own pair is selected.
-        val retestAgents = RetestAgent.values().filter { !it.isCross && selectedForex(it.contract) }
-        val specs = AppGraph.strategyBook.reusable().map { it.spec }
-        val total = (symbols.size * chosen.intervals.size + departments.sumOf { it.pairs.size } + retestAgents.size).coerceAtLeast(1)
-        var done = 0
-        fun step(text: String) { done++; progress = done.toFloat() / total; status = text }
-        val out = ArrayList<LabResult>()
-        val views = ArrayList<MarketView>()
-        val silent = ArrayList<String>()
-        val sessionsOnly = SessionStore.sessionsOnly
-        val testedSymbols = HashSet<String>()
-        val skipReasons = HashMap<String, String>()
 
-        for (symbol in symbols) {
-            for (interval in chosen.intervals) {
-                status = "Fetching $symbol $interval candles..."
-                val klines = labHistory(symbol, interval, chosen.bars)
-                if (klines.size < 250) {
-                    skipReasons[symbol] = "only ${klines.size} candles on $interval"
-                    step("$symbol $interval: only ${klines.size} candles, skipped")
-                    continue
-                }
-                testedSymbols += symbol
-                status = "Testing the strategy library on $symbol $interval..."
-                val batch = withContext(Dispatchers.Default) {
-                    val whole = Series.from(klines)
-                    val s = whole.slice(0, whole.size - 1)
-                    val atr = Indicators.atr(s.h, s.l, s.c, 14)
-                    val hold = LabBenchmark.holdPct(s)
-                    val found = ArrayList<LabResult>()
-                    val quiet = ArrayList<String>()
-                    fun quietIdea(name: String) { quiet += "$name $symbol $interval: the rule never fired on ${s.size} candles (0 trades)" }
-                    val votes = LabRunner.librarySignals(s, 0) { ensureActive() }
-                    for ((id, arr) in votes) {
-                        ensureActive()
-                        val trades = LabRunner.libraryTrades(s, arr, atr, 0) { ensureActive() }
-                        if (trades.isEmpty()) { quietIdea(LabRunner.libraryName(id)); continue }
-                        var r = LabAnalyzer.analyze(LabTarget(LabKind.LIBRARY, id, LabRunner.libraryName(id), symbol, interval), trades, s.size, s.t.first(), s.t.last())
-                            .copy(benchmarkPct = hold)
-                        // A strategy with enough trades also has to earn across nearby stop and target settings, not only at one.
-                        if (r.assessment.verdict != LabVerdict.INSUFFICIENT) {
-                            r = LabOptimizer.withOptimization(r, LabOptimizer.optimize(s, arr, atr) { ensureActive() })
-                        }
-                        found += r
-                    }
-                    for (spec in specs) {
-                        ensureActive()
-                        val trades = LabRunner.bookTrades(s, spec)
-                        if (trades.isEmpty()) { quietIdea("Learned ${spec.id}"); continue }
-                        found += LabAnalyzer.analyze(LabTarget(LabKind.BOOK, spec.id, "Learned ${spec.id}", symbol, interval), trades, s.size, s.t.first(), s.t.last())
-                            .copy(benchmarkPct = hold)
-                    }
-                    // The Day squad's dedicated setups (Magic Lines, session cycle, break-and-retest), each on its own 15m signals.
-                    if (interval == "15m") {
-                        for (setup in LabSetup.values()) {
-                            ensureActive()
-                            val trades = LabSetups.trades(s, setup) { ensureActive() }
-                            if (trades.isEmpty()) { quietIdea(setup.label); continue }
-                            found += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, setup.id, setup.label, symbol, interval), trades, s.size, s.t.first(), s.t.last())
-                                .copy(benchmarkPct = hold)
-                        }
-                    }
-                    Batch(found, if (interval == "15m") LabRunner.marketView(symbol, s).copy(holdPct = hold) else null, quiet)
-                }
-                out += batch.results
-                silent += batch.silent
-                batch.market?.let { views += it }
-                step("$symbol $interval: ${batch.results.size} strategy tests")
-            }
+        status = "Backtesting GBPUSD Multi-Timeframe Strategy on $symbol..."
+        val report = withContext(Dispatchers.Default) {
+            ForexBacktester.run(symbol, h1, m5, sessionsOnly = true)
         }
-
-        for (dept in departments) {
-            for (symbol in dept.pairs.filter(::selectedForex)) {
-                status = "Testing ${dept.label} on $symbol..."
-                val klines = BacktestData.department(dept, symbol)
-                if (klines.size < 500) { step("${dept.label} $symbol: only ${klines.size} candles, skipped"); continue }
-                val (report, hold) = withContext(Dispatchers.Default) {
-                    val s = Series.from(klines)
-                    DeptBacktester.run(dept, symbol, s, sessionsOnly) to LabBenchmark.holdPct(s)
-                }
-                // The same record the Department backtest keeps: it feeds the Live gate with unseen-data and regime validation.
-                ValidationRegistry.record(StrategyValidation.assess(report, System.currentTimeMillis()))
-                val trades = LabRunner.deptTrades(report, dept)
-                if (trades.isNotEmpty()) {
-                    out += LabAnalyzer.analyze(LabTarget(LabKind.DEPARTMENT, dept.name, "${dept.label} department", symbol, dept.interval), trades, report.bars, report.firstMs, report.lastMs)
-                        .copy(benchmarkPct = hold)
-                } else silent += "${dept.label} department $symbol: the rule never fired on ${report.bars} candles (0 trades)"
-                step("${dept.label} $symbol: ${trades.size} trades")
-            }
+        val trades = report.trades.map { trade ->
+            LabTrade(
+                entryMs = trade.entryAt,
+                exitMs = trade.exitAt,
+                side = if (trade.side.equals("LONG", true)) 1 else -1,
+                netPct = trade.netPct,
+                reason = trade.result,
+                session = SessionSchedule.status(trade.entryAt).open
+                    .filter { it == TradingSession.LONDON || it == TradingSession.NEW_YORK }
+                    .joinToString("+") { it.name }
+            )
         }
-
-        for (agent in retestAgents) {
-            status = "Testing FX retest agent ${agent.symbol}..."
-            val m15 = BacktestData.perpetual(agent.contract, "15m", BacktestData.DAY_BARS)
-            val h1 = BacktestData.perpetual(agent.contract, "1h", BacktestData.RETEST_H1_BARS)
-            if (m15.size < 250 || h1.size < 210) { step("Retest ${agent.symbol}: not enough candles (${m15.size} 15m, ${h1.size} 1h)"); continue }
-            val result = withContext(Dispatchers.Default) {
-                val s = Series.from(m15)
-                val trades = LabRunner.retestTrades(s, Series.from(h1)) { ensureActive() }
-                if (trades.isEmpty()) null
-                else LabAnalyzer.analyze(LabTarget(LabKind.RETEST, agent.id, "Retest ${agent.symbol} break and retest", agent.contract, "15m"), trades, s.size, s.t.first(), s.t.last())
-                    .copy(benchmarkPct = LabBenchmark.holdPct(s))
-            }
-            if (result != null) out += result else silent += "Retest ${agent.symbol}: the rule never fired on ${m15.size} candles (0 trades)"
-            step("Retest ${agent.symbol}: ${result?.trades?.size ?: 0} trades")
+        val target = LabTarget(
+            LabKind.DEPARTMENT,
+            ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+            "GBPUSD Multi-Timeframe Strategy",
+            symbol,
+            "5m"
+        )
+        val analysed = LabAnalyzer.analyze(target, trades, m5.size, m5.first().t, m5.last().t)
+        val verdict = when (report.status) {
+            "VALIDATED" -> LabVerdict.PROFITABLE
+            "PROMISING" -> LabVerdict.PROMISING
+            "FAILED" -> LabVerdict.REJECTED
+            else -> LabVerdict.INSUFFICIENT
         }
-
-        val sorted = out.filter { selectedForex(it.target.symbol) }.sortedWith(compareBy({ it.assessment.verdict.ordinal }, { -it.metrics.tStat }))
-        val withBest = views.map { v ->
-            val best = sorted.filter { it.target.symbol == v.symbol }.mapNotNull { r ->
-                val m = r.byRegime[v.regime]
-                if (m != null && m.trades >= 4 && m.expectancyPct > 0.0) r to m else null
-            }.sortedByDescending { it.second.tStat }.take(3).map { (r, m) -> "${r.target.label} ${r.target.interval} (exp ${String.format(java.util.Locale.US, "%+.3f", m.expectancyPct)}%)" }
-            v.copy(bestNow = best)
-        }
-        val cover = ForexLabCoverage.build(symbols, testedSymbols, skipReasons)
-        results = sorted
-        markets = withBest
-        coverage = cover
+        results = listOf(analysed.copy(
+            assessment = LabAssessment(
+                verdict,
+                analysed.assessment.passed,
+                analysed.assessment.unmet + report.validationNotes
+            ),
+            benchmarkPct = LabBenchmark.holdPct(Series.from(m5))
+        ))
+        markets = emptyList()
+        coverage = ForexLabCoverage.build(listOf(symbol), setOf(symbol), emptyMap())
         lastRunMs = System.currentTimeMillis()
         progress = 1f
-        val counts = LabVerdict.values().joinToString(", ") { v -> "${sorted.count { it.assessment.verdict == v }} ${v.label.lowercase(java.util.Locale.US)}" }
-        status = "Done: ${sorted.size} strategy tests ($counts). ${silent.size} produced no trades on this data (not enough evidence, not failures). Costs, slippage and spread included. ${cover.summary()}"
-        saveResults(sorted, withBest, lastRunMs)
-        recordDiscarded(sorted, silent)
-    }
-
-    /** A permanent record of what this run set aside and why, kept in the trade journal. */
-    private fun recordDiscarded(results: List<LabResult>, silent: List<String>) {
-        val failed = results.filter { it.assessment.verdict == LabVerdict.REJECTED }
-        val thin = results.filter { it.assessment.verdict == LabVerdict.INSUFFICIENT }
-        if (failed.isEmpty() && thin.isEmpty() && silent.isEmpty()) return
-        fun line(r: LabResult) = "${r.assessment.verdict.label}: ${r.target.label} ${r.target.symbol} ${r.target.interval}: " +
-            "${r.assessment.unmet.joinToString("; ")} [${r.metrics.describe()}]"
-        TradeHistory.event(JournalEvent(System.currentTimeMillis(), EventType.DISCARDED, "LAB",
-            "Strategy Lab: ${failed.size} failed on results, ${thin.size + silent.size} lack evidence",
-            (failed.map(::line) + thin.map(::line) + silent).take(MAX_DISCARD_LINES)))
-    }
-
-    private suspend fun saveResults(list: List<LabResult>, views: List<MarketView>, atMs: Long) {
-        val file = resultsFile ?: return
-        try {
-            withContext(Dispatchers.IO) {
-                file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, file.name + ".tmp")
-                tmp.writeText(LabStore.encode(list, views, atMs))
-                if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
-            }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {
-            // The results stay on screen for this run even if they cannot be saved.
-        }
+        status = "$symbol MTF backtest complete: ${report.trades.size} closed trades; ${report.status}; expectancy ${String.format(java.util.Locale.US, "%+.3f", report.expectancyPct)}%."
+        save()
+        publishForward()
     }
 
     // ---- Forward testing ---------------------------------------------------------------------------------------------
