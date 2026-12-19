@@ -19,7 +19,7 @@ export async function onRequestGet({ env, fetchImpl = fetch }) {
     const response = await bitgetFetch(env, fetchImpl)('https://api.bitget.com/api/v3/market/instruments?category=USDT-FUTURES');
     const payload = await response.json();
     if (!response.ok || payload.code !== '00000' || !Array.isArray(payload.data)) return json({ ok: false, error: 'instruments_unavailable' }, 502);
-    const pairs = payload.data.filter((i) => isFiatPairContract(i.symbol)).map((i) => ({
+    const pairs = payload.data.filter((i) => String(i.symbol || '').toUpperCase() === 'GBPUSDUSDT' && isFiatPairContract(i.symbol)).map((i) => ({
       symbol: i.symbol,
       status: i.status,
       // orderable: listed, online and accepted by the order route's forex filter.
