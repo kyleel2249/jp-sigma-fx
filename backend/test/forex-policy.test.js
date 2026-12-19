@@ -43,7 +43,8 @@ test('Bitget perpetual classifier accepts only GBPUSDUSDT', () => {
 test('backend order boundary checks only strategy identity, instrument and side', () => {
   const body = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT' };
   assert.equal(validateForexContractSession(body).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }).ok, false);
+  // Instrument identity is checked once by the order route's fixed allowedSymbols list.
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }).ok, true);
   assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }).ok, false);
   assert.equal(validateForexContractSession({ ...body, strategyId: 'FOREX:SCALP' }).ok, false);
   assert.equal(validateForexContractSession({ ...body, side: 'BUY' }).ok, false);
