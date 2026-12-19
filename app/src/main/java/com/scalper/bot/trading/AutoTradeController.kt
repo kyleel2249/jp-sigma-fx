@@ -566,7 +566,7 @@ object AutoTradeController {
             .map { it.symbol }
             .toSet()
         for (dept in TradingDept.values()) {
-            if (!departments.enabled(dept)) continue
+            if (dept != TradingDept.DAY || !departments.enabled(dept)) continue
             val now = System.currentTimeMillis()
             if (now - (deptScanAt[dept] ?: 0L) < dept.scanEveryMs) continue
             deptScanAt[dept] = now
