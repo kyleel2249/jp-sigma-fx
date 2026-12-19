@@ -171,7 +171,6 @@ object ExecutionRouter {
         val now = System.currentTimeMillis()
         if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, now)) tick(full = true)
         val price = MarketRepository.lastPrice(intent.symbol, exchange)
-            ?: return fail("No current Bitget price for ${intent.symbol}; order not sent.")
         val verdict = SafetyGate.evaluate(context(intent, backendUsable = true, directReady = false))
         if (!verdict.allowed) return fail("Exchange execution is not ready: ${verdict.reasons.joinToString("; ")}")
 
@@ -217,7 +216,8 @@ object ExecutionRouter {
                 orderFailures = 0
                 val exchangeOrderId = payload?.optString("exchangeOrderId")?.takeIf { !it.isNullOrBlank() }
                 val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() } ?: "Bitget accepted the MTF strategy order."
-                resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, price)
+                val executionPrice = payload?.optDouble("entryPrice")?.takeIf { it.isFinite() && it > 0.0 } ?: price
+                resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, executionPrice)
                 OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) }
                 note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route")
                 OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId)
