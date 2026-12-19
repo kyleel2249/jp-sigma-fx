@@ -47,7 +47,7 @@ export function gbpUsdStrategyRefusal(body) {
 
 /**
  * Hard server-side boundary for the one automated strategy and its exact Bitget perpetual contract.
- * Spot and CFD routes are disabled. UNPROVEN strategy status does not bypass session, signal or exchange checks.
+ * Spot and CFD routes are disabled. The strategy runs in London and New York only; Bitget contract availability remains exchange-controlled.
  */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is
@@ -64,7 +64,7 @@ export function validateAutomatedForexOrder(body, currentSession) {
   const session = String(body?.session || '').trim().toUpperCase();
   if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };
   if (isDedicatedGbpPair(symbol) && body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
-  if (!['ASIA', 'LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
+  if (!['LONDON', 'NEW_YORK'].includes(session)) return { ok: false, error: 'automated_session_not_allowed' };
   if (String(currentSession || '').toUpperCase() !== session) return { ok: false, error: 'automated_session_mismatch' };
   return { ok: true, symbol, session };
 }
@@ -143,7 +143,7 @@ export function validateForexContractSession(body, now = Date.now(), { open = fa
   if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
   if (symbol !== 'GBPUSDUSDT') errors.push('dedicated_gbpusdusdt_perpetual_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
-  if (!['ASIA','LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
+  if (!['LONDON','NEW_YORK'].includes(session)) errors.push('forex_session_not_allowed');
   const observed = Number(e.observedAtMs);
   if (!Number.isFinite(observed) || Math.abs(now - observed) > 60_000) errors.push('stale_session_evidence');
   if (e.h4Bias !== side) errors.push('h4_bias_mismatch');
