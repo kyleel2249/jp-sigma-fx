@@ -3,7 +3,7 @@ import { TRADING_SYMBOLS } from "./trading-universe.js";
 import { fetchEventIntelligence } from "./event-intelligence.js";
 import { bitgetFetch } from "./bitget.js";
 import { bitgetKlinesUrl, normalizeBitgetKlines } from "./exchanges.js";
-import { closedCandles } from "./feed-validation.js";
+import { closedCandles, validateCandles } from "./feed-validation.js";
 // Bots and agents trade currency pairs only (see trading-universe.js).
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
@@ -179,6 +179,8 @@ async function bitgetDailyMarketContext(env,now) {
     if(!rows)throw new Error('bitget_invalid_candle_payload');
     const closed=closedCandles(rows,'1d',now.getTime());
     if(closed.length<2)return{symbol,source:'bitget_usdt_futures',status:'insufficient_history',observations:closed.length};
+    const verdict=validateCandles(closed,{interval:'1d',minBars:2,now:now.getTime()});
+    if(!verdict.ok)return{symbol,source:'bitget_usdt_futures',status:'data_unavailable',error:'bitget_candles_rejected:'+verdict.reason,observations:closed.length};
     const latest=closed.at(-1),previous=closed.at(-2);
     return{symbol,price:latest.c,changePercent:(latest.c/previous.c-1)*100,timestamp:new Date(latest.t).toISOString(),volume:latest.v,observations:closed.length,source:'bitget_usdt_futures',status:'ok'};
   }catch(error){return{symbol,source:'bitget_usdt_futures',status:'error',error:String(error?.message||error).slice(0,120)};}
