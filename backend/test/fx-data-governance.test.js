@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeD1} from './helpers-d1.js';
-import {marketDataPriority,economicRefreshDue,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,assessHistoricalCandidate,aggregateMinuteCandles,recordFxPipelineCycle} from '../functions/_lib/fx-data-governance.js';
+import {marketDataPriority,economicRefreshDue,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,assessHistoricalCandidate,aggregateMinuteCandles,recordFxPipelineCycle,persistCandleObservations} from '../functions/_lib/fx-data-governance.js';
 import {onRequestGet as health} from '../functions/api/market/data-health.js';
 import {onRequestGet as backfillStatus,onRequestPost as backfillControl} from '../functions/api/market/data-backfill.js';
 import {onRequestGet as forexCfdCandles} from '../functions/api/market/forex-candles.js';
@@ -95,4 +95,21 @@ test('repeated maintenance calls on the same UTC day do not inflate the clean-ni
  const repeated=await recordFxPipelineCycle(env,{at:at+3600000,ok:true});
  assert.equal(repeated.consecutiveCleanCycles,1);
  assert.equal(repeated.totalCleanCycles,1);
+});
+
+test('candidate candle batches promote atomically, preserve corrections, and ignore unchanged rows',async()=>{
+ const env={LEDGER_DB:makeD1()},base=Date.UTC(2026,11,10,12,0);
+ const bars=[0,1,2].map(i=>({t:base+i*3600000,o:1.25,h:1.251,l:1.249,c:1.2505,v:10}));
+ assert.equal(await persistCandleObservations(env,'GBPUSD','1h','bitget_usdt_futures',bars,base+86400000),3);
+ let rows=await env.LEDGER_DB.prepare('SELECT candle_at,close FROM fx_candle_observations ORDER BY candle_at').all();
+ assert.equal(rows.results.length,3);
+ assert.equal(await persistCandleObservations(env,'GBPUSD','1h','bitget_usdt_futures',bars,base+86400000+1000),3);
+ rows=await env.LEDGER_DB.prepare('SELECT candle_at,close FROM fx_candle_observations ORDER BY candle_at').all();
+ assert.equal(rows.results.length,3);
+ const corrected=bars.map((b,i)=>i===1?{...b,c:1.2508}:b);
+ await persistCandleObservations(env,'GBPUSD','1h','bitget_usdt_futures',corrected,base+2*86400000);
+ rows=await env.LEDGER_DB.prepare('SELECT candle_at,close FROM fx_candle_observations ORDER BY candle_at').all();
+ assert.equal(Number(rows.results[1].close),1.2508);
+ const audits=await env.LEDGER_DB.prepare('SELECT COUNT(*) AS n FROM fx_candle_ingestion_audit').first();
+ assert.equal(Number(audits.n),2);
 });
