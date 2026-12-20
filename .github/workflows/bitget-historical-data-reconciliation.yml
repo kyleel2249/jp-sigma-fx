@@ -1,0 +1,46 @@
+name: Bitget historical data reconciliation
+
+on:
+  schedule:
+    - cron: '20 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bitget-historical-data-reconciliation
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BACKEND_BASE_URL: ${{ vars.BACKEND_BASE_URL || 'https://jp-bots.pages.dev' }}
+      DEPT_RUNNER_TOKEN: ${{ secrets.DEPT_RUNNER_TOKEN }}
+    steps:
+      - name: Reconcile recent Bitget historical candles
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${DEPT_RUNNER_TOKEN}" ]]; then
+            echo "::error::DEPT_RUNNER_TOKEN is required for the data reconciliation job."
+            exit 1
+          fi
+          body="$(mktemp)"
+          code="$(curl --silent --show-error --retry 2 --retry-delay 5 --output "$body" --write-out '%{http_code}' \
+            -X POST "${BACKEND_BASE_URL%/}/api/market/fx-data-maintenance" \
+            -H "x-gold-scheduler-token: ${DEPT_RUNNER_TOKEN}" \
+            -H "content-type: application/json" --data '{}')"
+          cat "$body"; echo
+          if [[ "$code" == 2* ]]; then
+            echo "Historical reconciliation completed. Qualification is informational and never gates trading."
+            exit 0
+          fi
+          if grep -q 'd1_daily_limit' "$body"; then
+            echo "::warning::D1 daily allowance exhausted. Historical maintenance will retry on the next scheduled cycle; trading is not locked."
+            exit 0
+          fi
+          echo "::error::Historical reconciliation returned HTTP ${code}. This maintenance failure does not change live execution settings."
+          exit 1
