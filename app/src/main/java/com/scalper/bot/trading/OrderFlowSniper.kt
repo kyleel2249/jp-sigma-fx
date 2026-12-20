@@ -48,6 +48,9 @@ data class OrderFlowSniperAssessment(
 }
 
 object OrderFlowSniper {
+    /** Stable correlation key derived from the durable client order ID; survives process restarts. */
+    fun auditFlowId(clientOrderId: String): String = "order:$clientOrderId"
+
     fun evaluate(side: String, snapshot: OrderFlowSnapshot, evaluatedAtMs: Long = System.currentTimeMillis()): OrderFlowSniperAssessment {
         val normalizedSide = side.trim().uppercase()
         val footprint = snapshot.institutionalFootprint
