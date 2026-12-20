@@ -231,6 +231,7 @@ object ExecutionRouter {
             flowId = sniperFlowId
         )) }
         evidence.put("sniperAuditFlowId", sniperFlowId)
+        runCatching { AgentActivityBus.operation(intent.symbol, "ORDER FLOW SNIPER", sniperAssessment.summary, intent.side) }
         if (session != null) evidence.put("session", session)
         val body = JSONObject()
             .put("clientOrderId", entry.clientOrderId)
