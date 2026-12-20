@@ -62,38 +62,64 @@ export async function compareSpotProviderCandles(env, pair, timeframe, provider,
   return {ok:maximum<=maxBps,compared:diffs.length,maxDifferenceBps:Number(maximum.toFixed(4)),limitBps:maxBps,observations:diffs};
 }
 
+export function assessHistoricalCandidate(candles, timeframe) {
+  const intervalMs=INTERVAL_MS[timeframe];
+  if(!intervalMs || !Array.isArray(candles) || !candles.length) return {ok:false,reason:'empty_or_unsupported_candidate',warnings:[]};
+  let previous=-Infinity;
+  const warnings=[];
+  for(let i=0;i<candles.length;i++) {
+    const c=candles[i], values=[c?.t,c?.o,c?.h,c?.l,c?.c,c?.v??0].map(Number);
+    if(!values.every(Number.isFinite)) return {ok:false,reason:'non_finite_value',index:i,warnings};
+    const [t,o,h,l,close,volume]=values;
+    if(t<=0 || o<=0 || h<=0 || l<=0 || close<=0 || volume<0) return {ok:false,reason:'non_positive_or_negative_value',index:i,warnings};
+    if(h<Math.max(o,l,close) || l>Math.min(o,h,close)) return {ok:false,reason:'inconsistent_ohlc',index:i,warnings};
+    if(t%intervalMs!==0) return {ok:false,reason:'misaligned_timestamp',index:i,warnings};
+    if(t<=previous) return {ok:false,reason:'unordered_or_duplicate_timestamp',index:i,warnings};
+    if(previous!==-Infinity && t-previous>intervalMs) warnings.push({reason:'missing_interval',from:previous+intervalMs,to:t-intervalMs});
+    previous=t;
+  }
+  return {ok:true,count:candles.length,firstAt:Number(candles[0].t),lastAt:Number(candles.at(-1).t),warnings};
+}
+
 export async function persistCandleObservations(env, pair, timeframe, provider, candles, fetchedAt = Date.now()) {
-  const database = db(env);
-  if (!database || !isFxPairCode(pair) || !FX_INTERVALS[timeframe] || !Array.isArray(candles) || !candles.length) return 0;
-  const valid = candles.filter(c => [c.t,c.o,c.h,c.l,c.c].every(v => Number.isFinite(Number(v))) &&
-    Number(c.t) > 0 && Number(c.o) > 0 && Number(c.h) >= Math.max(Number(c.o),Number(c.c)) &&
-    Number(c.l) <= Math.min(Number(c.o),Number(c.c)) && Number(c.l) > 0);
-  if (!valid.length) return 0;
-  const safe=[];
-  // One JSON payload per statement keeps 5,000-bar history loads below D1's 100-bind and batch-statement limits.
-  for(let i=0;i<valid.length;i+=200) {
-    const chunk=valid.slice(i,i+200).map(c=>[pair,timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt)]);
-    safe.push(database.prepare(`INSERT INTO fx_candle_observations
-      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
+  const database=db(env);
+  if(!database || !isFxPairCode(pair) || !FX_INTERVALS[timeframe] || provider!=='bitget_usdt_futures') return 0;
+  const verdict=assessHistoricalCandidate(candles,timeframe);
+  if(!verdict.ok) return 0;
+  const batchId=globalThis.crypto?.randomUUID?.() || `candidate-${Number(fetchedAt)}-${verdict.count}`;
+  const rows=candles.map(c=>[normaliseFxPairCode(pair),timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt),batchId]);
+  // Persist candidate separately first. If promotion fails, the active observations remain untouched.
+  for(let i=0;i<rows.length;i+=150) {
+    const chunk=rows.slice(i,i+150);
+    await database.prepare(`INSERT OR REPLACE INTO fx_candle_candidate
+      (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at,batch_id)
       SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
         json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),
-        json_extract(value,'$[6]'),json_extract(value,'$[7]'),json_extract(value,'$[8]'),json_extract(value,'$[9]')
-      FROM json_each(?1) WHERE 1
-      ON CONFLICT(pair,timeframe,provider,candle_at) DO UPDATE SET
-        open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,fetched_at=excluded.fetched_at
-      WHERE excluded.fetched_at >= fx_candle_observations.fetched_at
-        AND (excluded.open IS NOT fx_candle_observations.open OR excluded.high IS NOT fx_candle_observations.high
-          OR excluded.low IS NOT fx_candle_observations.low OR excluded.close IS NOT fx_candle_observations.close
-          OR excluded.volume IS NOT fx_candle_observations.volume)`).bind(JSON.stringify(chunk)));
+        json_extract(value,'$[6]'),json_extract(value,'$[7]'),json_extract(value,'$[8]'),
+        json_extract(value,'$[9]'),json_extract(value,'$[10]') FROM json_each(?1)`)
+      .bind(JSON.stringify(chunk)).run();
   }
-  await database.batch(safe);
+  const promote=database.prepare(`INSERT INTO fx_candle_observations
+    (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
+    SELECT pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at
+    FROM fx_candle_candidate WHERE batch_id=?1
+    ON CONFLICT(pair,timeframe,provider,candle_at) DO UPDATE SET
+      open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,fetched_at=excluded.fetched_at
+    WHERE excluded.fetched_at>=fx_candle_observations.fetched_at`).bind(batchId);
+  const audit=database.prepare(`INSERT INTO fx_candle_ingestion_audit
+    (batch_id,pair,timeframe,provider,fetched_at,candle_count,first_at,last_at,warnings_json,status)
+    VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'promoted')`)
+    .bind(batchId,normaliseFxPairCode(pair),timeframe,provider,Number(fetchedAt),verdict.count,verdict.firstAt,verdict.lastAt,safeJson(verdict.warnings));
+  const cleanup=database.prepare('DELETE FROM fx_candle_candidate WHERE batch_id=?1').bind(batchId);
+  // D1 batch is transactional: active history is promoted and candidate rows removed together.
+  await database.batch([promote,audit,cleanup]);
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
-    VALUES(?1,?2,0,?3,?3) ON CONFLICT(provider) DO UPDATE SET observations=observations+excluded.observations,
-    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,1,Number(fetchedAt)).run();
+    VALUES(?1,1,0,?2,?2) ON CONFLICT(provider) DO UPDATE SET observations=observations+1,
+    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,Number(fetchedAt)).run();
   await database.prepare(`INSERT INTO fx_pair_provider_stats(pair,timeframe,provider,successes,failures,last_success_at,updated_at)
     VALUES(?1,?2,?3,1,0,?4,?4) ON CONFLICT(pair,timeframe,provider) DO UPDATE SET successes=successes+1,
-    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(pair,timeframe,provider,Number(fetchedAt)).run();
-  return valid.length;
+    last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(normaliseFxPairCode(pair),timeframe,provider,Number(fetchedAt)).run();
+  return verdict.count;
 }
 
 export async function persistEconomicReleaseVintages(env, events, observedAt = Date.now()) {
