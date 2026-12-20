@@ -71,6 +71,7 @@ sourceSets {
             "com/scalper/bot/trading/TradeTape.kt",
             "com/scalper/bot/trading/OrderFlowData.kt",
             "com/scalper/bot/trading/OrderFlowHub.kt",
+            "com/scalper/bot/trading/InstitutionalFootprintEngine.kt",
             "com/scalper/bot/data/ForexMarketUniverse.kt",
             "com/scalper/bot/data/Instrument.kt",
             "com/scalper/bot/data/MarketParsers.kt",
