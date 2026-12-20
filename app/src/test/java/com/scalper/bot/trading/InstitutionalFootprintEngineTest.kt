@@ -50,8 +50,14 @@ class InstitutionalFootprintEngineTest {
             refillRatio = 2.5, shareOfAggression = 0.4, firstHitMs = 1L, lastHitMs = 2L,
             penetrationBps = 0.0, score = 1.5
         )
+        val opposingDepth = DepthFlowReading(
+            updates = 20, ofiShort = -10.0, ofiLong = -25.0, ofiNormalized = -0.50,
+            bidAddedUsd = 50.0, bidCancelledUsd = 300.0, askAddedUsd = 500.0,
+            askCancelledUsd = 40.0, bidConsumedUsd = 100.0, askConsumedUsd = 100.0,
+            windowMs = 60_000L
+        )
         val result = InstitutionalFootprintEngine.evaluate(
-            OrderFlowSnapshot(tape, null, absorption, streaming = true)
+            OrderFlowSnapshot(tape, opposingDepth, absorption, streaming = true)
         )
         assertEquals(0, result.direction)
         assertTrue(result.contradictions.isNotEmpty())
