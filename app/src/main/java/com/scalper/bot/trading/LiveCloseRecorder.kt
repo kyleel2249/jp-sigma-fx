@@ -12,6 +12,11 @@ import com.scalper.bot.data.BackendConfig
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.history.EventType
+import com.scalper.bot.history.DecisionAudit
+import com.scalper.bot.history.AuditCondition
+import com.scalper.bot.history.AuditRecord
+import com.scalper.bot.history.AuditStage
+import com.scalper.bot.history.AuditOutcome
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.history.TradeHistory
 import kotlinx.coroutines.CancellationException
@@ -230,6 +235,20 @@ object LiveCloseRecorder {
         val now = System.currentTimeMillis()
         val pct = ClosedPositions.movePct(e.side, m.openAvg, m.closeAvg)
         val net = m.realized
+        runCatching {
+            DecisionAudit.record(AuditRecord(
+                atMs = m.closedAt.takeIf { it > 0L } ?: now, mode = TradingModeStore.LIVE, symbol = e.symbol,
+                agent = "Order Flow Sniper Outcome", stage = AuditStage.EXIT, outcome = AuditOutcome.EXECUTED,
+                reason = "Bitget closed-position history matched this client order; realised net PnL reconciled.",
+                conditions = listOf(
+                    AuditCondition("trade_result", null, OrderFlowSniper.realizedOutcome(net)),
+                    AuditCondition("realised_net_pnl_usdt", null, String.format(Locale.US, "%.8f", net)),
+                    AuditCondition("gross_pnl_usdt", null, String.format(Locale.US, "%.8f", m.pnl)),
+                    AuditCondition("net_price_move_pct", null, String.format(Locale.US, "%.6f", ClosedPositions.movePct(e.side, m.openAvg, m.closeAvg)))
+                ),
+                flowId = OrderFlowSniper.auditFlowId(e.clientOrderId)
+            ))
+        }
         val reason = "EXCHANGE CLOSE (take-profit, trailing profit stop, manual or liquidation)"
         DeptTradeCodec.parseStrategyId(e.strategyId)?.let { (dept, tags) ->
             if (e.notionalUsd > 0.0) DeptRecords.add(DeptTrade(m.closedAt.takeIf { it > 0L } ?: now, dept, e.symbol, true,
