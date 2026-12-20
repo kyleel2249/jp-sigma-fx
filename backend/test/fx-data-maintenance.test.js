@@ -7,7 +7,7 @@ const NOW=Date.UTC(2026,11,10,2,0);
 const env=()=>({LEDGER_DB:makeD1(),DEPT_RUNNER_TOKEN:'x'.repeat(40)});
 const fetchHistory=async url=>{
  const end=Number(new URL(url).searchParams.get('endTime'));
- const start=Math.floor(end/86400000)*86400000-86400000;
+ const start=Math.floor(end/86400000)*86400000;
  const rows=Array.from({length:24},(_,i)=>[String(start+i*3600000),'1.25','1.251','1.249','1.2505','10','12']);
  return new Response(JSON.stringify({code:'00000',data:rows}),{status:200});
 };
