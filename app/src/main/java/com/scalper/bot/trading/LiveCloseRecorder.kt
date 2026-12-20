@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.LossQueue
+import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.RuleText
 import com.scalper.bot.data.ApiClient
@@ -250,6 +251,8 @@ object LiveCloseRecorder {
             ))
         }
         val reason = "EXCHANGE CLOSE (take-profit, trailing profit stop, manual or liquidation)"
+        runCatching { AgentActivityBus.operation(e.symbol, "ORDER FLOW SNIPER OUTCOME",
+            "${OrderFlowSniper.realizedOutcome(net)} - verified Bitget net PnL ${String.format(Locale.US, "%.4f", net)} USDT", e.side) }
         DeptTradeCodec.parseStrategyId(e.strategyId)?.let { (dept, tags) ->
             if (e.notionalUsd > 0.0) DeptRecords.add(DeptTrade(m.closedAt.takeIf { it > 0L } ?: now, dept, e.symbol, true,
                 net / e.notionalUsd * 100.0, tags, DeptBacktester.sessionLabel(e.createdAt)))
