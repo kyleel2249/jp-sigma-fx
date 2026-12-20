@@ -187,7 +187,12 @@ object ExecutionRouter {
             is BeginResult.Duplicate -> return fail(begin.reason)
         }
 
+        // Advisory-only: a missing or failed sniper assessment must never interrupt MTF order routing.
+        val sniperAssessment = runCatching {
+            OrderFlowSniper.evaluate(intent.side, OrderFlowHub.snapshot(intent.symbol, now))
+        }.getOrElse { OrderFlowSniper.unavailable(intent.side, now, "Assessment failed: ${it.javaClass.simpleName}.") }
         val evidence = callerEvidence?.let { JSONObject(it.toString()) } ?: JSONObject()
+        evidence.put("orderFlowSniper", sniperAssessment.toJson())
         if (session != null) evidence.put("session", session)
         val body = JSONObject()
             .put("clientOrderId", entry.clientOrderId)
