@@ -19,7 +19,7 @@ The 0–100 alignment index is relative evidence alignment, not probability of p
 - Missing, stale, sampled, weak, mixed, or counter-directional flow never makes an otherwise eligible MTF order ineligible.
 - Evaluation failures fall back to an unavailable advisory object and do not interrupt order routing.
 - No new provider, credential, worker, Cloudflare endpoint, or exchange permission is introduced.
-- Each assessment is written to the existing local DecisionAudit under a flow ID bound to the client order ID. Exchange confirmation/rejection and later exchange closure are recorded against that same flow. The current lifecycle snapshot does not contain realised PnL, so the exit record explicitly labels PnL as unavailable rather than inventing it. Bitget execution and exchange validation remain authoritative.
+- Each assessment is written to the existing local DecisionAudit under a stable flow ID derived from the client order ID. Exchange confirmation/rejection and later exchange closure are recorded against that same flow. When LiveCloseRecorder matches the order to Bitget closed-position history, it appends the verified net PnL, gross PnL and trade result (WIN/LOSS/FLAT) to the same audit flow. If no matching exchange history is obtained, PnL remains explicitly unavailable rather than being estimated. Bitget execution and exchange validation remain authoritative.
 
 ## Limitations
 
