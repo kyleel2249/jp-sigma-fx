@@ -47,6 +47,12 @@ class OrderFlowSniperTest {
         assertFalse(result.mayBlockExecution)
     }
 
+    @Test fun realizedOutcomeUsesNetExchangePnl() {
+        assertEquals("WIN", OrderFlowSniper.realizedOutcome(0.01))
+        assertEquals("LOSS", OrderFlowSniper.realizedOutcome(-0.01))
+        assertEquals("FLAT", OrderFlowSniper.realizedOutcome(0.0))
+        assertEquals("UNAVAILABLE", OrderFlowSniper.realizedOutcome(Double.NaN))
+    }
     @Test fun auditFlowIdIsStableAcrossProcessRestarts() {
         assertEquals("order:client-123", OrderFlowSniper.auditFlowId("client-123"))
     }
