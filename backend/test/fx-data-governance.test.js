@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeD1} from './helpers-d1.js';
-import {marketDataPriority,economicRefreshDue,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport} from '../functions/_lib/fx-data-governance.js';
+import {marketDataPriority,economicRefreshDue,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,assessHistoricalCandidate} from '../functions/_lib/fx-data-governance.js';
 import {onRequestGet as health} from '../functions/api/market/data-health.js';
 import {onRequestGet as backfillStatus,onRequestPost as backfillControl} from '../functions/api/market/data-backfill.js';
 import {onRequestGet as forexCfdCandles} from '../functions/api/market/forex-candles.js';
@@ -42,4 +42,23 @@ test('health reports a bounded retryable D1 error without leaking SQL',async()=>
  const env={LEDGER_DB:{prepare:()=>{throw Error("D1_ERROR: exceeded D1's free tier daily row read limit (7500) SELECT private");}}};
  const response=await health({request:new Request('https://x/api/market/data-health?pair=GBPUSD&timeframe=1h'),env});
  assert.equal(response.status,503);const body=await response.json();assert.equal(body.error,'d1_daily_limit');assert.ok(body.retryAt);assert.ok(!JSON.stringify(body).includes('private'));
+});
+
+test('candidate ingestion rejects malformed batches as a whole and reports gaps without vetoing them',()=>{
+ const base=Date.UTC(2026,11,10,12,0);
+ const valid=[0,1,2].map(i=>({t:base+i*60000,o:1.25,h:1.251,l:1.249,c:1.2505,v:10}));
+ assert.equal(assessHistoricalCandidate(valid,'1m').ok,true);
+ const duplicate=[valid[0],valid[0],valid[2]];
+ assert.equal(assessHistoricalCandidate(duplicate,'1m').reason,'unordered_or_duplicate_timestamp');
+ const malformed=[valid[0],{...valid[1],h:1.2}];
+ assert.equal(assessHistoricalCandidate(malformed,'1m').reason,'inconsistent_ohlc');
+ const gap=[valid[0],valid[2]];
+ const result=assessHistoricalCandidate(gap,'1m');
+ assert.equal(result.ok,true);
+ assert.equal(result.warnings[0].reason,'missing_interval');
+});
+test('candidate ingestion rejects misaligned timestamps and invalid volumes',()=>{
+ const base=Date.UTC(2026,11,10,12,0);
+ assert.equal(assessHistoricalCandidate([{t:base+1,o:1.25,h:1.251,l:1.249,c:1.25,v:1}],'1m').reason,'misaligned_timestamp');
+ assert.equal(assessHistoricalCandidate([{t:base,o:1.25,h:1.251,l:1.249,c:1.25,v:-1}],'1m').reason,'non_positive_or_negative_value');
 });
