@@ -131,6 +131,53 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
   return verdict.count;
 }
 
+
+/** Build complete, UTC-aligned derived candles from validated 1m source bars. Incomplete buckets are omitted. */
+export function aggregateMinuteCandles(candles, targetMinutes) {
+  const minutes=Number(targetMinutes);
+  if(![2,3,5,10].includes(minutes) || !Array.isArray(candles)) return [];
+  const step=minutes*60_000, groups=new Map();
+  for(const candle of candles) {
+    const t=Number(candle?.t),o=Number(candle?.o),h=Number(candle?.h),l=Number(candle?.l),close=Number(candle?.c),v=Number(candle?.v??0);
+    if(![t,o,h,l,close,v].every(Number.isFinite) || t<=0 || o<=0 || h<=0 || l<=0 || close<=0 || v<0 ||
+      h<Math.max(o,l,close) || l>Math.min(o,h,close) || t%60_000!==0) continue;
+    const bucket=Math.floor(t/step)*step;
+    const group=groups.get(bucket)||{t:bucket,o,h,l,c:close,v,count:0,last:t};
+    if(!groups.has(bucket)) groups.set(bucket,group);
+    else {group.h=Math.max(group.h,h);group.l=Math.min(group.l,l);if(t>group.last){group.c=close;group.last=t;}group.v+=v;}
+    group.count++;
+  }
+  return [...groups.values()].filter(g=>g.count===minutes && g.last===g.t+(minutes-1)*60_000)
+    .sort((a,b)=>a.t-b.t).map(({last,count,...bar})=>bar);
+}
+
+/** Record nightly pipeline quality for observability only. It is deliberately not read by trading/execution paths. */
+export async function recordFxPipelineCycle(env,{pair='GBPUSD',provider='bitget_usdt_futures',at=Date.now(),ok,error=null}={}) {
+  const database=db(env); if(!database) return null;
+  const day=new Date(Number(at)).toISOString().slice(0,10);
+  const key=normaliseFxPairCode(pair);
+  const current=await database.prepare('SELECT last_cycle_date,consecutive_clean_cycles,total_clean_cycles,total_failed_cycles FROM fx_data_pipeline_qualification WHERE pair=?1 AND provider=?2').bind(key,provider).first();
+  const sameDay=current?.last_cycle_date===day;
+  const priorDay=current?.last_cycle_date===new Date(Number(at)-86400000).toISOString().slice(0,10);
+  let streak=Number(current?.consecutive_clean_cycles)||0,clean=Number(current?.total_clean_cycles)||0,failed=Number(current?.total_failed_cycles)||0;
+  if(ok) {
+    if(!sameDay) streak=priorDay?streak+1:1;
+    clean+=sameDay?0:1;
+  } else { streak=0;failed+=sameDay?0:1; }
+  const qualifiedAt=streak>=5?Number(at):null;
+  await database.prepare(`INSERT INTO fx_data_pipeline_qualification
+    (pair,provider,last_cycle_date,consecutive_clean_cycles,total_clean_cycles,total_failed_cycles,last_status,last_error,last_run_at,qualified_at,updated_at)
+    VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?9)
+    ON CONFLICT(pair,provider) DO UPDATE SET last_cycle_date=excluded.last_cycle_date,
+    consecutive_clean_cycles=excluded.consecutive_clean_cycles,total_clean_cycles=excluded.total_clean_cycles,
+    total_failed_cycles=excluded.total_failed_cycles,last_status=excluded.last_status,last_error=excluded.last_error,
+    last_run_at=excluded.last_run_at,qualified_at=COALESCE(excluded.qualified_at,fx_data_pipeline_qualification.qualified_at),
+    updated_at=excluded.updated_at`)
+    .bind(key,provider,day,streak,clean,failed,ok?'clean':'failed',error?String(error).slice(0,240):null,Number(at),qualifiedAt).run();
+  return {pair:key,provider,lastCycleDate:day,consecutiveCleanCycles:streak,totalCleanCycles:clean,totalFailedCycles:failed,
+    lastStatus:ok?'clean':'failed',qualified:streak>=5,qualifiedAt:qualifiedAt||null,executionLock:false};
+}
+
 export async function persistEconomicReleaseVintages(env, events, observedAt = Date.now()) {
   const database=db(env);
   if(!database || !Array.isArray(events)) return 0;
