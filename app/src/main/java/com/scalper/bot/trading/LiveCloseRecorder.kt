@@ -242,8 +242,8 @@ object LiveCloseRecorder {
                 agent = "Order Flow Sniper Outcome", stage = AuditStage.EXIT, outcome = AuditOutcome.EXECUTED,
                 reason = "Bitget closed-position history matched this client order; realised net PnL reconciled.",
                 conditions = listOf(
-                    AuditCondition("trade_result", null, OrderFlowSniper.realizedOutcome(net)),
-                    AuditCondition("realised_net_pnl_usdt", null, String.format(Locale.US, "%.8f", net)),
+                    AuditCondition("trade_result", null, OrderFlowSniper.realizedOutcome(m.netProfit)),
+                    AuditCondition("realised_net_pnl_usdt", null, if (m.netProfit.isFinite()) String.format(Locale.US, "%.8f", m.netProfit) else "UNAVAILABLE"),
                     AuditCondition("gross_pnl_usdt", null, String.format(Locale.US, "%.8f", m.pnl)),
                     AuditCondition("net_price_move_pct", null, String.format(Locale.US, "%.6f", ClosedPositions.movePct(e.side, m.openAvg, m.closeAvg)))
                 ),
@@ -252,7 +252,8 @@ object LiveCloseRecorder {
         }
         val reason = "EXCHANGE CLOSE (take-profit, trailing profit stop, manual or liquidation)"
         runCatching { AgentActivityBus.operation(e.symbol, "ORDER FLOW SNIPER OUTCOME",
-            "${OrderFlowSniper.realizedOutcome(net)} - verified Bitget net PnL ${String.format(Locale.US, "%.4f", net)} USDT", e.side) }
+            if (m.netProfit.isFinite()) "${OrderFlowSniper.realizedOutcome(m.netProfit)} - Bitget net PnL ${String.format(Locale.US, "%.4f", m.netProfit)} USDT"
+            else "Bitget net PnL unavailable; gross PnL ${String.format(Locale.US, "%.4f", m.pnl)} USDT recorded separately", e.side) }
         DeptTradeCodec.parseStrategyId(e.strategyId)?.let { (dept, tags) ->
             if (e.notionalUsd > 0.0) DeptRecords.add(DeptTrade(m.closedAt.takeIf { it > 0L } ?: now, dept, e.symbol, true,
                 net / e.notionalUsd * 100.0, tags, DeptBacktester.sessionLabel(e.createdAt)))
