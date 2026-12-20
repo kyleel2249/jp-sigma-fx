@@ -89,16 +89,24 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
   const batchId=globalThis.crypto?.randomUUID?.() || `candidate-${Number(fetchedAt)}-${verdict.count}`;
   const rows=candles.map(c=>[normaliseFxPairCode(pair),timeframe,provider,Number(c.t),Number(c.o),Number(c.h),Number(c.l),Number(c.c),Math.max(0,Number(c.v)||0),Number(fetchedAt),batchId]);
   // Persist candidate separately first. If promotion fails, the active observations remain untouched.
+  let stagedCount=0;
   for(let i=0;i<rows.length;i+=150) {
     const chunk=rows.slice(i,i+150);
-    await database.prepare(`INSERT OR REPLACE INTO fx_candle_candidate
+    const staged=await database.prepare(`INSERT OR REPLACE INTO fx_candle_candidate
       (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at,batch_id)
       SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),
         json_extract(value,'$[3]'),json_extract(value,'$[4]'),json_extract(value,'$[5]'),
         json_extract(value,'$[6]'),json_extract(value,'$[7]'),json_extract(value,'$[8]'),
-        json_extract(value,'$[9]'),json_extract(value,'$[10]') FROM json_each(?1)`)
+        json_extract(value,'$[9]'),json_extract(value,'$[10]') FROM json_each(?1) c
+      WHERE NOT EXISTS (SELECT 1 FROM fx_candle_observations a WHERE a.pair=json_extract(c.value,'$[0]')
+        AND a.timeframe=json_extract(c.value,'$[1]') AND a.provider=json_extract(c.value,'$[2]')
+        AND a.candle_at=json_extract(c.value,'$[3]') AND a.open=json_extract(c.value,'$[4]')
+        AND a.high=json_extract(c.value,'$[5]') AND a.low=json_extract(c.value,'$[6]')
+        AND a.close=json_extract(c.value,'$[7]') AND a.volume=json_extract(c.value,'$[8]'))`)
       .bind(JSON.stringify(chunk)).run();
+    stagedCount+=Number(staged?.meta?.changes)||0;
   }
+  if(stagedCount>0) {
   const promote=database.prepare(`INSERT INTO fx_candle_observations
     (pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at)
     SELECT pair,timeframe,provider,candle_at,open,high,low,close,volume,fetched_at
@@ -113,6 +121,7 @@ export async function persistCandleObservations(env, pair, timeframe, provider, 
   const cleanup=database.prepare('DELETE FROM fx_candle_candidate WHERE batch_id=?1').bind(batchId);
   // D1 batch is transactional: active history is promoted and candidate rows removed together.
   await database.batch([promote,audit,cleanup]);
+  }
   await database.prepare(`INSERT INTO market_data_provider_stats(provider,observations,failures,last_success_at,updated_at)
     VALUES(?1,1,0,?2,?2) ON CONFLICT(provider) DO UPDATE SET observations=observations+1,
     last_success_at=excluded.last_success_at,updated_at=excluded.updated_at`).bind(provider,Number(fetchedAt)).run();
