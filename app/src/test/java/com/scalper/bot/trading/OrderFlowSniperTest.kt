@@ -47,6 +47,10 @@ class OrderFlowSniperTest {
         assertFalse(result.mayBlockExecution)
     }
 
+    @Test fun auditFlowIdIsStableAcrossProcessRestarts() {
+        assertEquals("order:client-123", OrderFlowSniper.auditFlowId("client-123"))
+    }
+
     @Test fun assessmentSerializesAsAdvisoryEvidence() {
         val json = OrderFlowSniper.evaluate("LONG", buyerSnapshot()).toJson()
         assertTrue(json.getBoolean("advisoryOnly"))
