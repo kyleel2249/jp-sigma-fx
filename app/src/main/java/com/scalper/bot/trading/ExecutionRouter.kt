@@ -296,9 +296,10 @@ object ExecutionRouter {
     // Maintenance: reconcile, sync, safety
 
     /** Persist one exchange order lifecycle under its original entry session, even when it closes in another session. */
+    private suspend fun persistLifecycle(entry: LedgerEntry, closed: Boolean) {
         if (closed) runCatching {
             val flowId = OrderFlowSniper.auditFlowId(entry.clientOrderId)
-            if (flowId != null) DecisionAudit.record(AuditRecord(
+            DecisionAudit.record(AuditRecord(
                 atMs = System.currentTimeMillis(), mode = TradingModeStore.LIVE, symbol = entry.symbol,
                 agent = "Order Flow Sniper Outcome", stage = AuditStage.EXIT, outcome = AuditOutcome.EXECUTED,
                 reason = "Position closed on exchange; realised PnL is not available from this lifecycle snapshot.",
