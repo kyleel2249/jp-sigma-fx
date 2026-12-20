@@ -221,9 +221,13 @@ object ExecutionRouter {
             conditions = listOf(
                 AuditCondition("flow_read", null, sniperAssessment.read.name),
                 AuditCondition("alignment_score", null, sniperAssessment.alignmentScore.toString()),
+                AuditCondition("footprint_score", null, sniperAssessment.footprintScore.toString()),
+                AuditCondition("footprint_confidence", null, sniperAssessment.footprintConfidence),
+                AuditCondition("feed_mode", null, sniperAssessment.feedMode),
                 AuditCondition("execution_veto", null, "false"),
                 AuditCondition("execution_delay", null, "false")
-            ),
+            ) + sniperAssessment.evidence.mapIndexed { index, detail -> AuditCondition("evidence_${index + 1}", null, detail) } +
+                sniperAssessment.caveats.mapIndexed { index, detail -> AuditCondition("caveat_${index + 1}", null, detail) },
             flowId = sniperFlowId
         )) }
         evidence.put("sniperAuditFlowId", sniperFlowId)
