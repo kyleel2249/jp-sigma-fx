@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {makeD1} from './helpers-d1.js';
-import {marketDataPriority,economicRefreshDue,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,assessHistoricalCandidate} from '../functions/_lib/fx-data-governance.js';
+import {marketDataPriority,economicRefreshDue,persistEconomicReleaseVintages,economicReleaseHistory,dataCompletenessReport,assessHistoricalCandidate,aggregateMinuteCandles,recordFxPipelineCycle} from '../functions/_lib/fx-data-governance.js';
 import {onRequestGet as health} from '../functions/api/market/data-health.js';
 import {onRequestGet as backfillStatus,onRequestPost as backfillControl} from '../functions/api/market/data-backfill.js';
 import {onRequestGet as forexCfdCandles} from '../functions/api/market/forex-candles.js';
@@ -61,4 +61,38 @@ test('candidate ingestion rejects misaligned timestamps and invalid volumes',()=
  const base=Date.UTC(2026,11,10,12,0);
  assert.equal(assessHistoricalCandidate([{t:base+1,o:1.25,h:1.251,l:1.249,c:1.25,v:1}],'1m').reason,'misaligned_timestamp');
  assert.equal(assessHistoricalCandidate([{t:base,o:1.25,h:1.251,l:1.249,c:1.25,v:-1}],'1m').reason,'non_positive_or_negative_value');
+});
+
+test('minute aggregation creates only complete UTC-aligned candles with correct OHLCV',()=>{
+ const start=Date.UTC(2026,11,10,12,0);
+ const source=Array.from({length:10},(_,i)=>({t:start+i*60000,o:1+i*.0001,h:1.001+i*.0001,l:.999+i*.0001,c:1.0005+i*.0001,v:10}));
+ const bars=aggregateMinuteCandles(source,5);
+ assert.equal(bars.length,2);
+ assert.equal(bars[0].t,start);
+ assert.equal(bars[0].o,source[0].o);
+ assert.equal(bars[0].c,source[4].c);
+ assert.equal(bars[0].v,50);
+ assert.equal(bars[0].h,source[4].h);
+ assert.equal(bars[0].l,source[0].l);
+ assert.equal(aggregateMinuteCandles(source.slice(0,4),5).length,0);
+});
+test('pipeline five-clean-cycle qualification is informational and never creates an execution lock',async()=>{
+ const env={LEDGER_DB:makeD1()};
+ const start=Date.UTC(2026,11,10,2,0);
+ let result;
+ for(let i=0;i<5;i++) result=await recordFxPipelineCycle(env,{at:start+i*86400000,ok:true});
+ assert.equal(result.qualified,true);
+ assert.equal(result.consecutiveCleanCycles,5);
+ assert.equal(result.executionLock,false);
+ const failed=await recordFxPipelineCycle(env,{at:start+5*86400000,ok:false,error:'provider_unavailable'});
+ assert.equal(failed.qualified,false);
+ assert.equal(failed.consecutiveCleanCycles,0);
+ assert.equal(failed.executionLock,false);
+});
+test('repeated maintenance calls on the same UTC day do not inflate the clean-night streak',async()=>{
+ const env={LEDGER_DB:makeD1()},at=Date.UTC(2026,11,10,2,0);
+ await recordFxPipelineCycle(env,{at,ok:true});
+ const repeated=await recordFxPipelineCycle(env,{at:at+3600000,ok:true});
+ assert.equal(repeated.consecutiveCleanCycles,1);
+ assert.equal(repeated.totalCleanCycles,1);
 });
