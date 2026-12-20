@@ -2,6 +2,9 @@ package com.scalper.bot.trading
 
 import com.scalper.bot.history.DecisionAudit
 import com.scalper.bot.history.AuditOutcome
+import com.scalper.bot.history.AuditCondition
+import com.scalper.bot.history.AuditRecord
+import com.scalper.bot.history.AuditStage
 import android.content.Context
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentActivityBus
@@ -32,6 +35,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /** How one attempt to send an order through the backend ended. */
 /** Refresh exchange positions before a new Live entry when the periodic reconciliation is aging out. */
@@ -80,6 +84,7 @@ object ExecutionRouter {
         if (started) return
         started = true
         val app = context.applicationContext
+        runCatching { DecisionAudit.init(File(app.filesDir, "decision_audit")) }
         TradingSettings.init(app)
         PairStore.init()
         OrderLedger.init(app)
@@ -133,6 +138,23 @@ object ExecutionRouter {
     private fun resolve(entry: LedgerEntry, state: OrderState, route: String, id: String?, note: String, price: Double?) {
         OrderLedger.update(entry.clientOrderId) {
             it.copy(state = state, route = route, exchangeOrderId = id ?: it.exchangeOrderId, entryPrice = price ?: it.entryPrice, note = note.take(200), protectionVerified = false)
+        }
+        runCatching {
+            val flowId = DecisionAudit.flowOf(entry.clientOrderId)
+            if (flowId != null) {
+                val outcome = when (state) {
+                    OrderState.CONFIRMED -> AuditOutcome.EXECUTED
+                    OrderState.REJECTED -> AuditOutcome.REJECTED
+                    OrderState.AMBIGUOUS -> AuditOutcome.UNCONFIRMED
+                    else -> null
+                }
+                if (outcome != null) DecisionAudit.record(AuditRecord(
+                    atMs = System.currentTimeMillis(), mode = TradingModeStore.LIVE, symbol = entry.symbol,
+                    agent = "Execution Router", stage = AuditStage.EXCHANGE, outcome = outcome,
+                    reason = note, conditions = listOf(AuditCondition("route", null, route)),
+                    flowId = flowId
+                ))
+            }
         }
         if (entry.state != state) {
             val stage = when (state) {
@@ -193,6 +215,23 @@ object ExecutionRouter {
         }.getOrElse { OrderFlowSniper.unavailable(intent.side, now, "Assessment failed: ${it.javaClass.simpleName}.") }
         val evidence = callerEvidence?.let { JSONObject(it.toString()) } ?: JSONObject()
         evidence.put("orderFlowSniper", sniperAssessment.toJson())
+        val sniperFlowId = runCatching { DecisionAudit.newFlow(intent.symbol) }.getOrNull()
+        if (sniperFlowId != null) {
+            runCatching { DecisionAudit.bind(entry.clientOrderId, sniperFlowId) }
+            runCatching { DecisionAudit.record(AuditRecord(
+                atMs = now, mode = TradingModeStore.LIVE, symbol = intent.symbol,
+                agent = "Order Flow Sniper", stage = AuditStage.SIGNAL, outcome = AuditOutcome.PASSED,
+                reason = sniperAssessment.summary,
+                conditions = listOf(
+                    AuditCondition("flow_read", null, sniperAssessment.read.name),
+                    AuditCondition("alignment_score", null, sniperAssessment.alignmentScore.toString()),
+                    AuditCondition("execution_veto", null, "false"),
+                    AuditCondition("execution_delay", null, "false")
+                ),
+                flowId = sniperFlowId
+            )) }
+        }
+        evidence.put("sniperAuditFlowId", sniperFlowId ?: JSONObject.NULL)
         if (session != null) evidence.put("session", session)
         val body = JSONObject()
             .put("clientOrderId", entry.clientOrderId)
@@ -257,7 +296,16 @@ object ExecutionRouter {
     // Maintenance: reconcile, sync, safety
 
     /** Persist one exchange order lifecycle under its original entry session, even when it closes in another session. */
-    private suspend fun persistLifecycle(entry: LedgerEntry, closed: Boolean) {
+        if (closed) runCatching {
+            val flowId = DecisionAudit.flowOf(entry.clientOrderId)
+            if (flowId != null) DecisionAudit.record(AuditRecord(
+                atMs = System.currentTimeMillis(), mode = TradingModeStore.LIVE, symbol = entry.symbol,
+                agent = "Order Flow Sniper Outcome", stage = AuditStage.EXIT, outcome = AuditOutcome.EXECUTED,
+                reason = "Position closed on exchange; realised PnL is not available from this lifecycle snapshot.",
+                conditions = listOf(AuditCondition("realised_pnl_available", null, "false")),
+                flowId = flowId
+            ))
+        }
         val session = entry.entrySession ?: return
         if (session !in setOf("NEW_YORK", "LONDON") || entry.strategyId == null) return
         val token = AuthRepository.idToken() ?: return
