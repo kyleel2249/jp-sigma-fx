@@ -11,6 +11,10 @@ data class OrderFlowSnapshot(
     /** True while the live stream (not REST polling) is feeding this symbol without gaps. */
     val streaming: Boolean
 ) {
+    /** Computed advisory intelligence; it is never consulted by the order submission path. */
+    val institutionalFootprint: InstitutionalFootprintAssessment
+        get() = InstitutionalFootprintEngine.evaluate(this)
+
     fun summary(): String = buildList {
         add(if (streaming) "live prints" else "polled prints")
         tape?.let {
