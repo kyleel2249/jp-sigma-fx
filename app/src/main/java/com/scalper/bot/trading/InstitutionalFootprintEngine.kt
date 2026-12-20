@@ -59,6 +59,18 @@ object InstitutionalFootprintEngine {
         snapshot.depth?.let { d ->
             if (d.updates >= 10 && d.ofiNormalized.isFinite() && d.netLiquidityBias.isFinite()) {
                 val direction = d.direction
+                val cancelled = d.bidCancelledUsd + d.askCancelledUsd
+                val consumed = d.bidConsumedUsd + d.askConsumedUsd
+                val added = d.bidAddedUsd + d.askAddedUsd
+                if (cancelled.isFinite() && consumed.isFinite() && added.isFinite() &&
+                    cancelled >= 100.0 && cancelled >= max(100.0, consumed * 2.0) &&
+                    cancelled >= max(100.0, added * 0.75)
+                ) {
+                    evidence += InstitutionalFootprintEvidence(
+                        "displayed_liquidity_cancellation_anomaly", 0, 8,
+                        "Cancellations ${fmt(cancelled)} exceed consumed liquidity ${fmt(consumed)} and are elevated versus additions; not proof of spoofing."
+                    )
+                }
                 val replenishment = when {
                     d.bidAddedUsd + d.askCancelledUsd > d.askAddedUsd + d.bidCancelledUsd -> 1
                     d.askAddedUsd + d.bidCancelledUsd > d.bidAddedUsd + d.askCancelledUsd -> -1
