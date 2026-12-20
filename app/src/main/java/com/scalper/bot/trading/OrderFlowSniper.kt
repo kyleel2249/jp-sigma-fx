@@ -50,6 +50,7 @@ data class OrderFlowSniperAssessment(
 object OrderFlowSniper {
     /** Stable correlation key derived from the durable client order ID; survives process restarts. */
     fun auditFlowId(clientOrderId: String): String = "order:$clientOrderId"
+    fun realizedOutcome(netPnlUsd: Double): String = when { !netPnlUsd.isFinite() -> "UNAVAILABLE"; netPnlUsd > 0.0 -> "WIN"; netPnlUsd < 0.0 -> "LOSS"; else -> "FLAT" }
 
     fun evaluate(side: String, snapshot: OrderFlowSnapshot, evaluatedAtMs: Long = System.currentTimeMillis()): OrderFlowSniperAssessment {
         val normalizedSide = side.trim().uppercase()
