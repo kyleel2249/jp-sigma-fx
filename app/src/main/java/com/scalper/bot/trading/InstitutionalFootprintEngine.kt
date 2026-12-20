@@ -118,10 +118,9 @@ object InstitutionalFootprintEngine {
 
             // Aggression without price progress is a possible absorption clue, not independent proof.
             if (abs(t.cvdSlope) >= 0.35 && abs(t.priceChangePct) <= 0.02) {
-                val absorbedSide = -sign(t.cvdSlope)
-                if (absorbedSide != 0) evidence += InstitutionalFootprintEvidence(
-                    "aggression_without_price_progress", absorbedSide, 10,
-                    "Strong aggressor delta with only ${fmt(t.priceChangePct)}% price movement; possible passive absorption."
+                evidence += InstitutionalFootprintEvidence(
+                    "aggression_without_price_progress", 0, 0,
+                    "Strong aggressor delta with only ${fmt(t.priceChangePct)}% price movement; possible passive absorption, retained as context rather than a separate directional vote."
                 )
             }
         }
