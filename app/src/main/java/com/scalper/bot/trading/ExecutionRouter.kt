@@ -140,7 +140,7 @@ object ExecutionRouter {
             it.copy(state = state, route = route, exchangeOrderId = id ?: it.exchangeOrderId, entryPrice = price ?: it.entryPrice, note = note.take(200), protectionVerified = false)
         }
         runCatching {
-            val flowId = DecisionAudit.flowOf(entry.clientOrderId)
+            val flowId = OrderFlowSniper.auditFlowId(entry.clientOrderId)
             if (flowId != null) {
                 val outcome = when (state) {
                     OrderState.CONFIRMED -> AuditOutcome.EXECUTED
@@ -215,9 +215,8 @@ object ExecutionRouter {
         }.getOrElse { OrderFlowSniper.unavailable(intent.side, now, "Assessment failed: ${it.javaClass.simpleName}.") }
         val evidence = callerEvidence?.let { JSONObject(it.toString()) } ?: JSONObject()
         evidence.put("orderFlowSniper", sniperAssessment.toJson())
-        val sniperFlowId = runCatching { DecisionAudit.newFlow(intent.symbol) }.getOrNull()
+        val sniperFlowId = OrderFlowSniper.auditFlowId(entry.clientOrderId)
         if (sniperFlowId != null) {
-            runCatching { DecisionAudit.bind(entry.clientOrderId, sniperFlowId) }
             runCatching { DecisionAudit.record(AuditRecord(
                 atMs = now, mode = TradingModeStore.LIVE, symbol = intent.symbol,
                 agent = "Order Flow Sniper", stage = AuditStage.SIGNAL, outcome = AuditOutcome.PASSED,
@@ -297,7 +296,7 @@ object ExecutionRouter {
 
     /** Persist one exchange order lifecycle under its original entry session, even when it closes in another session. */
         if (closed) runCatching {
-            val flowId = DecisionAudit.flowOf(entry.clientOrderId)
+            val flowId = OrderFlowSniper.auditFlowId(entry.clientOrderId)
             if (flowId != null) DecisionAudit.record(AuditRecord(
                 atMs = System.currentTimeMillis(), mode = TradingModeStore.LIVE, symbol = entry.symbol,
                 agent = "Order Flow Sniper Outcome", stage = AuditStage.EXIT, outcome = AuditOutcome.EXECUTED,
