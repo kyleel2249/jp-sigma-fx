@@ -141,20 +141,18 @@ object ExecutionRouter {
         }
         runCatching {
             val flowId = OrderFlowSniper.auditFlowId(entry.clientOrderId)
-            if (flowId != null) {
-                val outcome = when (state) {
-                    OrderState.CONFIRMED -> AuditOutcome.EXECUTED
-                    OrderState.REJECTED -> AuditOutcome.REJECTED
-                    OrderState.AMBIGUOUS -> AuditOutcome.UNCONFIRMED
-                    else -> null
-                }
-                if (outcome != null) DecisionAudit.record(AuditRecord(
-                    atMs = System.currentTimeMillis(), mode = TradingModeStore.LIVE, symbol = entry.symbol,
-                    agent = "Execution Router", stage = AuditStage.EXCHANGE, outcome = outcome,
-                    reason = note, conditions = listOf(AuditCondition("route", null, route)),
-                    flowId = flowId
-                ))
+            val outcome = when (state) {
+                OrderState.CONFIRMED -> AuditOutcome.EXECUTED
+                OrderState.REJECTED -> AuditOutcome.REJECTED
+                OrderState.AMBIGUOUS -> AuditOutcome.UNCONFIRMED
+                else -> null
             }
+            if (outcome != null) DecisionAudit.record(AuditRecord(
+                atMs = System.currentTimeMillis(), mode = TradingModeStore.LIVE, symbol = entry.symbol,
+                agent = "Execution Router", stage = AuditStage.EXCHANGE, outcome = outcome,
+                reason = note, conditions = listOf(AuditCondition("route", null, route)),
+                flowId = flowId
+            ))
         }
         if (entry.state != state) {
             val stage = when (state) {
@@ -216,21 +214,19 @@ object ExecutionRouter {
         val evidence = callerEvidence?.let { JSONObject(it.toString()) } ?: JSONObject()
         evidence.put("orderFlowSniper", sniperAssessment.toJson())
         val sniperFlowId = OrderFlowSniper.auditFlowId(entry.clientOrderId)
-        if (sniperFlowId != null) {
-            runCatching { DecisionAudit.record(AuditRecord(
-                atMs = now, mode = TradingModeStore.LIVE, symbol = intent.symbol,
-                agent = "Order Flow Sniper", stage = AuditStage.SIGNAL, outcome = AuditOutcome.PASSED,
-                reason = sniperAssessment.summary,
-                conditions = listOf(
-                    AuditCondition("flow_read", null, sniperAssessment.read.name),
-                    AuditCondition("alignment_score", null, sniperAssessment.alignmentScore.toString()),
-                    AuditCondition("execution_veto", null, "false"),
-                    AuditCondition("execution_delay", null, "false")
-                ),
-                flowId = sniperFlowId
-            )) }
-        }
-        evidence.put("sniperAuditFlowId", sniperFlowId ?: JSONObject.NULL)
+        runCatching { DecisionAudit.record(AuditRecord(
+            atMs = now, mode = TradingModeStore.LIVE, symbol = intent.symbol,
+            agent = "Order Flow Sniper", stage = AuditStage.SIGNAL, outcome = AuditOutcome.PASSED,
+            reason = sniperAssessment.summary,
+            conditions = listOf(
+                AuditCondition("flow_read", null, sniperAssessment.read.name),
+                AuditCondition("alignment_score", null, sniperAssessment.alignmentScore.toString()),
+                AuditCondition("execution_veto", null, "false"),
+                AuditCondition("execution_delay", null, "false")
+            ),
+            flowId = sniperFlowId
+        )) }
+        evidence.put("sniperAuditFlowId", sniperFlowId)
         if (session != null) evidence.put("session", session)
         val body = JSONObject()
             .put("clientOrderId", entry.clientOrderId)
