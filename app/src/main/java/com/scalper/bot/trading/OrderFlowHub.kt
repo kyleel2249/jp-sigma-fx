@@ -23,6 +23,7 @@ data class OrderFlowSnapshot(
         }
         depth?.let { add("OFI ${fmt(it.ofiNormalized)}") }
         absorption?.let { add("absorption ${if (it.side > 0) "bid" else "ask"} @${it.price} x${fmt(it.refillRatio)}") }
+        institutionalFootprint.takeIf { it.status == "available" }?.let { add(it.summary) }
     }.joinToString(", ")
 
     private fun fmt(v: Double) = String.format(java.util.Locale.US, "%.2f", v)
