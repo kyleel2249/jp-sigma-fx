@@ -1,38 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { limitsFromEnv, riskPolicyFromEnv, validatePortfolioExposure } from '../functions/_lib/risk.js';
+import { riskPolicyFromEnv } from '../functions/_lib/risk.js';
 import { bitgetFetch, classifyBitgetFailure } from '../functions/_lib/bitget-net.js';
 import { TRADING_SYMBOLS, isTradableSymbol, symbolRejection } from '../functions/_lib/trading-universe.js';
 import { onRequest as middleware } from '../functions/api/_middleware.js';
 
-const limits = limitsFromEnv({});
-const order = { symbol: 'GBPUSDUSDT', capitalUsd: 10, leverage: 5, positionNotionalUsd: 50 };
 
 test('strategy governance gates are removed: the policy is always self_approve, whatever the environment says', () => {
-  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'self_approve', portfolio: 'enforce', goldOwner: 'app' });
+  assert.deepEqual(riskPolicyFromEnv({}), { governance: 'self_approve', goldOwner: 'app' });
   assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'enforce' }).governance, 'self_approve');
   assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: ' ENFORCE ' }).governance, 'self_approve');
   assert.equal(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'bogus' }).governance, 'self_approve');
 });
 
 test('policy accepts explicit owner-controlled modes', () => {
-  assert.deepEqual(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'self_approve', PORTFOLIO_RISK_MODE: 'ADVISORY', GOLD_EXECUTION_OWNER: 'server' }),
-    { governance: 'self_approve', portfolio: 'advisory', goldOwner: 'server' });
-});
-
-test('application exposure breaches never block an otherwise valid order', () => {
-  const big = [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: 990000 }];
-  const enforced = validatePortfolioExposure(order, big, limits, 'enforce');
-  const advisory = validatePortfolioExposure(order, big, limits, 'advisory');
-  assert.equal(enforced.ok, true);
-  assert.equal(advisory.ok, true);
-  assert.equal(enforced.policy, 'application_exposure_limits_disabled');
-  assert.deepEqual(enforced.warnings, []);
-});
-
-test('unavailable position snapshots do not trigger application exposure blocks', () => {
-  assert.equal(validatePortfolioExposure(order, null, limits, 'enforce').ok, true);
-  assert.equal(validatePortfolioExposure(order, null, limits, 'advisory').ok, true);
+  assert.deepEqual(riskPolicyFromEnv({ STRATEGY_GOVERNANCE_MODE: 'self_approve', GOLD_EXECUTION_OWNER: 'server' }),
+    { governance: 'self_approve', goldOwner: 'server' });
 });
 
 test('Bitget IP-whitelist rejection is classified with a fix', () => {

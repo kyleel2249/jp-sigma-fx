@@ -15,7 +15,7 @@ The autonomous bots keep running when you switch tabs, leave the app, or lock th
 ## Behaviour you should know about
 
 - **Live pacing:** after each Live entry attempt (accepted, rejected or risk-blocked) the bot waits 30 s (60 s after a risk block) before scanning again; a risk block (for example the daily loss limit) logs and retries instead of stopping Auto. Live only scans traded Bitget pairs that have no active order, since the ledger allows one active order per symbol.
-- **Safety nets that remain, because they protect the account rather than gate the bot:** the weekend guard, the `SafetyGate` checks (stale prices, no execution route, unreconciled orders, missing exchange-side TP/SL, daily loss limit, loss streak, exposure limits), the order ledger's duplicate prevention, and exchange-side TP/SL on every order. The default open-position limit is now 5 (was 1). Tune the limits in `RiskConfig` (`TradingSettings.kt`).
+- **Safety nets that remain, because they protect the account rather than gate the bot:** the weekend guard, the `SafetyGate` checks (stale prices, no execution route, unreconciled orders, missing exchange-side TP/SL, daily loss limit, loss streak), the order ledger's duplicate prevention, and exchange-side TP/SL on every order. There is no open-position or exposure limit.
 - The service also holds a Wi-Fi lock so price feeds and orders keep flowing with the screen off.
 - Stalled loop protection: errors back off (3 s per consecutive error, max 30 s) and 10 consecutive errors stop auto-trading with a log line. The notification shows how long ago the last check ran.
 - An order in flight is never cancelled half way by a Stop press; the order and its bookkeeping complete first.

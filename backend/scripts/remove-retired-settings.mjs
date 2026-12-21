@@ -1,9 +1,12 @@
-// Deletes Bybit, MT5, VPS-relay, correlated-symbol and retired Gold settings left on the Cloudflare Pages project (both environments),
+// Deletes Bybit, MT5, VPS-relay, correlated-symbol, retired Gold and retired capital/exposure-limit settings left on the Cloudflare Pages project (both environments),
 // then reads the project back and fails if any remain. Values are never printed.
 export const RETIRED = [
   'BYBIT_API_KEY', 'BYBIT_API_SECRET', 'BYBIT_BASE_URL', 'BYBIT_PUBLIC_BASE_URL',
   'MT5_API_TOKEN', 'CORRELATED_SYMBOLS', 'BITGET_RELAY_URL', 'BITGET_RELAY_TOKEN', 'TWELVE_DATA_API_KEY', 'TWELVE_DATA_API', 'TWELVEDATA_API_KEY', 'TWELVE_DATA_KEY', 'TWELVE_API_KEY', 'ALPHAVANTAGE_API_KEY', 'ALPHAVANTAGE_FX_INTRADAY_PREMIUM',
   // Retired Gold scheduler settings (the Free plan allows 64 variables and secrets).
+  // Retired application capital and exposure limits: Bitget's margin and contract rules are the only limits.
+  'MAX_CAPITAL_USD', 'MAX_LEVERAGE', 'MAX_ORDER_NOTIONAL_USD', 'MAX_TOTAL_EXPOSURE_USD', 'MAX_SYMBOL_EXPOSURE_USD', 'PORTFOLIO_RISK_MODE',
+  'MAX_OPEN_POSITIONS',
   'GOLD_AUTOTRADE_UID', 'GOLD_AUTO_CAPITAL_USD', 'GOLD_AUTO_EXECUTE', 'GOLD_AUTO_LEVERAGE', 'GOLD_AUTO_MAX_RISK_USD', 'GOLD_EXECUTION_OWNER', 'GOLD_MAX_ENTRY_DRIFT_ATR', 'GOLD_SCHEDULER_TOKEN',
 ];
 const ENVIRONMENTS = ['production', 'preview'];

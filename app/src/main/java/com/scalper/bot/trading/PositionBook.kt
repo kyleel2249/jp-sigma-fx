@@ -35,18 +35,4 @@ object PositionRules {
     fun refusal(open: List<ManagedPosition>, symbol: String, dept: TradingDept?, cfg: DepartmentConfig): String? {
         return null
     }
-
-    /** Portfolio exposure ceilings. [limits] is null while the risk gateway is switched off. */
-    fun exposureRefusal(
-        open: List<ManagedPosition>, symbol: String, capitalUsd: Double, leverage: Int, balanceUsd: Double, limits: RiskConfig?
-    ): String? {
-        val used = open.sumOf { it.position.allocatedCapitalUsd }
-        if (limits == null) return null
-        val notional = capitalUsd * leverage
-        if (open.sumOf { it.notionalUsd } + notional > limits.maxTotalExposureUsd) return "total exposure would exceed ${limits.maxTotalExposureUsd} USDT"
-        if (open.filter { it.position.symbol == symbol }.sumOf { it.notionalUsd } + notional > limits.maxSymbolExposureUsd) {
-            return "$symbol exposure would exceed ${limits.maxSymbolExposureUsd} USDT"
-        }
-        return null
-    }
 }

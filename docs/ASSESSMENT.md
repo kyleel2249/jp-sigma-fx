@@ -15,9 +15,9 @@ The owner has confirmed that the following settings are intended and must remain
 
 - Live trading open to every signed-in account (`LIVE_TRADING_UIDS=*`).
 - Stop-loss off (`STOP_LOSS_ENABLED=false`); Live entries carry a take-profit only.
-- Maximum leverage 50, up to 8 open positions, total exposure $2,500.
+- No application capital, leverage, notional, exposure or position-count limits (removed 21 Dec 2026); Bitget's margin and contract rules apply.
 
-Governance modes (17 Dec 2026, current owner configuration): `backend/wrangler.toml` sets `STRATEGY_GOVERNANCE_MODE=self_approve` and `PORTFOLIO_RISK_MODE=enforce`. Automated Live orders need no per-strategy validation, approval row, promotion, ranking or evidence quorum; the Critic review is still stored for audit. Trading window, fresh data, measured spread and slippage, the news window, exposure limits and exchange-side order checks still refuse an order. On the phone the entry policy is OPEN (applied once on first start), every agent, department and Day-style bot is switched to Live, and a failed governance verdict is recorded in the decision audit and passed through.
+Governance modes (17 Dec 2026, current owner configuration): `backend/wrangler.toml` sets `STRATEGY_GOVERNANCE_MODE=self_approve`. Automated Live orders need no per-strategy validation, approval row, promotion, ranking or evidence quorum; the Critic review is still stored for audit. Trading window, fresh data, measured spread and slippage, the news window and exchange-side order checks still refuse an order. On the phone the entry policy is OPEN (applied once on first start), every agent, department and Day-style bot is switched to Live, and a failed governance verdict is recorded in the decision audit and passed through.
 
 Residual exposure of these settings, recorded for reference: any signed-in account can place orders through the server-held venue keys, losing trades are not stopped, and leveraged instruments can lose more than the amount deposited.
 

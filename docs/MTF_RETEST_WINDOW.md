@@ -17,7 +17,7 @@ rejection had to be the single latest closed M5 candle.
 ## Unchanged
 H4 EMA20/EMA50 trend, closed H1 body breakout beyond the prior 20 H4 bars, market-closed refusal, failed-break refusal, anti-chase
 (checked on the current price, so an extended move is still refused), the 2% structural stop cap, 2R target, council unanimity (or the
-Open bypass), session limits, news blackout, spread and exposure limits, and every Live governance gate.
+Open bypass), session limits, news blackout, spread limits, and every Live governance gate.
 
 ## Not verified here
 The Android Gradle build and unit tests (CI). No backtest of the wider window has been run, so its effect on signal quality is unmeasured;

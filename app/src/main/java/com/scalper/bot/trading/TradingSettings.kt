@@ -3,12 +3,9 @@ package com.scalper.bot.trading
 import android.content.Context
 import android.content.SharedPreferences
 
-/** Legacy settings shape; portfolio monetary and position-count ceilings are disabled. */
+/** Legacy settings shape; there are no monetary exposure ceilings and no position-count limit. */
 data class RiskConfig(
     val maxOpenPositions: Int = Int.MAX_VALUE,
-    val maxTotalExposureUsd: Double = Double.POSITIVE_INFINITY,
-    val maxSymbolExposureUsd: Double = Double.POSITIVE_INFINITY,
-    val maxSingleOrderNotionalUsd: Double = Double.POSITIVE_INFINITY,
     val dailyLossLimitUsd: Double = Double.POSITIVE_INFINITY, // profit-first: no daily drawdown stop; still tracked
     val maxConsecutiveLosses: Int = Int.MAX_VALUE, // loss streak is analytics, not an auto-stop
     val maxPriceAgeMs: Long = 20_000L
@@ -124,9 +121,6 @@ object TradingSettings {
             val d = RiskConfig()
             return RiskConfig(
                 maxOpenPositions = Int.MAX_VALUE,
-                maxTotalExposureUsd = Double.POSITIVE_INFINITY,
-                maxSymbolExposureUsd = Double.POSITIVE_INFINITY,
-                maxSingleOrderNotionalUsd = Double.POSITIVE_INFINITY,
                 dailyLossLimitUsd = Double.POSITIVE_INFINITY, // legacy saved daily limits are intentionally non-blocking in profit-first mode
                 maxConsecutiveLosses = Int.MAX_VALUE, // streaks remain observable but do not suspend scalping
                 maxPriceAgeMs = str("r_age", d.maxPriceAgeMs.toString()).toLongOrNull()?.coerceIn(5_000L, 120_000L) ?: d.maxPriceAgeMs

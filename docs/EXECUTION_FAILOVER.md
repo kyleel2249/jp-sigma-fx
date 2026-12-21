@@ -70,11 +70,9 @@ It never falls back when:
   client order id up on the exchange (`/api/orders/status` for the backend route, a signed lookup for the direct route).
   It is never resubmitted.
 
-## Server-side portfolio risk
+## Exchange limits
 
-Before a backend Live order is submitted, the server fetches the exchange account's current open USDT-perpetual positions using its authenticated venue credentials. It enforces a per-order notional ceiling, maximum open-position count, total account notional and per-symbol notional. If the exchange position query fails or any open position has unknown notional, the backend refuses the order rather than assuming exposure is zero. The direct route continues to apply the local `SafetyGate` and exchange reconciliation.
-
-Default server limits: `$250` per order notional, `5` open positions, `$1,000` total notional exposure and `$500` per-symbol notional exposure. They can be overridden with `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`, `MAX_TOTAL_EXPOSURE_USD` and `MAX_SYMBOL_EXPOSURE_USD`.
+Neither route applies an application capital, leverage, notional, exposure or open-position limit. The backend reads the live Bitget contract and checks its trading status, maximum leverage, minimum and maximum quantity, quantity step, price precision and minimum notional. An order below the minimum is raised to the smallest valid lot. Bitget checks available margin when the order is submitted. The direct route also keeps the local `SafetyGate` and exchange reconciliation.
 
 ## Direct-route rules
 

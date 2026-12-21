@@ -33,7 +33,7 @@ Use exchange keys with **position/account read + futures trade permission, no wi
 | Kind | Names |
 |---|---|
 | Secrets | `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit and Account → D1 → Edit), `BITGET_API_KEY`, `BITGET_SECRET_KEY`, `BITGET_API_PASSPHRASE`, `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` |
-| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (owner UIDs; the deploy adds `*`), `BITGET_EGRESS_REGIONS` (optional, see BITGET_CONNECTIVITY.md), `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT` |
+| Variables | `CLOUDFLARE_ACCOUNT_ID`, `BACKEND_BASE_URL`, `TRADING_MODE`, `LIVE_TRADING_ENABLED`, `LIVE_TRADING_UIDS` (owner UIDs; the deploy adds `*`), `BITGET_EGRESS_REGIONS` (optional, see BITGET_CONNECTIVITY.md), `MAX_SL_PERCENT` |
 
 ## 4. Android
 The app defaults `BACKEND_BASE_URL` to `https://jp-bots.pages.dev` (the `jp-bots` Pages project that CI deploys). A blank `BACKEND_BASE_URL` repository variable no longer produces a backend-less build. `https://*.workers.dev` hosts are not produced by anything in this repository (it deploys Pages Functions, not a Worker script), so do not point the app at one unless you have separately deployed an API that serves the same `/api/*` routes.

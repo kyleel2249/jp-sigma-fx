@@ -26,12 +26,7 @@ LIVE_TRADING_UIDS = "*,operator"
 BITGET_BASE_URL = "https://api.bitget.com"
 # "uta": the API key belongs to a Unified Trading Account, so private futures calls use /api/v3.
 BITGET_ACCOUNT_MODE = "uta"
-MAX_CAPITAL_USD = "1000"
-MAX_LEVERAGE = "50"
 MAX_SL_PERCENT = "2.5"
-MAX_ORDER_NOTIONAL_USD = "500"
-MAX_TOTAL_EXPOSURE_USD = "2500"
-MAX_SYMBOL_EXPOSURE_USD = "1000"
 ALLOWED_ORIGINS = ""
 # Minutes either side of a high-impact USD release in which automated Live entries wait. "0" disables.
 EVENT_BLOCK_MINUTES = "30"
@@ -48,12 +43,10 @@ DEPT_GUARD_TRAIL_PCT = "0.25"
 # scheduler only records signals. "server" would let the scheduler trade without the phone.
 GOLD_EXECUTION_OWNER = "app"
 # Owner decision (no strategy specifications to meet): the Live UID allow-list is the approval, so automated Live
-# orders need no per-strategy validation, approval row, promotion or ranking. Fresh data, spread/slippage, news window and
-# portfolio-risk checks still apply.
+# orders need no per-strategy validation, approval row, promotion or ranking. There are no application capital, leverage,
+# notional or exposure limits: Bitget's available margin and contract rules decide (backend/functions/api/orders.js).
 # Ignored by the code now: governance and approval gates are removed (docs/GOVERNANCE_REMOVAL.md).
 STRATEGY_GOVERNANCE_MODE = "self_approve"
-# Exchange exposure must be verified and remain within configured portfolio limits.
-PORTFOLIO_RISK_MODE = "enforce"
 # The tradable symbols (FX contracts only) are fixed in backend/functions/_lib/trading-universe.js.
 # Market listings are forex-only as well: see backend/functions/_lib/forex-market.js and docs/FOREX_ONLY_UNIVERSE.md.
 

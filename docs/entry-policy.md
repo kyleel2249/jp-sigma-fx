@@ -61,9 +61,8 @@ Risk sizing on a small capital can give a volume below Bitget's minimum lot.
 | --- | --- |
 | `off` | the order is refused |
 
-A raised order risks more than `FX_CFD_RISK_PERCENT`. Margin and exposure limits still apply. A 0.01 lot of
-EURUSD is about 1,100 USD of notional, above the default `FX_CFD_MAX_SYMBOL_EXPOSURE_USD` (750) and
-`FX_CFD_MAX_ORDER_NOTIONAL_USD` (1000), so Live minimum-lot orders also need those two limits raised.
+A raised order risks more than `FX_CFD_RISK_PERCENT`. The order is still refused if Bitget's available margin or volume
+limits cannot cover it. No application exposure or notional limit applies.
 
 Open does not create a trade by itself. A strategy still has to produce a direction during an allowed session.
 

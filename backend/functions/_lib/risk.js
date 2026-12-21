@@ -9,7 +9,7 @@ export function limitsFromEnv(env = {}) {
 
 /**
  * Owner-controlled execution policy.
- * Portfolio exposure ceilings and application position-count limits are not admission controls.
+ * There are no application capital, notional, exposure or position-count limits.
  * Exchange contract leverage, quantity/notional rules, trading status and available margin remain mandatory.
  */
 export function riskPolicyFromEnv(env = {}) {
@@ -19,7 +19,6 @@ export function riskPolicyFromEnv(env = {}) {
   };
   return {
     governance: 'self_approve', // approval gates removed: strategies are analysed, not gated
-    portfolio: pick(env.PORTFOLIO_RISK_MODE, ['enforce', 'advisory'], 'enforce'),
     goldOwner: pick(env.GOLD_EXECUTION_OWNER, ['both', 'server', 'app'], 'app'),
   };
 }
@@ -58,28 +57,4 @@ export function validateOrder(body, limits, now = new Date()) {
   if (!(order.positionNotionalUsd > 0) || !Number.isFinite(order.positionNotionalUsd)) errors.push('order notional is invalid');
   // USDT perpetual futures trade 24/7; weekends are valid scalping sessions.
   return { ok: errors.length === 0, errors, order };
-}
-
-
-/**
- * Server-side portfolio exposure gate. Positions must come from the authenticated exchange account.
- * mode 'enforce' (default): breaches and unknown/unavailable positions block the order (fail closed).
- * mode 'advisory': the same findings are returned as `warnings` and the order is allowed.
- */
-export function validatePortfolioExposure(order, positions, limits, mode = 'advisory') {
-  // Portfolio exposure ceilings and application position-count limits are deliberately non-blocking.
-  // This helper remains for compatibility with callers and audit visibility only.
-  const current = Array.isArray(positions) ? positions.filter((p) => Number(p?.size) > 0) : [];
-  const nextNotional = Number(order?.positionNotionalUsd) > 0
-    ? Number(order.positionNotionalUsd)
-    : Number(order?.capitalUsd) * Number(order?.leverage);
-  return {
-    ok: true,
-    advisory: true,
-    errors: [],
-    warnings: [],
-    currentPositions: current.length,
-    nextNotional,
-    policy: 'application_exposure_limits_disabled',
-  };
 }

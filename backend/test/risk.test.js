@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { limitsFromEnv, validateOrder, validatePortfolioExposure } from '../functions/_lib/risk.js';
+import { limitsFromEnv, validateOrder } from '../functions/_lib/risk.js';
 
 const weekday = new Date('2026-12-02T10:00:00Z'); // Wednesday
 const saturday = new Date('2026-12-05T10:00:00Z');
@@ -27,30 +27,13 @@ test('no stop-distance sizing or fixed per-order notional cap is applied', () =>
   assert.equal(wide.order.positionNotionalUsd, 600);
 });
 test('non-object body rejected', () => assert.equal(validateOrder(null, limits, weekday).ok, false));
-test('legacy capital and per-order notional environment caps are ignored', () => {
-  const l = limitsFromEnv({ MAX_CAPITAL_USD: '5', MAX_ORDER_NOTIONAL_USD: '5' });
-  assert.equal(validateOrder(base, l, weekday).ok, true);
-});
-
-
-
-test('application portfolio exposure and position-count limits never block valid entries', () => {
-  const current = Array.from({ length: 30 }, (_, i) => ({
-    symbol: i % 2 ? 'GBPUSDUSDT' : 'EURUSDUSDT', size: 1, notionalUsd: 100000,
-  }));
-  const result = validatePortfolioExposure({ ...base, capitalUsd: 100000, leverage: 50 }, current, limits);
-  assert.equal(result.ok, true);
-  assert.equal(result.policy, 'application_exposure_limits_disabled');
-});
-
-test('unknown portfolio exposure does not create an application-level entry block', () => {
-  const result = validatePortfolioExposure(base, [{ symbol: 'GBPUSDUSDT', size: 1, notionalUsd: null }], limits);
-  assert.equal(result.ok, true);
-});
-
-test('application open-position count is not an admission limit', () => {
-  const positions = Array.from({ length: 100 }, (_, i) => ({ symbol: `PAIR${i}USDT`, size: 1, notionalUsd: 10 }));
-  assert.equal(validatePortfolioExposure(base, positions, limits).ok, true);
+test('retired capital and exposure settings are ignored even if still set on the host', () => {
+  const l = limitsFromEnv({ MAX_CAPITAL_USD: '5', MAX_LEVERAGE: '2', MAX_ORDER_NOTIONAL_USD: '5',
+    MAX_TOTAL_EXPOSURE_USD: '5', MAX_SYMBOL_EXPOSURE_USD: '5', PORTFOLIO_RISK_MODE: 'enforce' });
+  assert.deepEqual(l, {});
+  const r = validateOrder({ ...base, capitalUsd: 100000, leverage: 125 }, { ...l, allowedSymbols: ['GBPUSDUSDT'] }, weekday);
+  assert.equal(r.ok, true);
+  assert.equal(r.order.positionNotionalUsd, 12500000);
 });
 
 

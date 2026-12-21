@@ -40,11 +40,11 @@ object OrderMath {
     fun format(value: Double, step: Double): String =
         BigDecimal(value).setScale(decimalsOf(step), RoundingMode.HALF_UP).toPlainString()
 
-    fun size(inst: Instrument, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double, price: Double, maxNotionalUsd: Double? = null): SizingResult {
+    fun size(inst: Instrument, side: String, capitalUsd: Double, leverage: Int, tpPercent: Double, slPercent: Double, price: Double): SizingResult {
         if (!(price > 0.0) || !price.isFinite()) return SizingResult(null, "No valid price to size the order.")
         if (side != "LONG" && side != "SHORT") return SizingResult(null, "Side must be LONG or SHORT.")
         if (inst.maxLeverage > 0.0 && leverage > inst.maxLeverage) return SizingResult(null, "${inst.symbol} allows at most ${inst.maxLeverage.toInt()}x leverage.")
-        val desired = minOf(capitalUsd * leverage, maxNotionalUsd ?: Double.MAX_VALUE) / price
+        val desired = capitalUsd * leverage / price
         val required = maxOf(desired, inst.minQty, if (inst.minNotionalUsd > 0.0) inst.minNotionalUsd / price else 0.0)
         val qty = if (required > 0.0 && inst.qtyStep > 0.0) kotlin.math.ceil(required / inst.qtyStep - 1e-10) * inst.qtyStep else 0.0
         val notional = qty * price

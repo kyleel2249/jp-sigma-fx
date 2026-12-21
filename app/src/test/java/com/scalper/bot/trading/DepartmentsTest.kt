@@ -151,13 +151,6 @@ class DepartmentsTest {
     }
 
     @Test
-    fun exposureLimitsTheBook() {
-        val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING, 60.0))
-        assertNull(PositionRules.exposureRefusal(open, "ETHUSDT", 40.0, 20, 100.0, null))
-        assertNotNull(PositionRules.exposureRefusal(open, "BTCUSDT", 1.0, 20, 1000.0, RiskConfig(maxSymbolExposureUsd = 1200.0)))
-    }
-
-    @Test
     fun departmentPositionsExpireAndManualOnesDoNot() {
         assertTrue(managed("1", "BTCUSDT", TradingDept.SCALPING).expired(1_000L + TradingDept.SCALPING.maxHoldMs))
         assertTrue(!managed("1", "BTCUSDT", null).expired(Long.MAX_VALUE))

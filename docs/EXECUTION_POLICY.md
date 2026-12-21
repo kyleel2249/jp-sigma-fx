@@ -13,10 +13,9 @@ bypassed by any switch.
 |---|---|---|
 | `GOLD_EXECUTION_OWNER` | unset (`app`) | Optional override, no longer deployed. `server` makes app orders on watched contracts get 409. |
 | `STRATEGY_GOVERNANCE_MODE` | `enforce` / `self_approve` | `self_approve` skips the per-strategy D1 validation, approval and fingerprint lookups for automated live orders from allow-listed UIDs. Session windows, fresh evidence and UID allow-list still apply. |
-| `PORTFOLIO_RISK_MODE` | `enforce` / `advisory` | `advisory` logs open-position/total/symbol exposure breaches (`order_portfolio_risk_advisory`) instead of blocking. Gold orders still require a verified position list so a second position on the same contract cannot be opened. |
 
-Caps remain tunable: `MAX_CAPITAL_USD`, `MAX_LEVERAGE`, `MAX_SL_PERCENT`, `MAX_ORDER_NOTIONAL_USD`, `MAX_OPEN_POSITIONS`,
-`MAX_TOTAL_EXPOSURE_USD`, `MAX_SYMBOL_EXPOSURE_USD`, `RISK_PER_TRADE_PERCENT` (max 2).
+There are no application capital, leverage, notional, exposure or open-position caps. Bitget's available margin, contract
+leverage, minimum and maximum quantity, quantity step, price precision and minimum notional are the limits.
 
 ## What still has to be set for real orders
 
