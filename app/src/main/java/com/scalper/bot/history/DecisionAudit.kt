@@ -37,13 +37,15 @@ data class AuditRecord(
     val flowId: String? = null,
     /** Number of identical evaluations this record stands for. */
     val repeats: Int = 1,
-    val firstAtMs: Long = atMs
+    val firstAtMs: Long = atMs,
+    /** Identity of the market condition; records with different states are never merged as repeats. */
+    val stateKey: String = ""
 )
 
 object AuditCodec {
     fun encode(r: AuditRecord): String = JSONObject()
         .put("at", r.atMs).put("first", r.firstAtMs).put("mode", r.mode).put("sym", r.symbol).put("agent", r.agent)
-        .put("stage", r.stage.name).put("out", r.outcome.name).put("why", r.reason).put("flow", r.flowId ?: JSONObject.NULL).put("n", r.repeats)
+        .put("stage", r.stage.name).put("out", r.outcome.name).put("why", r.reason).put("flow", r.flowId ?: JSONObject.NULL).put("n", r.repeats).put("st", r.stateKey)
         .put("cond", JSONArray(r.conditions.map { JSONObject().put("n", it.name).put("p", it.passed ?: JSONObject.NULL).put("d", it.detail) }))
         .toString()
 
@@ -57,7 +59,7 @@ object AuditCodec {
                 val x = c.getJSONObject(i)
                 AuditCondition(x.getString("n"), if (x.isNull("p")) null else x.getBoolean("p"), x.optString("d"))
             },
-            if (o.isNull("flow")) null else o.getString("flow"), o.optInt("n", 1), o.optLong("first", o.getLong("at"))
+            if (o.isNull("flow")) null else o.getString("flow"), o.optInt("n", 1), o.optLong("first", o.getLong("at")), o.optString("st")
         )
     } catch (_: Exception) {
         null
@@ -124,7 +126,7 @@ object DecisionAudit {
         // Lifecycle steps are never merged: each one happened once.
         if (r.flowId != null || r.stage == AuditStage.ORDER || r.stage == AuditStage.EXCHANGE) return write(r)
         val key = "${r.mode}|${r.symbol}|${r.agent}|${r.stage}"
-        val fingerprint = r.outcome.name + "|" + shape(r.reason) + "|" + r.conditions.filter { it.passed == false }.joinToString { shape(it.name) }
+        val fingerprint = r.outcome.name + "|" + shape(r.reason) + "|" + r.conditions.filter { it.passed == false }.joinToString { shape(it.name) } + "|" + r.stateKey
         val run = runs[key]
         if (run != null && run.fingerprint == fingerprint) {
             run.pending++
@@ -203,6 +205,10 @@ object AuditClassifier {
 
 /** The decision audit as report text. */
 object AuditReport {
+    private fun distinctConditions(records: List<AuditRecord>): Int = records
+        .map { r -> "${r.mode}|${r.symbol}|${r.agent}|" + r.stateKey.ifEmpty { r.reason.replace(Regex("[0-9]+([.:][0-9]+)*"), "#") } }
+        .distinct().size
+
     fun lines(records: List<AuditRecord>, zone: ZoneId): Sequence<String> = sequence {
         yield("JP SIGMA FX - DECISION AUDIT (what was evaluated, who decided, and why)")
         if (records.isEmpty()) {
@@ -220,7 +226,9 @@ object AuditReport {
         yield("")
         yield("2. NO OPPORTUNITY OR SOMETHING BROKEN?")
         yield("  Confirmed executions: ${executed.size}")
-        yield("  Genuine absence of opportunity: ${count(records.filter { it.outcome == AuditOutcome.NO_OPPORTUNITY })} evaluation(s) found nothing to trade.")
+        val idle = records.filter { it.outcome == AuditOutcome.NO_OPPORTUNITY }
+        yield("  Genuine absence of opportunity: ${count(idle)} evaluation(s) found nothing to trade.")
+        if (idle.isNotEmpty()) yield("  Distinct market conditions behind them: ${distinctConditions(idle)} (repeat observations are not separate opportunities).")
         yield("  Opportunities or checks refused by an agent or rule: ${count(refused)}")
         yield("  Technical failures or unconfirmed outcomes: ${count(broke)}" + if (broke.isEmpty()) " (none recorded)" else " - these need attention, they are not market conditions.")
 

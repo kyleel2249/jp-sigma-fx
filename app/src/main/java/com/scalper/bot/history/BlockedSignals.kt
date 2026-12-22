@@ -16,6 +16,8 @@ object BlockedSignals {
         val text = "${r.agent} ${r.reason}"
         return when {
             r.outcome == AuditOutcome.NO_OPPORTUNITY -> BlockKind.NO_SETUP
+            // An ended setup is a strategy result, even when its reason mentions a retest "window".
+            r.agent == "MTF strategy setup" -> BlockKind.STRATEGY
             has(text, "agent permission", "order skill") -> BlockKind.PERMISSION
             r.outcome == AuditOutcome.TECHNICAL_FAILURE || r.outcome == AuditOutcome.UNCONFIRMED -> BlockKind.EXCHANGE
             has(text, "session", "weekend", "window", "blackout") -> BlockKind.SESSION

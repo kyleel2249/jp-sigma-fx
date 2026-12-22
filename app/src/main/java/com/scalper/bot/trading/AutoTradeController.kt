@@ -122,6 +122,8 @@ object AutoTradeController {
     // ---- Per-position bookkeeping (read by the loop, persisted in the snapshot) --------------------------------------
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
+    private var mtfCache: Evaluated? = null
+    private var mtfCacheDueMs = 0L
     private val forexCfdScanAt = HashMap<String, Long>()
     private val dayBotActivity = HashMap<String, String>()
     private val depth = HashMap<String, DepthTracker>()
@@ -196,6 +198,7 @@ object AutoTradeController {
         }
         InstrumentRepository.init(app)
         DepartmentStore.init(app)
+        MtfSetupStore.init(app)
         DayStyleStore.init(app)
         com.scalper.bot.lab.StrategyLab.init(app)
         RetestStore.init(app)
@@ -265,6 +268,7 @@ object AutoTradeController {
         staleLogged.clear()
         unavailableLogged.clear()
         deptScanAt.clear()
+        mtfCache = null
         dayBotActivity.clear()
         candleRotation.clear()
         isRunning = true
@@ -444,7 +448,9 @@ object AutoTradeController {
         val symbol: String,
         val decision: DeptDecision,
         val regime: com.scalper.bot.desk.MarketRegime? = null,
-        val ictFib: IctFibEvidence? = null
+        val ictFib: IctFibEvidence? = null,
+        /** False when no candle that could change the answer has closed since it was worked out. */
+        val fresh: Boolean = true
     )
 
     private suspend fun scanDepartments(cfg: AutoConfig, mode: String, @Suppress("UNUSED_PARAMETER") departments: DepartmentConfig) {
@@ -473,7 +479,9 @@ object AutoTradeController {
             if (targets.isEmpty()) continue
             val paused = emptySet<String>() // Strategy performance status remains analytics, not an independent veto.
             val results = coroutineScope { targets.map { async { evaluate(dept, it, paused) } }.awaitAll() }
-            results.forEach { auditDepartment(dept, it, mode) }
+            // Audit and publish only real evaluations; an unchanged candle set is not a new observation.
+            val evaluatedNow = results.filter { it.fresh }
+            evaluatedNow.forEach { auditDepartment(dept, it, mode) }
             // Publish per-bot decisions only when a bot's state changes, keeping the tape complete without duplicate spam.
             results.forEach { result ->
                 result.decision.botAssessments.forEach { assessment ->
@@ -510,8 +518,12 @@ object AutoTradeController {
                 }
             }
             val signals = results.filter { it.decision.signal != null }.sortedByDescending { it.decision.signal!!.score }
-            AgentActivityBus.operation(stage = "DEPT SCAN", detail = "${dept.label}: ${targets.size} pair(s) checked, ${signals.size} signal(s). " +
-                results.filter { it.decision.signal == null }.joinToString("; ") { "${it.symbol.removeSuffix("USDT")}: ${it.decision.note}" })
+            if (evaluatedNow.isNotEmpty()) {
+                AgentActivityBus.operation(stage = "DEPT SCAN", detail = "${dept.label}: ${targets.size} pair(s) checked, ${signals.size} signal(s). " +
+                    results.filter { it.decision.signal == null }.joinToString("; ") {
+                        "${it.symbol.removeSuffix("USDT")}: ${it.decision.setup?.stage?.label?.plus(" - ") ?: ""}${it.decision.note}"
+                    })
+            }
             for (r in signals) {
                 val signal = r.decision.signal!!
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
@@ -539,7 +551,9 @@ object AutoTradeController {
             else -> AuditOutcome.NO_OPPORTUNITY
         }
         Audit.note(result.symbol, "${dept.label} department", outcome, d.note, AuditStage.EVALUATION, mode,
-            d.personaVotes.map { AuditCondition("Advisory ${it.strategyId}", null, "${it.direction} ${it.score}/100: ${it.explanation}") })
+            d.setup?.rows().orEmpty().map { AuditCondition(it.first, null, it.second) } +
+                d.personaVotes.map { AuditCondition("Advisory ${it.strategyId}", null, "${it.direction} ${it.score}/100: ${it.explanation}") },
+            stateKey = d.setup?.stateKey.orEmpty())
     }
 
     /** The sole live strategy evaluator. No scalping, DayStyle, persona or generic strategy fallback exists. */
@@ -554,23 +568,35 @@ object AutoTradeController {
             Evaluated(symbol, DeptDecision(null, "Only GBPUSD Multi-Timeframe Strategy is enabled."))
         }
 
+    /** A data outage: shown as such, and it leaves the tracked setup untouched. */
+    private fun unavailable(symbol: String, note: String): DeptDecision {
+        val setup = MtfEvidence(MtfStage.DATA_UNAVAILABLE, note)
+        runCatching { MtfSetupStore.evaluated(symbol, TradingModeStore.current(), setup) }
+        return DeptDecision(null, note, setup = setup)
+    }
+
     /**
      * Dedicated GBPUSDUSDT perpetual scan: closed H4/H1/M5 candles are evaluated only by the GBPUSD MTF strategy.
      * H4 candles are reconstructed from complete UTC H1 groups to preserve the strategy's existing data architecture.
      */
     private suspend fun evaluateForexPerpetual(symbol: String, paused: Set<String>): Evaluated {
         if (!TradingUniverse.allows(symbol)) return Evaluated(symbol, DeptDecision(null, TradingUniverse.rejection(symbol)))
+        mtfCache?.takeIf { it.symbol == symbol && System.currentTimeMillis() < mtfCacheDueMs }?.let {
+            MtfSetupStore.unchanged()
+            return it
+        }
+        mtfCache = null
         val h1 = MarketRepository.forexKlines(symbol, "1h", 420)
         val m5 = MarketRepository.forexKlines(symbol, "5m", 300)
         if (h1.size < 4 || m5.size < 4) {
             if (unavailableLogged.add(symbol)) log("[DEPT DATA] $symbol: Bitget returned no H1/M5 candles; it is skipped until data arrives.")
             ForexScanStatus.record(symbol, "DATA UNAVAILABLE: no H1/M5 candles from Bitget yet")
-            return Evaluated(symbol, DeptDecision(null, "no candles"))
+            return Evaluated(symbol, unavailable(symbol, "no candles"))
         }
         unavailableLogged.remove(symbol)
         if (System.currentTimeMillis() - h1.last().t > 3 * 60 * 60_000L || System.currentTimeMillis() - m5.last().t > 12 * 60_000L) {
             ForexScanStatus.record(symbol, "DATA UNAVAILABLE: candles are stale; no entry until they refresh")
-            return Evaluated(symbol, DeptDecision(null, "candles are stale"))
+            return Evaluated(symbol, unavailable(symbol, "candles are stale"))
         }
         val closedH1 = Series.from(h1).let { it.slice(0, it.size - 1) }
         val closedM5 = Series.from(m5).let { it.slice(0, it.size - 1) }
@@ -582,6 +608,16 @@ object AutoTradeController {
             withContext(Dispatchers.Default) { IctFibonacciConfluence.evaluate(closedM5, signal.direction) }
         }
         runCatching { ForexScanStatus.record(symbol, decision.note) }
+        decision.setup?.let { setup ->
+            val now = System.currentTimeMillis()
+            runCatching { MtfSetupStore.evaluated(symbol, TradingModeStore.current(), setup, now) }
+            // A signal is never cached, so order handling behaves exactly as before.
+            val due = MtfScanSchedule.nextDueMs(setup, now)
+            if (decision.signal == null && due > now) {
+                mtfCache = Evaluated(symbol, decision, fresh = false)
+                mtfCacheDueMs = due
+            }
+        }
         return Evaluated(symbol, decision, ictFib = ictFib)
     }
 

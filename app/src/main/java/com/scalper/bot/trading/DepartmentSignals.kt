@@ -58,7 +58,9 @@ data class DeptDecision(
     val personaVotes: List<StrategySignal> = emptyList(),
     val botAssessments: List<DayBotAssessment> = emptyList(),
     /** How the Day council weighed the independent bot views; null for departments without a council. */
-    val council: DayCouncilReport? = null
+    val council: DayCouncilReport? = null,
+    /** H4/H1/M5 evidence behind a Forex MTF decision. */
+    val setup: MtfEvidence? = null
 ) {
     /** Replaces the context agents' placeholder votes with ones read from live data. Advisory, like all persona votes. */
     fun withContextVotes(votes: List<StrategySignal>): DeptDecision {

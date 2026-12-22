@@ -86,7 +86,8 @@ object ForexDayTradingCouncil {
             if (approved) signal else null,
             if (approved) "Forex council approved " + signal!!.side + ": " + assessments.count { it.status == "QUALIFIED" } + "/5 independent assessments passed"
             else "Forex council waiting: " + assessments.filter { it.status != "QUALIFIED" }.joinToString { it.displayName + "=" + it.status } + "; " + decision.note,
-            botAssessments = assessments
+            botAssessments = assessments,
+            setup = decision.setup
         )
     }
 }

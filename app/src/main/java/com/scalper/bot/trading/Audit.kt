@@ -16,9 +16,11 @@ import java.util.Locale
 object Audit {
     fun note(
         symbol: String, agent: String, outcome: AuditOutcome, reason: String, stage: AuditStage = AuditStage.GATE,
-        mode: String = TradingModeStore.current(), conditions: List<AuditCondition> = emptyList(), flowId: String? = null
+        mode: String = TradingModeStore.current(), conditions: List<AuditCondition> = emptyList(), flowId: String? = null,
+        stateKey: String = ""
     ) = DecisionAudit.record(
-        AuditRecord(System.currentTimeMillis(), mode.uppercase(Locale.US), symbol, agent, stage, outcome, reason, conditions, flowId)
+        AuditRecord(System.currentTimeMillis(), mode.uppercase(Locale.US), symbol, agent, stage, outcome, reason, conditions, flowId,
+            stateKey = stateKey)
     )
 
     /** A rule or agent refused a signal. */
