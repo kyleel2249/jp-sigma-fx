@@ -30,6 +30,7 @@ sourceSets {
             "com/scalper/bot/trading/EntryPolicy.kt",
             "com/scalper/bot/trading/ForexEntryFilters.kt",
             "com/scalper/bot/trading/ForexMultiTimeframeBreakRetest.kt",
+            "com/scalper/bot/trading/MtfSetup.kt",
             "com/scalper/bot/trading/ForexDayTradingCouncil.kt",
             "com/scalper/bot/trading/DayCouncil.kt",
             "com/scalper/bot/trading/DayCouncilMinutes.kt",
