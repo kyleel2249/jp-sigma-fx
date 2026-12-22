@@ -259,12 +259,20 @@ object ExecutionRouter {
             if (accepted) {
                 orderFailures = 0
                 val exchangeOrderId = payload?.optString("exchangeOrderId")?.takeIf { !it.isNullOrBlank() }
-                val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() } ?: "Bitget accepted the MTF strategy order."
-                val executionPrice = payload?.optDouble("entryPrice")?.takeIf { it.isFinite() && it > 0.0 } ?: price
-                runCatching { resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, executionPrice) }
-                runCatching { OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) } }
-                runCatching { note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} accepted via the MTF strategy route") }
-                OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId)
+                val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() } ?: "Bitget acknowledged the MTF strategy order."
+                val confirmed = payload?.optBoolean("executionConfirmed", false) == true
+                val dead = !confirmed && OrderConfirmation.classify(payload?.optString("exchangeState")) == OrderConfirmation.Verdict.DEAD
+                if (confirmed) {
+                    val executionPrice = payload?.optDouble("entryPrice")?.takeIf { it.isFinite() && it > 0.0 } ?: price
+                    runCatching { resolve(entry, OrderState.CONFIRMED, "backend", exchangeOrderId, message, executionPrice) }
+                    runCatching { OrderLedger.get(entry.clientOrderId)?.let { persistLifecycle(it, closed = false) } }
+                    runCatching { note("backend", "${VaultFormat.displayName(exchange)} ${intent.symbol} ${intent.side} filled, confirmed by Bitget") }
+                } else {
+                    // Acknowledged is not executed: the order stays unresolved until Bitget reports a fill or its cancellation.
+                    runCatching { resolve(entry, if (dead) OrderState.REJECTED else OrderState.SENT, "backend", exchangeOrderId, message, null) }
+                    runCatching { note("backend", message) }
+                }
+                if (dead) fail(message) else OrderResult(true, TradingModeStore.LIVE, message, exchangeOrderId, confirmed = confirmed)
             } else if (response.code in 400..499 ||
                 payload?.optString("error")?.startsWith("bitget_", ignoreCase = true) == true) {
                 val message = payload?.optString("message")?.takeIf { !it.isNullOrBlank() }
@@ -336,6 +344,7 @@ object ExecutionRouter {
             reconcile()
             syncDirectOrders()
         }
+        ExecutionVerification.advanceIfDue(now)
         anyDirectReady = directReady("bitget")
         val usable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
         SafetyGate.evaluate(context(null, usable, anyDirectReady))
@@ -397,11 +406,14 @@ object ExecutionRouter {
                 val lookup = if (isDirect) direct.lookupOrder(ex, creds!!, e.symbol, e.clientOrderId) else backendLookup(ex, e, token!!)
                 when (lookup) {
                     is OrderLookup.Found -> {
-                        val s = lookup.status.lowercase()
-                        if (s.contains("cancel") || s.contains("reject") || s == "deactivated") {
-                            resolve(e, OrderState.REJECTED, e.route, lookup.exchangeOrderId, "Exchange reports $s", null)
-                        } else {
-                            resolve(e, OrderState.CONFIRMED, e.route, lookup.exchangeOrderId, "Confirmed by reconciliation (${lookup.status})", lookup.avgPrice)
+                        when (OrderConfirmation.classify(lookup.status)) {
+                            OrderConfirmation.Verdict.DEAD -> resolve(e, OrderState.REJECTED, e.route, lookup.exchangeOrderId, "Exchange reports ${lookup.status}", null)
+                            OrderConfirmation.Verdict.FILLED -> {
+                                resolve(e, OrderState.CONFIRMED, e.route, lookup.exchangeOrderId, "Confirmed by reconciliation (${lookup.status})", lookup.avgPrice)
+                                OrderLedger.get(e.clientOrderId)?.let { persistLifecycle(it, closed = false) }
+                            }
+                            // Resting on the book: still not an execution.
+                            OrderConfirmation.Verdict.WAIT -> allOk = false
                         }
                     }
                     OrderLookup.NotFound ->

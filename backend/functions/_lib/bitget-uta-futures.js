@@ -35,7 +35,7 @@ export async function utaTranslate(env, url, init, send) {
     const requestPath = `${path}${search}`;
     const text = payload ? JSON.stringify(payload) : '';
     const headers = await bitgetHeaders({
-      apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_API_SECRET, passphrase: env.BITGET_API_PASSPHRASE,
+      apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY || env.BITGET_API_SECRET, passphrase: env.BITGET_API_PASSPHRASE,
       method, requestPath, body: text,
     });
     const options = { method, headers };
@@ -95,6 +95,32 @@ export async function utaTranslate(env, url, init, send) {
       pnl: p.cumRealisedPnl ?? p.achievedProfits,
       ctime: p.createdTime,
       utime: p.updatedTime,
+      openFee: p.openFeeTotal,
+      closeFee: p.closeFeeTotal,
+    })) });
+  }
+
+  // Fills, in the Classic shape. Without this a unified account cannot prove what was actually executed.
+  if (route === 'order/fills' || route === 'order/fill-history') {
+    const params = { category: CATEGORY, limit: query.get('limit') || '100' };
+    for (const name of ['orderId', 'startTime', 'endTime']) if (query.get(name)) params[name] = query.get(name);
+    if (query.get('idLessThan')) params.cursor = query.get('idLessThan');
+    const end = Number(params.endTime) || Date.now();
+    // UTA limits one query to a 30 day window.
+    if (Number(params.startTime) > 0) params.startTime = String(Math.max(Number(params.startTime), end - 30 * 86_400_000 + 60_000));
+    const fills = await call('GET', '/api/v3/trade/fills', params);
+    if (!fills.ok) return fills.response;
+    const symbol = query.get('symbol');
+    return reply({ endId: fills.data?.cursor ?? null, fillList: rows(fills.data).filter((f) => !symbol || f.symbol === symbol).map((f) => ({
+      ...f,
+      tradeId: f.execId,
+      price: f.execPrice,
+      baseVolume: f.execQty,
+      quoteVolume: f.execValue,
+      profit: f.execPnl,
+      cTime: f.createdTime,
+      // Classic reports a paid fee as a negative number.
+      feeDetail: (Array.isArray(f.feeDetail) ? f.feeDetail : []).map((d) => ({ feeCoin: d.feeCoin, totalFee: String(-Math.abs(Number(d.fee) || 0)) })),
     })) });
   }
 

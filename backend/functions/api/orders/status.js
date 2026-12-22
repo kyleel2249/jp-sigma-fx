@@ -3,7 +3,7 @@ import { requireUser } from '../../_lib/auth.js';
 import { bitgetHeaders } from '../../_lib/sign.js';
 import { makerWaitMs, MARKET_SUFFIX } from '../../_lib/maker.js';
 import { isValidSymbol } from '../../_lib/exchanges.js';
-import { resolveBitgetBaseUrl } from '../orders.js';
+import { normalizeBitgetClientOid, resolveBitgetBaseUrl } from '../orders.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,50}$/;
@@ -44,10 +44,17 @@ export async function onRequestGet({ request, env }) {
       if (data && /not\s*exist|not\s*found/i.test(String(data.msg || ''))) return { found: false };
       return null;
     };
-    let result = await lookup(clientOrderId);
+    // Orders are submitted under the compacted id (a UUID without dashes); direct phone orders keep the raw id.
+    const sent = normalizeBitgetClientOid(clientOrderId) || clientOrderId;
+    let result = await lookup(sent);
+    let id = sent;
+    if (sent !== clientOrderId && result && !result.found) {
+      const raw = await lookup(clientOrderId);
+      if (!raw) result = null; else if (raw.found) { result = raw; id = clientOrderId; }
+    }
     // A post-only entry that fell back to market lives under the suffixed id.
-    if (result && makerWaitMs(env) > 0 && clientOrderId.length < 50 && (!result.found || result.status.startsWith('cancel'))) {
-      const fallback = await lookup(`${clientOrderId}${MARKET_SUFFIX}`);
+    if (result && makerWaitMs(env) > 0 && (!result.found || result.status.startsWith('cancel'))) {
+      const fallback = await lookup(id === clientOrderId && id !== sent ? `${id}${MARKET_SUFFIX}` : `${id.slice(0, 32 - MARKET_SUFFIX.length)}${MARKET_SUFFIX}`);
       result = !fallback ? null : fallback.found ? fallback : result;
     }
     if (result) return json({ ok: true, ...result }, 200, cors);

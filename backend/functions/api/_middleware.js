@@ -15,6 +15,7 @@ import { limitsFromEnv, validateOrder } from '../_lib/risk.js';
 import { ledgerBound, outcomeFromResponse, recordIntent, recordOutcome } from '../_lib/ledger.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { weekendResearchWindow, weekendRejection } from '../_lib/trading-calendar.js';
+import { recordable, loadRun, runFromOrderRequest, saveRun } from '../_lib/execution-verification.js';
 import { D1BudgetError, guardDatabase, isD1LimitError, nextResetMs, syncD1Usage } from '../_lib/d1-guard.js';
 
 const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
@@ -28,6 +29,13 @@ function withHeaders(response, extra) {
 const refusal = (payload, status) => new Response(JSON.stringify(payload), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
+
+/** Orders refused here never reach the handler, so their verification record is written here. */
+async function recordRefusal(env, uid, body, response) {
+  if (!recordable(body) || await loadRun(env, uid, body.clientOrderId)) return;
+  const payload = await response.clone().json().catch(() => null);
+  await saveRun(env, runFromOrderRequest({ uid, body, status: response.status, payload, calls: [] }));
+}
 
 /** An unexpected handler exception becomes a JSON 500 that still carries CORS/security headers (and no stack trace). */
 async function safeNext(next) {
@@ -74,13 +82,17 @@ export async function onRequest(context) {
         const user = await requireUser(request, env);
         const allowed = await allowedSymbolsFor(env, user.uid);
         if (!isTradableSymbol(body.symbol, allowed)) {
-          return withHeaders(refusal(symbolRejection(body.symbol, allowed), 422), extra);
+          const denied = refusal(symbolRejection(body.symbol, allowed), 422);
+          await recordRefusal(env, user.uid, body, denied);
+          return withHeaders(denied, extra);
         }
       }
       // nowMs is injected by tests only; Pages never sets it.
       const now = new Date(typeof context.nowMs === 'number' ? context.nowMs : Date.now());
       if (body && typeof body === 'object' && body.requestedMode === 'live' && weekendResearchWindow(now)) {
-        return withHeaders(refusal(weekendRejection(now), 423), extra);
+        const denied = refusal(weekendRejection(now), 423);
+        await recordRefusal(env, (await requireUser(request, env)).uid, body, denied);
+        return withHeaders(denied, extra);
       }
     } catch (error) {
       if (error?.code === 'd1_read_budget') return withHeaders(budgetRefusal(error), extra);

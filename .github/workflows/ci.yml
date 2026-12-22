@@ -459,9 +459,9 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
-          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','d1_usage_totals','strategy_idea_audit') ORDER BY name;")"
+          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','d1_usage_totals','strategy_idea_audit','execution_runs') ORDER BY name;")"
           printf '%s\n' "$verification"
-          for table in order_ledger strategy_state strategy_signals d1_usage_daily d1_usage_totals strategy_idea_audit; do
+          for table in order_ledger strategy_state strategy_signals d1_usage_daily d1_usage_totals strategy_idea_audit execution_runs; do
             grep -q "$table" <<<"$verification" || {
               echo "::error::D1 migration verification failed: required table $table is missing."
               exit 1
@@ -671,3 +671,19 @@ jobs:
           if ! verify_health "${BACKEND_BASE_URL%/}"; then overall=1; fi
           exit "$overall"
 
+
+      - name: Probe end-to-end verification reads on the deployed backend (places no order)
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --silent --show-error --max-time 90 -X POST -H 'content-type: application/json' \
+            --data '{"action":"probe"}' "${BACKEND_BASE_URL%/}/api/verification" || true)"
+          printf '%s' "$response" | node -e '
+            let s="";
+            process.stdin.on("data",d=>s+=d).on("end",()=>{
+              try {
+                const j=JSON.parse(s);
+                for (const c of j.checks) console.log(c.check+": "+c.status+(c.reason?" ("+c.reason+")":""));
+                if (!j.readsPassed) console.log("::warning::Execution verification probe: at least one Bitget read failed; see the lines above.");
+              } catch { console.log("::warning::Execution verification probe returned no readable result."); }
+            });'

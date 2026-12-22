@@ -61,7 +61,9 @@ object MarketParsers {
     }
 }
 
-data class OrderResult(val accepted: Boolean, val mode: String, val message: String, val exchangeOrderId: String?, val entryPrice: Double? = null)
+data class OrderResult(val accepted: Boolean, val mode: String, val message: String, val exchangeOrderId: String?, val entryPrice: Double? = null,
+    /** True only when Bitget itself reported a fill. */
+    val confirmed: Boolean = false)
 
 data class BookEntry(val price: Double, val qty: Double)
 data class OrderBook(val bids: List<BookEntry>, val asks: List<BookEntry>) {
