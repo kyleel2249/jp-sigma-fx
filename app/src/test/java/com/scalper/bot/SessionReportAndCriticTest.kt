@@ -80,7 +80,8 @@ class SessionReportAndCriticTest {
         assertTrue(text.contains("LIVE: 1 trades, 0 wins"))
         assertTrue(text.contains("strategies voting: ema_trend"))
         assertTrue(text.contains("CRITIC REWRITES (1)"))
-        assertTrue(text.contains("DISCARDED IDEAS AND REJECTED TRADES (1)"))
+        assertTrue(text.contains("IDEA DISCARD EVENTS (1)"))
+        assertTrue(text.contains("REJECTED TRADES AND VETOES (0)"))
         assertTrue(SessionReport.hasContent(window, emptyList(), events))
         assertTrue(!SessionReport.hasContent(window, emptyList(), emptyList()))
     }

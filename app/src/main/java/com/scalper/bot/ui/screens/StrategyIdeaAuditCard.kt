@@ -87,7 +87,7 @@ fun StrategyIdeaAuditCard() {
                     val s = root.optJSONObject("summary") ?: JSONObject()
                     val dominant = s.optJSONArray("dominantFilters") ?: JSONArray()
                     summary = buildString {
-                        append("Last ").append(s.optInt("sampleSize")).append(" discarded ideas")
+                        append("Last ").append(s.optInt("sampleSize")).append(" server scheduler rejections (separate from the on-device Hypothesis Ledger)")
                         if (dominant.length() > 0) {
                             append(" • top blockers: ")
                             append((0 until minOf(3, dominant.length())).joinToString { dominant.optJSONObject(it)?.optString("filter").orEmpty() })

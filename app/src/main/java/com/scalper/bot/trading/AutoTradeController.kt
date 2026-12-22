@@ -692,7 +692,7 @@ object AutoTradeController {
         if (JOURNAL_TAGS.any { message.startsWith(it) }) {
             val type = when {
                 message.startsWith("[REPORT") -> EventType.REPORT
-                VETO_TAGS.any { message.startsWith(it) } -> EventType.DISCARDED
+                VETO_TAGS.any { message.startsWith(it) } -> EventType.VETOED
                 else -> EventType.ACTIVITY
             }
             TradeHistory.event(JournalEvent(System.currentTimeMillis(), type, pickedPair?.symbol ?: "MARKET", message))

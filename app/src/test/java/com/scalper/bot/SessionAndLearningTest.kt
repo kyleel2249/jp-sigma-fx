@@ -94,7 +94,7 @@ class SessionAndLearningTest {
         assertEquals(1, events.count { it.type == EventType.NEW_IDEA })
         assertEquals(3, events.count { it.type == EventType.DISCARDED })
         val text = ReportFormat.ledger(events.asSequence().filter { it.type == EventType.DISCARDED }, ZoneOffset.UTC).joinToString("\n")
-        assertTrue(text.contains("Total discarded ideas: 3"))
+        assertTrue(text.contains("Detail entries listed: 3"))
     }
 
     @Test fun criticLabOnlyAdoptsVersionsThatPass() {

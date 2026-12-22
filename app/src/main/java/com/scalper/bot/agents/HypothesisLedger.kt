@@ -63,6 +63,9 @@ class HypothesisLedger(
     /** Receives every newly discarded idea with its full rules, for the permanent record. */
     @Volatile var listener: ((LedgerEntry, StrategySpec) -> Unit)? = null
 
+    /** Receives every verdict that is stored, re-tests included, so the reporting ledger never misses a change. */
+    @Volatile var onVerdict: ((LedgerEntry) -> Unit)? = null
+
     /** On in the app: Breaker failures and demotions become permanent rejections in the [RejectedRegistry]. */
     @Volatile var permanentRejections = false
 
@@ -82,6 +85,7 @@ class HypothesisLedger(
         if (permanentRejections && !EntryPolicy.open && (stage == "BREAKER" || stage == "DEMOTED")) RejectedRegistry.reject(RejectedRegistry.specKey(fp), "$stage: ${reason.take(200)}", spec.id, liveOnly = false, nowMs = nowMs)
         items.removeAll { same(it) }
         items += entry
+        onVerdict?.invoke(entry)
         // Re-testing the same idea on newer candles is not a newly discarded idea.
         if (previous == null || overrides) listener?.invoke(entry, spec)
         while (items.size > cap) items.removeAt(0)

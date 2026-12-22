@@ -19,7 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.ApprovalStandard
-import com.scalper.bot.trading.FilterDiagnostics
+import com.scalper.bot.history.Hypotheses
+import java.time.ZoneId
 import com.scalper.bot.trading.RejectedRegistry
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
@@ -47,10 +48,10 @@ fun GovernanceCard() {
                     TextButton(onClick = { RejectedRegistry.release(r.key); rejected = RejectedRegistry.all() }) { Text("Release") }
                 }
             }
-            val filters = remember { FilterDiagnostics.current() }
+            val filters = remember { Hypotheses.report(Hypotheses.records(), ZoneId.systemDefault(), null) }
             if (filters.isNotEmpty()) {
-                Text("Which filters are stopping ideas", color = TextPrimary, fontSize = 12.sp)
-                filters.take(8).forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
+                Text("Hypothesis Ledger", color = TextPrimary, fontSize = 12.sp)
+                filters.take(20).forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
             }
         }
     }

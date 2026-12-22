@@ -13,6 +13,8 @@ import com.scalper.bot.trading.LiveCloseRecorder
 import com.scalper.bot.trading.PureStrategy
 import com.scalper.bot.trading.SessionReportCenter
 import com.scalper.bot.agents.RuleText
+import com.scalper.bot.history.Hypotheses
+import com.scalper.bot.history.HypothesisBook
 import com.scalper.bot.history.LearningRecorder
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.history.TradeHistory
@@ -59,7 +61,9 @@ object AppGraph {
         if (!storeAttached) {
             storeAttached = true
             TradeHistory.init(context)
-            val recorder = LearningRecorder(File(context.applicationContext.filesDir, "history/ideas_seen.txt"), TradeHistory::event)
+            val book = HypothesisBook(File(context.applicationContext.filesDir, "history/hypotheses.jsonl"))
+            Hypotheses.book = book
+            val recorder = LearningRecorder(File(context.applicationContext.filesDir, "history/ideas_seen.txt"), TradeHistory::event, book = book)
             val firstRun = !TradeHistory.hasEvents
             AgentActivityBus.sink = { event ->
                 TradeHistory.record("[FLOOR] ${event.title} ${event.symbol}: ${event.text}", event.atMs)
@@ -67,14 +71,14 @@ object AppGraph {
                     FloorEventKind.CYCLE_START, FloorEventKind.PHASE -> EventType.STUDY
                     FloorEventKind.DECISION -> when (event.decision) {
                         CycleDecision.TRADE -> EventType.APPROVED
-                        CycleDecision.BLOCKED -> EventType.DISCARDED
+                        CycleDecision.BLOCKED -> EventType.VETOED
                         else -> EventType.ACTIVITY
                     }
                     FloorEventKind.POSITION_OPENED -> EventType.ENTRY
                     FloorEventKind.POSITION_CLOSED -> EventType.ACTIVITY
                     FloorEventKind.SKIPPED -> EventType.ACTIVITY
                     FloorEventKind.OPERATION -> when {
-                        event.decision == CycleDecision.BLOCKED || listOf("VETO", "BLOCK", "REJECT").any { event.text.contains(it, ignoreCase = true) } -> EventType.DISCARDED
+                        event.decision == CycleDecision.BLOCKED || listOf("VETO", "BLOCK", "REJECT").any { event.text.contains(it, ignoreCase = true) } -> EventType.VETOED
                         event.decision == CycleDecision.TRADE || listOf("APPROVED", "CONSENSUS", "ACCEPTED").any { event.text.contains(it, ignoreCase = true) } -> EventType.APPROVED
                         else -> EventType.ACTIVITY
                     }
@@ -84,9 +88,12 @@ object AppGraph {
             hub.attachStore(AgentStore(File(context.applicationContext.filesDir, "agent_memory.json")))
             // Keep ledger entries saved by earlier versions, then record every new discard as it happens.
             if (firstRun) ledger.entries().forEach { recorder.discarded(it, it.fingerprint) }
+            // Once: seed the reporting ledger with verdicts saved before it existed, at their original times.
+            if (book.records().isEmpty()) ledger.entries().sortedBy { it.atMs }.forEach(recorder::evaluated)
+            ledger.onVerdict = recorder::evaluated
             ledger.permanentRejections = true
         ledger.listener = { entry, spec -> recorder.discarded(entry, RuleText.describe(spec)) }
-        com.scalper.bot.trading.FilterDiagnostics.source = { ledger.entries().map { it.findings } }
+        com.scalper.bot.trading.FilterDiagnostics.source = { com.scalper.bot.history.IdeaCounts.of(book.records()).discardedFindings }
             hub.observer = recorder
             LossQueue.init(File(context.applicationContext.filesDir, "history/loss_queue.tsv"))
             TradeContexts.init(File(context.applicationContext.filesDir, "history/trade_contexts.tsv"))
