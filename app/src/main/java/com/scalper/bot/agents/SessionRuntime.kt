@@ -67,7 +67,7 @@ object SessionRuntime {
         return when {
             active("America/New_York",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.NEW_YORK
             active("Europe/London",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.LONDON
-            SessionSchedule.isOpen(TradingSession.ASIA, now.toInstant().toEpochMilli())->TradingSession.ASIA
+            SessionSchedule.isOpen(com.scalper.bot.trading.TradingSession.ASIA, now.toInstant().toEpochMilli())->TradingSession.ASIA
             else->null
         }
     }
