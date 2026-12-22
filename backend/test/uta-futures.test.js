@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { utaTranslate, utaClientOid, isClassicPrivateCall } from '../functions/_lib/bitget-uta-futures.js';
 
-const env = { BITGET_ACCOUNT_MODE: 'uta', BITGET_API_KEY: 'k', BITGET_API_SECRET: 's', BITGET_API_PASSPHRASE: 'p' };
+const env = { BITGET_ACCOUNT_MODE: 'uta', BITGET_API_KEY: 'k', BITGET_SECRET_KEY: 's', BITGET_API_PASSPHRASE: 'p' };
 const ok = (data) => new Response(JSON.stringify({ code: '00000', data }));
 const classic = (path, body) => [new URL(`https://api.bitget.com/api/v2/mix/${path}`), body ? { method: 'POST', headers: { 'ACCESS-KEY': 'k' }, body: JSON.stringify(body) } : { method: 'GET', headers: { 'ACCESS-KEY': 'k' } }];
 

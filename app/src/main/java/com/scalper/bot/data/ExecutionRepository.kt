@@ -7,6 +7,7 @@ import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.trading.AgentControls
 import com.scalper.bot.trading.Audit
 import com.scalper.bot.trading.ExecutionRouter
+import com.scalper.bot.trading.ExecutionVerification
 import com.scalper.bot.trading.TradingSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -48,7 +49,9 @@ object ExecutionRepository {
             dispatch(intent, clientOrderId, botName, strategyId, session, sessionEvidence, agent)
         }
         if (result.accepted && agent != null) AgentControls.opened(agent, TradingModeStore.LIVE, intent.symbol, intent.side)
-        Audit.order(intent.symbol, TradingModeStore.LIVE, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow)
+        Audit.order(intent.symbol, TradingModeStore.LIVE, intent.side, strategyId, result.accepted, result.message, result.exchangeOrderId, flow, result.confirmed)
+        // The server keeps its own record when it saw the order; this only fills the gap for orders stopped on the phone.
+        if (!result.accepted) ExecutionVerification.reportBlocked(clientOrderId, intent.symbol, intent.side, strategyId, sessionEvidence, result.message)
         return result
     }
 

@@ -9,6 +9,7 @@ import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { validateForexContractSession } from '../_lib/forex-policy.js';
+import { advanceRun, checkConfirmation, loadRun, recordable, runFromOrderRequest, saveRun, tapFetch } from '../_lib/execution-verification.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
@@ -122,8 +123,9 @@ export async function reconcileBitgetOrder({ base, credentials, symbol, clientOi
     const data = payload.data;
     const state = String(data.state || data.status || '').toLowerCase();
     const filled = Number(data.baseVolume || 0);
-    const acceptedState = ['live', 'partially_filled', 'filled'].includes(state);
-    const cancelledWithFill = state === 'canceled' && Number.isFinite(filled) && filled > 0;
+    // 'new' and 'cancelled' are the unified-account spellings of 'live' and 'canceled'.
+    const acceptedState = ['live', 'new', 'partially_filled', 'filled'].includes(state);
+    const cancelledWithFill = (state === 'canceled' || state === 'cancelled') && Number.isFinite(filled) && filled > 0;
     if (!acceptedState && !cancelledWithFill) {
       return { found: false, error: 'exchange_order_not_active', state };
     }
@@ -244,10 +246,10 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
       base: endpoint.base, credentials, orderBody: entry, symbol: order.symbol, long: isLong, pricePlace, waitMs, fetchImpl,
     });
     if (maker.outcome === 'filled') {
-      return { ok: true, exchangeOrderId: maker.orderId, clientOrderId: order.clientOrderId, maker: true, ...protection };
+      return { ok: true, exchangeOrderId: maker.orderId, clientOrderId: order.clientOrderId, exchangeClientOrderId: exchangeClientOid, maker: true, ...protection };
     }
     // An unknown post-only outcome is never followed by a market order.
-    if (maker.outcome === 'unknown') return { ok: false, status: 502, error: 'bitget_maker_outcome_unknown' };
+    if (maker.outcome === 'unknown') return { ok: false, status: 502, error: 'bitget_maker_outcome_unknown', exchangeClientOrderId: exchangeClientOid };
     if (maker.outcome === 'fallback') entry.clientOid = `${exchangeClientOid.slice(0, 32 - MARKET_SUFFIX.length)}${MARKET_SUFFIX}`;
   }
   const body = JSON.stringify(entry);
@@ -258,23 +260,51 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
     data = await response.json().catch(() => null);
   } catch {
     const reconciled = await reconcileBitgetOrder({ base: endpoint.base, credentials, symbol: order.symbol, clientOid: entry.clientOid, fetchImpl });
-    if (reconciled.found) return { ...reconciled, ...protection };
-    return { ok: false, status: 502, error: 'bitget_order_outcome_unknown', reconciliation: reconciled.error, clientOrderId: entry.clientOid };
+    if (reconciled.found) return { ...reconciled, exchangeClientOrderId: entry.clientOid, ...protection };
+    return { ok: false, status: 502, error: 'bitget_order_outcome_unknown', reconciliation: reconciled.error, clientOrderId: entry.clientOid, exchangeClientOrderId: entry.clientOid };
   }
   if (isEgressBlock(response.status, data)) return blocked;
   if (!response.ok || !data || data.code !== '00000' || !data.data?.orderId) {
     const reconciled = await reconcileBitgetOrder({ base: endpoint.base, credentials, symbol: order.symbol, clientOid: entry.clientOid, fetchImpl });
-    if (reconciled.found) return { ...reconciled, ...protection };
+    if (reconciled.found) return { ...reconciled, exchangeClientOrderId: entry.clientOid, ...protection };
     // A transport/server failure or a success envelope without an order ID is ambiguous, not a proven rejection.
     if (!data || response.status >= 500 || data.code === '00000') {
-      return { ok: false, status: 502, error: 'bitget_order_outcome_unknown', reconciliation: reconciled.error, clientOrderId: entry.clientOid };
+      return { ok: false, status: 502, error: 'bitget_order_outcome_unknown', reconciliation: reconciled.error, clientOrderId: entry.clientOid, exchangeClientOrderId: entry.clientOid };
     }
     return { ok: false, status: 502, error: `bitget_order_rejected:${data.code ?? response.status}`, reconciliation: reconciled.error };
   }
-  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || entry.clientOid, ...protection };
+  return { ok: true, exchangeOrderId: data.data.orderId, clientOrderId: data.data.clientOid || entry.clientOid, exchangeClientOrderId: entry.clientOid, ...protection };
 }
 
-export async function onRequestPost({ request, env }) {
+/** Handles the order, records its verification stages, and reports whether Bitget has confirmed a fill. */
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const trail = { uid: null, body: null, calls: [], strategyErrors: null };
+  const response = await handleOrder(context, trail);
+  if (!trail.uid || !recordable(trail.body)) return response;
+  const payload = await response.clone().json().catch(() => null);
+  // A repeated clientOrderId must not overwrite what is already proven.
+  if (await loadRun(env, trail.uid, trail.body.clientOrderId)) return response;
+  const run = runFromOrderRequest({ ...trail, status: response.status, payload });
+  const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+  if (run.open && endpoint.ok) {
+    try { await checkConfirmation(run, env, endpoint.base, Date.now()); } catch { /* stays PENDING and is checked again */ }
+  }
+  await saveRun(env, run);
+  const confirmed = run.stages.EXCHANGE_CONFIRMATION.status === 'PASSED';
+  if (confirmed && typeof context.waitUntil === 'function') {
+    context.waitUntil(advanceRun(run, env, endpoint.base).then((r) => saveRun(env, r)).catch(() => {}));
+  }
+  if (!payload?.ok) return response;
+  return new Response(JSON.stringify({ ...payload, executionConfirmed: confirmed,
+    exchangeState: run.stages.EXCHANGE_CONFIRMATION.evidence?.state ?? null,
+    entryPrice: run.avg_price || payload.entryPrice,
+    message: confirmed ? `Bitget confirmed the fill. ${payload.message}`
+      : `Bitget acknowledged the order but has not confirmed a fill: ${run.stages.EXCHANGE_CONFIRMATION.reason}.` }),
+  { status: response.status, headers: response.headers });
+}
+
+async function handleOrder({ request, env }, trail) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`o:${clientKey(request)}`, 30, 60_000)) return error(429, 'rate_limited');
 
@@ -291,6 +321,8 @@ export async function onRequestPost({ request, env }) {
   // JSON `null`, arrays and primitives parse fine but would crash every property read below.
   if (!body || typeof body !== 'object' || Array.isArray(body)) return error(400, 'invalid_body');
 
+  trail.uid = auth.uid;
+  trail.body = body;
   const requestedMode = body.requestedMode === 'live' ? 'live' : undefined;
   const decision = resolveExecution(env, requestedMode, auth.uid);
   if (decision.denied) {
@@ -317,6 +349,7 @@ export async function onRequestPost({ request, env }) {
     const now = new Date();
     const strategyDecision = validateForexContractSession(body, now.getTime());
     if (!strategyDecision.ok) {
+      trail.strategyErrors = strategyDecision.errors;
       log('mtf_strategy_decision_rejected', { uid: auth.uid, errors: strategyDecision.errors });
       return json({ ok:false, mode, error:strategyDecision.errors.join('; '), reasons:strategyDecision.errors }, 422, cors);
     }
@@ -336,7 +369,8 @@ export async function onRequestPost({ request, env }) {
     const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
     if (!endpoint.ok) return json({ ok: false, mode, error: endpoint.error, message: endpoint.error }, 503, cors);
     const tickerUrl = `${endpoint.base}/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=${encodeURIComponent(v.order.symbol)}`;
-    const tickerResponse = await bitgetFetch(env, fetch)(tickerUrl);
+    const tapped = tapFetch(fetch, trail.calls);
+    const tickerResponse = await bitgetFetch(env, tapped)(tickerUrl);
     const tickerData = await tickerResponse.json().catch(() => null);
     price = Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.lastPr);
     if (isEgressBlock(tickerResponse.status, tickerData)) {
@@ -345,10 +379,10 @@ export async function onRequestPost({ request, env }) {
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
     }
-    const r = await placeBitgetLiveOrder(v.order, env, fetch, price);
+    const r = await placeBitgetLiveOrder(v.order, env, tapped, price);
     log('order_live', { uid: auth.uid, exchange: 'bitget', symbol: v.order.symbol, ok: r.ok });
-    if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error }, r.status, cors);
-    return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, entryPrice: price, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
+    if (!r.ok) return json({ ok: false, mode, error: r.error, message: r.error, exchangeClientOrderId: r.exchangeClientOrderId }, r.status, cors);
+    return json({ ok: true, mode, exchangeOrderId: r.exchangeOrderId, exchangeClientOrderId: r.exchangeClientOrderId, entryPrice: price, stopLossPrice: r.stopLossPrice, protectionAccepted: r.protectionAccepted,
       // The message must match what was actually attached: with STOP_LOSS_ENABLED=false only take-profit is sent.
       message: r.stopLossPrice != null
         ? 'Bitget entry accepted with exchange-attached structural stop-loss and take-profit.'

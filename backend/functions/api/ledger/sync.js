@@ -1,6 +1,23 @@
 import { clientKey, corsHeaders, error, json, rateLimit } from '../../_lib/http.js';
 import { requireUser } from '../../_lib/auth.js';
 import { ledgerBound, recordIntent, recordOutcome } from '../../_lib/ledger.js';
+import { STATUS, loadRun, newRun, saveRun, setStage, stopAfter } from '../../_lib/execution-verification.js';
+
+/** An order the phone sent itself. Only Bitget can confirm it, which the next verification pass asks. */
+async function registerDirect(env, uid, order) {
+  if (await loadRun(env, uid, order.clientOrderId)) return;
+  const now = Date.now();
+  const run = newRun({ uid, clientOrderId: order.clientOrderId, symbol: order.symbol, side: order.side, origin: 'phone_direct' }, now);
+  for (const stage of ['MARKET_DATA', 'SIGNAL', 'STRATEGY_VALIDATION']) {
+    setStage(run.stages, stage, STATUS.NOT_OBSERVED, 'sent directly by the phone while the server was unreachable', null, now);
+  }
+  if (order.status === 'rejected') {
+    setStage(run.stages, 'ORDER_SUBMISSION', STATUS.FAILED, 'the phone reports the order was rejected', null, now);
+    stopAfter(run.stages, 'ORDER_SUBMISSION', now);
+    run.open = false;
+  }
+  await saveRun(env, run, now);
+}
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,50}$/;
 const SYMBOL = /^[A-Z0-9]{3,20}$/;
@@ -44,6 +61,7 @@ export async function onRequestPost({ request, env }) {
     await recordOutcome(env, auth.uid, order.clientOrderId, {
       status: order.status, mode: 'live', httpStatus: 200, exchangeOrderId: order.exchangeOrderId, error: `route:${order.route}`,
     });
+    await registerDirect(env, auth.uid, order);
     synced += 1;
   }
   return json({ ok: true, synced, skipped: body.orders.length - synced }, 200, cors);

@@ -65,10 +65,10 @@ object Audit {
     }
 
     /** Records an order request and what came back. */
-    fun order(symbol: String, mode: String, side: String, strategyId: String?, accepted: Boolean, message: String, exchangeOrderId: String?, flow: String) {
+    fun order(symbol: String, mode: String, side: String, strategyId: String?, accepted: Boolean, message: String, exchangeOrderId: String?, flow: String, confirmed: Boolean) {
         if (accepted) {
-            note(symbol, "Bitget exchange", AuditOutcome.EXECUTED,
-                "$side accepted, exchange order ${exchangeOrderId ?: "id not returned"}. $message",
+            note(symbol, "Bitget exchange", if (confirmed) AuditOutcome.EXECUTED else AuditOutcome.UNCONFIRMED,
+                "$side ${if (confirmed) "filled" else "acknowledged, fill not yet confirmed"}, exchange order ${exchangeOrderId ?: "id not returned"}. $message",
                 AuditStage.EXCHANGE, mode, flowId = flow)
         } else {
             val unknown = Regex("NOT resubmitted|may have been placed|uncertain|Outcome unknown", RegexOption.IGNORE_CASE).containsMatchIn(message)

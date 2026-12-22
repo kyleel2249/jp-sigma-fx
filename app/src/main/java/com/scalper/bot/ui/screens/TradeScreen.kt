@@ -500,6 +500,8 @@ fun TradeScreen(
 
         item { LiveReadinessCard(accountMode = executionMode, autoRunning = isAutoRunning) }
 
+        item { ExecutionVerificationCard() }
+
         item { MtfSetupCard(autoRunning = isAutoRunning) }
 
         item { WhyNoTradeCard(mode = executionMode) }
