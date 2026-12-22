@@ -19,7 +19,8 @@ class BundleSources(
     val logs: () -> Sequence<LogLine>,
     val council: List<String> = emptyList(),
     val audit: List<AuditRecord> = emptyList(),
-    val lab: List<String> = emptyList()
+    val lab: List<String> = emptyList(),
+    val hypotheses: List<IdeaRecord> = emptyList()
 )
 
 /** Complete Live-only session package. Research-only desk analytics are clearly separated from exchange orders. */
@@ -31,7 +32,7 @@ object SessionBundle {
         "Session report: results, trades, strategies, Critic rewrites, discarded and new ideas, activity",
         "Live account: results, exchange orders and open positions",
         "Trade journal and Live order records",
-        "Hypothesis ledger: every discarded idea",
+        "Hypothesis ledger: idea counts and discard detail",
         "Desk research journal (hypothetical analysis only)",
         "Department trade records",
         "Activity and learning timeline",
@@ -74,6 +75,10 @@ object SessionBundle {
         val events = s.events.filter { it.atMs in from..to }.sortedBy { it.atMs }
         val discarded = events.filter { it.type == EventType.DISCARDED }
 
+        val inWindow = { at: Long -> at in from..to }
+        val counts = IdeaCounts.of(s.hypotheses, inWindow)
+        val allTime = IdeaCounts.of(s.hypotheses)
+
         return sequence {
             yield("JP SIGMA FX - COMPLETE ${window.session.label.uppercase(Locale.US)} SESSION PACKAGE")
             yield("Live-only account report, exchange trade journal, orders, hypothesis ledger, research desk, departments, timeline and logs.")
@@ -87,7 +92,9 @@ object SessionBundle {
             yield("AT A GLANCE")
             yield("Closed Live trades: ${closed.size}   Live exchange order records: ${orders.size}")
             yield("Desk research records: ${desk.size}   Department records: ${departments.size}")
-            yield("Journal events: ${events.size}   Discarded ideas: ${discarded.size}")
+            yield("Journal events: ${events.size}")
+            yield("Ideas this session: ${counts.evaluated} evaluated, ${counts.discarded} discarded (${counts.insufficient} insufficient evidence, ${counts.failed} failed)")
+            yield("Ideas all time: ${allTime.evaluated} evaluated, ${allTime.discarded} discarded (${allTime.insufficient} insufficient evidence, ${allTime.failed} failed)")
 
             yieldAll(part(1, PARTS[0]) {
                 SessionReport.lines(window, closed, s.events, s.openPositions, previousEndMs.coerceAtMost(window.startMs), zone)
@@ -112,7 +119,7 @@ object SessionBundle {
                 }
             })
 
-            yieldAll(part(4, PARTS[3]) { ReportFormat.ledger(discarded.asSequence(), zone) })
+            yieldAll(part(4, PARTS[3]) { ReportFormat.ledger(discarded.asSequence(), zone, Hypotheses.report(s.hypotheses, zone, "THIS SESSION", inWindow)) })
 
             yieldAll(part(5, PARTS[4]) {
                 sequence {

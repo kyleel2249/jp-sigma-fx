@@ -92,7 +92,8 @@ object SessionReport {
             openPositions.forEach { yield("    $it") }
             listOf(
                 "CRITIC REWRITES" to setOf(EventType.REWRITE),
-                "DISCARDED IDEAS AND REJECTED TRADES" to setOf(EventType.DISCARDED),
+                "IDEA DISCARD EVENTS" to setOf(EventType.DISCARDED),
+                "REJECTED TRADES AND VETOES" to setOf(EventType.VETOED),
                 "NEW AND APPROVED IDEAS" to setOf(EventType.NEW_IDEA, EventType.APPROVED),
                 "ACTIVITY (sessions, study, entries, reports)" to setOf(EventType.SESSION, EventType.STUDY, EventType.ENTRY, EventType.ACTIVITY, EventType.REPORT)
             ).forEach { (title, types) ->

@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class EventType { SESSION, STUDY, ENTRY, ACTIVITY, REPORT, NEW_IDEA, REWRITE, APPROVED, DISCARDED }
+enum class EventType { SESSION, STUDY, ENTRY, ACTIVITY, REPORT, NEW_IDEA, REWRITE, APPROVED, DISCARDED, VETOED }
 
 data class JournalEvent(val atMs: Long, val type: EventType, val symbol: String, val summary: String, val details: List<String> = emptyList())
 

@@ -127,7 +127,8 @@ object TradeHistory {
             ExportKind.LEDGER -> {
                 val a = checkNotNull(events) { "History is not initialised" }
                 flush()
-                a.read { all -> emit(ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone)) }
+                val counts = Hypotheses.report(Hypotheses.records(), zone, "PERIOD: ${range.label}", ::within)
+                a.read { all -> emit(ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone, counts)) }
             }
             ExportKind.DESK -> emit(data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.asSequence().map { it.text })
             ExportKind.AUDIT -> emit(AuditReport.lines(DecisionAudit.between(0L, Long.MAX_VALUE).filter { within(it.atMs) }, zone))
@@ -162,7 +163,8 @@ object TradeHistory {
                     ExportKind.LEDGER -> {
                         val a = checkNotNull(events) { "History is not initialised" }
                         flush()
-                        a.read { all -> ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone).forEach { sink.line(it) } }
+                        val counts = Hypotheses.report(Hypotheses.records(), zone, "PERIOD: ${range.label}", ::within)
+                        a.read { all -> ReportFormat.ledger(all.filter { within(it.atMs) && it.type == EventType.DISCARDED }, zone, counts).forEach { sink.line(it) } }
                     }
                     ExportKind.DESK -> data.desk().filter { within(it.atMs) }.sortedBy { it.atMs }.forEach { sink.line(it.text) }
                     ExportKind.AUDIT -> AuditReport.lines(DecisionAudit.between(0L, Long.MAX_VALUE).filter { within(it.atMs) }, zone).forEach { sink.line(it) }

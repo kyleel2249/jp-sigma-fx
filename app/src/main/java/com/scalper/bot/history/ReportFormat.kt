@@ -1,6 +1,5 @@
 package com.scalper.bot.history
 
-import com.scalper.bot.trading.FilterDiagnostics
 import com.scalper.bot.agents.TradeReport
 import java.time.Instant
 import java.time.ZoneId
@@ -28,16 +27,18 @@ object ReportFormat {
         events.forEach { yieldAll(event(it, zone)) }
     }
 
-    fun ledger(discarded: Sequence<JournalEvent>, zone: ZoneId, diagnostics: List<String> = FilterDiagnostics.current()): Sequence<String> = sequence {
-        yield("JP SIGMA FX - HYPOTHESIS LEDGER (every discarded idea)")
+    /**
+     * [counts] come from the authoritative [HypothesisBook]. [discarded] are the supporting journal entries;
+     * their number is never presented as the number of discarded ideas.
+     */
+    fun ledger(discarded: Sequence<JournalEvent>, zone: ZoneId, counts: List<String> = emptyList()): Sequence<String> = sequence {
+        yield("JP SIGMA FX - HYPOTHESIS LEDGER")
+        counts.forEach { yield(it) }
+        yield("")
+        yield("DISCARD VERDICT DETAIL (journal entries; a re-tested idea is listed once)")
         var n = 0
         discarded.forEach { n++; yieldAll(event(it, zone)) }
-        yield("Total discarded ideas: $n")
-        if (diagnostics.isNotEmpty()) {
-            yield("")
-            yield("WHICH FILTERS ARE STOPPING IDEAS (all recorded ideas; nothing is loosened automatically)")
-            diagnostics.forEach { yield(it) }
-        }
+        yield("Detail entries listed: $n")
     }
 
     /** [reports] in any order; printed oldest first, Live totalled separately. */

@@ -7,6 +7,9 @@ interface IdeaObserver {
     fun authored(symbol: String, regime: String, specs: List<StrategySpec>)
     fun rewritten(symbol: String, change: CriticChange, adopted: Boolean, verdict: String)
     fun approved(symbol: String, spec: StrategySpec, verdict: String)
+
+    /** An idea that may trade or be watched while evidence builds. It is not an approval. */
+    fun observing(symbol: String, spec: StrategySpec, verdict: String) {}
 }
 
 object RuleText {

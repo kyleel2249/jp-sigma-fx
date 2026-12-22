@@ -400,12 +400,13 @@ object AgentCycle {
             if (onProbation) {
                 if (c.book.registerProbation(p.spec, p.inSample)) {
                     approved += p
-                    c.observer?.approved(c.symbol, p.spec, "Controlled forward observation; insufficient sample, ordinary costs only.")
+                    c.observer?.observing(c.symbol, p.spec, "Controlled forward observation; insufficient sample, ordinary costs only.")
                 }
             } else {
                 approved += p
                 c.book.register(p.spec, p.inSample)
-                c.observer?.approved(c.symbol, p.spec, "Passed ordinary-cost in-sample/out-of-sample gates.")
+                if (provisional.any { it.spec.id == p.spec.id }) c.observer?.observing(c.symbol, p.spec, "OPEN entry policy: forward observation; it did not clear the gates.")
+                else c.observer?.approved(c.symbol, p.spec, "Passed ordinary-cost in-sample/out-of-sample gates.")
             }
         }
         say(AgentRole.TESTER, "${approved.size}/${ranked.size} candidates retained after ordinary-cost validation; no additional cost multiplier or reserved-data gate.")

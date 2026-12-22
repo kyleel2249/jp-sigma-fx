@@ -53,7 +53,7 @@ object CouncilEvidence {
     fun fromEvent(e: JournalEvent): CouncilDecision? = when {
         // A scan summary lists many pairs and is not itself a decision.
         e.summary.contains("[DEPT SCAN]") -> null
-        e.type == EventType.DISCARDED -> CouncilDecision(e.atMs, e.symbol, DecisionKind.REJECTED, e.summary, false)
+        e.type == EventType.DISCARDED || e.type == EventType.VETOED -> CouncilDecision(e.atMs, e.symbol, DecisionKind.REJECTED, e.summary, false)
         e.type == EventType.APPROVED -> CouncilDecision(e.atMs, e.symbol, DecisionKind.APPROVED, e.summary, false)
         e.type == EventType.ACTIVITY && BLOCK.containsMatchIn(e.summary.substringBefore(']')) && e.summary.contains('[') ->
             CouncilDecision(e.atMs, e.symbol, DecisionKind.REJECTED, e.summary, false)
