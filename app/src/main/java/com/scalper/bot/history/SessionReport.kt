@@ -18,11 +18,10 @@ object SessionReport {
     /** Sessions whose closing time falls in ([afterMs], [upToMs]], oldest first. */
     fun ended(afterMs: Long, upToMs: Long): List<SessionWindow> {
         val out = ArrayList<SessionWindow>()
-        for (s in listOf(TradingSession.LONDON, TradingSession.NEW_YORK)) {
+        for (s in TradingSession.values()) {
             var open = SessionSchedule.nextOpen(s, afterMs - 48 * HOUR)
             while (open <= upToMs) {
-                val local = Instant.ofEpochMilli(open).atZone(s.zone)
-                val end = local.toLocalDate().atTime(s.closeHour, 0).atZone(s.zone).toInstant().toEpochMilli()
+                val end = SessionSchedule.closeOf(s, open)
                 if (end > afterMs && end <= upToMs) out += SessionWindow(s, open, end)
                 open = SessionSchedule.nextOpen(s, open)
             }
@@ -68,7 +67,8 @@ object SessionReport {
         return sequence {
             yield("${window.session.label.uppercase(Locale.US)} SESSION REPORT")
             yield("Window: ${ReportFormat.time(window.startMs, zone)} to ${ReportFormat.time(window.endMs, zone)}")
-            yield("Session timezone: ${window.session.zone.id} (${window.session.openHour}:00-${window.session.closeHour}:00 local)")
+            yield(if (window.session == TradingSession.ASIA) "Session hours: New York close (17:00 New York) to London open (08:00 London)"
+                else "Session timezone: ${window.session.zone.id} (${window.session.openHour}:00-${window.session.closeHour}:00 local)")
             yield("Report timestamps below use device timezone: ${zone.id}")
             yield("")
             yield("SUMMARY")

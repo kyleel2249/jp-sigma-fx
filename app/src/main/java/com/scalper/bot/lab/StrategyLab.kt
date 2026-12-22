@@ -27,7 +27,6 @@ import com.scalper.bot.trading.RetestAgent
 import com.scalper.bot.trading.SessionStore
 import com.scalper.bot.trading.StrategyValidation
 import com.scalper.bot.trading.TradingDept
-import com.scalper.bot.trading.TradingSession
 import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.ValidationRegistry
@@ -226,7 +225,6 @@ object StrategyLab {
                 netPct = trade.netPct,
                 reason = trade.result,
                 session = SessionSchedule.status(trade.entryAt).open
-                    .filter { it == TradingSession.LONDON || it == TradingSession.NEW_YORK }
                     .joinToString("+") { it.name }
             )
         }
@@ -437,7 +435,6 @@ object StrategyLab {
                             netPct = trade.netPct,
                             reason = trade.result,
                             session = SessionSchedule.status(trade.entryAt).open
-                                .filter { it == TradingSession.LONDON || it == TradingSession.NEW_YORK }
                                 .joinToString("+") { it.name }
                         )
                     }

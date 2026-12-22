@@ -35,7 +35,7 @@ export function gbpUsdStrategyRefusal(body) {
 
 /**
  * Hard server-side boundary for the one automated strategy and its exact Bitget perpetual contract.
- * Spot and CFD routes are disabled. The strategy runs in London and New York only; Bitget contract availability remains exchange-controlled.
+ * Spot and CFD routes are disabled. The strategy runs in the Asia-Pacific, London and New York sessions; Bitget contract availability remains exchange-controlled.
  */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is

@@ -119,7 +119,7 @@ class SessionReportAndCriticTest {
     @Test fun everySessionCanTradeLive() {
         assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
         assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.LONDON))
-        assertTrue(SessionRuntime.agents(AgentTradingSession.ASIA).isEmpty())
+        assertTrue(SessionRuntime.agents(AgentTradingSession.ASIA).isNotEmpty())
         val evidence = SessionEvidence(
             bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
             rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
@@ -129,12 +129,13 @@ class SessionReportAndCriticTest {
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
         assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
         listOf("trend","momentum","meanrev").forEach { family ->
-            listOf(AgentTradingSession.NEW_YORK, AgentTradingSession.LONDON).forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
-            assertTrue(family, !SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
+            AgentTradingSession.values().forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
+            assertTrue(family, SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
         }
         assertEquals(3, com.scalper.bot.agents.Critic.MAX_HYPOTHESIS_EXPERIMENTS)
         assertEquals(3, com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS)
-        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,"meanrev",true,false).allowed)
+        val noRange = evidence.copy(rangeRegime = false, vwapMeanReversion = false, liquidityRejection = false)
+        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,noRange,"meanrev",true,false).allowed)
     }
 
 }

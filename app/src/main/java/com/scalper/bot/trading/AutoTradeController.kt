@@ -359,7 +359,7 @@ object AutoTradeController {
             reviseNextLoss()
         }
         if (!entriesAllowed()) {
-            Audit.note("MARKET", "Session schedule", AuditOutcome.NO_OPPORTUNITY, "The GBPUSD MTF strategy is outside its configured London/New York scan windows.", AuditStage.SYSTEM, mode)
+            Audit.note("MARKET", "Session schedule", AuditOutcome.NO_OPPORTUNITY, "The FX market is closed for the weekend; scanning resumes with the Sunday Asia-Pacific open.", AuditStage.SYSTEM, mode)
             return
         }
         val departments = DepartmentStore.config

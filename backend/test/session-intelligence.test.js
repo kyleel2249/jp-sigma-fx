@@ -14,8 +14,8 @@ const families={
  risk_market_regime:{confirmed:true,signals:[{name:"risk approval / regime fit",correlationGroup:"risk",direction:"short"}]}
 };
 
-test("London and New York describe only the GBPUSD MTF strategy",()=>{
-  for (const session of ["LONDON","NEW_YORK"]) {
+test("every session describes only the GBPUSD MTF strategy",()=>{
+  for (const session of ["ASIA","LONDON","NEW_YORK"]) {
     assert.deepEqual(SESSION_POLICIES[session].agents,["day_vector"]);
     assert.equal(SESSION_POLICIES[session].setup,"GBPUSD_MTF_BREAK_RETEST");
     const result=evaluateSessionSetup(session,{});
@@ -23,8 +23,8 @@ test("London and New York describe only the GBPUSD MTF strategy",()=>{
     assert.equal(result.advisoryOnly,true);
     assert.equal(result.strategyId,"FOREX:MTF_BREAK_RETEST");
   }
-  assert.equal(SESSION_POLICIES.ASIA,undefined);
-  assert.ok(evaluateSessionSetup("ASIA",base).reasons.includes("unknown_session"));
+  assert.equal(SESSION_POLICIES.SYDNEY,undefined);
+  assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
   assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
 });
 
@@ -79,10 +79,10 @@ test("conflicting or incomplete session evidence remains strategy-owned, not a s
 });
 
 test("server session clock uses exchange-local windows and deterministic priority",()=>{
- assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),null);
+ assert.equal(currentTradingSession(new Date("2026-12-04T01:00:00Z")),"ASIA");
  assert.equal(currentTradingSession(new Date("2026-12-04T09:00:00Z")),"LONDON");
  assert.equal(currentTradingSession(new Date("2026-12-04T14:00:00Z")),"NEW_YORK");
- assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null);
+ assert.equal(currentTradingSession(new Date("2026-12-04T22:00:00Z")),null); // Friday after the New York close
 });
 
 

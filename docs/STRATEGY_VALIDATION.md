@@ -52,7 +52,7 @@ Allowing an `UNPROVEN` or `PROMISING` strategy to collect evidence does not bypa
 - account/margin acceptance and exchange order validation;
 - current quote freshness, spread/slippage and exchange connectivity;
 - closed-candle H4/H1/M5 setup confirmation;
-- London/New York session policy;
+- session policy (Asia-Pacific, London, New York);
 - existing Critic/audit, order idempotency, ambiguous-order reconciliation and position-management controls.
 
 A missing exchange requirement or failed execution-integrity check still blocks that order. Strategy-performance status does not override these controls.

@@ -310,10 +310,7 @@ object LyraAnalyst : DayAnalyst {
     private const val BAR_MS = 900_000L
     private const val HOUR_MS = 3_600_000L
 
-    private fun openMs(session: TradingSession, nowMs: Long): Long {
-        val local = Instant.ofEpochMilli(nowMs).atZone(session.zone)
-        return local.toLocalDate().atTime(session.openHour, 0).atZone(session.zone).toInstant().toEpochMilli()
-    }
+    private fun openMs(session: TradingSession, nowMs: Long): Long = SessionSchedule.openedAt(session, nowMs)
 
     override fun assess(r: DayMarketRead, paused: Set<String>): DayBotView {
         val sc = Scorer(paused)

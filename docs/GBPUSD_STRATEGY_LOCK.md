@@ -24,7 +24,8 @@ The only allowed strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BRE
 
 ## Session and management behaviour
 
-- Automated entries are allowed in any session (Asia, London, New York); FX market closure and the daily rollover still pause entries.
+- Automated entries are allowed in any session (Asia, London, New York), with no gaps from Sunday 17:00 to Friday 17:00
+  New York. Asia-Pacific is every hour of that week outside London and New York. Entries pause at the weekend.
 - Existing positions on other instruments are not liquidated by this policy; they remain close/manage-only through existing position-management paths.
 - Correlated FX pairs may still be used as market context. They are not tradable instruments and cannot create order intents.
 - The app retains its existing execution, audit, quote freshness, spread/slippage, reconciliation and position-management architecture.

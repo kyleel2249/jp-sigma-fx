@@ -14,8 +14,8 @@ test('live scan, backtest and forward test use the same GBPUSD MTF H1/M5 strateg
 
   const backtester = appFile('trading/ForexBacktester.kt');
   assert.match(backtester, /ForexMultiTimeframeBreakRetest\.evaluateFromH1/);
-  assert.match(backtester, /SessionSchedule\.isOpen\(TradingSession\.LONDON/);
-  assert.match(backtester, /SessionSchedule\.isOpen\(TradingSession\.NEW_YORK/);
+  // Backtests admit entries in every session, like the live entry policy.
+  assert.match(backtester, /TradingSession\.values\(\)\.any \{ SessionSchedule\.isOpen/);
 
   const lab = appFile('lab/StrategyLab.kt');
   assert.match(lab, /BacktestData\.forex\(symbol, "1h", ForexBacktester\.H1_WINDOW\)/);
