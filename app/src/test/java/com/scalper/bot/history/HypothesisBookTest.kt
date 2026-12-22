@@ -1,5 +1,9 @@
 package com.scalper.bot.history
 
+import com.scalper.bot.agents.AgentCycle
+import com.scalper.bot.agents.HypothesisLedger
+import com.scalper.bot.agents.Regime
+import com.scalper.bot.agents.Research
 import com.scalper.bot.trading.Finding
 import com.scalper.bot.trading.FindingKind
 import org.junit.Assert.assertEquals
@@ -12,6 +16,8 @@ import java.time.ZoneOffset
 class HypothesisBookTest {
     @get:Rule val tmp = TemporaryFolder()
     private val hour = HypothesisBook.REPEAT_MS
+
+    private val spec = AgentCycle.generate(Research(Regime.RANGING, 0.06, 0.0)).first()
 
     private fun rec(at: Long, fp: String, v: IdeaVerdict, findings: List<Finding> = emptyList()) = IdeaRecord(at, "GBPUSD", fp, v, findings)
     private val thin = listOf(Finding("trades", FindingKind.EVIDENCE_SHORTFALL, 2.0, 20.0, 2, "too few"))
@@ -55,5 +61,17 @@ class HypothesisBookTest {
         book.add(rec(10 + hour, "a", IdeaVerdict.APPROVED))
         f.appendText("not json\n")
         assertEquals(3, HypothesisBook(f).records().size)
+    }
+
+    @Test fun ledgerVerdictsIncludingRetestsReachTheReportingBook() {
+        val book = HypothesisBook(tmp.newFile())
+        val recorder = LearningRecorder(tmp.newFile(), {}, book)
+        val ledger = HypothesisLedger()
+        ledger.onVerdict = recorder::evaluated
+        ledger.record(spec, "GBPUSD", "RANGING", "INCONCLUSIVE", "too few", null, 0, findings = thin)
+        ledger.record(spec, "GBPUSD", "RANGING", "GATES", "losing", null, HypothesisLedger.RETEST_AFTER_MS, findings = bad)
+        val c = IdeaCounts.of(book.records())
+        assertEquals(1, c.failed)
+        assertEquals(0, c.insufficient)
     }
 }

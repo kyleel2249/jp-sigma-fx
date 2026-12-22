@@ -10,7 +10,7 @@ import com.scalper.bot.trading.EvidenceClass
 import java.io.File
 
 /** Writes the agents' learning into the journal. Each idea is announced as new only once per symbol. */
-class LearningRecorder(private val seenFile: File, private val sink: (JournalEvent) -> Unit, private val now: () -> Long = System::currentTimeMillis, private val book: HypothesisBook? = null) : IdeaObserver {
+class LearningRecorder(private val seenFile: File, private val sink: (JournalEvent) -> Unit, private val book: HypothesisBook? = null, private val now: () -> Long = System::currentTimeMillis) : IdeaObserver {
     private val seen: HashSet<String> by lazy { HashSet(if (seenFile.isFile) seenFile.readLines() else emptyList()) }
 
     @Synchronized
