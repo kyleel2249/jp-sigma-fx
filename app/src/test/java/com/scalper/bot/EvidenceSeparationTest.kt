@@ -126,7 +126,7 @@ class EvidenceSeparationTest {
         assertTrue(e.forSide("LONG").tapeAggressionConfirmed)
     }
 
-    @Test fun thereIsNoLondonOrNewYorkSessionAtTheWeekend() {
+    @Test fun thereIsNoSessionAtTheWeekend() {
         for (day in listOf(12, 13)) { // Saturday and Sunday, December 2026
             val noon = ZonedDateTime.of(2026, 12, day, 14, 0, 0, 0, ZoneId.of("UTC"))
             assertNull(SessionRuntime.current(noon))

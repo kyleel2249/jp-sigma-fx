@@ -8,10 +8,12 @@ import { closedCandles, validateCandles } from "./feed-validation.js";
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
 const AGENTS = {
+  ASIA: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_atlas","agent_kestrel"],
   NEW_YORK: ["bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"],
   LONDON: ["day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"],
 };
 export const SESSION_POLICIES = {
+  ASIA: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
   NEW_YORK: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
   LONDON: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
 };
@@ -32,12 +34,19 @@ function activeWindow(date, timeZone, startHour, endHour) {
   const minutes=localMinutes(date,timeZone);
   return minutes!==null && minutes>=startHour*60 && minutes<endHour*60;
 }
+function inFxWeek(date) {
+  const day=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",weekday:"short"}).format(date);
+  const minutes=localMinutes(date,"America/New_York");
+  if(minutes===null||day==="Sat") return false;
+  if(day==="Sun") return minutes>=17*60;
+  return day!=="Fri"||minutes<17*60;
+}
 /** Server-authoritative session resolution; priority mirrors Android SessionRuntime. */
 export function currentTradingSession(now=new Date()) {
   if(activeWindow(now,"America/New_York",8,17)) return "NEW_YORK";
   if(activeWindow(now,"Europe/London",8,17)) return "LONDON";
-  // Only the configured London and New York strategy sessions are active.
-  return null;
+  // Every other hour of the FX week (Sunday 17:00 to Friday 17:00 New York) is Asia-Pacific.
+  return inFxWeek(now)?"ASIA":null;
 }
 /** Bitget GBPUSDUSDT perpetuals have no spot-FX rollover closure; retained for compatibility. */
 export function isFxRollover(now=new Date()) {

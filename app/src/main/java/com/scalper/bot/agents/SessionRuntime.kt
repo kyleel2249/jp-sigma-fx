@@ -1,5 +1,6 @@
 package com.scalper.bot.agents
 
+import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.TradingUniverse
 import com.scalper.bot.trading.MarketCandle
@@ -47,6 +48,7 @@ data class SessionGate(val allowed: Boolean, val session: TradingSession?, val e
 
 object SessionRuntime {
     private val assignments = mapOf(
+        TradingSession.ASIA to listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_atlas","agent_kestrel"),
         TradingSession.NEW_YORK to listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"),
         TradingSession.LONDON to listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"),
     )
@@ -61,16 +63,17 @@ object SessionRuntime {
             val t=local.toLocalTime()
             return !t.isBefore(start) && t.isBefore(end)
         }
-        // This system activates only London and New York; the perpetual contract remains exchange-tradable 24/7.
+        // New York and London take priority; every other hour of the FX week is Asia-Pacific.
         return when {
             active("America/New_York",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.NEW_YORK
             active("Europe/London",LocalTime.of(8,0),LocalTime.of(17,0))->TradingSession.LONDON
+            SessionSchedule.isOpen(com.scalper.bot.trading.TradingSession.ASIA, now.toInstant().toEpochMilli())->TradingSession.ASIA
             else->null
         }
     }
     private val FAMILIES = setOf("trend","momentum","meanrev")
     /** Every strategy family may trade in every session; only a closed market (no session) allows none. */
-    fun allowedFamily(session:TradingSession?,family:String)=session in setOf(TradingSession.NEW_YORK, TradingSession.LONDON) && family in FAMILIES
+    fun allowedFamily(session:TradingSession?,family:String)=session != null && family in FAMILIES
     /** True when the newest candle opened recently enough to describe the market now; a stalled feed is not fresh. */
     fun candlesCurrent(candles: List<MarketCandle>, intervalMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
         candles.isNotEmpty() && nowMs - candles.last().openTime <= MAX_CANDLE_AGE_INTERVALS * intervalMs
@@ -164,7 +167,6 @@ object SessionRuntime {
         if(!allowedFamily(session,family)) reasons+="strategy_family_not_allowed"
         if(direction != null && e?.setupDirection?.let { it != direction.lowercase() } == true) reasons+="sweep_setup_points_the_other_way"
         when(session) {
-            TradingSession.ASIA -> reasons+="inactive_strategy_session"
             TradingSession.NEW_YORK -> {
                 if(e?.bias==null) reasons+="15m_bias_missing"
                 if(e?.bosConfirmed!=true) reasons+="15m_break_of_structure_missing"

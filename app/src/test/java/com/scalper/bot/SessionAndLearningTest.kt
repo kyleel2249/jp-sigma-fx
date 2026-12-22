@@ -35,23 +35,41 @@ class SessionAndLearningTest {
 
     @Test fun winterSessionsAndStudyHour() {
         val gap = SessionSchedule.status(ms("2026-12-02T22:30:00Z"))
-        assertTrue(gap.open.isEmpty()) // Asia-Pacific hours are inactive for this system.
-        assertTrue(gap.studying.isEmpty())
+        assertEquals(listOf(TradingSession.ASIA), gap.open)
         val overnight = SessionSchedule.status(ms("2026-12-02T23:00:00Z"))
-        assertTrue(overnight.open.isEmpty())
-        assertTrue(overnight.studying.isEmpty())
+        assertEquals(listOf(TradingSession.ASIA), overnight.open)
         val preLondon = SessionSchedule.status(ms("2026-12-03T07:30:00Z"))
-        assertTrue(preLondon.open.isEmpty())
+        assertEquals(listOf(TradingSession.ASIA), preLondon.open)
         assertEquals(listOf(TradingSession.LONDON), preLondon.studying)
-        assertFalse(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T07:30:00Z")))
+        assertFalse(SessionSchedule.isOpen(TradingSession.ASIA, ms("2026-12-03T08:00:00Z")))
         assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), SessionSchedule.status(ms("2026-12-03T14:00:00Z")).open)
-        assertTrue(SessionSchedule.status(ms("2026-12-03T22:00:00Z")).open.isEmpty())
+        assertEquals(listOf(TradingSession.ASIA), SessionSchedule.status(ms("2026-12-03T22:00:00Z")).open)
         assertFalse(SessionSchedule.status(ms("2026-12-05T12:00:00Z")).canTrade) // Saturday
     }
 
-    @Test fun agentSessionResolverUsesLondonAndNewYorkOnly() {
+    @Test fun everyHourOfTheFxWeekHasASessionIncludingDaylightSavingMismatch() {
+        // Winter, and the March weeks when New York has changed its clocks but London has not.
+        for (monday in listOf("2026-12-07T00:00:00Z", "2027-03-15T00:00:00Z", "2027-06-07T00:00:00Z")) {
+            var t = ms(monday)
+            val end = t + 4 * 24 * 3_600_000L
+            while (t < end) {
+                assertTrue(Instant.ofEpochMilli(t).toString(), SessionSchedule.status(t).canTrade)
+                assertTrue(SessionRuntime.current(Instant.ofEpochMilli(t).atZone(ZoneId.of("UTC"))) != null)
+                t += 15 * 60_000L
+            }
+        }
+    }
+
+    @Test fun asiaSessionRunsFromNewYorkCloseToLondonOpen() {
+        val open = SessionSchedule.nextOpen(TradingSession.ASIA, ms("2026-12-11T12:00:00Z")) // Friday: next is Sunday
+        assertEquals(ms("2026-12-13T22:00:00Z"), open)
+        assertEquals(ms("2026-12-14T08:00:00Z"), SessionSchedule.closeOf(TradingSession.ASIA, open))
+        assertEquals(open, SessionSchedule.openedAt(TradingSession.ASIA, ms("2026-12-14T03:00:00Z")))
+    }
+
+    @Test fun agentSessionResolverCoversTheWholeFxWeek() {
         fun utc(iso: String) = Instant.parse(iso).atZone(ZoneId.of("UTC"))
-        assertNull(SessionRuntime.current(utc("2026-12-03T01:00:00Z")))
+        assertEquals("ASIA", SessionRuntime.current(utc("2026-12-03T01:00:00Z"))?.name)
         assertNull(SessionRuntime.current(utc("2026-12-05T12:00:00Z"))) // Saturday
         assertEquals("LONDON", SessionRuntime.current(utc("2026-12-03T09:00:00Z"))?.name)
         assertEquals("NEW_YORK", SessionRuntime.current(utc("2026-12-03T14:00:00Z"))?.name)

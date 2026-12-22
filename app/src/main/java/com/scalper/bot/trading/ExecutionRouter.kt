@@ -308,7 +308,7 @@ object ExecutionRouter {
             ))
         }
         val session = entry.entrySession ?: return
-        if (session !in setOf("NEW_YORK", "LONDON") || entry.strategyId == null) return
+        if (session !in setOf("NEW_YORK", "LONDON", "ASIA") || entry.strategyId == null) return
         val token = AuthRepository.idToken() ?: return
         val trade = JSONObject()
             .put("tradeId", entry.clientOrderId)
