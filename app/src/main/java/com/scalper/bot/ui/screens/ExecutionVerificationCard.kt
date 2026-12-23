@@ -21,7 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.trading.ExecutionVerification
+import com.scalper.bot.trading.PhoneVerification
 import com.scalper.bot.trading.VerificationReport
+import com.scalper.bot.trading.VerificationRun
 import com.scalper.bot.ui.theme.BearRed
 import com.scalper.bot.ui.theme.BullCyan
 import com.scalper.bot.ui.theme.CardDark
@@ -41,6 +43,7 @@ private fun colour(status: String) = when (status) { "PASSED" -> BullCyan; "FAIL
 @Composable
 fun ExecutionVerificationCard() {
     var report by remember { mutableStateOf<VerificationReport?>(null) }
+    var phoneRuns by remember { mutableStateOf(PhoneVerification.report()) }
     var checks by remember { mutableStateOf<List<String>>(emptyList()) }
     var expanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -48,9 +51,11 @@ fun ExecutionVerificationCard() {
 
     LaunchedEffect(expanded) {
         report = ExecutionVerification.load() ?: report
+        phoneRuns = PhoneVerification.report()
         while (expanded) {
             delay(30_000)
             report = ExecutionVerification.load() ?: report
+            phoneRuns = PhoneVerification.report()
         }
     }
 
@@ -59,22 +64,29 @@ fun ExecutionVerificationCard() {
             Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
                 Text("End-to-end verification ${if (expanded) "▲" else "▼"}", color = TextPrimary, fontSize = 13.sp)
                 val current = report
+                val verified = (current?.verified ?: 0) + phoneRuns.count { it.outcome == "VERIFIED" }
                 Text(
                     when {
-                        current == null -> "No report from the server yet"
-                        current.verified > 0 -> "${current.verified} order(s) verified through all 8 stages"
+                        verified > 0 -> "$verified order(s) verified through all 8 stages"
+                        current == null && phoneRuns.isEmpty() -> "No report from the server yet"
                         else -> "NOT PROVEN: no order has passed all 8 stages"
                     },
-                    color = if ((current?.verified ?: 0) > 0) BullCyan else BearRed, fontSize = 11.sp
+                    color = if (verified > 0) BullCyan else BearRed, fontSize = 11.sp
                 )
             }
             if (!expanded) return@Column
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch { busy = true; ExecutionVerification.advance(); report = ExecutionVerification.load() ?: report; busy = false }
+                    scope.launch {
+                        busy = true
+                        ExecutionVerification.advance(); PhoneVerification.advance()
+                        report = ExecutionVerification.load() ?: report
+                        phoneRuns = PhoneVerification.report()
+                        busy = false
+                    }
                 }) { Text("Check Bitget now", fontSize = 11.sp) }
                 OutlinedButton(enabled = !busy, onClick = {
-                    scope.launch { busy = true; checks = ExecutionVerification.probe(); busy = false }
+                    scope.launch { busy = true; checks = PhoneVerification.probe() + ExecutionVerification.probe(); busy = false }
                 }) { Text("Test reads (no order)", fontSize = 11.sp) }
             }
             checks.forEach { Text(it, color = if ("FAILED" in it) BearRed else TextSecondary, fontSize = 10.sp) }
@@ -82,13 +94,21 @@ fun ExecutionVerificationCard() {
                 Text("${label(t.stage)}: ${t.passed} passed, ${t.failed} failed, ${t.pending} pending" + (t.lastFailure?.let { ". Last failure: $it" } ?: ""),
                     color = if (t.failed > 0) TextPrimary else TextSecondary, fontSize = 10.sp)
             }
-            report?.runs?.take(5)?.forEach { run ->
-                Text("${run.symbol} ${run.side} · ${run.outcome.replace('_', ' ')} · ${time(run.createdAt)}", color = TextPrimary, fontSize = 11.sp)
-                run.stages.forEach { s ->
-                    Text("${label(s.stage)}: ${s.status.replace('_', ' ')} at ${time(s.at)}" + (s.reason?.let { " - $it" } ?: ""),
-                        color = colour(s.status), fontSize = 10.sp)
-                }
-            }
+            val onPhone = phoneRuns.map { it.clientOrderId }.toSet()
+            if (phoneRuns.isNotEmpty()) Text("Sent from this phone, checked against Bitget here", color = TextPrimary, fontSize = 12.sp)
+            phoneRuns.take(5).forEach { RunRows(it) }
+            val serverRuns = report?.runs?.filter { it.clientOrderId !in onPhone }.orEmpty()
+            if (serverRuns.isNotEmpty()) Text("Server records", color = TextPrimary, fontSize = 12.sp)
+            serverRuns.take(5).forEach { RunRows(it) }
         }
+    }
+}
+
+@Composable
+private fun RunRows(run: VerificationRun) {
+    Text("${run.symbol} ${run.side} · ${run.outcome.replace('_', ' ')} · ${time(run.createdAt)}", color = TextPrimary, fontSize = 11.sp)
+    run.stages.forEach { s ->
+        Text("${label(s.stage)}: ${s.status.replace('_', ' ')} at ${time(s.at)}" + (s.reason?.let { " - $it" } ?: ""),
+            color = colour(s.status), fontSize = 10.sp)
     }
 }
