@@ -25,3 +25,9 @@ Statuses: PASSED, FAILED, PENDING, NOT_REACHED, NOT_OBSERVED (orders sent direct
 The app shows this on the Trade screen under "End-to-end verification". Runs advance while the app is running or when "Check Bitget now" is pressed. Forward tests place no orders, so they never count towards this proof.
 
 Apply `backend/migrations/0027_execution_verification.sql` (CI does this on deploy).
+
+## Orders sent from the phone
+
+When Bitget refuses the server (`bitgetEgressBlocked`), the server is in live mode and "Device execution" is on, the app sends the entry to Bitget itself. It applies the strategy, contract, side, weekend and session rules first, never resubmits, and runs the same eight stages on the phone from Bitget's replies (`PhoneVerifier.kt`). These runs are kept on the phone and checked while the app runs. "Test reads (no order)" shows whether Bitget accepts the phone before any order is sent.
+
+The server is not in the path: a server-side kill switch takes effect only once the app's next health check sees it.

@@ -90,7 +90,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                     !deviceOn -> "Device execution is off"
                     !route.directReady && !hasBitgetKeys() -> "Device execution on · save Bitget keys in the API vault"
                     health.egressBlocked -> "Device execution on · orders go from this phone to Bitget"
-                    else -> "Device execution on · department orders go from this phone; others use the backend"
+                    else -> "Device execution on · used only when Bitget blocks the server"
                 }
                 Text(state, color = if (deviceOn) green else text, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
@@ -103,8 +103,8 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 onDismissRequest = { confirm = false },
                 title = { Text("Trade from this phone?") },
                 text = { Text(
-                    "When Bitget blocks the server, Live orders, including automatic agent orders, will go from this phone to Bitget " +
-                        "with your saved keys. Department bot orders always go from this phone while this is on. The server does not validate them. ${EntryStopPolicy.entryProtection} " +
+                    "When Bitget blocks the server, real Live orders, including automatic agent orders, will go from this phone to Bitget " +
+                        "with your saved keys. The phone applies the entry checks; the server does not. ${EntryStopPolicy.entryProtection} " +
                         "Partial exits and new entries need this app to keep running."
                 ) },
                 confirmButton = { TextButton(onClick = { TradingSettings.deviceExecution = true; deviceOn = true; confirm = false }) { Text("Turn on") } },

@@ -12,6 +12,7 @@ import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.BackendConfig
+import com.scalper.bot.data.DirectMarketData
 import com.scalper.bot.data.InstrumentRepository
 import com.scalper.bot.data.MarketRepository
 import com.scalper.bot.data.OrderResult
@@ -64,6 +65,7 @@ object ExecutionRouter {
     private const val MAKER_WAIT_MS = 4_000L
     private val direct = DirectExchange(makerWaitMs = { if (TradingSettings.makerFirst) MAKER_WAIT_MS else 0L })
     private val maintenance = Mutex()
+    @Volatile private var lastPhoneCheck = 0L
     private val closeSentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val _status = MutableStateFlow(RouteStatus())
     val status: StateFlow<RouteStatus> = _status.asStateFlow()
@@ -88,6 +90,7 @@ object ExecutionRouter {
         TradingSettings.init(app)
         PairStore.init()
         OrderLedger.init(app)
+        PhoneVerification.init(app)
         InstrumentRepository.init(app)
         SafetyGate.restore()
         BackendHealthMonitor.attachNetwork(app)
@@ -191,7 +194,15 @@ object ExecutionRouter {
         val now = System.currentTimeMillis()
         if (shouldReconcileBeforeLiveEntry(OrderLedger.openLive().size, lastReconcileAt, now)) tick(full = true)
         val price = MarketRepository.lastPrice(intent.symbol, exchange)
-        val verdict = SafetyGate.evaluate(context(intent, backendUsable = true, directReady = false))
+        val health = BackendHealthMonitor.health.value
+        val fromPhone = usesPhoneRoute(TradingSettings.deviceExecution, health.egressBlocked, health.backendMode)
+        var phoneKeys: VenueCredentials? = null
+        if (fromPhone) {
+            // The server cannot see these orders, so its entry rules are applied here before anything is sent.
+            phoneEntryRefusal(intent.symbol, intent.side, strategyId, session, now)?.let { return fail(it) }
+            phoneKeys = credentialsFor(exchange) ?: return fail("No Bitget keys are saved on this phone (API vault), so the order was not sent.")
+        }
+        val verdict = SafetyGate.evaluate(context(intent, backendUsable = !fromPhone, directReady = fromPhone))
         if (!verdict.allowed) return fail("Exchange execution is not ready: ${verdict.reasons.joinToString("; ")}")
 
         val entry = when (val begin = OrderLedger.begin(
@@ -233,6 +244,7 @@ object ExecutionRouter {
         evidence.put("sniperAuditFlowId", sniperFlowId)
         runCatching { AgentActivityBus.operation(intent.symbol, "ORDER FLOW SNIPER", sniperAssessment.summary, intent.side) }
         if (session != null) evidence.put("session", session)
+        phoneKeys?.let { return runPhone(entry, intent, it, evidence) }
         val body = JSONObject()
             .put("clientOrderId", entry.clientOrderId)
             .put("requestedMode", TradingModeStore.LIVE)
@@ -300,6 +312,92 @@ object ExecutionRouter {
         }
     }
 
+    internal fun usesPhoneRoute(deviceExecution: Boolean, egressBlocked: Boolean, serverMode: String?): Boolean =
+        deviceExecution && egressBlocked && serverMode == "live"
+
+    /** The same entry rules the server enforces (strategy, contract, side, weekend), plus the trading session. */
+    internal fun phoneEntryRefusal(symbol: String, side: String, strategyId: String?, session: String?, nowMs: Long): String? {
+        if (side != "LONG" && side != "SHORT") return "Side must be LONG or SHORT."
+        val day = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).dayOfWeek
+        if (day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY) return "Live entries are closed at weekends (UTC)."
+        return ForexAutoTradePolicy.refusal(symbol, strategyId, session, nowMs)
+    }
+
+    /** Sends one entry from this phone. It is never resubmitted, and only a Bitget fill marks it executed. */
+    private suspend fun runPhone(entry: LedgerEntry, intent: OrderIntent, creds: VenueCredentials, evidence: JSONObject): OrderResult {
+        val id = entry.clientOrderId
+        val route = "direct-bitget"
+        fun now() = System.currentTimeMillis()
+        PhoneVerification.begin(PhoneVerifier.newRun(id, intent.symbol, intent.side, now()))
+        fun stage(name: String, status: String, reason: String? = null) = PhoneVerification.update(id) { PhoneVerifier.set(it, name, status, reason, now()) }
+        fun stop(name: String, reason: String): OrderResult {
+            stage(name, PhoneVerifier.FAILED, reason)
+            PhoneVerification.update(id) { PhoneVerifier.stopAfter(it, name, now()) }
+            resolve(entry, OrderState.REJECTED, route, null, reason, null)
+            note(route, reason)
+            return fail(reason)
+        }
+        val missing = listOf("h1CloseBreakout", "m5Retest", "m5Rejection").filter { !evidence.optBoolean(it, false) }
+        stage("SIGNAL", if (missing.isEmpty()) PhoneVerifier.PASSED else PhoneVerifier.FAILED,
+            if (missing.isEmpty()) null else "the strategy did not report: ${missing.joinToString()}")
+        stage("STRATEGY_VALIDATION", PhoneVerifier.PASSED)
+
+        val price = try {
+            val r = ApiClient.getUrl(DirectMarketData.tickersUrl("bitget")!!)
+            if (r.code == 200) DirectMarketData.parseTickers("bitget", r.body).firstOrNull { it.symbol == intent.symbol }?.last?.takeIf { it > 0.0 } else null
+        } catch (c: CancellationException) { throw c } catch (_: Exception) { null }
+            ?: return stop("MARKET_DATA", "Bitget returned no ${intent.symbol} price to this phone; the order was not sent.")
+        stage("MARKET_DATA", PhoneVerifier.PASSED)
+        val inst = InstrumentRepository.resolve("bitget", intent.symbol)
+            ?: return stop("ORDER_SUBMISSION", "${intent.symbol} contract rules are unavailable; the order was not sent.")
+
+        OrderLedger.update(id) { it.copy(state = OrderState.SENT, route = route) }
+        val order = DirectOrder(id, intent.symbol, intent.side, intent.capitalUsd, intent.leverage, intent.tpPercent, intent.slPercent)
+        val out = try {
+            direct.place("bitget", creds, order, inst, price)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            DirectOutcome(DirectStatus.AMBIGUOUS, null, "Order outcome unknown: ${e.message ?: e.javaClass.simpleName}.")
+        }
+        return when (out.status) {
+            DirectStatus.ACCEPTED -> {
+                orderFailures = 0
+                stage("ORDER_SUBMISSION", PhoneVerifier.PASSED)
+                PhoneVerification.advance()
+                val found = direct.lookupOrder("bitget", creds, intent.symbol, id) as? OrderLookup.Found
+                val verdict = OrderConfirmation.classify(found?.status)
+                if (verdict == OrderConfirmation.Verdict.FILLED) {
+                    resolve(entry, OrderState.CONFIRMED, route, out.exchangeOrderId, "Filled, confirmed by Bitget.", found?.avgPrice ?: price)
+                    OrderLedger.get(id)?.let { persistLifecycle(it, closed = false) }
+                    note(route, "${intent.symbol} ${intent.side} filled from this phone, confirmed by Bitget")
+                    scope.launch { try { syncDirectOrders() } catch (c: CancellationException) { throw c } catch (_: Exception) { } }
+                    OrderResult(true, TradingModeStore.LIVE, "Bitget confirmed the fill (sent from this phone).", out.exchangeOrderId, confirmed = true)
+                } else if (verdict == OrderConfirmation.Verdict.DEAD) {
+                    val message = "Bitget cancelled the order with nothing filled."
+                    resolve(entry, OrderState.REJECTED, route, out.exchangeOrderId, message, null)
+                    fail(message)
+                } else {
+                    val message = "Bitget acknowledged the order from this phone; no fill is confirmed yet."
+                    resolve(entry, OrderState.SENT, route, out.exchangeOrderId, message, null)
+                    note(route, message)
+                    OrderResult(true, TradingModeStore.LIVE, message, out.exchangeOrderId)
+                }
+            }
+            DirectStatus.AMBIGUOUS -> {
+                orderFailures++
+                stage("ORDER_SUBMISSION", PhoneVerifier.PENDING, out.message)
+                resolve(entry, OrderState.AMBIGUOUS, route, null, out.message, price)
+                note(route, out.message)
+                fail("${out.message} The order was not resubmitted.")
+            }
+            DirectStatus.NOT_SENT, DirectStatus.REJECTED -> {
+                orderFailures++
+                stop("ORDER_SUBMISSION", out.message)
+            }
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Maintenance: reconcile, sync, safety
 
@@ -345,6 +443,10 @@ object ExecutionRouter {
             syncDirectOrders()
         }
         ExecutionVerification.advanceIfDue(now)
+        if (now - lastPhoneCheck >= 60_000L) {
+            lastPhoneCheck = now
+            scope.launch { PhoneVerification.advance() }
+        }
         anyDirectReady = directReady("bitget")
         val usable = BackendConfig.isConfigured && BackendHealthMonitor.health.value.usable
         SafetyGate.evaluate(context(null, usable, anyDirectReady))
