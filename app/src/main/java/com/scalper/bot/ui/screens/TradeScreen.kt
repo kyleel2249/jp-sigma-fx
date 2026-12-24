@@ -95,6 +95,7 @@ fun TradeScreen(
     var activePair by remember { mutableStateOf(initialSymbol) }
     var activeBroker by remember { mutableStateOf(initialBroker) }
     var bottomPanelTab by remember { mutableStateOf("Positions") }
+    var logFilter by remember { mutableStateOf("") }
 
     // The order ledger is a plain in-memory/file store, not observable, so refresh it on a short poll.
     var ledgerOrders by remember { mutableStateOf<List<LedgerEntry>>(emptyList()) }
@@ -305,7 +306,8 @@ fun TradeScreen(
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders($workingOrderCount)",
-                        "Bots" to "Bots($botCount)"
+                        "Bots" to "Bots($botCount)",
+                        "Logs" to "Logs(${AutoTradeController.logs.size})"
                     ).forEach { (key, label) ->
                         val sel = bottomPanelTab == key
                         Surface(
@@ -418,6 +420,47 @@ fun TradeScreen(
                 }
             }
 
+            "Logs" -> {
+                item {
+                    OutlinedTextField(
+                        value = logFilter,
+                        onValueChange = { logFilter = it },
+                        label = { Text("Filter trading activity, decisions and execution events", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = CardDark,
+                            unfocusedContainerColor = CardDark,
+                            focusedBorderColor = BullCyan,
+                            unfocusedBorderColor = SurfacePill,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary
+                        )
+                    )
+                }
+                val visibleLogs = AutoTradeController.logs.toList().asReversed()
+                    .filter { logFilter.isBlank() || it.contains(logFilter, ignoreCase = true) }
+                    .take(150)
+                if (visibleLogs.isEmpty()) {
+                    item {
+                        Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text("No matching trading activity. Agent decisions, market scans, order events and errors will appear here as they occur.",
+                                color = TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(14.dp))
+                        }
+                    }
+                } else {
+                    items(visibleLogs) { line ->
+                        val tone = when {
+                            line.contains("ERROR", true) || line.contains("REJECT", true) || line.contains("BLOCK", true) || line.contains("HALTED", true) -> BearRed
+                            line.contains("CONFIRMED", true) || line.contains("OPENED", true) || line.contains("PROFIT", true) -> BullCyan
+                            else -> TextSecondary
+                        }
+                        Surface(color = CardDark, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(line, color = tone, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
+                        }
+                    }
+                }
+            }
             else -> Unit
         }
 
