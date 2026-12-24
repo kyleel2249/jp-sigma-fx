@@ -329,6 +329,39 @@ fun TradeScreen(
             }
         }
 
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                listOf(
+                    "OPEN" to openLiveOrders.size.toString(),
+                    "PENDING" to workingOrderCount.toString(),
+                    "AGENTS" to botCount.toString(),
+                    "AUTO" to if (isAutoRunning) "ON" else "OFF"
+                ).forEach { (label, value) ->
+                    Surface(
+                        color = CardDark,
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(label, color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                value,
+                                color = if (label == "AUTO" && isAutoRunning) BullCyan else TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         when (bottomPanelTab) {
             "Positions" -> {
                 if (openLiveOrders.isEmpty()) {
