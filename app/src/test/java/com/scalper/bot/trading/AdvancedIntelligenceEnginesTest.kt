@@ -17,6 +17,22 @@ class AdvancedIntelligenceEnginesTest {
         assertNotNull(AdvancedIntelligenceEngines.regime(b))
     }
 
+    @Test fun regimeMeasuresTrendEfficiencyFromCloseToCloseMoves() {
+        fun line(step: Double) = (0 until 100).map { i ->
+            val close = 200.0 + i * step
+            MarketCandle(i * 300_000L, close, close + 0.05, close - 0.05, close, 100.0)
+        }
+        val up = AdvancedIntelligenceEngines.regime(line(0.1))!!
+        assertEquals("TRENDING UP", up.regime)
+        assertEquals(1.0, up.trendEfficiency, 1e-9)
+        assertEquals("TRENDING DOWN", AdvancedIntelligenceEngines.regime(line(-0.1))!!.regime)
+        val chop = (0 until 100).map { i ->
+            val close = 200.0 + (i % 2) * 0.1
+            MarketCandle(i * 300_000L, close, close + 0.05, close - 0.05, close, 100.0)
+        }
+        assertEquals("RANGING / ROTATIONAL", AdvancedIntelligenceEngines.regime(chop)!!.regime)
+    }
+
     @Test fun correlationRequiresAlignedSufficientHistory() {
         val a = bars()
         assertNotNull(AdvancedIntelligenceEngines.correlation("A", a, "B", a))
