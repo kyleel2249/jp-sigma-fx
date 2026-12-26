@@ -29,7 +29,9 @@ data class DeptSignal(
     val reasons: List<String>,
     /** Stable identity of the dedicated department bot that produced this signal. */
     val botId: String = dept.name.lowercase(Locale.US),
-    val botName: String = dept.label
+    val botName: String = dept.label,
+    /** Stable setup identity used to stop the same setup being ordered twice; empty when a strategy has none. */
+    val setupId: String = ""
 ) {
     val side: String get() = if (direction > 0) "LONG" else "SHORT"
 }

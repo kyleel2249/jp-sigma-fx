@@ -23,6 +23,7 @@ object ForexMultiTimeframeBreakRetest {
     private const val MIN_WICK_SHARE = 0.30
     private const val MIN_CLOSE_LOCATION = 0.65
     private const val RR = 2.0
+    private const val MIN_BREAK_ATR = 0.05
 
     fun evaluate(symbol: String, h4: Series, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision {
         val pair = symbol.trim().uppercase()
@@ -53,9 +54,11 @@ object ForexMultiTimeframeBreakRetest {
         if (dir == 0) return no(MtfStage.H4_NEUTRAL, "H4 trend is neutral or unavailable")
         val zone = if (dir > 0) resistance else support
         val fromBreak = max(0, h1Last - BREAK_LOOKBACK + 1)
-        val breakout = (fromBreak..h1Last).lastOrNull { i ->
-            if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
-        }
+        val h1Atrs = Indicators.atr(h1.h, h1.l, h1.c, ATR_PERIOD)
+        fun closedBeyond(i: Int) = if (dir > 0) h1.c[i] > zone && h1.c[i] > h1.o[i] else h1.c[i] < zone && h1.c[i] < h1.o[i]
+        fun decisive(i: Int) = closedBeyond(i) && h1Atrs[i] > 0.0 && (h1.c[i] - zone) * dir >= MIN_BREAK_ATR * h1Atrs[i]
+        // A later, marginal close must not replace an earlier decisive breakout.
+        val breakout = (fromBreak..h1Last).lastOrNull { decisive(it) } ?: (fromBreak..h1Last).lastOrNull { closedBeyond(it) }
         if (breakout == null) {
             seen = seen.copy(wickOnly = (h1.c[h1Last] - zone) * dir <= 0.0 && ((if (dir > 0) h1.h[h1Last] else h1.l[h1Last]) - zone) * dir > 0.0)
             return no(MtfStage.WAITING_BREAKOUT, "waiting for H1 candle close beyond the H4 structural zone")
@@ -63,8 +66,8 @@ object ForexMultiTimeframeBreakRetest {
         seen = seen.copy(breakoutOpenMs = h1.t[breakout], breakoutClose = h1.c[breakout])
         if ((h1.c[h1Last] - zone) * dir <= 0.0) return no(MtfStage.FAILED, "H1 breakout no longer holds beyond the structural zone")
         val breakoutClosedAt = h1.t[breakout] + 60L * 60L * 1000L
-        val h1Atr = Indicators.atr(h1.h, h1.l, h1.c, ATR_PERIOD)[breakout]
-        if (h1Atr.isNaN() || h1Atr <= 0.0 || (h1.c[breakout] - zone) * dir < 0.05 * h1Atr)
+        val h1Atr = h1Atrs[breakout]
+        if (!decisive(breakout))
             return no(MtfStage.WAITING_BREAKOUT, "H1 close did not decisively clear the H4 zone")
         val m5Atr = Indicators.atr(m5.h, m5.l, m5.c, ATR_PERIOD)
         val last = m5.size - 1
@@ -108,19 +111,35 @@ object ForexMultiTimeframeBreakRetest {
         val structuralStop = (price - (extreme - dir * 0.25 * m5Atr[last])) * dir / price * 100.0
         if (!structuralStop.isFinite() || structuralStop <= 0.0 || structuralStop > 2.0)
             return no(MtfStage.CONFIRMATION_PENDING, "M5 structural invalidation distance is not acceptable")
-        val tags = listOf(TAG, "h4_trend", "h4_zone", "h1_close_breakout", "m5_retest", "m5_rejection")
+        val m15 = ForexM15Quality.fromM5(m5)
+        val quality = ForexM15Quality.assess(m15, dir, zone)
+        if (!quality.allows) return no(when (quality.state) {
+            ForexM15Quality.State.REVERSAL -> MtfStage.FAILED
+            ForexM15Quality.State.INSUFFICIENT -> MtfStage.DATA_UNAVAILABLE
+            else -> MtfStage.CONFIRMATION_PENDING
+        }, quality.note)
+        // The retired M15 engine contributes its reading only; it has no order authority.
+        val observation = FxBreakoutRetest.evaluate(m15, h1)
+        val tags = listOf(TAG, "h4_trend", "h4_zone", "h1_close_breakout", "m5_retest", "m5_rejection",
+            "m15_" + quality.state.name.lowercase())
         val reasons = listOf(
             "H4 " + (if (dir > 0) "bullish" else "bearish") + " EMA20/EMA50 trend establishes bias",
             "H4 " + (if (dir > 0) "resistance" else "support") + " zone: $zone",
             "H1 candle closed beyond the H4 zone; wick-only breaks are ignored",
             "M5 returned to the broken zone and printed a directional rejection candle",
-            "Target is 2R from structural invalidation"
+            "Target is 2R from structural invalidation",
+            quality.note,
+            "M15 engine observation: ${observation.phase.lowercase()} (${observation.note.replace('_', ' ')})"
         ) + (if (barsAgo > 0) listOf("Rejection closed $barsAgo M5 candle(s) ago; price still holds beyond the zone and is not extended") else emptyList())
         // Keyed to the confirming candle, so the same rejection cannot be signalled again on the next scan.
-        return DeptDecision(DeptSignal(TradingDept.DAY, dir, 80, structuralStop * RR, structuralStop, m5.t[confirm], tags, reasons,
-            botId = "day_vector", botName = "Vector"), "forex MTF breakout/retest qualified",
+        return DeptDecision(DeptSignal(TradingDept.DAY, dir, quality.score, structuralStop * RR, structuralStop, m5.t[confirm], tags, reasons,
+            botId = "day_vector", botName = "Vector", setupId = setupId(pair, dir, zone)), "forex MTF breakout/retest qualified",
             setup = seen.copy(stage = MtfStage.ENTRY_READY, reason = "forex MTF breakout/retest qualified"))
     }
+    /** Identity of one setup (contract, side, broken level), shared by every timeframe and every scan. */
+    fun setupId(pair: String, direction: Int, zone: Double): String =
+        "$pair:${if (direction > 0) "LONG" else "SHORT"}:${MtfEvidence.price(zone)}"
+
     /** Build complete UTC H4 candles from closed H1 bars, then evaluate with the supplied closed M5 series. */
     fun evaluateFromH1(symbol: String, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision {
         val fourHours = 4L * 60L * 60L * 1000L

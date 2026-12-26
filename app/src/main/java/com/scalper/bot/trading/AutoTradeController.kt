@@ -527,6 +527,7 @@ object AutoTradeController {
             for (r in signals) {
                 val signal = r.decision.signal!!
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
+                if (SetupLedger.taken(usedSignals, signal.setupId, System.currentTimeMillis())) continue
                 if (!isRunning || TradingModeStore.current() != mode) return
                     enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
             }
@@ -655,6 +656,9 @@ object AutoTradeController {
         // Session scheduling controls when the strategy is scanned; it does not reinterpret the strategy signal.
         withContext(NonCancellable) {
             usedSignals[key] = signal.barT
+            // Claimed and saved before sending, so a restart during the request cannot order the setup twice.
+            SetupLedger.claim(usedSignals, signal.setupId, System.currentTimeMillis())
+            persist()
             val strategySession = SessionRuntime.current()?.name.orEmpty()
             val strategyEvidence = JSONObject().apply {
                 put("setupType", ForexMultiTimeframeBreakRetest.TAG)
@@ -666,11 +670,13 @@ object AutoTradeController {
                 put("m5Retest", "m5_retest" in signal.tags)
                 put("m5Rejection", "m5_rejection" in signal.tags)
                 put("m5RejectionDirection", side.lowercase())
+                put("signalId", signal.setupId)
             }
             val exec = ExecutionRepository.placeOrder(
                 intent, requestedMode = mode, botName = signal.botName, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
                 session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
             )
+            SetupLedger.settle(usedSignals, signal.setupId, exec.accepted, exec.message)
             runCatching { OrderBallots.put(symbol, EvidenceFamilies.fromTags("${signal.botName} [${signal.botId}]", signal.tags, true, true)) }
             if (!exec.accepted) {
                 runCatching { AgentActivityBus.operation(symbol, "ORDER REJECTED", "${dept.label} ${signal.botName}: ${exec.message}", side, CycleDecision.BLOCKED) }
