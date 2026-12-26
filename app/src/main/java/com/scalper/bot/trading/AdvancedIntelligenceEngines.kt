@@ -103,10 +103,10 @@ object AdvancedIntelligenceEngines {
         val last = data.last()
         val tr = data.zipWithNext().map { (p, c) -> maxOf(c.high - c.low, abs(c.high - p.close), abs(c.low - p.close)) }
         val atrPct = tr.takeLast(14).average() / last.close * 100.0
-        val path = data.zipWithNext().sumOf { (_, c) -> abs(c.close - data[data.indexOf(c)].close) }
-        val net = abs(last.close - data.first().close)
-        val efficiency = if (path > 0.0) (net / path).coerceIn(0.0, 1.0) else 0.0
+        // Path length is the sum of close-to-close moves; efficiency is the net move over that path.
+        val path = data.zipWithNext().sumOf { (previous, current) -> abs(current.close - previous.close) }
         val slope = last.close - data.first().close
+        val efficiency = if (path > 0.0) (abs(slope) / path).coerceIn(0.0, 1.0) else 0.0
         val regime = when {
             atrPct >= 2.5 -> "HIGH VOLATILITY"
             efficiency >= 0.55 && slope > 0 -> "TRENDING UP"
