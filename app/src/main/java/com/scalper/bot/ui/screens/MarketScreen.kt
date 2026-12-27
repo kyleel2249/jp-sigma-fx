@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.trading.CandleBuckets
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -878,45 +879,30 @@ fun AdvancedQuantCanvas(
 fun OscillatorSubPane(candles: List<CandleAnalysis>, mode: String, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.background(BgBlack, RoundedCornerShape(6.dp))) {
         if (candles.isEmpty()) return@Canvas
-        val slotW = size.width / candles.size
-        val path = Path()
-
-        when (mode) {
-            "RSI", "STOCH" -> {
-                drawLine(BearRed.copy(0.35f), Offset(0f, size.height * 0.3f), Offset(size.width, size.height * 0.3f), 1.5f)
-                drawLine(BullCyan.copy(0.35f), Offset(0f, size.height * 0.7f), Offset(size.width, size.height * 0.7f), 1.5f)
-                candles.forEachIndexed { i, c ->
-                    val v = if (mode == "RSI") c.rsi else c.stochRsiK
-                    val x = i * slotW + slotW / 2f
-                    val y = size.height - (v.coerceIn(0f, 100f) / 100f) * size.height
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path, if (mode == "RSI") BullCyan else Color(0xFFF0B90B), style = Stroke(2.2f))
-            }
-            "MACD" -> {
-                val midY = size.height / 2f
-                candles.forEachIndexed { i, c ->
-                    val x = i * slotW + slotW * 0.25f
-                    val barH = (c.macdHist * 12f).coerceIn(-midY, midY)
-                    drawRect(
-                        color = if (c.macdHist >= 0) BullCyan else BearRed,
-                        topLeft = Offset(x, if (barH >= 0) midY - barH else midY),
-                        size = Size(slotW * 0.5f, kotlin.math.abs(barH).coerceAtLeast(2f))
-                    )
-                }
-            }
-            "OBV", "ATR" -> {
-                val vals = candles.map { if (mode == "OBV") it.obv else it.atr }
-                val minV = vals.min(); val maxV = vals.max()
-                val r = (maxV - minV).coerceAtLeast(0.01f)
-                vals.forEachIndexed { i, v ->
-                    val x = i * slotW + slotW / 2f
-                    val y = size.height - ((v - minV) / r) * size.height
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path, Color(0xFF3861FB), style = Stroke(2.2f))
-            }
+        // One candle per price bar, so the pane stays aligned with the price chart above it.
+        val series = CandleBuckets.from(candles.map {
+            when (mode) {
+                "RSI" -> it.rsi
+                "STOCH" -> it.stochRsiK
+                "MACD" -> it.macdHist
+                "OBV" -> it.obv
+                else -> it.atr
+            }.toDouble().takeIf { v -> v.isFinite() } ?: 0.0
+        })
+        // Scaled to the values on screen: GBPUSD ATR and MACD are a few thousandths.
+        val (lo, hi) = when (mode) {
+            "RSI", "STOCH" -> 0.0 to 100.0
+            "MACD" -> series.maxOf { maxOf(kotlin.math.abs(it.high), kotlin.math.abs(it.low)) }.coerceAtLeast(1e-9).let { -it to it }
+            else -> series.minOf { it.low } to series.maxOf { it.high }
         }
+        val span = (hi - lo).coerceAtLeast(1e-9)
+        fun y(v: Double) = (size.height * (1.0 - (v.coerceIn(lo, hi) - lo) / span)).toFloat()
+        if (mode == "RSI" || mode == "STOCH") {
+            drawLine(BearRed.copy(0.35f), Offset(0f, y(70.0)), Offset(size.width, y(70.0)), 1.5f)
+            drawLine(BullCyan.copy(0.35f), Offset(0f, y(30.0)), Offset(size.width, y(30.0)), 1.5f)
+        }
+        if (mode == "MACD") drawLine(Color.White.copy(0.2f), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1f)
+        drawCandles(series, ::y)
     }
 }
 
