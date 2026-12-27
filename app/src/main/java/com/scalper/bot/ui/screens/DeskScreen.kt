@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.trading.CandleBuckets
 import java.time.ZoneId
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.history.ExportRange
@@ -51,21 +52,15 @@ private fun ruleText(p: StyleParams?): String =
 
 @Composable
 private fun Curve(points: List<Double>, modifier: Modifier = Modifier) {
-    val up = (points.lastOrNull() ?: 0.0) >= 0.0
-    val color = if (up) BullCyan else BearRed
     Canvas(modifier.fillMaxWidth().height(44.dp)) {
-        if (points.size < 2) return@Canvas
-        val lo = minOf(points.min(), 0.0)
-        val hi = maxOf(points.max(), 0.0)
+        val candles = CandleBuckets.from(points, 80)
+        if (candles.size < 2) return@Canvas
+        val lo = minOf(candles.minOf { it.low }, 0.0)
+        val hi = maxOf(candles.maxOf { it.high }, 0.0)
         val span = (hi - lo).takeIf { it > 1e-9 } ?: 1.0
         fun y(v: Double) = (size.height * (1.0 - (v - lo) / span)).toFloat()
         drawLine(Color.Gray.copy(alpha = 0.35f), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1f)
-        val path = Path()
-        points.forEachIndexed { i, v ->
-            val x = size.width * i / (points.size - 1)
-            if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v))
-        }
-        drawPath(path, color, style = Stroke(width = 3f))
+        drawCandles(candles, ::y)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.trading.CandleBuckets
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,18 +44,11 @@ import com.scalper.bot.ui.theme.TextSecondary
 private fun LabEquityCurve(pcts: List<Double>) {
     if (pcts.size < 2) return
     val points = pcts.runningFold(0.0) { a, b -> a + b }
-    val low = points.minOrNull() ?: 0.0
-    val span = ((points.maxOrNull() ?: 0.0) - low).takeIf { it > 0.0 } ?: 1.0
-    val color = if (points.last() >= 0.0) BullCyan else BearRed
+    val candles = CandleBuckets.from(points, 80)
+    val floor = candles.minOf { it.low }
+    val height = (candles.maxOf { it.high } - floor).takeIf { it > 0.0 } ?: 1.0
     Canvas(Modifier.fillMaxWidth().height(56.dp)) {
-        val step = size.width / (points.size - 1)
-        for (i in 1 until points.size) {
-            drawLine(
-                color,
-                Offset((i - 1) * step, size.height - ((points[i - 1] - low) / span).toFloat() * size.height),
-                Offset(i * step, size.height - ((points[i] - low) / span).toFloat() * size.height), strokeWidth = 3f
-            )
-        }
+        drawCandles(candles) { size.height - ((it - floor) / height).toFloat() * size.height }
     }
 }
 

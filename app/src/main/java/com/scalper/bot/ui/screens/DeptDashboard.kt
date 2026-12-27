@@ -1,5 +1,6 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.trading.CandleBuckets
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.scalper.bot.data.BitgetStream
@@ -69,17 +70,12 @@ private fun Heading(text: String) = Text(text, color = TextSecondary, fontSize =
 private fun EquityCurve(values: List<Double>) {
     if (values.size < 2) return
     val points = values.runningFold(0.0) { a, b -> a + b }
-    val low = points.minOrNull() ?: 0.0
-    val span = ((points.maxOrNull() ?: 0.0) - low).takeIf { it > 0.0 } ?: 1.0
-    val color = if (points.last() >= 0.0) BullCyan else BearRed
     val label = String.format(Locale.US, "Equity curve, net %+.2f percent", points.last())
+    val candles = CandleBuckets.from(points, 80)
+    val floor = candles.minOf { it.low }
+    val height = (candles.maxOf { it.high } - floor).takeIf { it > 0.0 } ?: 1.0
     Canvas(Modifier.fillMaxWidth().height(56.dp).semantics { contentDescription = label }) {
-        val step = size.width / (points.size - 1)
-        for (i in 1 until points.size) {
-            drawLine(color,
-                Offset((i - 1) * step, size.height - ((points[i - 1] - low) / span).toFloat() * size.height),
-                Offset(i * step, size.height - ((points[i] - low) / span).toFloat() * size.height), strokeWidth = 3f)
-        }
+        drawCandles(candles) { size.height - ((it - floor) / height).toFloat() * size.height }
     }
 }
 
