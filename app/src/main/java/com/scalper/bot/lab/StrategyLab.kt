@@ -216,7 +216,7 @@ object StrategyLab {
 
         status = "Backtesting GBPUSD Multi-Timeframe Strategy on $symbol..."
         val report = withContext(Dispatchers.Default) {
-            ForexBacktester.run(symbol, h1, m5, sessionsOnly = true)
+            ForexBacktester.run(symbol, h1, m5, sessionsOnly = true, compareCandleRule = true)
         }
         val trades = report.trades.map { trade ->
             LabTrade(

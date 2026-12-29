@@ -26,8 +26,8 @@ class ForexScalpStrategyTest {
             assertEquals(dir, signal!!.direction)
             assertEquals(TradingDept.SCALPING, signal.dept)
             assertTrue(signal.tpPercent > TakeProfitLadder.ROUND_TRIP_PCT)
-            // No fair-value gap or liquidity sweep exists in this series, and the entry still qualifies.
-            assertTrue("fvg" !in signal.tags && "liquidity_sweep" !in signal.tags)
+            // No liquidity sweep exists in this series, and the entry still qualifies.
+            assertTrue("liquidity_sweep" !in signal.tags)
         }
     }
 

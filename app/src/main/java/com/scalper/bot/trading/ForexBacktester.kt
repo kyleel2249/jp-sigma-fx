@@ -87,7 +87,11 @@ object ForexBacktester {
         sessionsOnly: Boolean = false, roundTripCostPct: Double = ROUND_TRIP_COST_PCT,
         entryAllowed: (Long) -> Boolean = { true },
         /** False replays a take-profit-only order: nothing closes a losing trade. */
-        stopEnabled: Boolean = true
+        stopEnabled: Boolean = true,
+        /** True replays only strong rejection candles (the earlier rule). */
+        strictCandle: Boolean = false,
+        /** Also replay the strict candle rule and report both results side by side. */
+        compareCandleRule: Boolean = false
     ): ForexBacktestReport {
         if (symbol.trim().uppercase() != "GBPUSDUSDT") return disabledReport(symbol, h1, m5)
         val trades = ArrayList<ForexBacktestTrade>()
@@ -103,7 +107,8 @@ object ForexBacktester {
             val decision = ForexMultiTimeframeBreakRetest.evaluateFromH1(
                 symbol,
                 Series.from(h1.subList(maxOf(0, closedH1 - H1_WINDOW), closedH1)),
-                Series.from(m5.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1))
+                Series.from(m5.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1)),
+                strictCandle = strictCandle
             )
             val signal = decision.signal
             if (signal == null || SetupLedger.taken(usedSetups, signal.setupId, m5[i + 1].t)) { i++; continue }
@@ -174,12 +179,17 @@ object ForexBacktester {
             expectancy > 0.0 -> "PROMISING"
             else -> "UNPROVEN"
         }
+        val candleRule = if (!compareCandleRule) emptyList() else {
+            val strict = run(symbol, h1, m5, sessionsOnly, roundTripCostPct, entryAllowed, stopEnabled, strictCandle = true)
+            listOf(String.format(java.util.Locale.US, "candle rule: flexible %d trades, net %+.3f%%; strict %d trades, net %+.3f%%",
+                trades.size, trades.sumOf { it.netPct }, strict.trades.size, strict.netReturnPct))
+        }
         return ForexBacktestReport(symbol, h1.size, m5.size, trades, wins, losses,
             if (trades.isEmpty()) 0.0 else wins.toDouble() / trades.size * 100.0,
             pf, expectancy, trades.sumOf { it.netPct }, drawdown,
             h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L,
             status,
             if (trades.isEmpty()) 0.0 else trades.sumOf { it.grossPct } / trades.size, roundTripCostPct,
-            "FOREX:MTF_BREAK_RETEST", validationNotes + ConfirmationImpact.notes(trades.map { it.tags to it.netPct }), open)
+            "FOREX:MTF_BREAK_RETEST", validationNotes + candleRule + ConfirmationImpact.notes(trades.map { it.tags to it.netPct }), open)
     }
 }
