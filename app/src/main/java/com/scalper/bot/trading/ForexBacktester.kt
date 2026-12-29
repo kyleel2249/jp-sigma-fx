@@ -7,7 +7,15 @@ import kotlin.math.max
 data class ForexBacktestTrade(
     val symbol: String, val side: String, val entryAt: Long, val exitAt: Long,
     val entry: Double, val exit: Double, val grossPct: Double, val netPct: Double,
-    val result: String
+    val result: String,
+    /** Furthest the price went against the entry before the exit, in percent (zero or positive). */
+    val adversePct: Double = 0.0
+)
+
+/** A simulated trade the data ended before closing. It is reported, never counted in the results. */
+data class ForexOpenTrade(
+    val side: String, val entryAt: Long, val entry: Double, val stop: Double?, val target: Double,
+    val last: Double, val netPct: Double, val adversePct: Double
 )
 
 data class ForexBacktestReport(
@@ -19,7 +27,8 @@ data class ForexBacktestReport(
     val grossExpectancyPct: Double = 0.0,
     val roundTripCostPct: Double = ForexBacktester.ROUND_TRIP_COST_PCT,
     val strategyId: String = "FOREX:MTF_BREAK_RETEST",
-    val validationNotes: List<String> = emptyList()
+    val validationNotes: List<String> = emptyList(),
+    val open: ForexOpenTrade? = null
 )
 
 /** Where a simulated position left the market; [index] is the bar. */
@@ -28,6 +37,7 @@ data class ForexExit(val index: Int, val price: Double, val result: String)
 /**
  * Conservative chronological replay. H1/H4 and M5 inputs are closed candles only; entry is next M5 open.
  * If stop and target are both touched in one candle, stop is assumed first. Costs are charged on entry and exit.
+ * One setup is entered once per [SetupLedger.HOLD_MS], as in live trading.
  * News blackouts are not replayed: past calendar events are not stored.
  */
 object ForexBacktester {
@@ -73,10 +83,14 @@ object ForexBacktester {
     fun run(
         symbol: String, h1: List<Kline>, m5: List<Kline>,
         sessionsOnly: Boolean = false, roundTripCostPct: Double = ROUND_TRIP_COST_PCT,
-        entryAllowed: (Long) -> Boolean = { true }
+        entryAllowed: (Long) -> Boolean = { true },
+        /** False replays a take-profit-only order: nothing closes a losing trade. */
+        stopEnabled: Boolean = true
     ): ForexBacktestReport {
         if (symbol.trim().uppercase() != "GBPUSDUSDT") return disabledReport(symbol, h1, m5)
         val trades = ArrayList<ForexBacktestTrade>()
+        var open: ForexOpenTrade? = null
+        val usedSetups = HashMap<String, Long>()
         var i = 60
         var closedH1 = 0
         while (i < m5.size - 1) {
@@ -90,17 +104,36 @@ object ForexBacktester {
                 Series.from(m5.subList(maxOf(0, i + 1 - M5_WINDOW), i + 1))
             )
             val signal = decision.signal
-            if (signal == null) { i++; continue }
+            if (signal == null || SetupLedger.taken(usedSetups, signal.setupId, m5[i + 1].t)) { i++; continue }
             val entryBar = m5[i + 1]
             val dir = signal.direction
             val entry = entryBar.o
             val stop = entry * (1.0 - dir * signal.slPercent / 100.0)
             val target = entry * (1.0 + dir * signal.tpPercent / 100.0)
+            SetupLedger.claim(usedSetups, signal.setupId, entryBar.t)
+            val effectiveStop = when {
+                stopEnabled -> stop
+                dir > 0 -> Double.NEGATIVE_INFINITY
+                else -> Double.POSITIVE_INFINITY
+            }
+            fun adverse(to: Int, exitPrice: Double?): Double {
+                var worst = 0.0
+                // The exit bar counts only up to the exit price: what it did afterwards did not happen to this trade.
+                for (j in i + 1 until to) worst = max(worst, -dir * ((if (dir > 0) m5[j].l else m5[j].h) / entry - 1.0) * 100.0)
+                val lastPoint = exitPrice ?: if (dir > 0) m5[to].l else m5[to].h
+                return max(worst, -dir * (lastPoint / entry - 1.0) * 100.0)
+            }
             // A trade still open when the data ends is not counted: its result is unknown.
-            val exit = exitOf(dir, stop, target, m5, i + 1) ?: break
+            val exit = exitOf(dir, effectiveStop, target, m5, i + 1)
+            if (exit == null) {
+                val last = m5.last().c
+                open = ForexOpenTrade(signal.side, entryBar.t, entry, stop.takeIf { stopEnabled }, target, last,
+                    dir * (last / entry - 1.0) * 100.0 - roundTripCostPct, adverse(m5.lastIndex, null))
+                break
+            }
             val gross = dir * (exit.price / entry - 1.0) * 100.0
             trades += ForexBacktestTrade(symbol, signal.side, entryBar.t, m5[exit.index].t, entry, exit.price, gross,
-                gross - roundTripCostPct, exit.result)
+                gross - roundTripCostPct, exit.result, adverse(exit.index, if (exit.result == "LOSS") exit.price else null))
             i = exit.index + 1
         }
         val wins = trades.count { it.netPct > 0.0 }
@@ -145,6 +178,6 @@ object ForexBacktester {
             h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L,
             status,
             if (trades.isEmpty()) 0.0 else trades.sumOf { it.grossPct } / trades.size, roundTripCostPct,
-            "FOREX:MTF_BREAK_RETEST", validationNotes)
+            "FOREX:MTF_BREAK_RETEST", validationNotes, open)
     }
 }

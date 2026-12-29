@@ -362,6 +362,8 @@ fun TradeScreen(
             }
         }
 
+        item { TestLabCard() }
+
         when (bottomPanelTab) {
             "Positions" -> {
                 if (openLiveOrders.isEmpty()) {
