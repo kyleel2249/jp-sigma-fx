@@ -31,6 +31,7 @@ sourceSets {
             "com/scalper/bot/trading/ForexEntryFilters.kt",
             "com/scalper/bot/trading/ForexMultiTimeframeBreakRetest.kt",
             "com/scalper/bot/trading/ForexM15Quality.kt",
+            "com/scalper/bot/trading/ForexScalpStrategy.kt",
             "com/scalper/bot/trading/FxBreakoutRetest.kt",
             "com/scalper/bot/trading/IctFibonacciConfluence.kt",
             "com/scalper/bot/trading/MtfSetup.kt",
