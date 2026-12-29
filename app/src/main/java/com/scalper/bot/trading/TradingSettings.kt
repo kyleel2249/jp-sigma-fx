@@ -28,6 +28,11 @@ object TradingSettings {
         get() = prefs?.getBoolean("auto_enabled", false) ?: false
         set(v) { prefs?.edit()?.putBoolean("auto_enabled", v)?.apply() }
 
+    /** The scalping agent beside the day trader. On unless the owner turns it off. */
+    var scalperEnabled: Boolean
+        get() = prefs?.getBoolean("scalper_enabled", true) ?: true
+        set(v) { prefs?.edit()?.putBoolean("scalper_enabled", v)?.apply() }
+
     var directFallback: Boolean
         get() = prefs?.getBoolean("direct_fallback", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("direct_fallback", v)?.apply() }

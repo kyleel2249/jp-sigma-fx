@@ -337,6 +337,15 @@ class BitgetGateway(
             closing = true
             positionLong = side == "sell"
         }
+        if (!closing && !hedge) {
+            // A one-way account would net this against the other agent's opposite position.
+            val opposite = read("GET", "/api/v3/position/current-position?category=$CATEGORY").rows().any {
+                it.text("symbol") == input.text("symbol") && (it.firstText("total", "qty").toDoubleOrNull() ?: 0.0) > 0.0 &&
+                    it.text("posSide") == if (positionLong) "short" else "long"
+            }
+            if (opposite) return HttpResult(400, JSONObject().put("code", "one_way_opposite_position")
+                .put("msg", "Enable hedge mode on Bitget to hold long and short together.").toString())
+        }
         val order = JSONObject().put("category", CATEGORY).put("symbol", input.text("symbol")).put("side", side)
             .put("qty", input.text("size")).put("orderType", input.text("orderType")).put("marginMode", "crossed")
             .put("clientOid", unifiedClientOid(input.text("clientOid")))

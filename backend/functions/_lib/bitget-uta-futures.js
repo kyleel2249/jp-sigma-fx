@@ -144,6 +144,13 @@ export async function utaTranslate(env, url, init, send) {
       closing = true;
       positionLong = body.side === 'sell';
     }
+    if (!closing && !mode.hedge) {
+      const held = await call('GET', '/api/v3/position/current-position', { category: CATEGORY });
+      const opposite = rows(held.data).some((p) => p.symbol === body.symbol && Number(p.total ?? p.qty) > 0 &&
+        String(p.posSide).toLowerCase() === (positionLong ? 'short' : 'long'));
+      if (opposite) return new Response(JSON.stringify({ code: 'one_way_opposite_position', msg: 'Enable hedge mode on Bitget to hold long and short together.' }),
+        { status: 400, headers: { 'content-type': 'application/json' } });
+    }
     const order = {
       category: CATEGORY, symbol: body.symbol, side, qty: String(body.size),
       orderType: body.orderType, marginMode: 'crossed', clientOid: await utaClientOid(body.clientOid),

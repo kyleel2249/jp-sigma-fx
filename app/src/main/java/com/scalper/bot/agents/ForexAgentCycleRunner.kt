@@ -193,12 +193,7 @@ object ForexAgentCycleRunner {
         val h4h1Aligned = h4?.valid == true && h1Trend?.valid == true &&
             h4.direction.name == signal.side && h1Trend.direction.name == signal.side &&
             trend.direction.name == signal.side
-        if (!h4h1Aligned) {
-            val reason = "H4/H1 directional structure does not authorize ${signal.side}: " +
-                "H4=${h4?.direction ?: "MISSING"}, H1=${h1Trend?.direction ?: "MISSING"}, " +
-                "combined=${trend.direction}, strength=${trend.strength}. M5 pullbacks are allowed only after a valid H4/H1 trend."
-            return ForexCycleReport(pair, DeptDecision(null, reason), session, "NO_TRADE", reason, h1.size, m5.size)
-        }
+        // The trend engine's reading is recorded as evidence (intelligenceApproved) and does not veto the strategy.
         val intelligenceDirection = trend.direction.name
         val intelligenceScore = trend.strength
         val sharedTrendEvidence = trend.timeframes.flatMapIndexed { index, result ->

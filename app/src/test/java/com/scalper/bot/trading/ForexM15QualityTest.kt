@@ -44,7 +44,12 @@ class ForexM15QualityTest {
     @Test fun shortHistoryIsInsufficientNotAFailure() {
         val short = ForexM15Quality.assess(m15(1).slice(0, 10), 1, zone)
         assertEquals(ForexM15Quality.State.INSUFFICIENT, short.state)
-        assertFalse(short.allows)
+        assertTrue(short.allows)
+    }
+
+    @Test fun onlyAReversalRefuses() {
+        assertTrue(ForexM15Quality.assess(m15(1, 0.0060 to 0.0052), 1, zone).allows)
+        assertFalse(ForexM15Quality.assess(m15(1, 0.0060 to -0.0020), 1, zone).allows)
     }
 
     @Test fun incompleteM15CandlesAreDropped() {

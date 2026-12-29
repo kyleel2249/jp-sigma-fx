@@ -1,8 +1,8 @@
 package com.scalper.bot.trading
 
 /**
- * GBP/USD runs one strategy only: the GBPUSD Multi-Timeframe Strategy ([ForexStrategyAssignments.STRATEGY_ID], the
- * H4 bias/zones -> H1 close break -> M5 retest/rejection model in [ForexMultiTimeframeBreakRetest]).
+ * GBP/USD runs two strategies: the day trader's GBPUSD Multi-Timeframe Strategy
+ * ([ForexMultiTimeframeBreakRetest]) and the scalper ([ForexScalpStrategy]). Each trades both directions.
  *
  * Every other strategy and every other instrument is disabled for this dedicated system: the 15m strategy cycle, the Day
  * and Scalping departments, the FX break-and-retest agents, the CFD retest engine and the Forex scalp runner cannot open
@@ -27,7 +27,7 @@ object GbpUsdStrategyLock {
     /** Only the canonical perpetual paired with the approved MTF strategy can create a new entry. */
     fun allows(symbol: String?, strategyId: String?): Boolean =
         symbol != null && canonicalSymbol(symbol).trim().uppercase() == PERPETUAL &&
-            strategyId == STRATEGY_ID
+            (strategyId == STRATEGY_ID || strategyId == ForexScalpStrategy.STRATEGY_ID)
 
     /** Every non-target symbol is outside this application's tradable universe. */
     fun disabledFor(symbol: String?): Boolean =
@@ -35,7 +35,7 @@ object GbpUsdStrategyLock {
 
     fun refusal(symbol: String?, strategyId: String?): String? =
         if (allows(symbol, strategyId)) null
-        else "${symbol?.take(24) ?: "Unknown symbol"} is not eligible. JP SIGMA FX trades only $PERPETUAL using $STRATEGY_NAME."
+        else "${symbol?.take(24) ?: "Unknown symbol"} is not eligible. JP SIGMA FX trades only $PERPETUAL using $STRATEGY_NAME or the scalper."
 
     /** Automated orders must name the one allowed instrument and strategy. */
     fun automatedRefusal(symbol: String?, strategyId: String?, automated: Boolean): String? =

@@ -25,7 +25,8 @@ object ForexMultiTimeframeBreakRetest {
     private const val RR = 2.0
     private const val MIN_BREAK_ATR = 0.05
 
-    fun evaluate(symbol: String, h4: Series, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision {
+    /** [strictCandle] also requires the wick and close-location shape; live trading leaves it off and the backtest compares both. */
+    fun evaluate(symbol: String, h4: Series, h1: Series, m5: Series, paused: Set<String> = emptySet(), strictCandle: Boolean = false): DeptDecision {
         val pair = symbol.trim().uppercase()
         fun idle(stage: MtfStage, note: String) = DeptDecision(null, note, setup = MtfEvidence(stage, note))
         if (pair != "GBPUSDUSDT") return idle(MtfStage.DATA_UNAVAILABLE, "GBPUSD Multi-Timeframe Strategy trades only the GBPUSDUSDT perpetual; $pair is disabled")
@@ -67,8 +68,6 @@ object ForexMultiTimeframeBreakRetest {
         if ((h1.c[h1Last] - zone) * dir <= 0.0) return no(MtfStage.FAILED, "H1 breakout no longer holds beyond the structural zone")
         val breakoutClosedAt = h1.t[breakout] + 60L * 60L * 1000L
         val h1Atr = h1Atrs[breakout]
-        if (!decisive(breakout))
-            return no(MtfStage.WAITING_BREAKOUT, "H1 close did not decisively clear the H4 zone")
         val m5Atr = Indicators.atr(m5.h, m5.l, m5.c, ATR_PERIOD)
         val last = m5.size - 1
         val from = max(0, last - RETEST_LOOKBACK + 1)
@@ -100,7 +99,10 @@ object ForexMultiTimeframeBreakRetest {
         // Newest first. The zone must have been touched at or before the confirming candle, and the structure checks above
         // already ran on the current price, so a stale or run-away setup is refused.
         val earliest = max(from, last - CONFIRM_GRACE_BARS + 1)
-        var confirm: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
+        // Candle shape (wick share, close location) is a measured bonus, not a requirement. A candle without it must
+        // itself be the retest or follow it directly, so a later run-away candle is not taken as the confirmation.
+        val strong: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
+        val confirm: Int? = if (strictCandle) strong else strong ?: (last downTo earliest).firstOrNull { k -> rejectsAt(k, true) && (touchedAt(k) || (k > from && touchedAt(k - 1))) }
         if (confirm == null) {
             return no(MtfStage.CONFIRMATION_PENDING, if (m5.h[last] - m5.l[last] <= 0.0) "M5 confirmation candle is invalid" else "M5 retest has not produced a directional rejection close")
         }
@@ -121,7 +123,8 @@ object ForexMultiTimeframeBreakRetest {
         // The retired M15 engine contributes its reading only; it has no order authority.
         val observation = FxBreakoutRetest.evaluate(m15, h1)
         val tags = listOf(TAG, "h4_trend", "h4_zone", "h1_close_breakout", "m5_retest", "m5_rejection",
-            "m15_" + quality.state.name.lowercase())
+            "m15_" + quality.state.name.lowercase()) +
+            listOfNotNull("m5_strong_rejection".takeIf { strong != null }, "h1_decisive_break".takeIf { decisive(breakout) })
         val reasons = listOf(
             "H4 " + (if (dir > 0) "bullish" else "bearish") + " EMA20/EMA50 trend establishes bias",
             "H4 " + (if (dir > 0) "resistance" else "support") + " zone: $zone",
@@ -141,7 +144,7 @@ object ForexMultiTimeframeBreakRetest {
         "$pair:${if (direction > 0) "LONG" else "SHORT"}:${MtfEvidence.price(zone)}"
 
     /** Build complete UTC H4 candles from closed H1 bars, then evaluate with the supplied closed M5 series. */
-    fun evaluateFromH1(symbol: String, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision {
+    fun evaluateFromH1(symbol: String, h1: Series, m5: Series, paused: Set<String> = emptySet(), strictCandle: Boolean = false): DeptDecision {
         val fourHours = 4L * 60L * 60L * 1000L
         val groups = h1.t.indices.groupBy { h1.t[it] / fourHours }
             .toSortedMap()
@@ -155,7 +158,7 @@ object ForexMultiTimeframeBreakRetest {
             DoubleArray(groups.size) { g -> h1.c[groups[g].last()] },
             DoubleArray(groups.size) { g -> groups[g].sumOf { h1.v[it] } }
         )
-        return evaluate(symbol, h4, h1, m5, paused)
+        return evaluate(symbol, h4, h1, m5, paused, strictCandle)
     }
 
 }

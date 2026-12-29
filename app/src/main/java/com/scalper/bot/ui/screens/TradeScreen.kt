@@ -582,6 +582,17 @@ fun TradeScreen(
 
         item { MtfSetupCard(autoRunning = isAutoRunning) }
 
+        item {
+            var scalper by remember { mutableStateOf(com.scalper.bot.trading.TradingSettings.scalperEnabled) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Scalper agent", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("M5 trend, M1 pullback. Trades long and short beside the day trader.", color = TextSecondary, fontSize = 11.sp)
+                }
+                Switch(checked = scalper, onCheckedChange = { scalper = it; com.scalper.bot.trading.TradingSettings.scalperEnabled = it })
+            }
+        }
+
         item { WhyNoTradeCard(mode = executionMode) }
 
         item { BackgroundRunCard(running = isAutoRunning) }

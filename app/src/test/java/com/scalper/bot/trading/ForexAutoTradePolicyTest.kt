@@ -12,7 +12,7 @@ class ForexAutoTradePolicyTest {
         for (symbol in listOf("EURUSD", "USDJPYUSDT", "EURUSDT", "GBPUSD.s", "BTCUSDT", "XAUTUSDT")) {
             assertEquals("$symbol must be blocked", true, ForexAutoTradePolicy.refusal(symbol, "FOREX:MTF_BREAK_RETEST", "LONDON") != null)
         }
-        for (strategy in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD")) {
+        for (strategy in listOf("FXBR:GBPUSD")) {
             assertEquals("$strategy must be blocked", true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", strategy, "LONDON") != null)
         }
     }

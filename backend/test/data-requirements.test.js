@@ -21,7 +21,7 @@ test('live scan, backtest and forward test use the same GBPUSD MTF H1/M5 strateg
   // H1 covers the whole M5 period plus warm-up, not just the newest 420 candles.
   assert.match(lab, /BacktestData\.forex\(symbol, "1h", chosen\.bars \/ 12 \+ ForexBacktester\.H1_WINDOW\)/);
   assert.match(lab, /BacktestData\.forex\(symbol, "5m"/);
-  assert.match(lab, /ForexBacktester\.run\(symbol, h1, m5, sessionsOnly = true\)/);
+  assert.match(lab, /ForexBacktester\.run\(symbol, h1, m5, sessionsOnly = true[,)]/);
   assert.match(lab, /ForexMultiTimeframeBreakRetest\.STRATEGY_ID/);
 
   // The Backtest and Forward test buttons replay through the same backtester and session rule.

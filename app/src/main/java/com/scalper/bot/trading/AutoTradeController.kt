@@ -464,9 +464,9 @@ object AutoTradeController {
             .map { it.symbol }
             .toSet()
         for (dept in TradingDept.values()) {
-            if (dept != TradingDept.DAY) continue
+            if (dept == TradingDept.SCALPING && !TradingSettings.scalperEnabled) continue
             val now = System.currentTimeMillis()
-            if (now - (deptScanAt[dept] ?: 0L) < 60_000L) continue
+            if (now - (deptScanAt[dept] ?: 0L) < if (dept == TradingDept.SCALPING) 15_000L else 60_000L) continue
             deptScanAt[dept] = now
             // Only the canonical perpetual is evaluated, and only by the Day MTF strategy.
             val deptPairs = listOf(TradingUniverse.ONLY_SYMBOL)
@@ -566,9 +566,24 @@ object AutoTradeController {
     ): Evaluated =
         if (dept == TradingDept.DAY && symbol == TradingUniverse.ONLY_SYMBOL) {
             evaluateForexPerpetual(symbol, emptySet())
+        } else if (dept == TradingDept.SCALPING && symbol == TradingUniverse.ONLY_SYMBOL) {
+            evaluateScalp(symbol)
         } else {
-            Evaluated(symbol, DeptDecision(null, "Only GBPUSD Multi-Timeframe Strategy is enabled."))
+            Evaluated(symbol, DeptDecision(null, "Only ${TradingUniverse.ONLY_SYMBOL} is enabled."))
         }
+
+    private suspend fun evaluateScalp(symbol: String): Evaluated {
+        val m5 = MarketRepository.forexKlines(symbol, "5m", 200)
+        val m1 = MarketRepository.forexKlines(symbol, "1m", 200)
+        val now = System.currentTimeMillis()
+        if (m5.size < 2 || m1.size < 2 || now - m5.last().t > 12 * 60_000L || now - m1.last().t > 3 * 60_000L)
+            return Evaluated(symbol, DeptDecision(null, "data error: M5/M1 candles are missing or stale"))
+        val decision = withContext(Dispatchers.Default) {
+            ForexScalpStrategy.evaluate(
+                Series.from(m5.filter { it.t + 5 * 60_000L <= now }), Series.from(m1.filter { it.t + 60_000L <= now }))
+        }
+        return Evaluated(symbol, decision)
+    }
 
     /** A data outage: shown as such, and it leaves the tracked setup untouched. */
     private fun unavailable(symbol: String, note: String): DeptDecision {
@@ -628,14 +643,19 @@ object AutoTradeController {
     ) {
         val dept = signal.dept
         val key = "${dept.name}:$symbol"
+        val scalp = dept == TradingDept.SCALPING
+        val strategyId = if (scalp) ForexScalpStrategy.STRATEGY_ID else ForexMultiTimeframeBreakRetest.STRATEGY_ID
+        // Scalps repeat every few minutes and carry no stop-loss, so the scalper does not add to its own open position.
+        if (scalp && OrderLedger.all().any { it.strategyId == strategyId && it.side == signal.side &&
+                (it.state == OrderState.CONFIRMED || it.unresolved) }) return
         runCatching { Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
             signal.tags.map { AuditCondition(it, true) } + listOfNotNull(ictFib?.let {
                 AuditCondition("ICT/Fibonacci confluence", true,
                     "score=${it.score}/100 (${it.scoreBand}); ${it.note}; OTE=${it.oteLow ?: "n/a"}..${it.oteHigh ?: "n/a"}")
             })) }
-        runCatching { ForexScanStatus.record(symbol, "${signal.side} MTF strategy decision; preparing exchange submission") }
-        if (dept == TradingDept.DAY) {
-            runCatching { AgentActivityBus.operation(symbol, "MTF STRATEGY SIGNAL", "${signal.botName} [${signal.botId}] selected on closed H4/H1/M5 bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE) }
+        runCatching { ForexScanStatus.record(symbol, "${signal.side} ${signal.botName} decision; preparing exchange submission") }
+        if (dept == TradingDept.DAY || scalp) {
+            runCatching { AgentActivityBus.operation(symbol, "${dept.label.uppercase()} SIGNAL", "${signal.botName} [${signal.botId}] selected on closed bars; score ${signal.score}/100; tags=${signal.tags.joinToString(",")}; TP ${signal.tpPercent}%.", signal.side, CycleDecision.TRADE) }
         }
         // Local ticker is only a journal hint; the backend fetches the authoritative executable Bitget price.
         val price = MarketRepository.ticker(symbol, ExchangePolicy.LABEL)?.last
@@ -662,11 +682,17 @@ object AutoTradeController {
             persist()
             val strategySession = SessionRuntime.current()?.name.orEmpty()
             val strategyEvidence = JSONObject().apply {
-                put("setupType", ForexMultiTimeframeBreakRetest.TAG)
+                put("setupType", if (scalp) ForexScalpStrategy.TAG else ForexMultiTimeframeBreakRetest.TAG)
                 put("botId", signal.botId)
                 put("observedAtMs", System.currentTimeMillis())
-                put("h4Bias", side.lowercase())
-                put("h1Bias", side.lowercase())
+                if (scalp) {
+                    put("m5Trend", "m5_trend" in signal.tags)
+                    put("m1Pullback", "m1_pullback" in signal.tags)
+                    put("m1Momentum", "m1_momentum_close" in signal.tags)
+                } else {
+                    put("h4Bias", side.lowercase())
+                    put("h1Bias", side.lowercase())
+                }
                 put("h1CloseBreakout", "h1_close_breakout" in signal.tags)
                 put("m5Retest", "m5_retest" in signal.tags)
                 put("m5Rejection", "m5_rejection" in signal.tags)
@@ -674,7 +700,7 @@ object AutoTradeController {
                 put("signalId", signal.setupId)
             }
             val exec = ExecutionRepository.placeOrder(
-                intent, requestedMode = mode, botName = signal.botName, strategyId = ForexMultiTimeframeBreakRetest.STRATEGY_ID,
+                intent, requestedMode = mode, botName = signal.botName, strategyId = strategyId,
                 session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
             )
             SetupLedger.settle(usedSignals, signal.setupId, exec.accepted, exec.message)

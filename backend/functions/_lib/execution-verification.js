@@ -85,10 +85,12 @@ export function signalStage(stages, body, now) {
   const e = body?.sessionEvidence || {};
   const evidence = {
     source: 'reported_by_app', strategyId: body?.strategyId || null, botId: body?.botId || null, setupType: body?.setupType || e.setupType || null,
-    h1CloseBreakout: e.h1CloseBreakout === true, m5Retest: e.m5Retest === true, m5Rejection: e.m5Rejection === true,
   };
+  const required = body?.strategyId === 'FOREX:SCALP_EMA_MOMENTUM'
+    ? ['m5Trend', 'm1Pullback', 'm1Momentum'] : ['h1CloseBreakout', 'm5Retest', 'm5Rejection'];
+  for (const k of required) evidence[k] = e[k] === true;
   if (!body?.strategyId) return setStage(stages, 'SIGNAL', STATUS.FAILED, 'no strategy signal attached to this order', evidence, now);
-  const missing = ['h1CloseBreakout', 'm5Retest', 'm5Rejection'].filter((k) => !evidence[k]);
+  const missing = required.filter((k) => !evidence[k]);
   return setStage(stages, 'SIGNAL', missing.length ? STATUS.FAILED : STATUS.PASSED,
     missing.length ? `the app did not report: ${missing.join(', ')}` : null, evidence, now);
 }

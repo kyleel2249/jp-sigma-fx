@@ -5,8 +5,8 @@ object ForexAutoTradePolicy {
     fun refusal(symbol: String, strategyId: String?, session: String?, nowMs: Long? = null): String? {
         val canonical = TradingUniverse.canonical(symbol)
         if (canonical != TradingUniverse.ONLY_SYMBOL) return "Only GBPUSDUSDT Bitget perpetual is enabled; $symbol is disabled for new entries."
-        if (strategyId != ForexMultiTimeframeBreakRetest.STRATEGY_ID) {
-            return "Only GBPUSD Multi-Timeframe Strategy may create new entries."
+        if (!GbpUsdStrategyLock.allows(canonical, strategyId)) {
+            return "Only the GBPUSD day-trading and scalping strategies may create new entries."
         }
         return instrumentAndSessionRefusal(canonical, session, nowMs)
     }

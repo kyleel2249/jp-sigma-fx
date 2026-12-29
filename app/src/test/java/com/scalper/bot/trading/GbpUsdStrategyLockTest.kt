@@ -33,10 +33,15 @@ class GbpUsdStrategyLockTest {
         // Department strategies are not the approved GBPUSD MTF strategy.
         assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:DAY:day_vector"))
         assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", "DEPT:SCALPING:x"))
-        for (other in listOf("FOREX:SCALP_EMA_MOMENTUM", "FXBR:GBPUSD", "bollinger_rsi_reversion", "")) {
+        for (other in listOf("FXBR:GBPUSD", "bollinger_rsi_reversion", "")) {
             assertNotNull(other, GbpUsdStrategyLock.refusal("GBPUSDUSDT", other))
             assertFalse(GbpUsdStrategyLock.allows("GBPUSDUSDT", other))
         }
+    }
+
+    @Test fun theScalperIsAllowedBesideTheDayTrader() {
+        assertTrue(GbpUsdStrategyLock.allows("GBPUSDUSDT", ForexScalpStrategy.STRATEGY_ID))
+        assertFalse(GbpUsdStrategyLock.allows("EURUSDUSDT", ForexScalpStrategy.STRATEGY_ID))
     }
 
     @Test fun nonTargetAndManualIntentsCannotBypassTheDedicatedStrategy() {
