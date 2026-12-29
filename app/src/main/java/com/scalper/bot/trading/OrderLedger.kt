@@ -113,7 +113,7 @@ object OrderLedger {
         val ex = exchange.lowercase()
         // The per-symbol "one active order" block is removed: positions are not capped by the application. Only an
         // identical submission seconds after the last one (a retry storm) is refused.
-        val recent = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.side == side && now - it.createdAt < COOLDOWN_MS && it.state != OrderState.REJECTED }
+        val recent = entries.firstOrNull { it.mode == mode && it.exchange == ex && it.symbol == symbol && it.side == side && it.strategyId == strategyId && now - it.createdAt < COOLDOWN_MS && it.state != OrderState.REJECTED }
         if (recent != null) return BeginResult.Duplicate("Duplicate prevented: $symbol $side was submitted ${(now - recent.createdAt) / 1000}s ago.")
         val entry = LedgerEntry(
             clientOrderId, symbol, ex, side, capitalUsd, leverage, tpPercent, slPercent, mode, "pending", OrderState.PENDING,

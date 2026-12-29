@@ -4,8 +4,8 @@ import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 
 /**
- * M15 breakout-quality assessment for the GBPUSD Multi-Timeframe Strategy. It can defer or reject a setup the
- * H4/H1/M5 rules have already qualified, and it can lower confidence. It can never create a signal, flip its
+ * M15 breakout-quality assessment for the GBPUSD Multi-Timeframe Strategy. Only a structural reversal rejects a setup the
+ * H4/H1/M5 rules have already qualified; anything else just changes its confidence score. It can never create a signal, flip its
  * direction or send an order. Candles are built from the same closed M5 series the entry uses, so both share
  * one set of timestamps. Pure Kotlin.
  */
@@ -14,7 +14,7 @@ object ForexM15Quality {
 
     data class Assessment(val state: State, val score: Int, val note: String) {
         /** True when the setup may be entered now. */
-        val allows: Boolean get() = state == State.ALIGNED || state == State.WEAKENING
+        val allows: Boolean get() = state != State.REVERSAL
     }
 
     const val MIN_BARS = 20
@@ -43,7 +43,7 @@ object ForexM15Quality {
     }
 
     fun assess(m15: Series, direction: Int, zone: Double): Assessment {
-        fun insufficient(why: String) = Assessment(State.INSUFFICIENT, 0, "M15 evidence is insufficient: $why")
+        fun insufficient(why: String) = Assessment(State.INSUFFICIENT, 50, "M15 evidence is insufficient: $why")
         if (m15.size < MIN_BARS) return insufficient("${m15.size}/$MIN_BARS complete candles")
         val last = m15.size - 1
         val atr = Indicators.atr(m15.h, m15.l, m15.c, ATR_PERIOD)[last]
@@ -59,7 +59,7 @@ object ForexM15Quality {
         val counter = (close - m15.o[last]) * direction < 0.0
         val extending = (close - if (direction > 0) m15.l[last - 1] else m15.h[last - 1]) * direction < 0.0
         if (counter && extending)
-            return Assessment(State.PULLBACK, 0, "M15 pullback still extending: waiting for it to resolve")
+            return Assessment(State.PULLBACK, 55, "M15 pullback still extending: confidence reduced")
         val weak = listOfNotNull(
             "last candle against the trade".takeIf { counter },
             "no net progress over 3 candles".takeIf { (close - m15.c[last - 3]) * direction <= 0.0 },

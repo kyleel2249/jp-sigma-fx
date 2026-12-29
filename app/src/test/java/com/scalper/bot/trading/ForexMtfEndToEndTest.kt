@@ -3,7 +3,6 @@ package com.scalper.bot.trading
 import com.scalper.bot.strategy.Series
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,11 +68,11 @@ class ForexMtfEndToEndTest {
         }
     }
 
-    @Test fun unresolvedM15PullbackDefers() {
+    @Test fun anUnresolvedM15PullbackLowersConfidenceButDoesNotRefuse() {
         for (d in listOf(1, -1)) {
             val decision = evaluate(d, lastM15Pullback = true)
-            assertNull(decision.note, decision.signal)
-            assertTrue(decision.note, decision.note.startsWith("M15 pullback"))
+            assertNotNull(decision.note, decision.signal)
+            assertTrue("m15_pullback" in decision.signal!!.tags)
         }
     }
 }

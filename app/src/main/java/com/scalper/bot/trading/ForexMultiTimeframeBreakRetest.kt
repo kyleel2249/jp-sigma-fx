@@ -67,8 +67,6 @@ object ForexMultiTimeframeBreakRetest {
         if ((h1.c[h1Last] - zone) * dir <= 0.0) return no(MtfStage.FAILED, "H1 breakout no longer holds beyond the structural zone")
         val breakoutClosedAt = h1.t[breakout] + 60L * 60L * 1000L
         val h1Atr = h1Atrs[breakout]
-        if (!decisive(breakout))
-            return no(MtfStage.WAITING_BREAKOUT, "H1 close did not decisively clear the H4 zone")
         val m5Atr = Indicators.atr(m5.h, m5.l, m5.c, ATR_PERIOD)
         val last = m5.size - 1
         val from = max(0, last - RETEST_LOOKBACK + 1)
@@ -100,7 +98,9 @@ object ForexMultiTimeframeBreakRetest {
         // Newest first. The zone must have been touched at or before the confirming candle, and the structure checks above
         // already ran on the current price, so a stale or run-away setup is refused.
         val earliest = max(from, last - CONFIRM_GRACE_BARS + 1)
-        var confirm: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
+        // Candle shape (wick share, close location) is a measured bonus, not a requirement.
+        val strong: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
+        val confirm: Int? = strong ?: (last downTo earliest).firstOrNull { k -> rejectsAt(k, true) && (from..k).any { touchedAt(it) } }
         if (confirm == null) {
             return no(MtfStage.CONFIRMATION_PENDING, if (m5.h[last] - m5.l[last] <= 0.0) "M5 confirmation candle is invalid" else "M5 retest has not produced a directional rejection close")
         }
@@ -121,7 +121,8 @@ object ForexMultiTimeframeBreakRetest {
         // The retired M15 engine contributes its reading only; it has no order authority.
         val observation = FxBreakoutRetest.evaluate(m15, h1)
         val tags = listOf(TAG, "h4_trend", "h4_zone", "h1_close_breakout", "m5_retest", "m5_rejection",
-            "m15_" + quality.state.name.lowercase())
+            "m15_" + quality.state.name.lowercase()) +
+            listOfNotNull("m5_strong_rejection".takeIf { strong != null }, "h1_decisive_break".takeIf { decisive(breakout) })
         val reasons = listOf(
             "H4 " + (if (dir > 0) "bullish" else "bearish") + " EMA20/EMA50 trend establishes bias",
             "H4 " + (if (dir > 0) "resistance" else "support") + " zone: $zone",

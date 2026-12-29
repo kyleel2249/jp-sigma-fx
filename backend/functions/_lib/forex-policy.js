@@ -1,5 +1,8 @@
 
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
+export const FOREX_SCALP_STRATEGY_ID = 'FOREX:SCALP_EMA_MOMENTUM';
+/** The day trader and the scalper: the two strategies that may open GBPUSDUSDT. */
+export const isApprovedStrategy = (id) => id === FOREX_STRATEGY_ID || id === FOREX_SCALP_STRATEGY_ID;
 /** Legacy ENTRY_POLICY configuration is retained for compatibility; economic events are advisory in every mode. */
 export const entryPolicy = (_env = {}) => 'degraded';
 /** Economic-event feeds never veto a GBPUSDUSDT perpetual entry. */
@@ -28,7 +31,7 @@ export const isGbpUsdSymbol = (symbol) => GBPUSD_MARKETS.includes(String(symbol 
  */
 export function gbpUsdStrategyRefusal(body) {
   if (!isGbpUsdSymbol(body?.symbol) || !isAutomatedOrderIntent(body)) return null;
-  if (body?.strategyId === FOREX_STRATEGY_ID) return null;
+  if (isApprovedStrategy(body?.strategyId)) return null;
   return { error: 'gbpusd_strategy_locked',
     message: `GBPUSD and GBPUSDT trade only the ${GBPUSD_STRATEGY_NAME}; every other strategy is disabled for them.` };
 }
@@ -126,7 +129,7 @@ export function validateForexContractSession(body, _now = Date.now(), _options =
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const side = String(body?.side || '').trim().toUpperCase();
   const errors = [];
-  if (body?.strategyId !== FOREX_STRATEGY_ID) errors.push('forex_strategy_required');
+  if (!isApprovedStrategy(body?.strategyId)) errors.push('forex_strategy_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   return { ok: errors.length === 0, errors, advisories: [], symbol, side };
 }

@@ -9,7 +9,9 @@ data class ForexBacktestTrade(
     val entry: Double, val exit: Double, val grossPct: Double, val netPct: Double,
     val result: String,
     /** Furthest the price went against the entry before the exit, in percent (zero or positive). */
-    val adversePct: Double = 0.0
+    val adversePct: Double = 0.0,
+    /** The signal's tags, so each optional confirmation can be measured against outcomes. */
+    val tags: List<String> = emptyList()
 )
 
 /** A simulated trade the data ended before closing. It is reported, never counted in the results. */
@@ -133,7 +135,7 @@ object ForexBacktester {
             }
             val gross = dir * (exit.price / entry - 1.0) * 100.0
             trades += ForexBacktestTrade(symbol, signal.side, entryBar.t, m5[exit.index].t, entry, exit.price, gross,
-                gross - roundTripCostPct, exit.result, adverse(exit.index, if (exit.result == "LOSS") exit.price else null))
+                gross - roundTripCostPct, exit.result, adverse(exit.index, if (exit.result == "LOSS") exit.price else null), signal.tags)
             i = exit.index + 1
         }
         val wins = trades.count { it.netPct > 0.0 }
@@ -178,6 +180,6 @@ object ForexBacktester {
             h1.firstOrNull()?.t ?: 0L, m5.lastOrNull()?.t ?: 0L,
             status,
             if (trades.isEmpty()) 0.0 else trades.sumOf { it.grossPct } / trades.size, roundTripCostPct,
-            "FOREX:MTF_BREAK_RETEST", validationNotes, open)
+            "FOREX:MTF_BREAK_RETEST", validationNotes + ConfirmationImpact.notes(trades.map { it.tags to it.netPct }), open)
     }
 }

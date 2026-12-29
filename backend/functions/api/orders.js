@@ -140,6 +140,27 @@ export async function reconcileBitgetOrder({ base, credentials, symbol, clientOi
   }
 }
 
+/**
+ * True only when Bitget positively reports a one-way account holding the opposite side. Netting the new order against it
+ * would close the other agent's trade. An unreadable answer is not a reason to refuse an entry.
+ */
+export async function oneWayConflict(order, env, fetchImpl) {
+  if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) return false;
+  const endpoint = resolveBitgetBaseUrl(env.BITGET_BASE_URL);
+  if (!endpoint.ok) return false;
+  try {
+    const requestPath = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&marginCoin=USDT';
+    const headers = await bitgetHeaders({ apiKey: env.BITGET_API_KEY, apiSecret: env.BITGET_SECRET_KEY,
+      passphrase: env.BITGET_API_PASSPHRASE, method: 'GET', requestPath });
+    const response = await bitgetFetch(env, fetchImpl)(`${endpoint.base}${requestPath}`, { headers });
+    const rows = (await response.json().catch(() => null))?.data;
+    return Array.isArray(rows) && rows.some((p) => p.symbol === order.symbol && p.posMode === 'one_way_mode' &&
+      Number(p.total) > 0 && p.holdSide === (order.side === 'LONG' ? 'short' : 'long'));
+  } catch {
+    return false;
+  }
+}
+
 /** Places a Bitget USDT-perpetual market order; take-profit is configured and stop-loss remains optional by server policy. */
 export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price) {
   if (!env.BITGET_API_KEY || !env.BITGET_SECRET_KEY || !env.BITGET_API_PASSPHRASE) {
@@ -378,6 +399,10 @@ async function handleOrder({ request, env }, trail) {
     }
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
+    }
+    if (await oneWayConflict(v.order, env, tapped)) {
+      const message = 'Bitget is in one-way mode with an opposite position open. Enable hedge mode to hold long and short together.';
+      return json({ ok: false, mode, error: 'bitget_one_way_mode_opposite_position', message }, 409, cors);
     }
     const r = await placeBitgetLiveOrder(v.order, env, tapped, price);
     log('order_live', { uid: auth.uid, exchange: 'bitget', symbol: v.order.symbol, ok: r.ok });

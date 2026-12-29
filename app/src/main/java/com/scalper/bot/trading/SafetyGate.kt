@@ -36,10 +36,8 @@ data class SafetyContext(
 )
 
 /**
- * Independent risk layer, evaluated for every order whatever route carries it. Critical failures automatically suspend
- * new trades: transient ones (stale data, no route, unreconciled orders) lift by themselves once the checks
- * have passed twice in a row; latched ones (missing exchange-side protection, repeated order failures)
- * stay until the user resumes. Open positions are never touched by a suspension: their exchange-side stop-loss and take-profit remain.
+ * Execution readiness, not a risk manager. Only what makes sending impossible (no route, no fresh price) stops an order.
+ * Reconciliation, position sync and order failures are recorded as checks and never refuse a trade.
  */
 object SafetyGate {
     const val MAX_ORDER_FAILURES = 3
@@ -53,12 +51,8 @@ object SafetyGate {
     /** Restores a latched suspension after a restart. */
     fun restore() {
         TradingSettings.latchedReason?.let { reason ->
-            if (reason.startsWith("Order failures:")) {
-                _suspension.value = SuspensionState(SuspendKind.LATCHED, reason, System.currentTimeMillis())
-            } else {
-                // Discard legacy policy latches (loss limits, stop/protection requirements and strategy vetoes).
-                TradingSettings.latchedReason = null
-            }
+            // Risk monitoring no longer suspends entries, so no saved latch is restored.
+            TradingSettings.latchedReason = null
         }
     }
 
@@ -96,12 +90,12 @@ object SafetyGate {
         if (live) {
             checks += SafetyCheck("Execution route", c.backendUsable || c.directReady, true, false,
                 "backend is down and no direct exchange credentials are saved")
-            checks += SafetyCheck("Order reconciliation", c.unresolvedOrders == 0, true, false,
+            checks += SafetyCheck("Order reconciliation", c.unresolvedOrders == 0, false, false,
                 "${c.unresolvedOrders} order(s) have an unknown outcome")
             val rAge = c.reconcileAgeMs
-            checks += SafetyCheck("Position sync", !c.hasLivePositions || (rAge != null && rAge <= 90_000L), true, false,
+            checks += SafetyCheck("Position sync", !c.hasLivePositions || (rAge != null && rAge <= 90_000L), false, false,
                 "open positions have not been reconciled with the exchange recently")
-            checks += SafetyCheck("Order failures", c.consecutiveOrderFailures < MAX_ORDER_FAILURES, true, true,
+            checks += SafetyCheck("Order failures", c.consecutiveOrderFailures < MAX_ORDER_FAILURES, false, false,
                 "${c.consecutiveOrderFailures} consecutive order failures")
         }
         val realized = dailyRealized(c.mode)
@@ -128,7 +122,7 @@ object SafetyGate {
         val reasons = ArrayList<String>()
         val s = _suspension.value
         if (s.active) reasons += "New trades suspended: ${s.reason}"
-        checks.filter { !it.ok }.forEach { reasons += "${it.name}: ${it.detail}" }
+        checks.filter { !it.ok && it.critical }.forEach { reasons += "${it.name}: ${it.detail}" }
         return SafetyVerdict(reasons.isEmpty(), reasons.distinct(), checks)
     }
 }

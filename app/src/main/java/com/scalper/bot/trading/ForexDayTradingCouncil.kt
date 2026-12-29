@@ -81,7 +81,8 @@ object ForexDayTradingCouncil {
                 listOf("H1 ATR/price volatility " + volatilityPct + "%", "Volatility regime within configured 0.005%-1.5% band"),
                 "volatility regime is unavailable or outside the configured band")
         )
-        val approved = signal != null && (assessments.all { it.status == "QUALIFIED" } || EntryPolicy.bypass("Forex council unanimity"))
+        // The strategy signal decides; the other assessments are recorded and never veto it.
+        val approved = signal != null
         return DeptDecision(
             if (approved) signal else null,
             if (approved) "Forex council approved " + signal!!.side + ": " + assessments.count { it.status == "QUALIFIED" } + "/5 independent assessments passed"
