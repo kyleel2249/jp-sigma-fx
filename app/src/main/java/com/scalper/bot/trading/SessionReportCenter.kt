@@ -176,7 +176,7 @@ object SessionReportCenter {
                 }
             }
             // Latest backtest verdicts, market evaluation and forward tests of the Strategy Lab.
-            val lab = source("Strategy Lab", { it }) { StrategyLab.reportLines() }
+            val lab = source("Strategy Lab", { it }) { StrategyLab.reportLines() + com.scalper.bot.lab.TestCenter.reportLines() }
             val sources = BundleSources(
                 journal = journal,
                 events = TradeHistory.eventsBetween(from, to),

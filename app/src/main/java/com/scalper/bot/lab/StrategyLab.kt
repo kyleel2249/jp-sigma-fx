@@ -199,7 +199,8 @@ object StrategyLab {
         val symbol = TradingUniverse.ONLY_SYMBOL
         val chosen = depth
         status = "Fetching $symbol H1 and M5 Bitget perpetual candles..."
-        val h1 = BacktestData.forex(symbol, "1h", ForexBacktester.H1_WINDOW)
+        // H1 must span the whole M5 period plus its own warm-up, or the start of a long test is silently skipped.
+        val h1 = BacktestData.forex(symbol, "1h", chosen.bars / 12 + ForexBacktester.H1_WINDOW)
         val m5 = BacktestData.forex(symbol, "5m", maxOf(chosen.bars, ForexBacktester.M5_WINDOW))
         if (h1.size < ForexMultiTimeframeBreakRetest.MIN_H4_BARS * 4 ||
             m5.size < ForexBacktester.M5_WINDOW) {

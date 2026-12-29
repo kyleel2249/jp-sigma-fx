@@ -201,6 +201,7 @@ object AutoTradeController {
         MtfSetupStore.init(app)
         DayStyleStore.init(app)
         com.scalper.bot.lab.StrategyLab.init(app)
+        com.scalper.bot.lab.TestCenter.init(app)
         RetestStore.init(app)
         DeptRecords.init(app)
         TradeHistory.init(app)
