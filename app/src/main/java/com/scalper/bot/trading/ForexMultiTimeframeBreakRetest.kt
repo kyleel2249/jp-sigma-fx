@@ -99,9 +99,10 @@ object ForexMultiTimeframeBreakRetest {
         // Newest first. The zone must have been touched at or before the confirming candle, and the structure checks above
         // already ran on the current price, so a stale or run-away setup is refused.
         val earliest = max(from, last - CONFIRM_GRACE_BARS + 1)
-        // Candle shape (wick share, close location) is a measured bonus, not a requirement.
+        // Candle shape (wick share, close location) is a measured bonus, not a requirement. A candle without it must
+        // itself be the retest or follow it directly, so a later run-away candle is not taken as the confirmation.
         val strong: Int? = (last downTo earliest).firstOrNull { k -> rejectsAt(k, false) && (from..k).any { touchedAt(it) } }
-        val confirm: Int? = if (strictCandle) strong else strong ?: (last downTo earliest).firstOrNull { k -> rejectsAt(k, true) && (from..k).any { touchedAt(it) } }
+        val confirm: Int? = if (strictCandle) strong else strong ?: (last downTo earliest).firstOrNull { k -> rejectsAt(k, true) && (touchedAt(k) || (k > from && touchedAt(k - 1))) }
         if (confirm == null) {
             return no(MtfStage.CONFIRMATION_PENDING, if (m5.h[last] - m5.l[last] <= 0.0) "M5 confirmation candle is invalid" else "M5 retest has not produced a directional rejection close")
         }
