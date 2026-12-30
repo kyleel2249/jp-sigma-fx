@@ -26,7 +26,7 @@ export const GOLD_SESSION_POLICIES = {
 export function sessionPolicyFor(symbol, session) {
   const pair = String(symbol || "").trim().toUpperCase();
   const key = String(session || "").trim().toUpperCase();
-  return pair === "XAUUSDT" ? (GOLD_SESSION_POLICIES[key] || null) : (SESSION_POLICIES[key] || null);
+  return pair === "XAUUSDT" ? (GOLD_SESSION_POLICIES[key] || null) : pair === "GBPUSDUSDT" ? (SESSION_POLICIES[key] || null) : null;
 }
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
