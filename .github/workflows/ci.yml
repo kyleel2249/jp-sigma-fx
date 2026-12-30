@@ -565,7 +565,7 @@ jobs:
           }
           NODE
 
-      - name: Verify the dedicated GBPUSDUSDT USDT perpetual contract and live quote
+      - name: Verify GBPUSD and Gold USDT perpetual contracts and live quotes
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
         working-directory: backend
         shell: bash
@@ -580,22 +580,25 @@ jobs:
             }
             return payload.data;
           }
+          const symbols = ['GBPUSDUSDT', 'XAUUSDT'];
           const contracts = await get('/api/v2/mix/market/contracts?productType=USDT-FUTURES');
-          const contract = Array.isArray(contracts) ? contracts.find(item =>
-            String(item.symbol || '').toUpperCase() === 'GBPUSDUSDT' &&
-            String(item.symbolStatus || '').toLowerCase() === 'normal') : null;
-          if (!contract) {
-            console.error('Bitget does not list an active GBPUSDUSDT USDT-FUTURES contract.');
-            process.exit(1);
+          for (const symbol of symbols) {
+            const contract = Array.isArray(contracts) ? contracts.find(item =>
+              String(item.symbol || '').toUpperCase() === symbol &&
+              String(item.symbolStatus || '').toLowerCase() === 'normal') : null;
+            if (!contract) {
+              console.error('Bitget does not list an active ' + symbol + ' USDT-FUTURES contract.');
+              process.exit(1);
+            }
+            const tickers = await get('/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=' + symbol);
+            const ticker = Array.isArray(tickers) ? tickers[0] : tickers;
+            if (!(Number(ticker?.lastPr) > 0)) {
+              console.error('Bitget ' + symbol + ' USDT-FUTURES ticker is unavailable or invalid.');
+              process.exit(1);
+            }
+            console.log('Bitget ' + symbol + ' USDT-FUTURES contract is active and its public ticker is available.');
           }
-          const tickers = await get('/api/v2/mix/market/ticker?productType=USDT-FUTURES&symbol=GBPUSDUSDT');
-          const ticker = Array.isArray(tickers) ? tickers[0] : tickers;
-          if (!(Number(ticker?.lastPr) > 0)) {
-            console.error('Bitget GBPUSDUSDT USDT-FUTURES ticker is unavailable or invalid.');
-            process.exit(1);
-          }
-          console.log('Bitget GBPUSDUSDT USDT-FUTURES contract is active and its public ticker is available.');
-          console.log('Read-only market check completed; no order was placed.');
+          console.log('Read-only GBPUSD and Gold market checks completed; no order was placed.');
           NODE
 
       - name: Mask live allowlist in subsequent workflow output
