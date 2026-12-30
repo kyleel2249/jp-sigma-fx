@@ -3,10 +3,12 @@ package com.scalper.bot.trading
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 
 /** Selection may choose either approved Bitget perpetual; unsupported contracts never enter analysis or execution. */
 class SelectedPairsScopeTest {
+    @After fun restoreDefaultUniverse() { TradingUniverse.select(TradingUniverse.defaultSelection) }
     private fun select(perpetuals: List<String>, cfds: List<String>) {
         TradingUniverse.select(PairSelection(perpetuals, perpetuals))
         ForexPairStore.update(ForexPairSelection(cfds, cfds))
