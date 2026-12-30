@@ -12,7 +12,7 @@ object ForexMultiTimeframeBreakRetest {
     const val MIN_H4_BARS = 55
     const val MIN_H1_BARS = 25
     const val MIN_M5_BARS = 60
-    /** M5 bars (one hour) searched for a touch of the broken zone. The Forex council's Retest Agent reads the same value. */
+    /** M5 bars (one hour) searched for a touch of the broken zone. The single GBP day bot uses this retest window directly. */
     const val RETEST_LOOKBACK = 12
     /** The rejection close may be the latest closed M5 candle or one of the previous [CONFIRM_GRACE_BARS] - 1, so a late scan does not lose the setup. */
     private const val CONFIRM_GRACE_BARS = 3
@@ -136,7 +136,7 @@ object ForexMultiTimeframeBreakRetest {
         ) + (if (barsAgo > 0) listOf("Rejection closed $barsAgo M5 candle(s) ago; price still holds beyond the zone and is not extended") else emptyList())
         // Keyed to the confirming candle, so the same rejection cannot be signalled again on the next scan.
         return DeptDecision(DeptSignal(TradingDept.DAY, dir, quality.score, structuralStop * RR, structuralStop, m5.t[confirm], tags, reasons,
-            botId = "day_vector", botName = "Vector", setupId = setupId(pair, dir, zone)), "forex MTF breakout/retest qualified",
+            botId = "gbp_day", botName = "GBP Day Trader", setupId = setupId(pair, dir, zone)), "forex MTF breakout/retest qualified",
             setup = seen.copy(stage = MtfStage.ENTRY_READY, reason = "forex MTF breakout/retest qualified"))
     }
     /** Identity of one setup (contract, side, broken level), shared by every timeframe and every scan. */
