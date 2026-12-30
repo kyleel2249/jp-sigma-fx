@@ -64,7 +64,6 @@ object TradeReporter {
         val expected = cycle?.chosen?.let { minOf(it.inSample.profitFactor, it.outOfSample.profitFactor) }
         if (strategyId == null) {
             notes += "No agent strategy was attached to this trade, so there is no backtest to compare against."
-            if (!won) notes += "Critic: this loss is queued; the Critic develops and tests new rules for this pair."
         } else {
             expected?.let { notes += "Approved with backtest PF ${f(it)}; one trade cannot confirm or refute that." }
             val entry = book.get(strategyId)
@@ -72,7 +71,6 @@ object TradeReporter {
                 val r = com.scalper.bot.strategy.BacktestResult.of(entry.outcomes)
                 notes += "Realised so far: ${r.trades} trades, PF ${f(r.profitFactor)}, net ${f(r.netPct)}%, status ${entry.status}."
             }
-            if (!won) notes += "Critic: this loss is queued; the next cycle re-examines this strategy's exact losing trades and may rewrite one rule."
         }
         val used = strategyId?.let { book.get(it) }
         notes += when {
@@ -98,7 +96,7 @@ object TradeReporter {
             if (isEmpty()) add("No cycle-level analysis was attached to this order.")
         }
         val recommendations = if (won) listOf("Retain the evidence and monitor the strategy against its realised and out-of-sample record.")
-            else listOf("Queue this loss for pair- and strategy-specific Critic review; do not infer strategy failure from one trade.")
+            else listOf("Review this loss against the pair and strategy record; do not infer strategy failure from one trade.")
         return TradeReport(id, nowMs, symbol, broker, side, strategyId, entryPrice, exitPrice, pnlPct, pnlUsd, exitReason, mode, panel, expected, notes, executionMode.uppercase(), entrySession=entrySession, exitSession=exitSession, strategyVersion=cycle?.strategyVersion,
             probabilityPct = oos?.takeIf { it.trades > 0 }?.winRate?.times(100.0), probabilitySampleTrades = oos?.trades ?: 0,
             responsibleAgents = agents, tactics = tactics, analysis = analysis, recommendations = recommendations)

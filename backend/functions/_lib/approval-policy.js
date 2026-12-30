@@ -19,7 +19,6 @@ export const REQUIREMENTS = Object.freeze({
     `out-of-sample profit factor of ${APPROVAL_STANDARD.minOosProfitFactor} or more after actual costs`,
     `drawdown at most ${APPROVAL_STANDARD.maxDrawdownPct}%`,
     "profitable in at least two market regimes",
-    "Critic score of 80 or more",
     "metrics independently recomputed from the trade list",
   ],
   live_approved: ["paper_approved", "owner approval row", "not rejected", "evidence-family ballot on every order"],

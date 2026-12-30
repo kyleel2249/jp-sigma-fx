@@ -89,7 +89,7 @@ object IdeaExplainer {
 
     fun stageLabel(stage: String): String = when (stage) {
         "GATES" -> "the Tester's in-sample / out-of-sample gates"
-        "CRITIC" -> "the Critic's rewrite test"
+        "CRITIC" -> "an earlier rewrite test"
         "BREAKER" -> "the Breaker (sealed data at double costs)"
         "INCONCLUSIVE" -> "a test that had too little data to decide"
         "DEMOTED" -> "review of its realised trades"

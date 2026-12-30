@@ -4,7 +4,7 @@ package com.scalper.bot.trading
  * How strategy-quality checks are applied to automated entries. Pure Kotlin.
  *
  * OPEN: selected setup-quality checks are counted and may be advisory. STRICT: those checks refuse the order.
- * Neither setting can bypass mandatory Live governance: rejection registry, Critic, session evidence quorum, sealed
+ * Neither setting can bypass mandatory Live governance: rejection registry, session evidence quorum, sealed
  * out-of-sample validation, promotion, cost stress and forward-test approval remain blocking for Live orders.
  *
  * Money and integrity protections never go through this object: session hours, news blackout, fresh price, stop and

@@ -82,7 +82,7 @@ fun SessionReportPopup() {
         text = {
             Column {
                 Text(SessionReportCenter.title(name))
-                Text("Full PDF: results, every trade and its strategies, Critic rewrites, discarded and new ideas.", fontSize = 12.sp)
+                Text("Full PDF: results, every trade and its strategies, strategy rewrites, discarded and new ideas.", fontSize = 12.sp)
                 if (SessionReportCenter.pending.size > 1) Text("${SessionReportCenter.pending.size - 1} more waiting.", fontSize = 12.sp)
                 if (status.isNotEmpty()) Text(status, fontSize = 12.sp)
             }

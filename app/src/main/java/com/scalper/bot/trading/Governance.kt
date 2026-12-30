@@ -38,14 +38,9 @@ object Governance {
         checks += GovernanceCheck("Rejected-strategy registry", rejection == null,
             rejection?.let { "rejected by ${it.source}: ${it.reason}" } ?: "$id is not rejected")
 
-        // 2. The Critic looks at the strategy's own record before it may trade.
-        val recent = AppGraph.hub.fullJournal().filter { it.strategyId == strategyId && it.executionMode.equals(mode, ignoreCase = true) }
-            .sortedBy { it.atMs }.takeLast(8).map { it.pnlUsd < 0.0 }
-        checks += CriticGate.review(CriticInput(
-            demoted = strategyId != null && AppGraph.strategyBook.isDemoted(strategyId),
-            recentLosses = recent,
-            lossAwaitingReview = com.scalper.bot.agents.LossQueue.hasPending(strategyId)
-        ))
+        // 2. A strategy demoted on its realised results is flagged.
+        val demoted = strategyId != null && AppGraph.strategyBook.isDemoted(strategyId)
+        checks += GovernanceCheck("Strategy standing", !demoted, if (demoted) "demoted on realised results" else "not demoted")
 
         // 3. Mandatory evidence-family vote.
         if (ballot == null) checks += GovernanceCheck("Evidence ballot", false, "no evidence-family ballot was attached to this order")
@@ -77,7 +72,7 @@ object Governance {
 
     /** Writes the verdict to the decision audit. */
     fun audit(intent: OrderIntent, strategyId: String?, mode: String, v: GovernanceVerdict) {
-        Audit.note(intent.symbol, "Governance (Critic, rejected registry, evidence vote)",
+        Audit.note(intent.symbol, "Governance (rejected registry, evidence vote)",
             if (v.passed) AuditOutcome.PASSED else AuditOutcome.REJECTED,
             if (v.passed) "Approved ${strategyId ?: "order"}: all ${v.checks.size} checks passed" else "Refused ${strategyId ?: "order"}: " + v.reasons.joinToString(" | "),
             AuditStage.GATE, mode, auditConditions(v), com.scalper.bot.history.DecisionAudit.flowFor(intent.symbol))

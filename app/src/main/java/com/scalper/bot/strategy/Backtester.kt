@@ -11,7 +11,7 @@ data class BacktestConfig(
     val leverage: Int = ProfitLockExit.DEFAULT_LEVERAGE
 )
 
-/** One simulated trade, kept so the Critic can point at the exact losers. */
+/** One simulated trade, kept so losing trades can be examined individually. */
 data class TradeRecord(
     val entryIdx: Int,
     val exitIdx: Int,

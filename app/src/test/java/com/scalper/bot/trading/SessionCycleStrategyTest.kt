@@ -162,13 +162,4 @@ class SessionCycleStrategyTest {
         assertNull(SessionCycleStrategy.evaluate(series(scenarioA().takeLast(50))).signal)
     }
 
-    @Test fun daySquadRoutesTheSetupToLyraUnderHerRiskPolicy() {
-        val s = series(scenarioA())
-        assertTrue(s.size >= DayTradingStrategy.MIN_BARS)
-        val sig = DayTradingSquad.evaluate(s).signal
-        assertNotNull(sig)
-        assertTrue(SessionCycleStrategy.TAG in sig!!.tags)
-        assertEquals("day_lyra", sig.botId)
-        assertTrue(sig.slPercent <= DayTradingBotPersona.LYRA.maxStopPct)
-    }
 }

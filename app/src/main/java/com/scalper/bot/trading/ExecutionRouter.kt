@@ -57,7 +57,7 @@ data class RouteStatus(
 
 /**
  * Submits approved GBPUSD and Gold day/scalp decisions through the shared execution route. This layer does not re-evaluate market direction,
- * strategy quality, Critic votes, department approvals or evidence-family ballots. It handles exchange readiness,
+ * strategy quality, department approvals or evidence-family ballots. It handles exchange readiness,
  * idempotency, order submission and reconciliation only.
  */
 object ExecutionRouter {
@@ -465,24 +465,6 @@ object ExecutionRouter {
                 flowId = flowId
             ))
         }
-        val session = entry.entrySession ?: return
-        if (session !in setOf("NEW_YORK", "LONDON", "ASIA") || entry.strategyId == null) return
-        val token = AuthRepository.idToken() ?: return
-        val trade = JSONObject()
-            .put("tradeId", entry.clientOrderId)
-            .put("entrySession", session)
-            .put("entryTime", java.time.Instant.ofEpochMilli(entry.createdAt).toString())
-            .put("exitSession", if (closed) SessionRuntime.current()?.name ?: "OUTSIDE_SESSION" else JSONObject.NULL)
-            .put("exitTime", if (closed) java.time.Instant.now().toString() else JSONObject.NULL)
-            .put("strategyId", entry.strategyId)
-            .put("strategyVersion", entry.strategyVersion ?: entry.strategyId)
-            .put("context", JSONObject().put("symbol", entry.symbol).put("exchange", entry.exchange)
-                .put("side", entry.side).put("capitalUsd", entry.capitalUsd).put("leverage", entry.leverage)
-                .put("entryPrice", entry.entryPrice ?: JSONObject.NULL).put("exchangeOrderId", entry.exchangeOrderId ?: JSONObject.NULL)
-                .put("note", entry.note).put("exitPnl", "not_available_from_position_snapshot"))
-        try {
-            ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", session).put("trade", trade).toString(), token)
-        } catch (c: CancellationException) { throw c } catch (_: Exception) { /* local order ledger remains available for retry/reconciliation */ }
     }
 
     // ---------------------------------------------------------------------------------------------------------------

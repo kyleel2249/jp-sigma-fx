@@ -131,7 +131,8 @@ object DeptTradeCodec {
         }
         // Pure Test ids: "<department>_<botId>_tag+tag".
         for (dept in TradingDept.values()) {
-            val bots = if (dept == TradingDept.DAY) DayTradingBotPersona.values().map { it.botId } else listOf("scalping")
+            // The day_* names below only decode trades recorded by earlier versions.
+            val bots = if (dept == TradingDept.DAY) listOf("gbp_day", "day_atlas", "day_vega", "day_vector", "day_lyra", "day_sage") else listOf("scalping")
             for (bot in bots) {
                 val prefix = "${dept.name.lowercase(Locale.US)}_${bot}_"
                 if (plain.startsWith(prefix)) return dept to tags(plain.removePrefix(prefix))

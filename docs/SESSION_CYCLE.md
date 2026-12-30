@@ -38,9 +38,9 @@ If London takes **both** Asia extremes, there is no clean bias and the setup doe
 - **Exit management:** the stop attached at entry is the **trailing profit stop-loss** ([INTELLIGENT_TRAILING_STOP.md](INTELLIGENT_TRAILING_STOP.md)). It ratchets from the first favourable move, locks break-even plus costs at 0.5R and trails from 1R.
 
 ## Where it runs
-- **Research and the Critic:** `DeptBacktester` runs the same squad, so the setup is backtested with the same `ProfitLockExit` model.
+- **Research:** the Day department backtest now runs the 15m confluence read, which does not include this setup.
 - **Server runner:** `runner/build.gradle.kts` compiles the same source, so server signals cannot drift.
 - **Pausing:** add the tag `session_cycle` to the paused set.
 
 ## Limits
-Crypto trades 24/7. The session cycle is a tendency of when liquidity arrives, not a law. Weekends and holidays can produce thin Asia or London ranges (these fail the coverage check), and a news-driven New York open can ignore the bias. The setup can only be judged through the backtester and Critic results; it is not a promise of profit.
+Crypto trades 24/7. The session cycle is a tendency of when liquidity arrives, not a law. Weekends and holidays can produce thin Asia or London ranges (these fail the coverage check), and a news-driven New York open can ignore the bias. The setup can only be judged through the backtester results; it is not a promise of profit.

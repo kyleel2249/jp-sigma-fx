@@ -3,8 +3,6 @@ package com.scalper.bot.accounting
 import android.content.Context
 import android.util.Log
 import com.scalper.bot.AppGraph
-import com.scalper.bot.agents.LossQueue
-import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.data.BackendConfig
@@ -230,7 +228,6 @@ object LiveAccounting {
                     AppGraph.hub.onTradeClosed(t.symbol, ExchangePolicy.LABEL, t.side, t.entryAvg, t.exitAvg, pct, t.net,
                         "EXCHANGE CLOSE (imported from Bitget fills)", null, null, "LIVE", t.closedAtMs, t.openedAtMs, t.id,
                         grossPnlUsd = t.grossPnl, feesUsd = t.fees, fundingUsd = t.funding)
-                    if (t.net < 0.0) LossQueue.add(PendingLoss(t.symbol, ExchangePolicy.LABEL, null))
                 }
                 TradeHistory.event(JournalEvent(t.closedAtMs, EventType.REPORT, t.symbol,
                     "LIVE ${t.side} imported from Bitget fills: net ${f(t.net, 4)} USDT",

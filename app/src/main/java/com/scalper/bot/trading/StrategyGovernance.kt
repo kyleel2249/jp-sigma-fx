@@ -13,8 +13,6 @@ object ApprovalStandard {
     const val MIN_DIRECTIONAL_FAMILIES = 2
     /** Fees plus slippage plus half-spread for one round trip, as used by [DeptBacktester]. */
     const val ROUND_TRIP_COST_PCT = 2 * DeptBacktester.FEE_PCT_PER_SIDE + 2 * (DeptBacktester.SLIPPAGE_PCT + DeptBacktester.HALF_SPREAD_PCT)
-    /** Consecutive losses after which an unreviewed Critic loss blocks the strategy. */
-    const val CRITIC_LOSS_STREAK = 3
     const val BALLOT_TTL_MS = 2 * 60_000L
 
     /** Server-matching directional evidence quorum for each session. */
@@ -25,7 +23,7 @@ object ApprovalStandard {
     }
 
     fun describe(): String =
-        "Every strategy order needs a clean record, Critic review, session-specific independent evidence quorum " +
+        "Every strategy order needs a clean record, session-specific independent evidence quorum " +
             "(4 New York / 3 London and Asia), execution and risk gates. Live also needs profitable out-of-sample results, " +
             "promotion and a passing forward test."
 
@@ -198,25 +196,4 @@ object RejectedRegistry {
             Rejection(o.getString("k"), o.getString("r"), o.getString("s"), o.getLong("at"), o.getBoolean("live"))
         }.associateBy { it.key }
     }.getOrNull()
-}
-
-/** What the Critic knows about a strategy at the moment it asks to trade. */
-data class CriticInput(
-    val demoted: Boolean,
-    /** Newest last: true for a losing trade. */
-    val recentLosses: List<Boolean>,
-    /** A loss of this strategy is still waiting in the Critic's queue. */
-    val lossAwaitingReview: Boolean
-)
-
-object CriticGate {
-    fun review(i: CriticInput): List<GovernanceCheck> {
-        val streak = i.recentLosses.reversed().takeWhile { it }.size
-        return listOf(
-            GovernanceCheck("Critic: strategy standing", !i.demoted, if (i.demoted) "demoted on realised results" else "not demoted"),
-            GovernanceCheck("Critic: loss review", !(streak >= ApprovalStandard.CRITIC_LOSS_STREAK && i.lossAwaitingReview),
-                if (streak >= ApprovalStandard.CRITIC_LOSS_STREAK && i.lossAwaitingReview) "$streak losses in a row and the Critic has not finished diagnosing them"
-                else "losing streak $streak, nothing waiting for review")
-        )
-    }
 }

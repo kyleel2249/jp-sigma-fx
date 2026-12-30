@@ -49,11 +49,8 @@ import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.council.CouncilStore
-import com.scalper.bot.agents.CriticLab
 import com.scalper.bot.agents.TradeContext
 import com.scalper.bot.agents.TradeContexts
-import com.scalper.bot.agents.LossQueue
-import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.RuleText
 import com.scalper.bot.strategy.CompiledStrategy
 import com.scalper.bot.strategy.Series
@@ -144,12 +141,10 @@ object AutoTradeController {
     private val candleRotation = CandleRotation()
     private var pureCursor = 0
     private var lastSessionLabel = ""
-    private var lastCriticMs = 0L
     private var studyKey = ""
     private val studied = HashSet<String>()
     private var briefCursor = 0
 
-    private const val CRITIC_INTERVAL_MS = 60_000L
     private const val STUDY_PAIRS = 30
     private val JOURNAL_TAGS = listOf("[GOLD", "[RETEST", "[ORDER", "[LIVE", "[PURE OPEN", "[PURE RESULT", "[PURE TEST", "[CLOSED", "[MANUAL", "[TRAILING", "[DEPT", "[REPORT", "[RISK", "[TARGET PLAN", "[INSTITUTIONAL", "[AMD", "[INTELLIGENCE", "[STRATEGY", "[AUTO")
 
@@ -405,10 +400,6 @@ object AutoTradeController {
         val status = SessionSchedule.status(now)
         if (SessionStore.sessionsOnly) announce(status)
         // Simulated/local positions are retired. Open Live positions are managed from the exchange order ledger.
-        if (now - lastCriticMs >= CRITIC_INTERVAL_MS) {
-            lastCriticMs = now
-            reviseNextLoss()
-        }
         // Strategy-only entry policy: scan continuously. Each assigned strategy decides whether a setup qualifies.
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
@@ -485,21 +476,11 @@ object AutoTradeController {
             SessionStore.opportunities.map { "watching ${it.symbol} (${it.broker}): ${it.note}" }))
     }
 
-    /** Generic strategy rewrites are retired; the dedicated MTF rule set is not auto-mutated after a loss. */
-    private suspend fun reviseNextLoss() = Unit
-
     /**
      * Live pre-order checks for the dedicated MTF entry path: the kill switch and order-parameter validity.
      * Position-count, same-symbol and per-bot daily-loss restrictions are removed; correlation and currency
      * concentration remain analytical only.
      */
-    private fun queueIfLost(pos: ActiveScalpPosition, realized: Double, strategyId: String?, entrySession: String) {
-        if (realized >= 0.0) return
-        val id = strategyId?.removePrefix(PureStrategy.ID_PREFIX)
-        LossQueue.add(PendingLoss(pos.symbol, pos.broker, id, entrySession = entrySession))
-        lastCriticMs = 0L
-    }
-
     /** Strategy id as the strategy book knows it (pure-test trades of a learned strategy carry a prefix). */
     private fun bookId(strategyId: String?): String? = strategyId?.let { id ->
         val plain = id.removePrefix(PureStrategy.ID_PREFIX)

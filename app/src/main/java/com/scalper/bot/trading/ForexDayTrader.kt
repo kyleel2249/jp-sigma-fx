@@ -4,8 +4,8 @@ import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import kotlin.math.max
 
-/** One GBP day bot owns the complete H4/H1/M5 setup; component checks are evidence, not separate agents. */
-object ForexDayTradingCouncil {
+/** The GBP day bot owns the complete H4/H1/M5 setup; component checks are evidence, not separate agents. */
+object ForexDayTrader {
     private const val H4_MS = 4L * 60L * 60L * 1000L
     private fun h4From(h1: Series): Series {
         val groups = h1.t.indices.groupBy { h1.t[it] / H4_MS }.toSortedMap().values.filter { it.size == 4 && h1.t[it.last()] - h1.t[it.first()] == 3L * 60L * 60L * 1000L }
@@ -73,7 +73,7 @@ object ForexDayTradingCouncil {
         val approved = signal != null
         return DeptDecision(
             if (approved) signal else null,
-            if (approved) "Forex council approved " + signal!!.side + ": " + "the assigned GBP Day Trader setup passed"
+            if (approved) "GBP Day Trader signal " + signal!!.side + ": " + "the assigned GBP Day Trader setup passed"
             else "GBP Day Trader waiting: " + decision.note,
             botAssessments = assessments,
             setup = decision.setup

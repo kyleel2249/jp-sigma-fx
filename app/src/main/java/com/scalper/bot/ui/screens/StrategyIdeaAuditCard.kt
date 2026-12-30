@@ -80,7 +80,7 @@ fun StrategyIdeaAuditCard() {
                             mode = "strategy rejection", symbol = item.optString("strategyId"),
                             agent = "v${item.optString("version")}", direction = item.optString("session"),
                             classification = item.optString("classification"), reason = item.optString("reason"),
-                            filters = "Recorded Critic rejection evidence"
+                            filters = "Recorded rejection evidence"
                         )
                     }
                     rows = rows + strategyRows

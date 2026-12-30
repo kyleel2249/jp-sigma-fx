@@ -25,7 +25,7 @@ A market condition is never a strategy-performance status. A strategy is not fai
 
 The app records actual closed Live outcomes for the dedicated strategy. An incomplete forward sample is not a pre-trade veto. Once the configured minimum forward sample exists, materially adverse results can suspend the strategy for review.
 
-The strategy may only collect Live evidence after the normal independent controls pass. These include instrument identity, authenticated Live authorization, current market data, valid closed-candle setup, London/New York session, exchange contract rules, quantity/tick/leverage constraints, account/margin acceptance, execution integrity, Critic/audit and reconciliation.
+The strategy may only collect Live evidence after the normal independent controls pass. These include instrument identity, authenticated Live authorization, current market data, valid closed-candle setup, London/New York session, exchange contract rules, quantity/tick/leverage constraints, account/margin acceptance, execution integrity, audit and reconciliation.
 
 This change does not remove or weaken exchange and execution requirements. It removes the incorrect assumption that lack of strategy-performance evidence is itself a reason to reject an otherwise valid setup.
 

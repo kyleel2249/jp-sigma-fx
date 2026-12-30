@@ -23,7 +23,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 
-class SessionReportAndCriticTest {
+class SessionReportTest {
     @get:Rule val tmp = TemporaryFolder()
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
     private fun trade(at: Long, mode: String, usd: Double, symbol: String = "BTCUSDT", opened: Long = 0L) = TradeReport(
@@ -69,7 +69,7 @@ class SessionReportAndCriticTest {
         val window = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T17:00:00Z")).single()
         val trades = listOf(trade(ms("2026-12-03T10:00:00Z"), "FORWARD", 2.0), trade(ms("2026-12-03T11:00:00Z"), "LIVE", -1.0))
         val events = listOf(
-            JournalEvent(ms("2026-12-03T12:00:00Z"), EventType.REWRITE, "BTCUSDT", "Critic rewrote a rule", listOf("rewritten rule: x")),
+            JournalEvent(ms("2026-12-03T12:00:00Z"), EventType.REWRITE, "BTCUSDT", "Rewrote a rule", listOf("rewritten rule: x")),
             JournalEvent(ms("2026-12-03T13:00:00Z"), EventType.DISCARDED, "BTCUSDT", "Discarded idea", emptyList())
         )
         val text = SessionReport.lines(window, trades, events, emptyList(), window.startMs, ZoneOffset.UTC).joinToString("\n")
@@ -77,7 +77,7 @@ class SessionReportAndCriticTest {
         assertTrue(text.contains("FORWARD: 1 trades, 1 wins"))
         assertTrue(text.contains("LIVE: 1 trades, 0 wins"))
         assertTrue(text.contains("strategies voting: ema_trend"))
-        assertTrue(text.contains("CRITIC REWRITES (1)"))
+        assertTrue(text.contains("STRATEGY REWRITES (1)"))
         assertTrue(text.contains("IDEA DISCARD EVENTS (1)"))
         assertTrue(text.contains("REJECTED TRADES AND VETOES (0)"))
         assertTrue(SessionReport.hasContent(window, emptyList(), events))
@@ -120,8 +120,6 @@ class SessionReportAndCriticTest {
             AgentTradingSession.values().forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
             assertTrue(family, SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
         }
-        assertEquals(3, com.scalper.bot.agents.Critic.MAX_HYPOTHESIS_EXPERIMENTS)
-        assertEquals(3, com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS)
         val noRange = evidence.copy(rangeRegime = false, vwapMeanReversion = false, liquidityRejection = false)
         assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,noRange,"meanrev",true,false).allowed)
     }

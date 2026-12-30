@@ -154,15 +154,4 @@ class BreakRetestStrategyTest {
         }
     }
 
-    @Test
-    fun daySquadHandsTheSetupToVectorAndKeepsFiveBotAssessments() {
-        val (bars, _) = longSetup()
-        val d = DayTradingSquad.evaluate(series(bars))
-        val sig = d.signal
-        assertNotNull(d.note, sig)
-        assertTrue("break_retest" in sig!!.tags)
-        assertEquals("day_vector", sig.botId)
-        assertEquals(5, d.botAssessments.size)
-        assertEquals("QUALIFIED", d.botAssessments.first { it.botId == "day_vector" }.status)
-    }
 }
