@@ -225,7 +225,9 @@ export async function placeBitgetLiveOrder(order, env, fetchImpl = fetch, price)
   if (!Number.isInteger(pricePlace) || pricePlace < 0 || pricePlace > 12) {
     return { ok: false, status: 422, error: 'bitget_contract_price_rules_invalid' };
   }
-  const takeProfit = priceToTick(price * (1 + (isLong ? 1 : -1) * order.tpPercent / 100), pricePlace, contract.priceEndStep);
+  const minimumNetTpPct = 0.23; // 0.20% estimated round-trip costs + 0.03% rounding margin.
+  const effectiveTpPct = Math.max(Number(order.tpPercent) || 0, minimumNetTpPct);
+  const takeProfit = priceToTick(price * (1 + (isLong ? 1 : -1) * effectiveTpPct / 100), pricePlace, contract.priceEndStep);
   const slOn = stopLossEnabled(env);
   let stopLoss = null;
   let stopLossNumber = null;
