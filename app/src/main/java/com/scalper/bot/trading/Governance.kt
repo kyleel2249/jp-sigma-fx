@@ -57,8 +57,6 @@ object Governance {
     }
 
     private fun liveApproval(intent: OrderIntent, strategyId: String?, dept: TradingDept?): List<GovernanceCheck> = when {
-        strategyId != null && DayStyle.owns(strategyId) ->
-            listOf(GovernanceCheck("Live approval", true, "Day-style bots trade Live"))
         dept != null -> {
             val why = PromotionGate.liveRefusal(DeptRecords.trades, dept, intent.symbol)
             listOf(GovernanceCheck("Live approval: ordinary-cost validation and forward test", why == null, why ?: "all passed"))

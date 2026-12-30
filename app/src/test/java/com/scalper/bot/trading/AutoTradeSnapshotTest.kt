@@ -1,7 +1,6 @@
 package com.scalper.bot.trading
 
 import com.scalper.bot.engine.ActiveScalpPosition
-import com.scalper.bot.engine.ScalperBotPersona
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -18,7 +17,7 @@ class AutoTradeSnapshotTest {
 
     @Test
     fun roundTripKeepsPositionConfigAndExitRules() {
-        val config = AutoConfig(capitalUsd = 25.0, leverage = 50, tpPercent = 0.6, slPercent = 0.3, bot = ScalperBotPersona.CIPHER)
+        val config = AutoConfig(capitalUsd = 25.0, leverage = 50, tpPercent = 0.6, slPercent = 0.3)
         val snap = AutoTradeSnapshot(true, config, position, 0.6, 0.3, "strat-7", 50)
         val back = AutoTradeSnapshot.fromJson(snap.toJson())
         assertNotNull(back)

@@ -1,8 +1,6 @@
 package com.scalper.bot.trading
 
 import com.scalper.bot.engine.ActiveScalpPosition
-import com.scalper.bot.engine.AlphaAgentPersona
-import com.scalper.bot.engine.ScalperBotPersona
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,9 +13,7 @@ data class AutoConfig(
     val tpSlEnabled: Boolean = true,
     val tpPercent: Double = 0.45,
     val slPercent: Double = 0.20,
-    val protectCapital: Boolean = false,
-    val bot: ScalperBotPersona = ScalperBotPersona.CIPHER,
-    val alphaAgent: AlphaAgentPersona = AlphaAgentPersona.ATLAS
+    val protectCapital: Boolean = false
 ) {
     /** Clamps anything unusable (NaN, infinity, non-positive) back to a safe default so an exit rule can never become unreachable. */
     fun sanitized(): AutoConfig {
@@ -40,8 +36,6 @@ data class AutoConfig(
         .put("tpPercent", tpPercent)
         .put("slPercent", slPercent)
         .put("protectCapital", protectCapital)
-        .put("bot", bot.name)
-        .put("alphaAgent", alphaAgent.name)
 
     companion object {
         fun fromJson(o: JSONObject): AutoConfig {
@@ -54,9 +48,7 @@ data class AutoConfig(
                 tpSlEnabled = o.optBoolean("tpSlEnabled", d.tpSlEnabled),
                 tpPercent = o.optDouble("tpPercent", d.tpPercent),
                 slPercent = o.optDouble("slPercent", d.slPercent),
-                protectCapital = false,
-                bot = runCatching { ScalperBotPersona.valueOf(o.optString("bot")) }.getOrDefault(d.bot),
-                alphaAgent = runCatching { AlphaAgentPersona.valueOf(o.optString("alphaAgent")) }.getOrDefault(d.alphaAgent)
+                protectCapital = false
             ).sanitized()
         }
     }

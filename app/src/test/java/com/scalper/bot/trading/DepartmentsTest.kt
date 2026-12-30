@@ -122,7 +122,7 @@ class DepartmentsTest {
             val decision = DayTradingSquad.evaluate(candles)
             assertEquals(5, decision.botAssessments.size)
             assertEquals(5, decision.botAssessments.map { it.botId }.toSet().size)
-            assertEquals(16, decision.personaVotes.size)
+            assertEquals(0, decision.personaVotes.size)
             assertTrue(decision.personaVotes.all { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") })
             val signal = decision.signal ?: continue
             // The Day council decides: every signal carries its arithmetic, an owner whose own risk policy accepts the

@@ -78,7 +78,7 @@ object AgentVoteGate {
         return when {
             dept != null -> dept.interval
             id.startsWith("FOREX:SCALP") -> "1m"
-            id.startsWith("FXBR:") || DayStyle.owns(id) -> "15m"
+            id.startsWith("FXBR:") -> "15m"
             else -> "5m"
         }
     }
