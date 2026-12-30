@@ -42,11 +42,11 @@ object TradingSettings {
         set(v) { prefs?.edit()?.putBoolean("direct_fallback", v)?.apply() }
 
     /**
-     * Opt-in: while Bitget refuses the server's network, send Live orders (agent orders included) from this device with the
-     * keys in its vault. Off until the user turns it on, because server-side validation is not involved on this route.
+     * Automatically use the device vault when Bitget blocks Cloudflare egress. The phone route applies the same
+     * instrument/strategy/session checks and is the production fallback for the app-owned Gold execution path.
      */
     var deviceExecution: Boolean
-        get() = prefs?.getBoolean("device_execution", false) ?: false
+        get() = prefs?.getBoolean("device_execution", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("device_execution", v)?.apply() }
 
     /** Legacy compatibility: currency concentration no longer blocks an otherwise valid entry. */
