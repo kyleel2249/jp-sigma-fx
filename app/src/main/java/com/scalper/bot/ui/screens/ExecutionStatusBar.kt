@@ -50,7 +50,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
     val route by ExecutionRouter.status.collectAsState()
     val suspension by SafetyGate.suspension.collectAsState()
     val demoSnapshot by DemoAssessmentStore.snapshot.collectAsState()
-    var assessmentMode by remember { mutableStateOf(TradingModeStore.assessmentMode()) }
+    val assessmentMode by TradingModeStore.assessmentModeState.collectAsState()
     val assessmentScope = rememberCoroutineScope()
 
     val green = Color(0xFF00C087)
@@ -88,10 +88,10 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("ASSESSMENT", color = text, fontSize = 10.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { assessmentMode = TradingModeStore.LIVE; TradingModeStore.setAssessmentMode(assessmentMode) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            TextButton(onClick = { TradingModeStore.setAssessmentMode(TradingModeStore.LIVE) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                 Text("LIVE", color = if (assessmentMode == TradingModeStore.LIVE) green else text, fontSize = 11.sp)
             }
-            TextButton(onClick = { assessmentMode = TradingModeStore.DEMO; TradingModeStore.setAssessmentMode(assessmentMode); assessmentScope.launch { DemoAssessmentStore.refreshNow() } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            TextButton(onClick = { TradingModeStore.setAssessmentMode(TradingModeStore.DEMO); assessmentScope.launch { DemoAssessmentStore.refreshNow() } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                 Text("DEMO", color = if (assessmentMode == TradingModeStore.DEMO) green else text, fontSize = 11.sp)
             }
         }
