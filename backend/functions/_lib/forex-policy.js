@@ -1,8 +1,10 @@
 
 export const FOREX_STRATEGY_ID = 'FOREX:MTF_BREAK_RETEST';
 export const FOREX_SCALP_STRATEGY_ID = 'FOREX:SCALP_EMA_MOMENTUM';
+export const GOLD_STRATEGY_ID = 'GOLD:MTF_BREAK_RETEST';
+export const GOLD_SCALP_STRATEGY_ID = 'GOLD:SCALP_EMA_MOMENTUM';
 /** The day trader and the scalper: the two strategies that may open GBPUSDUSDT. */
-export const isApprovedStrategy = (id) => id === FOREX_STRATEGY_ID || id === FOREX_SCALP_STRATEGY_ID;
+export const isApprovedStrategy = (id) => [FOREX_STRATEGY_ID, FOREX_SCALP_STRATEGY_ID, GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID].includes(id);
 /** Legacy ENTRY_POLICY configuration is retained for compatibility; economic events are advisory in every mode. */
 export const entryPolicy = (_env = {}) => 'degraded';
 /** Economic-event feeds never veto a GBPUSDUSDT perpetual entry. */
@@ -52,8 +54,9 @@ export function withRequiredForexCfdPairs(list) {
  */
 export function validateAutomatedForexOrder(body, _currentSession = null) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
-  if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };
-  if (!isApprovedStrategy(body?.strategyId)) return { ok: false, error: 'approved_forex_strategy_required' };
+  if (!['GBPUSDUSDT', 'XAUUSDT'].includes(symbol)) return { ok: false, error: 'approved_perpetual_required' };
+  const gold = symbol === 'XAUUSDT';
+  if (gold ? ![GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID].includes(body?.strategyId) : ![FOREX_STRATEGY_ID, FOREX_SCALP_STRATEGY_ID].includes(body?.strategyId)) return { ok: false, error: 'approved_instrument_strategy_required' };
   const side = String(body?.side || '').trim().toUpperCase();
   if (!['LONG', 'SHORT'].includes(side)) return { ok: false, error: 'invalid_side' };
   return { ok: true, symbol };
@@ -131,7 +134,7 @@ export function validateForexContractSession(body, _now = Date.now(), _options =
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const side = String(body?.side || '').trim().toUpperCase();
   const errors = [];
-  if (!isApprovedStrategy(body?.strategyId)) errors.push('forex_strategy_required');
+  if (!isApprovedStrategy(body?.strategyId)) errors.push('approved_strategy_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   return { ok: errors.length === 0, errors, advisories: [], symbol, side };
 }
