@@ -14,7 +14,7 @@ data class LedgerEntry(
     val specId: String,
     val symbol: String,
     val regime: String,
-    val stage: String,       // GATES | CRITIC | INCONCLUSIVE | BREAKER | DEMOTED
+    val stage: String,       // GATES | INCONCLUSIVE | BREAKER | DEMOTED (CRITIC only in older saved records)
     val reason: String,
     val atMs: Long,
     val parentId: String? = null,

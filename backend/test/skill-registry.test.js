@@ -32,7 +32,7 @@ const authorityLine = (id) => new RegExp(`execution_authority: ${orderAuthority[
 
 test('only reviewers are assigned without order skills', () => {
   for (const [agent, skills] of Object.entries(registry.assignments)) {
-    const reviewer = agent === 'Critic' || agent === 'InternalAudit';
+    const reviewer = agent === 'InternalAudit';
     for (const id of Object.keys(orderAuthority)) assert.equal(skills.includes(id), !reviewer, `${agent} ${id}`);
   }
 });

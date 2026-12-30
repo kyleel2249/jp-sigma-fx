@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {blockingEvents,SESSION_POLICIES,GOLD_SESSION_POLICIES,sessionPolicyFor,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {resetEventCache} from "../functions/_lib/event-intelligence.js";
-import {scoreValidation,auditValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 import {validateSignal} from "../functions/api/strategy/dept-run.js";
 const base={marketDataFresh:true,riskApproved:true,spreadBps:4,expectedSlippageBps:2,highImpactEventBlocked:false};
 const families={
@@ -47,23 +46,6 @@ test("session metadata does not re-evaluate strategy evidence or execution filte
   assert.equal(result.allowed,true);
   assert.deepEqual(result.reasons,[]);
   assert.equal(result.advisoryOnly,true);
-});
-
-test("Critic uses ordinary-cost evidence gates without sealed holdout or 2x-cost requirements",()=>{
- const good={outOfSampleTrades:150,outOfSampleProfitFactor:1.6,outOfSampleExpectancyR:0.2,maxDrawdownPct:8,regimeExpectanciesR:{trend:0.2,range:0.1},executionSuccessRate:0.995};
- const s=scoreValidation(good); assert.equal(s.decision,"approve_paper"); assert.equal(s.eligibleForLive,false); assert.ok(s.score>=80);
- // Legacy sealed/2x fields are ignored; they no longer gate paper approval.
- assert.equal(scoreValidation({...good,holdoutSealed:false,holdoutFingerprint:"bad",expectancyAt2xCostsR:-0.1}).decision,"approve_paper");
- assert.throws(()=>makeTradeLifecycle({tradeId:"bad-date",entrySession:"ASIA",entryTime:"not-a-date"}));
-});
-test("Critic diagnosis generates distinct hypotheses and experiment cap",()=>{
- const d=diagnoseTrade({entryAgainstBias:true,marketRegimeFit:false,cvdConfirmed:false,spreadBps:20,maxSpreadBps:10});
- assert.ok(d.causes.includes("bad_entry_or_countertrend")); assert.equal(d.competingHypotheses.length,5);
- assert.equal(validateExperimentBudget([{status:"training"},{status:"validation"},{status:"proposed"}]).allowed,false);
-});
-test("cross-session lifecycle retains one counting key",()=>{
- const l=makeTradeLifecycle({tradeId:"t-1",entrySession:"NEW_YORK",entryTime:"2026-12-04T15:00:00Z",exitSession:"LONDON",exitTime:"2026-12-04T22:00:00Z"});
- assert.equal(l.countingKey,"t-1"); assert.equal(l.entrySession,"NEW_YORK"); assert.equal(l.exitSession,"LONDON"); assert.equal(l.closed,true);
 });
 
 test("correlated indicators cannot inflate independent family votes",()=>{
@@ -186,19 +168,4 @@ test("asymmetric economic-event windows apply only to confirmed high-impact even
  assert.deepEqual(eventBlockWindows({EVENT_BLOCK_MINUTES:"30",EVENT_BLOCK_PRE_MINUTES:"15"}),{preMinutes:15,postMinutes:30});
  assert.deepEqual(blockingEvents(events,now,30,["USD","GBP"],windows).map(e=>e.currency),["GBP","USD"]);
  assert.equal(blockingEvents(events,new Date("2026-12-14T12:31:00Z"),30,["USD","GBP"],windows).length,0);
-});
-
-test("insufficient OOS evidence stays in collection instead of becoming a terminal rejection",()=>{
- const low=scoreValidation({outOfSampleTrades:7,outOfSampleProfitFactor:1.8,outOfSampleExpectancyR:0.1,
-  expectancyAt2xCostsR:0.05,maxDrawdownPct:4,regimeExpectanciesR:{trend:0.2},executionSuccessRate:0.99});
- assert.equal(low.decision,"collecting_evidence");
- assert.equal(low.evidencePending,true);
- assert.ok(low.pendingReasons.includes("insufficient_out_of_sample_trades"));
- assert.equal(low.eligibleForLive,false);
- const empty=auditValidation({metrics:{},trades:[]});
- assert.equal(empty.decision,"collecting_evidence");
- assert.equal(empty.independent,false);
- const measuredLoss=scoreValidation({outOfSampleTrades:7,outOfSampleProfitFactor:0.7,outOfSampleExpectancyR:-0.1,
-  expectancyAt2xCostsR:-0.2,maxDrawdownPct:4,regimeExpectanciesR:{trend:-0.1},executionSuccessRate:0.99});
- assert.equal(measuredLoss.decision,"quarantine");
 });

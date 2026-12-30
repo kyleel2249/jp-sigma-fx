@@ -4,7 +4,7 @@
 A pinned panel above the **Trade** and **Agents** tabs that shows the agents working in real time.
 
 ## What you see
-- 12 nodes, one per real agent role in the cycle: Research, Coder, Tester, Critic, Breaker, Price, Fundamentals, Macro, Skeptic, Execution, Review, Ledger.
+- 11 nodes, one per real agent role in the cycle: Research, Coder, Tester, Breaker, Price, Fundamentals, Macro, Skeptic, Execution, Review, Ledger.
 - When an agent logs a phase, its node lights up, ripples, and a particle travels from the previous agent to it. Analysts glow green (support) or red (oppose or veto). Agents that wrote failures to the hypothesis ledger send a pulse to the Ledger node.
 - Entries, exits and risk-guard blocks trigger a burst. A tape lists the last four events with real timestamps.
 - Idle agents only breathe slowly; nothing moves to imply trading that is not happening.

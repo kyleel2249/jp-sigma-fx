@@ -40,7 +40,7 @@ object LabReport {
                 lines += "DISPOSITION: GENUINE STRATEGY FAILURE — the minimum total and out-of-sample samples were met, but one or more performance/risk tests failed."
             }
             LabVerdict.PROMISING -> lines += "DISPOSITION: PROMISING — preliminary edge detected; continue independent forward/holdout validation. Not Live-approved."
-            LabVerdict.PROFITABLE -> lines += "DISPOSITION: HISTORICALLY PROFITABLE — independent Critic, holdout, forward and Live execution approvals are still required."
+            LabVerdict.PROFITABLE -> lines += "DISPOSITION: HISTORICALLY PROFITABLE — independent holdout, forward and Live execution approvals are still required."
         }
         lines += "Sample gate: ${r.metrics.trades}/${LabJudge.MIN_TRADES} total trades; ${r.outOfSample.trades}/${LabJudge.MIN_OOS_TRADES} out-of-sample trades."
         lines += "History: ${r.bars} candles, ${time(r.firstMs)} to ${time(r.lastMs)}. Costs: 0.06% fee per side, 0.03% slippage and half-spread per fill."

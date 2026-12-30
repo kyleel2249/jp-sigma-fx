@@ -50,11 +50,6 @@ export function explainSignalValidation(s, now = Date.now(), allowed = undefined
   if (failed.length) return { signal: null, classification: "discarded", reason: failed.map((c) => c.filter).join(", "), checks };
   const tags = Array.isArray(s.tags) ? s.tags.map(String).filter((t) => /^[a-z0-9_]{1,40}$/.test(t)).slice(0, 20) : [];
   const out = { symbol, side, botId, barT, score, tpPercent, slPercent, tags };
-  const consensus = Number(s.consensus);
-  if (s.consensus !== undefined && consensus >= 0 && consensus <= 100) out.consensus = Math.round(consensus);
-  for (const key of ["supporters", "dissenters"]) {
-    if (Array.isArray(s[key])) out[key] = s[key].map(String).filter((n) => /^[A-Za-z]{2,20}$/.test(n)).slice(0, 5);
-  }
   return { signal: out, classification: "accepted", reason: "all signal validation filters passed", checks };
 }
 

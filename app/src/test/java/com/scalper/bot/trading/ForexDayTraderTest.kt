@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ForexDayTradingCouncilTest {
+class ForexDayTraderTest {
     private fun series(count: Int, intervalMs: Long): Series {
         val t = LongArray(count) { it * intervalMs }
         val c = DoubleArray(count) { 1.25 + it * 0.00001 }
@@ -23,7 +23,7 @@ class ForexDayTradingCouncilTest {
         assertEquals(1, decision.botAssessments.size)
     }
 
-    @Test fun forexCouncilRejectsCryptoAndGoldSymbols() {
+    @Test fun forexDayTraderRejectsCryptoAndGoldSymbols() {
         val decision = DayTradingSquad.evaluateForex("XAUTUSDT", series(240, 3_600_000L), series(120, 300_000L))
         assertNull(decision.signal)
         assertTrue(decision.note.contains("only the GBPUSDUSDT perpetual"))

@@ -91,7 +91,7 @@ object SessionReport {
             yield("POSITIONS STILL OPEN WHEN THIS REPORT WAS WRITTEN (${openPositions.size})")
             openPositions.forEach { yield("    $it") }
             listOf(
-                "CRITIC REWRITES" to setOf(EventType.REWRITE),
+                "STRATEGY REWRITES" to setOf(EventType.REWRITE),
                 "IDEA DISCARD EVENTS" to setOf(EventType.DISCARDED),
                 "REJECTED TRADES AND VETOES" to setOf(EventType.VETOED),
                 "NEW AND APPROVED IDEAS" to setOf(EventType.NEW_IDEA, EventType.APPROVED),

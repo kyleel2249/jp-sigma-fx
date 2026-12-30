@@ -603,12 +603,6 @@
       "version": "1.0.0"
     },
     {
-      "id": "critic-agent",
-      "path": "skills/governance/critic-agent.SKILL.md",
-      "category": "governance",
-      "version": "1.0.0"
-    },
-    {
       "id": "internal-audit",
       "path": "skills/governance/internal-audit.SKILL.md",
       "category": "governance",
@@ -871,14 +865,6 @@
       "exposure-management",
       "market-liquidity-conditions",
       "live-trading"
-    ],
-    "Critic": [
-      "critic-agent",
-      "independent-evidence-assessment",
-      "strategy-backtesting",
-      "out-of-sample-testing",
-      "overfitting-detection",
-      "strategy-rejection"
     ],
     "Solstice": [
       "risk-management",

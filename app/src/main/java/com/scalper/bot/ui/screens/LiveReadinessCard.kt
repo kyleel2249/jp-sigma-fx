@@ -107,7 +107,7 @@ fun LiveReadinessCard(accountMode: String, autoRunning: Boolean) {
                     Text("${pair.dept.label} ${pair.symbol.removeSuffix("USDT")}: ${pair.refusal ?: "eligible for Live"}",
                         color = if (pair.eligible) BullCyan else TextSecondary, fontSize = 10.sp)
                 }
-                Text("Server Critic, risk limits and the evidence vote still check every order when it is sent.",
+                Text("Risk limits and exchange checks still apply when an order is sent.",
                     color = TextSecondary, fontSize = 10.sp)
             }
         }

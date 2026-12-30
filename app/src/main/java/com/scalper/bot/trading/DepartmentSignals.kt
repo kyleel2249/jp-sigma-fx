@@ -36,11 +36,7 @@ data class DeptSignal(
     val side: String get() = if (direction > 0) "LONG" else "SHORT"
 }
 
-/**
- * One Day bot's own assessment, produced before the department decides. [status] is WAITING, QUALIFIED, REJECTED (the bot
- * dissents with its own evidence) or RISK_BLOCKED (its own risk policy refuses its own stop and target). [direction] is
- * +1 / -1 / 0, [conviction] is 0..100 and [weight] is the bot's share of the department vote.
- */
+/** A day agent's assessment of a setup. [status] is WAITING or QUALIFIED; [direction] is +1 / -1 / 0 and [conviction] 0..100. */
 data class DayBotAssessment(
     val botId: String,
     val displayName: String,
@@ -59,8 +55,6 @@ data class DeptDecision(
     val note: String,
     val personaVotes: List<StrategySignal> = emptyList(),
     val botAssessments: List<DayBotAssessment> = emptyList(),
-    /** How the Day council weighed the independent bot views; null for departments without a council. */
-    val council: DayCouncilReport? = null,
     /** H4/H1/M5 evidence behind a Forex MTF decision. */
     val setup: MtfEvidence? = null
 ) {
@@ -202,6 +196,11 @@ object ScalpingStrategy {
 }
 
 /** Day-trading department. [s] holds closed 15m candles only; 1h and 4h context is resampled from them. Pure Kotlin. */
+/** Stop and target of a candidate entry, as percentages of the entry price. */
+data class DayGeometry(val slPercent: Double, val tpPercent: Double, val basis: String) {
+    val rewardRisk: Double get() = tpPercent / slPercent
+}
+
 object DayTradingStrategy {
     const val MIN_BARS = 400
     const val MIN_SCORE = 65
@@ -288,8 +287,7 @@ object DayTradingStrategy {
 
     /**
      * Stop beyond the 15m swing or the recent extreme plus a quarter ATR; target at the 1h liquidity pool when it pays at
-     * least [MIN_RR], otherwise [DEFAULT_RR] times the stop. Shared by the confluence read and every Day bot that has no
-     * dedicated setup of its own.
+     * least [MIN_RR], otherwise [DEFAULT_RR] times the stop. Used by the 15m day-trading read.
      */
     fun structuralGeometry(s: Series, atr: DoubleArray, st: Structure, h1: Htf, dir: Int): GeometryResult {
         val last = s.size - 1
@@ -313,53 +311,14 @@ object DayTradingStrategy {
 
 
 /**
- * Dedicated Day Trading squad identities. Each bot has its own responsibility, stop-width ceiling and reward/risk floor;
- * the tags are the evidence it reads (see [DayCouncil]). The bot that owns a council-approved signal owns its execution
- * record. These are separate strategy identities from the eight Scalping personas.
- */
-enum class DayTradingBotPersona(
-    val botId: String,
-    val displayName: String,
-    val strategy: String,
-    val requiredTags: Set<String>,
-    val triggerTags: Set<String>,
-    val minScore: Int,
-    val maxStopPct: Double,
-    val minRewardRisk: Double
-) {
-    ATLAS("day_atlas", "Atlas", "Higher-timeframe market structure and directional bias", setOf("htf_bias"), setOf("bos", "choch"), 65, 1.60, 1.80),
-    VEGA("day_vega", "Vega", "Liquidity sweeps, inducement and liquidity targets", setOf("htf_liquidity_sweep"), setOf("htf_liquidity_sweep", "magic_lines"), 65, 1.80, 1.80),
-    VECTOR("day_vector", "Vector", "Breakouts, displacement and retest confirmation", setOf("displacement"), setOf("break_retest", "fvg_retest", "order_block"), 68, 1.50, 2.00),
-    LYRA("day_lyra", "Lyra", "Session timing, opening ranges and institutional cycles", setOf("session_window"), setOf("session_cycle", "session_sweep", "opening_range", "opening_range_sweep"), 65, 1.70, 1.80),
-    SAGE("day_sage", "Sage", "Fundamental context, regime assessment and independent validation", setOf("institutional_15m"), setOf("vwap", "regime_trending", "macro_context"), 68, 1.40, 2.00)
-}
-
-
-/** Per-bot realised-loss circuit breaker, expressed in multiples of the current trade's planned stop risk. */
-object DayBotRiskPolicy {
-    fun dailyLossCapUsd(capitalUsd: Double, leverage: Int, stopPercent: Double, maxDailyLossR: Double): Double {
-        if (!capitalUsd.isFinite() || capitalUsd <= 0.0 || leverage < 1 ||
-            !stopPercent.isFinite() || stopPercent <= 0.0 || !maxDailyLossR.isFinite() || maxDailyLossR <= 0.0
-        ) return 0.0
-        return capitalUsd * leverage * stopPercent / 100.0 * maxDailyLossR
-    }
-
-    /** Day bots have no daily loss cap: realised loss never blocks an entry. */
-    fun blocks(realizedPnlUsd: Double, dailyLossCapUsd: Double): Boolean = false
-}
-
-/**
- * Day Trading department. Five bots with separate responsibilities assess the same closed candles independently
- * ([AtlasAnalyst], [VegaAnalyst], [VectorAnalyst], [LyraAnalyst], [SageAnalyst]); only afterwards does [DayCouncil]
- * combine their findings with a weighted decision framework. See docs/DAY_SQUAD_COUNCIL.md.
- *
- * [context] is the optional macro/event feed (Oracle's and Meridian's inputs) that Sage reads for fundamental context.
+ * Day Trading department. [evaluate] is the 15m confluence read used by the backtester and the server scan;
+ * [evaluateForex] is the GBP Day Trader's H4/H1/M5 decision that trades in the app.
  */
 object DayTradingSquad {
-    fun evaluate(s: Series, paused: Set<String> = emptySet(), context: ContextInputs? = null): DeptDecision =
-        DayCouncil.evaluate(s, paused, context)
+    fun evaluate(s: Series, paused: Set<String> = emptySet()): DeptDecision =
+        DayTradingStrategy.evaluate(s, paused)
 
     /** Dedicated Forex decision cycle: H1 builds closed H4 context; M5 confirms the retest. */
     fun evaluateForex(symbol: String, h1: Series, m5: Series, paused: Set<String> = emptySet()): DeptDecision =
-        ForexDayTradingCouncil.evaluate(symbol, h1, m5, paused)
+        ForexDayTrader.evaluate(symbol, h1, m5, paused)
 }

@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.CurrencyExposure
 import com.scalper.bot.trading.OrderLedger
@@ -82,7 +81,6 @@ fun SessionCard() {
                 TextButton(onClick = { TradingSettings.maxPerCurrency = limit - 1; limit = TradingSettings.maxPerCurrency }) { Text("−") }
                 TextButton(onClick = { TradingSettings.maxPerCurrency = limit + 1; limit = TradingSettings.maxPerCurrency }) { Text("+") }
             }
-            Text("Losses queued for the Critic: ${LossQueue.size()}", color = TextSecondary, fontSize = 10.sp)
             SessionStore.opportunities.take(5).forEach { Text("${it.symbol}: ${it.note}", color = TextPrimary, fontSize = 10.sp) }
         }
     }

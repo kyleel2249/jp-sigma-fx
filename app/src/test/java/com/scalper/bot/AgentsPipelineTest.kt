@@ -66,7 +66,7 @@ class AgentsPipelineTest {
         assertTrue(after1 > 0)
         val second = AgentCycle.run(s, ctx())
         // Every idea that failed the gates on the first cycle is skipped, so no GATES failure is recorded again.
-        // Strategies that survived cycle one are kept in the book and may let the Critic try new rewrites, so the
+        // Strategies that survived cycle one are kept in the book and may be re-tested, so the
         // ledger as a whole may legitimately grow, but it never loses what it already knew.
         assertEquals(gates1, gateFailures())
         assertTrue(ledger.entries().size >= after1)
@@ -210,38 +210,6 @@ class AgentsPipelineTest {
         assertEquals(500, a.size)
     }
 
-    // ---- critic ---------------------------------------------------------------------------------------
-    @Test fun criticRewritesAreSingleRuleChanges() {
-        val c0 = Condition(Ema(9), Op.CROSS_ABOVE, Ema(21))
-        assertTrue(Critic.rewrites(c0).isNotEmpty())
-        val sp = spec
-        for (slot in Critic.slots(sp)) {
-            val old = Critic.ruleOf(sp, slot)
-            for (alt in Critic.rewrites(old)) {
-                val n = Critic.replace(sp, slot, alt, "X")
-                val before = sp.longEntry + sp.shortEntry
-                val after = n.longEntry + n.shortEntry
-                assertEquals(1, before.indices.count { before[it] != after[it] })
-                assertEquals(sp.tpPct, n.tpPct, 0.0); assertEquals(sp.slPct, n.slPct, 0.0)
-            }
-        }
-    }
-
-    @Test fun criticOnlyReturnsVerifiedImprovementsOnDesignData() {
-        for (seed in 1L..2L) {
-            val design = walk(400, seed).slice(0, 300)
-            for (sp in AgentCycle.generate(regime).take(4)) {
-                val isEnd = 210
-                val ch = Critic.rewrite(design, sp, BacktestConfig(), isEnd, HypothesisLedger(), "BTCUSDT", "RANGING", 0L) ?: continue
-                assertTrue(ch.pfAfter > ch.pfBefore)
-                assertTrue(ch.avoidedLosers >= 1)
-                assertTrue(ch.targeted.all { it.pct < 0 })
-                val before = sp.longEntry + sp.shortEntry
-                val after = ch.newSpec.longEntry + ch.newSpec.shortEntry
-                assertEquals(1, before.indices.count { before[it] != after[it] })
-            }
-        }
-    }
 
     // ---- reports -----------------------------------------------------------------------------------------
     @Test fun reportIsWrittenForLossesAndWinsWithoutStrategy() {
@@ -253,6 +221,5 @@ class AgentsPipelineTest {
         assertTrue(win.notes.first().startsWith("Win"))
         assertEquals("NO_STRATEGY", win.dataMode)
     }
-
 
 }

@@ -127,14 +127,4 @@ class MagicLinesStrategyTest {
         }
     }
 
-    @Test
-    fun daySquadHandsTheSetupToVegaAndKeepsFiveBotAssessments() {
-        val d = DayTradingSquad.evaluate(series(setup()))
-        val sig = d.signal
-        assertNotNull(d.note, sig)
-        assertTrue(MagicLinesStrategy.TAG in sig!!.tags)
-        assertEquals("day_vega", sig.botId)
-        assertEquals(5, d.botAssessments.size)
-        assertEquals("QUALIFIED", d.botAssessments.first { it.botId == "day_vega" }.status)
-    }
 }

@@ -14,7 +14,7 @@ Dedicated instrument: the Bitget `GBPUSDUSDT` perpetual only (`GBPUSDT` is a leg
 4. Lyra / Retest Agent: monitor return to the broken zone, breakout freshness and session suitability.
 5. Vector / M5 Confirmation Agent: require a completed M5 directional rejection candle at the retest zone.
 6. Sage: independent regime, macro/event context and validation veto.
-7. Execution Agent: route only after central session, Critic/strategy approval and risk gates.
+7. Execution Agent: route only after central session, strategy approval and risk gates.
 
 ## Direction
 - Long: bullish H4 bias, H1 close above H4 resistance, M5 retest and bullish rejection.
@@ -33,7 +33,7 @@ The Kotlin evaluator emits a Day signal attributed to `day_vector`; existing cen
 | Sage | `day_sage` | Macro, regime and independent validation |
 | Execution Agent | `execution_agent` | Central order execution after all approvals |
 
-Critic audits this strategy separately for every pair and session.
+This strategy is assessed separately for every pair and session.
 
 ## Entry filters (refusal only)
 Implemented in `trading/ForexEntryFilters.kt`; they can block an entry but never create one.

@@ -87,64 +87,6 @@ class DepartmentsTest {
     }
 
     @Test
-    fun daySquadHasFiveDistinctBotIdentitiesAndIndividualRiskPolicies() {
-        val bots = DayTradingBotPersona.values().toList()
-        assertEquals(5, bots.size)
-        assertEquals(5, bots.map { it.botId }.toSet().size)
-        bots.forEach {
-            assertTrue(it.maxStopPct > 0.0 && it.maxStopPct <= DayTradingStrategy.MAX_SL)
-            assertTrue(it.minRewardRisk >= DayTradingStrategy.MIN_RR)
-            assertTrue(it.requiredTags.isNotEmpty())
-            assertTrue(it.triggerTags.isNotEmpty())
-        }
-    }
-
-    @Test
-    fun dayBotsHaveNoDailyLossCircuitBreaker() {
-        val cap = DayBotRiskPolicy.dailyLossCapUsd(10.0, 20, 1.5, 2.0)
-        assertEquals(6.0, cap, 1e-9)
-        assertTrue(!DayBotRiskPolicy.blocks(-600.0, cap))
-        assertTrue(!DayBotRiskPolicy.blocks(Double.NaN, cap))
-        assertTrue(!DayBotRiskPolicy.blocks(0.0, 0.0))
-    }
-
-    @Test
-    fun daySquadDoesNotSignalWithoutSufficientClosedCandleHistory() {
-        val result = DayTradingSquad.evaluate(series(100, 42L, 900_000L))
-        assertNull(result.signal)
-        assertEquals(5, result.botAssessments.size)
-    }
-
-    @Test
-    fun daySquadSignalsAlwaysComeFromTheCouncilWithItsOwnersRiskPolicy() {
-        for (seed in 1L..100L) {
-            val candles = series(600, seed, 900_000L)
-            val decision = DayTradingSquad.evaluate(candles)
-            assertEquals(5, decision.botAssessments.size)
-            assertEquals(5, decision.botAssessments.map { it.botId }.toSet().size)
-            assertEquals(0, decision.personaVotes.size)
-            assertTrue(decision.personaVotes.all { it.strategyId.startsWith("agent_") || it.strategyId.startsWith("bot_") })
-            val signal = decision.signal ?: continue
-            // The Day council decides: every signal carries its arithmetic, an owner whose own risk policy accepts the
-            // trade, and a consensus the owner's score floor and the council's minimum both allow.
-            val bot = DayTradingBotPersona.values().first { it.botId == signal.botId }
-            val council = requireNotNull(decision.council)
-            assertTrue("day_council" in signal.tags)
-            assertEquals(bot.displayName, council.owner)
-            assertEquals(signal.score, council.consensus)
-            assertTrue(signal.score >= DayCouncil.MIN_CONSENSUS && signal.score >= bot.minScore)
-            assertTrue(signal.slPercent > 0.0 && signal.slPercent <= bot.maxStopPct + 1e-9)
-            assertTrue(signal.tpPercent / signal.slPercent >= bot.minRewardRisk - 1e-9)
-            // Full institutional confluence is only claimed when its three evidence families really are present.
-            if ("institutional_15m" in signal.tags && "liquidity_fvg_confluence" in signal.tags) {
-                assertTrue(signal.tags.any { it == "bos" || it == "choch" })
-                assertTrue(signal.tags.any { it == "htf_liquidity_sweep" || it == "session_sweep" })
-                assertTrue(signal.tags.any { it == "fvg_retest" || it == "order_block" })
-            }
-        }
-    }
-
-    @Test
     fun positionsAreNeverLimitedByCountSymbolOrDepartment() {
         val cfg = DepartmentConfig(maxScalping = 1)
         val open = listOf(managed("1", "BTCUSDT", TradingDept.SCALPING), managed("2", "ETHUSDT", TradingDept.SCALPING))

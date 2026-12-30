@@ -3,9 +3,7 @@ package com.scalper.bot.trading
 import android.content.Context
 import android.util.Log
 import com.scalper.bot.AppGraph
-import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.agents.AgentActivityBus
-import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.RuleText
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
@@ -108,7 +106,7 @@ object ClosedPositions {
  * Feeds Live results back into the agents. The execution router closes a ledger entry when the exchange no longer
  * reports the position, but it does not know the realised PnL. This reads it from Bitget's closed-position history
  * (never estimated), then writes the trade report and journal event, credits the strategy, and, for a loss, queues it
- * for the Critic so the strategy's rules are rewritten. Trades opened or closed outside the app are imported from Bitget's
+ * for review. Trades opened or closed outside the app are imported from Bitget's
  * fill history by [com.scalper.bot.accounting.LiveAccounting], which also puts the exact net P&L on every report.
  */
 object LiveCloseRecorder {
@@ -263,7 +261,6 @@ object LiveCloseRecorder {
             AppGraph.hub.onTradeClosed(e.symbol, ExchangePolicy.LABEL, e.side, m.openAvg, m.closeAvg, pct, net, reason, null, e.strategyId, "LIVE",
                 m.closedAt.takeIf { it > 0L } ?: now, m.openedAt)
             // Today's Live realised figure is set from the Bitget ledger (LiveAccounting); adding it here as well would count it twice.
-            if (net < 0.0) LossQueue.add(PendingLoss(e.symbol, ExchangePolicy.LABEL, e.strategyId))
         }
         val f = { d: Double, dp: Int -> String.format(Locale.US, "%.${dp}f", d) }
         val summary = "LIVE ${e.side} closed ${e.symbol}: net ${f(net, 4)} USDT (${f(pct, 3)}% price move)"
@@ -276,8 +273,7 @@ object LiveCloseRecorder {
                     "entry ${m.openAvg}, exit ${m.closeAvg}; exchange gross PnL ${f(m.pnl, 4)} USDT, net after fees and funding ${f(net, 4)} USDT",
                     "strategy used: ${e.strategyId ?: "not recorded for this order"}",
                     rules?.let { "strategy rules: $it" },
-                    "route: ${e.route}; order ${e.exchangeOrderId ?: e.clientOrderId}",
-                    if (net < 0.0) "Critic: this loss was queued; the Critic will rewrite this strategy's rules and every attempt is journaled." else null
+                    "route: ${e.route}; order ${e.exchangeOrderId ?: e.clientOrderId}"
                 )
             )
         )

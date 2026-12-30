@@ -28,7 +28,7 @@ export function normalizeBitgetClosedPositions(payload) {
   })).filter((p) => p.symbol && p.side);
 }
 
-/** Closed Bitget USDT-futures positions with realised PnL, so the Critic can learn from Live results. */
+/** Closed Bitget USDT-futures positions with realised PnL, so Live results can be studied. */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`ph:${clientKey(request)}`, 60, 60_000)) return error(429, 'rate_limited');

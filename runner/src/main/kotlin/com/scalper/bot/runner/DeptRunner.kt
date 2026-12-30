@@ -3,7 +3,6 @@ package com.scalper.bot.runner
 import com.scalper.bot.data.DirectMarketData
 import com.scalper.bot.data.ForexMarketUniverse
 import com.scalper.bot.strategy.Series
-import com.scalper.bot.trading.DayCouncilMinutes
 import com.scalper.bot.trading.DayTradingSquad
 import com.scalper.bot.trading.EntryPolicy
 import com.scalper.bot.trading.MarketEvidence
@@ -47,7 +46,7 @@ private fun writeStepSummary(rows: List<ScanRow>, read: Int, signalCount: Int) {
     }
 }
 
-/** Scans the Day Trading pairs once on closed candles with the app's squad and returns the signals found. */
+/** Scans the Day Trading pairs once on closed candles with the app's day strategy and returns the signals found. */
 private fun scan(nowMs: Long, selectedPairs: List<String>): Pair<JSONArray, Int> {
     val signals = JSONArray()
     val rows = mutableListOf<ScanRow>()
@@ -78,24 +77,20 @@ private fun scan(nowMs: Long, selectedPairs: List<String>): Pair<JSONArray, Int>
             val decision = DayTradingSquad.evaluate(series)
             val s = decision.signal
             if (s == null) {
-                println("$symbol: no setup\n${DayCouncilMinutes.of(decision)}")
+                println("$symbol: no setup: ${decision.note}")
                 rows += ScanRow(symbol, "No setup")
                 continue
             }
             // The same independent agents the app polls. The runner has candles only, so order flow abstains and there is no quote.
             val vote = VoteCount.tally(s.direction, VotingAgents.poll(MarketEvidence(series), QuoteEvidence(series.c[series.size - 1]), s.slPercent))
-            println("$symbol: ${s.side} by ${s.botName}, score ${s.score}\n${DayCouncilMinutes.of(decision)}")
+            println("$symbol: ${s.side}, score ${s.score}")
             println("Independent agent vote: ${vote.outcome}: ${vote.reason}")
             vote.ballots.forEach { println("  ${it.agent}: ${it.gate?.let { ok -> if (ok) "PASS" else "FAIL" } ?: when (it.direction) { 1 -> "LONG"; -1 -> "SHORT"; else -> "ABSTAIN" }} - ${it.evidence}") }
-            rows += ScanRow(symbol, "${s.side} by ${s.botName}, score ${s.score}; agent vote ${vote.outcome}")
+            rows += ScanRow(symbol, "${s.side}, score ${s.score}; agent vote ${vote.outcome}")
             signals.put(JSONObject().put("symbol", symbol).put("side", s.side).put("botId", s.botId).put("score", s.score)
                 .put("agentVote", vote.outcome.name)
                 .put("barT", s.barT).put("tpPercent", s.tpPercent).put("slPercent", s.slPercent).put("tags", JSONArray(s.tags))
-                .apply {
-                    decision.council?.let { c ->
-                        put("consensus", c.consensus).put("supporters", JSONArray(c.supporters)).put("dissenters", JSONArray(c.dissenters))
-                    }
-                })
+)
         } catch (e: Exception) {
             println("$symbol: ${e.javaClass.simpleName}")
             rows += ScanRow(symbol, "Error: ${e.javaClass.simpleName}")

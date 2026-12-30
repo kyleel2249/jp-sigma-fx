@@ -96,7 +96,6 @@ private fun floorShort(role: AgentRole): String = when (role) {
     AgentRole.RESEARCHER -> "Research"
     AgentRole.CODER -> "Coder"
     AgentRole.TESTER -> "Tester"
-    AgentRole.CRITIC -> "Critic"
     AgentRole.PRICE -> "Price"
     AgentRole.FUNDAMENTALS -> "Fund."
     AgentRole.MACRO -> "Macro"

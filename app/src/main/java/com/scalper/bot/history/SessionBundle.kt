@@ -30,7 +30,7 @@ object SessionBundle {
     private const val RULE = "=============================================================================="
 
     val PARTS: List<String> = listOf(
-        "Session report: results, trades, strategies, Critic rewrites, discarded and new ideas, activity",
+        "Session report: results, trades, strategies, strategy rewrites, discarded and new ideas, activity",
         "Live account: results, exchange orders and open positions",
         "Trade journal and Live order records",
         "Hypothesis ledger: idea counts and discard detail",

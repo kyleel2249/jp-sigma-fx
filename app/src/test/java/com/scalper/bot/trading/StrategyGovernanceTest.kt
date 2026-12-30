@@ -141,11 +141,4 @@ class StrategyGovernanceTest {
         assertEquals("REJECTED", elsewhere!!.stage)
     }
 
-    @Test fun criticHoldsAStrategyWithAnUnreviewedLossStreak() {
-        fun passed(i: CriticInput) = CriticGate.review(i).all { it.passed }
-        assertFalse(passed(CriticInput(false, listOf(false, true, true, true), lossAwaitingReview = true)))
-        assertTrue(passed(CriticInput(false, listOf(false, true, true, true), lossAwaitingReview = false)))
-        assertTrue(passed(CriticInput(false, listOf(true, true, false, true), lossAwaitingReview = true)))
-        assertFalse(passed(CriticInput(true, emptyList(), lossAwaitingReview = false)))
-    }
 }

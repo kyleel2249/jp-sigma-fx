@@ -27,7 +27,7 @@ not. Each needs a signal from the last 30 seconds that matches the bot, side and
 ## Server preflight for automated orders
 
 For non-department automated strategies, the app still sends the order intent to the backend even when health reports
-Bitget egress blocked. The backend checks the Live UID, strategy approval row, sealed holdout, Critic score, rejection
+Bitget egress blocked. The backend checks the Live UID, strategy approval row, sealed holdout, rejection
 registry, evidence-family quorum, session policy, event window and portfolio policy before it attempts Bitget. The phone
 may send the order directly only when that approved backend request explicitly returns `bitget_egress_blocked`.
 If the backend itself is offline or the request is refused by governance, the automated order remains blocked.
@@ -48,5 +48,5 @@ Applies: the selected forex pair universe, session and strategy or department-si
 exchange contract quantity/notional rules, actual available margin, order ledger,
 exchange-attached take-profit, and reconciliation. Position size is based on requested notional and valid exchange lot increments;
 there is no per-trade risk budget or stop-distance sizing.
-Does not: the backend's order endpoint, D1 approval journal or server-side Critic checks for app-owned department signals. Direct-device execution remains a separate fallback with a narrower set of server-side checks, but it does not bypass Live UID authorization. Department orders and health-detected egress fallback require `liveUserAuthorized=true` from the `/api/health` probe. If an order response itself reports `bitget_egress_blocked`, the backend has already passed that request's UID authorization before returning the refusal, so that same order may use the direct fallback. Keep the Bitget API key trade-only (withdrawals off). The server-side scheduler does not submit the direct-device order.
+Does not: the backend's order endpoint, D1 approval journal or server-side checks for app-owned department signals. Direct-device execution remains a separate fallback with a narrower set of server-side checks, but it does not bypass Live UID authorization. Department orders and health-detected egress fallback require `liveUserAuthorized=true` from the `/api/health` probe. If an order response itself reports `bitget_egress_blocked`, the backend has already passed that request's UID authorization before returning the refusal, so that same order may use the direct fallback. Keep the Bitget API key trade-only (withdrawals off). The server-side scheduler does not submit the direct-device order.
 
