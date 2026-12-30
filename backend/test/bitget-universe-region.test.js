@@ -48,6 +48,7 @@ async function send(body, bitget = () => [{ cloudflare: 'block' }, 403], extraEn
 test('only approved FX and Gold defaults pass server risk validation, and only on Bitget', () => {
   const limits = limitsFromEnv({});
   assert.equal(validateOrder(order, limits).ok, true, 'GBPUSDUSDT');
+  assert.equal(validateOrder({ ...order, symbol: 'XAUUSDT' }, limits).ok, true, 'XAUUSDT');
   for (const symbol of ['XRPUSDT', 'BTCUSDT', 'ETHUSDT', 'XAUTUSDT', 'SOLUSDT']) assert.equal(validateOrder({ ...order, symbol }, limits).ok, false, symbol);
   for (const exchange of ['bybit', 'mt5']) assert.equal(validateOrder({ ...order, exchange }, limits).ok, false, exchange);
 });
