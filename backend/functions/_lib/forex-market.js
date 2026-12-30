@@ -10,7 +10,7 @@ const NOT_FOREX = new Set(['USDUSDT']);
 
 export function isListedForexPerpetual(symbol) {
   const value = String(symbol ?? '').trim().toUpperCase();
-  return value === 'GBPUSDUSDT';
+  return value === 'GBPUSDUSDT' || value === 'XAUUSDT';
 }
 
 export const FOREX_ONLY_ERROR = 'forex_pairs_only';
