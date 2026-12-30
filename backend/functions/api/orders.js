@@ -10,13 +10,15 @@ import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitg
 import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
 import { validateForexContractSession } from '../_lib/forex-policy.js';
 import { advanceRun, checkConfirmation, loadRun, recordable, runFromOrderRequest, saveRun, tapFetch } from '../_lib/execution-verification.js';
+import { placeDemoOrder } from '../_lib/demo-execution.js';
 
 // All exchange traffic from the Worker goes through bounded requests (timeout, GET-only retries, UA header).
 // POST requests are never retried, so an ambiguous order is reconciled instead of resent.
 const fetch = (url, init) => boundedFetch(url, init);
 
-/** Live is the only supported execution mode. Disabled configuration never falls back to simulation. */
+/** Live and Demo are independent execution adapters. Demo is internal and never falls back to Live. */
 export function tradingMode(env, requestedMode) {
+  if (requestedMode === 'demo' && env.DEMO_ENABLED !== 'false') return 'demo';
   return requestedMode === 'live' && env.TRADING_MODE === 'live' && env.LIVE_TRADING_ENABLED === 'true' ? 'live' : 'disabled';
 }
 
@@ -30,7 +32,11 @@ export function liveTradingUids(env) {
  * flags must be set. Live access requires the caller's UID in LIVE_TRADING_UIDS, or a `*` entry (any signed-in user); an empty list authorizes nobody.
  */
 export function resolveExecution(env, requestedMode, uid) {
-  if (requestedMode !== 'live') return { mode: 'disabled', denied: 'live_mode_required', status: 400, message: 'Live is the only supported execution mode. Submit requestedMode=live.' };
+  if (requestedMode === 'demo') {
+    if (env.DEMO_ENABLED === 'false') return { mode: 'demo', denied: 'demo_execution_disabled', status: 403, message: 'Demo execution is disabled by server configuration.' };
+    return { mode: 'demo' };
+  }
+  if (requestedMode !== 'live') return { mode: 'disabled', denied: 'execution_mode_required', status: 400, message: 'Submit requestedMode=live or requestedMode=demo.' };
   if (tradingMode(env, requestedMode) !== 'live') {
     return { mode: 'live', denied: 'live_execution_not_enabled', status: 403, message: 'Live mode is not enabled by the server.' };
   }
@@ -302,7 +308,7 @@ export async function onRequestPost(context) {
   const { request, env } = context;
   const trail = { uid: null, body: null, calls: [], strategyErrors: null };
   const response = await handleOrder(context, trail);
-  if (!trail.uid || !recordable(trail.body)) return response;
+  if (!trail.uid || trail.body?.requestedMode === 'demo' || !recordable(trail.body)) return response;
   const payload = await response.clone().json().catch(() => null);
   // A repeated clientOrderId must not overwrite what is already proven.
   if (await loadRun(env, trail.uid, trail.body.clientOrderId)) return response;
@@ -344,7 +350,7 @@ async function handleOrder({ request, env }, trail) {
 
   trail.uid = auth.uid;
   trail.body = body;
-  const requestedMode = body.requestedMode === 'live' ? 'live' : undefined;
+  const requestedMode = body.requestedMode === 'live' || body.requestedMode === 'demo' ? body.requestedMode : undefined;
   const decision = resolveExecution(env, requestedMode, auth.uid);
   if (decision.denied) {
     log('order_live_denied', { uid: auth.uid, reason: decision.denied });
@@ -399,6 +405,17 @@ async function handleOrder({ request, env }, trail) {
     }
     if (!tickerResponse.ok || tickerData?.code !== '00000' || !(price > 0)) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
+    }
+    if (mode === 'demo') {
+      const quote = {
+        bid: Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.bidPr),
+        ask: Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.askPr),
+        observedAtMs: Date.now(),
+      };
+      const simulated = await placeDemoOrder({ db: env.LEDGER_DB, uid: auth.uid, order: v.order, quote, env, now: Date.now() });
+      if (!simulated.ok) return json({ ok: false, mode, simulated: true, error: simulated.error, message: simulated.error, ...simulated }, simulated.status || 422, cors);
+      log('order_demo_simulated', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side, clientOrderId: v.order.clientOrderId });
+      return json({ ...simulated, mode: 'demo', simulated: true }, 200, cors);
     }
     if (await oneWayConflict(v.order, env, tapped)) {
       const message = 'Bitget is in one-way mode with an opposite position open. Enable hedge mode to hold long and short together.';
