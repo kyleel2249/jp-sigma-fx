@@ -67,6 +67,13 @@ class AgentControlBookTest {
         assertNull(book.refusal(GoldStrategy.SCALP_AGENT_ID, live = true))
     }
 
+    @Test fun onlyFourActiveStrategyBotsRemainInTheControlRoster() {
+        val ids = AgentControls.roster().map { it.first }.toSet()
+        assertEquals(setOf("gbp_day", ForexScalpStrategy.BOT_ID, GoldStrategy.DAY_AGENT_ID, GoldStrategy.SCALP_AGENT_ID), ids)
+        assertNotNull(AgentControls.refusal("day_vector", "LIVE"))
+        assertNotNull(AgentControls.refusal("bot_cipher", "LIVE"))
+    }
+
     @Test fun bothGoldAgentsAreVisibleInTheAgentControlRoster() {
         val ids = AgentControls.roster().map { it.first }.toSet()
         assertTrue(GoldStrategy.DAY_AGENT_ID in ids)
