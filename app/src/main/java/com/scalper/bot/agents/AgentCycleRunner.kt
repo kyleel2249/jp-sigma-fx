@@ -14,7 +14,7 @@ object AgentCycleRunner {
         GoldAgentCycleRunner.run(symbol, capitalUsd, leverage)
 
     /** Independent candle-confirmed Bitget CFD Forex Scalp department. */
-    suspend fun runForexScalp(@Suppress("UNUSED_PARAMETER") symbol: String, @Suppress("UNUSED_PARAMETER") capitalUsd: Double, @Suppress("UNUSED_PARAMETER") leverage: Int): ForexScalpCycleReport? = null
+    suspend fun runForexScalp(symbol: String, capitalUsd: Double, leverage: Int): ForexScalpCycleReport? =\n        ForexScalpCycleRunner.run(symbol, capitalUsd, leverage)
 
     suspend fun backtestAllForexPairs() = ForexValidationRunner.backtestAll()
     suspend fun forwardTestAllForexPairs() = ForexValidationRunner.forwardTestAll()
