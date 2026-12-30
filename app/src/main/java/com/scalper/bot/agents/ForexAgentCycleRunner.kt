@@ -29,7 +29,7 @@ data class ForexCycleReport(
     val executionMessage: String,
     val h1Bars: Int,
     val m5Bars: Int,
-    val skillAssignments: Map<String, List<String>> = SkillRegistry.forCycle("day_vector", com.scalper.bot.trading.ForexStrategyAssignments.assignedBotIds()),
+    val skillAssignments: Map<String, List<String>> = SkillRegistry.forCycle("gbp_day", com.scalper.bot.trading.ForexStrategyAssignments.assignedBotIds()),
     val skillDocuments: Map<String, String> = SkillRegistry.loadDocuments(skillAssignments.values.flatten())
 )
 
@@ -247,7 +247,7 @@ object ForexAgentCycleRunner {
             }
             val mode = TradingModeStore.current()
             if (gbpUsd) handledSignals[pair] = signal.barT
-            val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "forex",
+            val result = ExecutionRepository.placeOrder(intent, requestedMode = mode, agent = "gbp_day",
                 botName = signal.botName, strategyId = "FOREX:MTF_BREAK_RETEST",
                 session = session, sessionEvidence = evidence)
             if (gbpUsd && !result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handledSignals.remove(pair, signal.barT)
