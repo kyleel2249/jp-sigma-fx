@@ -1,10 +1,11 @@
 package com.scalper.bot.trading
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The dedicated system analyses only the GBP/USD market and opens only its perpetual contract. */
+/** Selection may choose either approved Bitget perpetual; unsupported contracts never enter analysis or execution. */
 class SelectedPairsScopeTest {
     private fun select(perpetuals: List<String>, cfds: List<String>) {
         TradingUniverse.select(PairSelection(perpetuals, perpetuals))
@@ -12,32 +13,35 @@ class SelectedPairsScopeTest {
     }
 
     @Test
-    fun selectionIsPinnedToGbpUsdPerpetualEvenWhenOldPreferencesAreEmpty() {
+    fun anEmptySelectionScansNothingWhileTheAvailableUniverseRetainsBothContracts() {
         select(emptyList(), emptyList())
-        assertTrue(TradingUniverse.symbols == listOf("GBPUSDUSDT"))
-        assertTrue(SelectedPairs.all() == listOf("GBPUSDUSDT"))
+        assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingUniverse.symbols)
+        assertTrue(SelectedPairs.all().isEmpty())
         RetestAgent.values().forEach {
             assertFalse("${it.id} must not be analysed by the retired retest-agent squad", SelectedPairs.allowsRetestAgent(it))
         }
-        assertTrue(TradingUniverse.selection.scalping == listOf("GBPUSDUSDT"))
-        assertTrue(TradingUniverse.selection.day == listOf("GBPUSDUSDT"))
+        assertTrue(TradingUniverse.selection.scalping.isEmpty())
+        assertTrue(TradingUniverse.selection.day.isEmpty())
     }
 
     @Test
-    fun oldMultiPairAndCfdPreferencesCannotWidenTheUniverse() {
+    fun oldMultiPairAndCfdPreferencesAreNarrowedToApprovedSelections() {
         select(listOf("EURUSDUSDT", "USDJPYUSDT", "GBPUSDUSDT"), listOf("EURGBP.pro", "GBPUSD.s"))
-        assertTrue(TradingUniverse.symbols == listOf("GBPUSDUSDT"))
-        assertTrue(SelectedPairs.all() == listOf("GBPUSDUSDT"))
+        assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingUniverse.symbols)
+        assertEquals(listOf("GBPUSDUSDT"), SelectedPairs.all())
         assertFalse(SelectedPairs.allowsPair("EURGBP.pro"))
         assertFalse(SelectedPairs.allowsPair("GBPUSD.s"))
         assertTrue(SelectedPairs.allowsPair("GBPUSDUSDT"))
+        assertFalse(SelectedPairs.allowsPair("XAUUSDT"))
         assertFalse(SelectedPairs.allowsPair("GBPUSD"))
     }
 
     @Test
-    fun tradeEligibilityRequiresTheExactPerpetualContract() {
+    fun tradeEligibilityRequiresAnApprovedSelectedPerpetual() {
+        TradingUniverse.select(TradingUniverse.defaultSelection)
         assertTrue(SelectedPairs.allows("GBPUSDUSDT"))
-        assertFalse(SelectedPairs.allows("GBPUSDT"))
+        assertTrue(SelectedPairs.allows("XAUUSDT"))
+        assertTrue(SelectedPairs.allows("GBPUSDT")) // legacy alias normalizes to the canonical perpetual
         for (symbol in listOf("GBPUSD", "GBPUSD.s", "EURUSDUSDT", "USDJPYUSDT", "BTCUSDT", "XAUTUSDT")) {
             assertFalse(symbol, SelectedPairs.allows(symbol))
         }
