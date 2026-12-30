@@ -36,13 +36,38 @@ export function toMarketSymbol(contract) {
 /** Legacy stored selections are narrowed to the approved FX and Gold perpetuals. */
 export function normalizeSymbols(list) {
   if (!Array.isArray(list) || list.length > 100) return null;
-  return TRADING_SYMBOLS.filter((symbol) => !Array.isArray(list) || list.length === 0 || list.some((value) => canonicalSymbol(value) === symbol));
+  return TRADING_SYMBOLS.filter((symbol) => list.some((value) => canonicalSymbol(value) === symbol));
 }
 /** Server order authority is limited to the approved FX and Gold contracts. */
-export async function allowedSymbolsFor(_env, _uid) { return [...TRADING_SYMBOLS]; }
-export async function allowedSymbolsForSignals(_env) { return [...TRADING_SYMBOLS]; }
-export function isTradableSymbol(symbol, _allowed = TRADING_SYMBOLS) {
-  return TRADING_SYMBOLS.includes(canonicalSymbol(symbol));
+export async function allowedSymbolsFor(env, uid) {
+  try {
+    const row = await env?.LEDGER_DB?.prepare?.('SELECT symbols_json FROM user_trading_pairs WHERE uid = ?1').bind(uid).first();
+    if (!row?.symbols_json) return [...TRADING_SYMBOLS];
+    const saved = JSON.parse(row.symbols_json);
+    return normalizeSymbols(saved) ?? [...TRADING_SYMBOLS];
+  } catch {
+    return [...TRADING_SYMBOLS];
+  }
+}
+export async function allowedSymbolsForSignals(env) {
+  try {
+    const rows = await env?.LEDGER_DB?.prepare?.('SELECT symbols_json FROM user_trading_pairs').all();
+    const records = rows?.results || [];
+    if (!records.length) return [...TRADING_SYMBOLS];
+    const selected = new Set();
+    for (const row of records) {
+      let parsed;
+      try { parsed = JSON.parse(row.symbols_json || '[]'); } catch { continue; }
+      for (const symbol of normalizeSymbols(parsed) || []) selected.add(symbol);
+    }
+    return TRADING_SYMBOLS.filter((symbol) => selected.has(symbol));
+  } catch {
+    return [...TRADING_SYMBOLS];
+  }
+}
+export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {
+  const value = canonicalSymbol(symbol);
+  return TRADING_SYMBOLS.includes(value) && Array.isArray(allowed) && allowed.includes(value);
 }
 export function symbolRejection(symbol, _allowed = TRADING_SYMBOLS) {
   const shown = String(symbol ?? '').slice(0, 24) || 'This symbol';
