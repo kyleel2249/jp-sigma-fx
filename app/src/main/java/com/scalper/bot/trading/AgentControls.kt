@@ -155,6 +155,7 @@ object AgentControls {
         RetestAgent.values().forEach { add(it.id, "Retest ${it.symbol}") }
         DayStyle.bots.forEach { add(it.first, "${it.second} (day test)") }
         add("forex", "Forex day squad")
+        add(ForexScalpStrategy.BOT_ID, ForexScalpStrategy.BOT_NAME)
         add(GoldStrategy.DAY_AGENT_ID, "Gold Day Trader")
         add(GoldStrategy.SCALP_AGENT_ID, "Gold Scalper")
         book.agents().forEach { add(it, it) }
