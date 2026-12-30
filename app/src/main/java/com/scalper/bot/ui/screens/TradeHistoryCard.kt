@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.time.LocalDate
 
 private const val PAGE = 20
 
@@ -150,6 +152,8 @@ private fun RecordBrowser(
     var shown by remember(kind, range) { mutableStateOf(PAGE) }
     var format by rememberSaveable { mutableStateOf(ExportFormat.PDF) }
     var reload by remember { mutableStateOf(0) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
 
     LaunchedEffect(kind, range, reload) {
         items = withContext(Dispatchers.IO) {
@@ -167,6 +171,27 @@ private fun RecordBrowser(
         return
     }
     val batchName = "jp-sigma-${kind.slug}-${range.name.lowercase(Locale.US)}.zip"
+    val deletableLogIds = selected.filter { id ->
+        id.startsWith("log:") && runCatching { LocalDate.parse(id.removePrefix("log:")).isBefore(LocalDate.now()) }.getOrDefault(false)
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { if (!deleting) confirmDelete = false },
+        title = { Text("Delete selected old logs?") },
+        text = { Text("This permanently deletes ${deletableLogIds.size} dated log file(s) from this phone. Today's log file is protected. Export anything you want to keep first.") },
+        confirmButton = { TextButton(enabled = !deleting, onClick = {
+            deleting = true
+            val days = deletableLogIds.mapNotNull { runCatching { LocalDate.parse(it.removePrefix("log:")) }.getOrNull() }.toSet()
+            scope.launch {
+                val count = withContext(Dispatchers.IO) { TradeHistory.deleteLogDays(days) }
+                report("Deleted $count old log file(s) from this phone.")
+                selected = emptySet()
+                reload++
+                deleting = false
+                confirmDelete = false
+            }
+        }) { Text(if (deleting) "Deleting..." else "Delete permanently") } },
+        dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false }) { Text("Cancel") } }
+    )
     val batch = if (selected.isEmpty()) "all ${list.size}" else "${selected.size} selected"
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("${list.size} records", color = TextSecondary, fontSize = 10.sp)
@@ -176,6 +201,9 @@ private fun RecordBrowser(
         LinkButton("Refresh") { reload++ }
     }
     Row {
+        if (kind == ExportKind.LOGS) LinkButton("Delete old logs (${deletableLogIds.size})") {
+            if (deletableLogIds.isNotEmpty()) confirmDelete = true else report("Select previous-day log files first.")
+        }
         LinkButton(if (selected.size == list.size) "Clear" else "Select all") {
             selected = if (selected.size == list.size) emptySet() else list.mapTo(HashSet()) { it.id }
         }
