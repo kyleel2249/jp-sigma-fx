@@ -10,8 +10,8 @@ object AgentCycleRunner {
         ForexAgentCycleRunner.run(symbol, capitalUsd, leverage)
 
     /** Independent executable Gold day and scalping engines. */
-    suspend fun runGold(symbol: String, capitalUsd: Double, leverage: Int): GoldCycleReport? =
-        GoldAgentCycleRunner.run(symbol, capitalUsd, leverage)
+    suspend fun runGold(symbol: String, capitalUsd: Double, leverage: Int, gate: GoldExecutionGate): GoldCycleReport? =
+        GoldAgentCycleRunner.run(symbol, capitalUsd, leverage, gate)
 
     /** Independent candle-confirmed Bitget CFD Forex Scalp department. */
     suspend fun runForexScalp(symbol: String, capitalUsd: Double, leverage: Int): ForexScalpCycleReport? =

@@ -28,13 +28,13 @@ test("every session describes only the GBPUSD MTF strategy",()=>{
   assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
 });
 
-test("Gold has dedicated day and scalp agents in London and New York only",()=>{
-  for (const session of ["LONDON","NEW_YORK"]) {
+test("Gold has dedicated day and scalp agents in every FX-week session",()=>{
+  for (const session of ["ASIA","LONDON","NEW_YORK"]) {
     const policy = sessionPolicyFor("XAUUSDT", session);
     assert.deepEqual(policy.agents, ["gold_day","gold_scalper"]);
     assert.deepEqual(policy.setups, ["GOLD:MTF_BREAK_RETEST","GOLD:SCALP_EMA_MOMENTUM"]);
   }
-  assert.equal(sessionPolicyFor("XAUUSDT","ASIA"), null);
+  assert.equal(sessionPolicyFor("XAUUSDT","SYDNEY"), null);
   assert.equal(sessionPolicyFor("XAUTUSDT","LONDON"), null);
 });
 

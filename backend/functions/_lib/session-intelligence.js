@@ -18,8 +18,9 @@ export const SESSION_POLICIES = {
   LONDON: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
 };
 
-/** Gold has two independent executable agents and trades only during London and New York. */
+/** Gold has two independent executable agents. Their setups decide entries in every FX-week session. */
 export const GOLD_SESSION_POLICIES = {
+  ASIA: { agents: ["gold_day", "gold_scalper"], mode: "strategy_only", setups: ["GOLD:MTF_BREAK_RETEST", "GOLD:SCALP_EMA_MOMENTUM"], requirements: ["H4 EMA trend bias", "H1 completed-candle structural breakout", "M5 retest and rejection for day trades", "M5 EMA trend and M1 EMA pullback/momentum for scalps"] },
   NEW_YORK: { agents: ["gold_day", "gold_scalper"], mode: "strategy_only", setups: ["GOLD:MTF_BREAK_RETEST", "GOLD:SCALP_EMA_MOMENTUM"], requirements: ["H4 EMA trend bias", "H1 completed-candle structural breakout", "M5 retest and rejection for day trades", "M5 EMA trend and M1 EMA pullback/momentum for scalps"] },
   LONDON: { agents: ["gold_day", "gold_scalper"], mode: "strategy_only", setups: ["GOLD:MTF_BREAK_RETEST", "GOLD:SCALP_EMA_MOMENTUM"], requirements: ["H4 EMA trend bias", "H1 completed-candle structural breakout", "M5 retest and rejection for day trades", "M5 EMA trend and M1 EMA pullback/momentum for scalps"] },
 };

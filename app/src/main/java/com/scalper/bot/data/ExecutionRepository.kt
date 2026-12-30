@@ -8,6 +8,7 @@ import com.scalper.bot.trading.AgentControls
 import com.scalper.bot.trading.Audit
 import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.ExecutionVerification
+import com.scalper.bot.trading.StrategyAssignments
 import com.scalper.bot.trading.TradingSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -41,6 +42,7 @@ object ExecutionRepository {
             requestedMode != TradingModeStore.LIVE -> "Live is the only supported execution mode."
             TradingModeStore.current() != TradingModeStore.LIVE -> "Live execution mode is unavailable."
             agent != null -> AgentControls.refusal(agent, requestedMode)
+                ?: StrategyAssignments.refusal(agent, intent.symbol, strategyId)
             else -> null
         }
 

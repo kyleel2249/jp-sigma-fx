@@ -8,6 +8,19 @@ The permanent target architecture is **Live + parallel Demo**: Live continues re
 
 **Mandatory for every future change:** all fixes, features, strategy/agent/bot changes, risk and sizing changes, market-data changes, reporting, accounting, configuration and schema changes must apply equally to Live and Demo. Shared decision logic must be implemented once; only the execution adapters may differ. Every change requires parity tests for both environments. See [Permanent Live + Demo Environment Parity Policy](docs/EXECUTION_ENVIRONMENT_PARITY.md).
 
+## Agents, strategies and direction
+
+Entries come only from a qualified strategy setup. Each agent may open LONG (bullish setup) or SHORT (bearish setup), and only on its own instrument and strategy:
+
+| Agent | Instrument | Strategy |
+| --- | --- | --- |
+| GBP Day Trader | GBPUSDUSDT | `FOREX:MTF_BREAK_RETEST` |
+| Momentum Scalper | GBPUSDUSDT | `FOREX:SCALP_EMA_MOMENTUM` |
+| Gold Day Trader | XAUUSDT | `GOLD:MTF_BREAK_RETEST` |
+| Gold Scalper | XAUUSDT | `GOLD:SCALP_EMA_MOMENTUM` |
+
+Opposite positions from different agents need Bitget hedge mode. Still applied: the FX-week market closure, the agent Off/Live switches, duplicate-setup protection and Bitget's own margin and contract rules. Gold orders follow the same Live/Demo arming as GBP/USD.
+
 ## Current execution implementation status
 
 ## Current execution behaviour

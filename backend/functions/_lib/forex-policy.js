@@ -5,6 +5,23 @@ export const GOLD_STRATEGY_ID = 'GOLD:MTF_BREAK_RETEST';
 export const GOLD_SCALP_STRATEGY_ID = 'GOLD:SCALP_EMA_MOMENTUM';
 /** The day trader and the scalper: the two strategies that may open GBPUSDUSDT. */
 export const isApprovedStrategy = (id) => [FOREX_STRATEGY_ID, FOREX_SCALP_STRATEGY_ID, GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID].includes(id);
+/**
+ * One strategy per agent (mirrors StrategyAssignments.kt), keyed by agent id and by the display name the app
+ * sends on the Demo route. Either direction is allowed; another agent's strategy is not.
+ */
+export const AGENT_STRATEGIES = Object.freeze({
+  gbp_day: FOREX_STRATEGY_ID, 'gbp day trader': FOREX_STRATEGY_ID,
+  scalp_momentum: FOREX_SCALP_STRATEGY_ID, 'momentum scalper': FOREX_SCALP_STRATEGY_ID,
+  gold_day: GOLD_STRATEGY_ID, 'gold day trader': GOLD_STRATEGY_ID,
+  gold_scalper: GOLD_SCALP_STRATEGY_ID, 'gold scalper': GOLD_SCALP_STRATEGY_ID,
+});
+const agentKey = (value) => String(value || '').trim().toLowerCase();
+/** True when the order names a known agent whose assigned strategy is not the one submitted. */
+export function agentAssignmentConflict(body) {
+  return [body?.botId, body?.agentId, body?.agent, body?.botName]
+    .map(agentKey)
+    .some((key) => Object.hasOwn(AGENT_STRATEGIES, key) && AGENT_STRATEGIES[key] !== body?.strategyId);
+}
 /** Legacy ENTRY_POLICY configuration is retained for compatibility; economic events are advisory in every mode. */
 export const entryPolicy = (_env = {}) => 'degraded';
 /** Economic-event feeds never veto a GBPUSDUSDT perpetual entry. */
@@ -127,7 +144,7 @@ export const FOREX_BITGET_CONTRACTS = Object.freeze(['GBPUSDUSDT']);
 
 /**
  * The GBPUSD MTF evaluator is the sole authority for entry decisions.
- * This boundary verifies only strategy identity, the dedicated contract and valid order direction.
+ * This boundary verifies only strategy identity, agent ownership, the dedicated contract and valid order direction.
  * It deliberately does not re-run indicator, session, evidence-age, event or execution-policy vetoes.
  */
 export function validateForexContractSession(body, _now = Date.now(), _options = {}) {
@@ -139,6 +156,7 @@ export function validateForexContractSession(body, _now = Date.now(), _options =
     ? [GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID].includes(body?.strategyId)
     : symbol === 'GBPUSDUSDT' && [FOREX_STRATEGY_ID, FOREX_SCALP_STRATEGY_ID].includes(body?.strategyId);
   if (!instrumentStrategyOk) errors.push('approved_instrument_strategy_required');
+  if (agentAssignmentConflict(body)) errors.push('agent_strategy_assignment_mismatch');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   return { ok: errors.length === 0, errors, advisories: [], symbol, side };
 }

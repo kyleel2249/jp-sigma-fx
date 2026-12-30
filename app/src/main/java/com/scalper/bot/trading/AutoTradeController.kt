@@ -22,6 +22,7 @@ import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.AgentCycleRunner
+import com.scalper.bot.agents.GoldExecutionGate
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.BitgetStream
@@ -225,9 +226,9 @@ object AutoTradeController {
             log("[LIVE] Cleared a legacy 'awaiting reconciliation' flag; Live auto-trading no longer pauses after an order.")
         }
         liveOrderNotice = ""
-        log("[OBJECTIVE] PROFIT-FIRST MULTI-DEPARTMENT TRADING: Day Trading uses closed 15m institutional intelligence, SMC structure, liquidity and FVG/OB confluence; automated entries only during London and New York with one-hour pre-session study. Sydney and Asia are observation-only. Shared Live risk, exposure, duplicate-order and exchange-side protection gates remain authoritative.")
+        log("[OBJECTIVE] STRATEGY-ONLY ENTRIES: GBP Day Trader and Gold Day Trader (H4/H1/M5 break and retest), Momentum Scalper and Gold Scalper (M5 trend, M1 pullback). Each may open LONG or SHORT from its own setup, in any FX-week session.")
         log("[ENTRY POLICY] ${EntryPolicy.mode}: " + if (EntryPolicy.open) "strategy verdicts are recorded and do not refuse entries; money protections still apply." else "every strategy check must pass.")
-        log("[SCANNER READY] Institutional 15m Day Trading squad and independent Scalping department are ready; entries are session-gated.")
+        log("[SCANNER READY] Four strategy agents are ready. An agent cannot submit another agent's instrument or strategy.")
         restore()
     }
 
@@ -419,7 +420,7 @@ object AutoTradeController {
             val goldNow = System.currentTimeMillis()
             if (goldNow - goldScanAtMs >= 60_000L && TradingUniverse.GOLD_SYMBOL in PairStore.selection.all) {
                 goldScanAtMs = goldNow
-                val gold = AgentCycleRunner.runGold(TradingUniverse.GOLD_SYMBOL, cfg.capitalUsd, cfg.leverage)
+                val gold = AgentCycleRunner.runGold(TradingUniverse.GOLD_SYMBOL, cfg.capitalUsd, cfg.leverage, goldGate)
                 gold?.results?.forEach { result ->
                     val signal = result.decision.signal
                     val side = signal?.side
@@ -427,6 +428,7 @@ object AutoTradeController {
                         "${result.strategyId} • ${signal?.side ?: result.decision.note} • ${result.executionMessage}", side,
                         if (result.executionStatus == "LIVE_ACCEPTED") CycleDecision.TRADE else null)
                     if (signal != null && result.executionStatus == "LIVE_ACCEPTED") log("[GOLD LIVE ORDER] ${signal.side} • ${result.executionMessage}")
+                    if (signal != null && result.executionStatus == "DEMO_FILLED") log("[DEMO FILL] Gold: ${signal.side}. ${result.executionMessage}")
                 }
             }
         } else {
@@ -435,6 +437,22 @@ object AutoTradeController {
             if (wanted.isEmpty()) BitgetStream.stop() else BitgetStream.ensure(wanted)
         }
         // Legacy scalp/CFD and parallel Forex runners are disabled; the MTF scan above owns all entries.
+    }
+
+    /** Gold follows the same arming and demo setup claims as the GBP/USD agents. */
+    private val goldGate = object : GoldExecutionGate {
+        override val liveArmed: Boolean get() = isRunning
+        override val demoArmed: Boolean get() = isDemoRunning
+        override fun demoTaken(setupId: String): Boolean = demoHolds(setupId)
+        override fun demoClaim(setupId: String) {
+            SetupLedger.claim(usedSignals, "demo:$setupId", System.currentTimeMillis())
+            persist()
+        }
+        override suspend fun demoSettle(setupId: String, filled: Boolean, message: String) {
+            SetupLedger.settle(usedSignals, "demo:$setupId", filled, message)
+            persist()
+            DemoAssessmentStore.refreshNow()
+        }
     }
 
     private fun usesDepartmentStrategies(@Suppress("UNUSED_PARAMETER") d: DepartmentConfig, mode: String): Boolean =
@@ -796,12 +814,6 @@ object AutoTradeController {
         val key = "DEMO:${dept.name}:$symbol"
         val setup = if (signal.setupId.isEmpty()) "" else "demo:${signal.setupId}"
         if (usedSignals[key] == signal.barT || SetupLedger.taken(usedSignals, setup, System.currentTimeMillis())) return
-        // Same rule as Live: the scalper does not add to its own open position.
-        if (scalp) {
-            DemoAssessmentStore.refreshNow()
-            val demo = DemoAssessmentStore.snapshot.value
-            if (!demo.available || demo.positions.any { it.strategyId == strategyId && it.side == signal.side }) return
-        }
         if (!isDemoRunning || isRunning) return
         Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}",
             TradingModeStore.DEMO, signal.tags.map { AuditCondition(it, true) })

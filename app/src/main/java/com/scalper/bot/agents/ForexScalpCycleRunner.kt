@@ -33,9 +33,9 @@ object ForexScalpCycleRunner {
         if (pair != TradingUniverse.ONLY_SYMBOL || !GbpUsdStrategyLock.isGbpUsd(pair) ||
             !TradingUniverse.allows(pair)) return null
         val session = SessionRuntime.current()?.name
-        if (session !in setOf("LONDON", "NEW_YORK")) {
-            return ForexScalpCycleReport(pair, DeptDecision(null, "GBP scalping is restricted to London and New York."),
-                session, "SESSION_CLOSED", "Waiting for the London or New York session.", 0, 0)
+        if (session == null) {
+            return ForexScalpCycleReport(pair, DeptDecision(null, "The FX market is closed"),
+                session, "SESSION_CLOSED", "FX market closed", 0, 0)
         }
         if (!com.scalper.bot.trading.SelectedPairs.allowsPair(symbol) &&
             !com.scalper.bot.trading.SelectedPairs.allowsPair(pair)) {
