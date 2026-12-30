@@ -6,9 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SkillRegistryTest {
-    @Test fun onlyCurrentTradingBotsAndSupportServicesRemainRegistered() {
+    @Test fun onlyFourTradingBotsRemainRegistered() {
         assertEquals(
-            setOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper", "critic", "execution_agent", "internal_audit"),
+            setOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper"),
             SkillRegistry.knownAgentIds()
         )
         SkillRegistry.knownAgentIds().forEach { id ->
@@ -25,12 +25,12 @@ class SkillRegistryTest {
         assertTrue(cycle.getValue("gbp_day").contains("multi-timeframe-analysis"))
     }
 
-    @Test fun onlyAssignedTradingBotsAndExecutionServiceMayPlaceOrders() {
-        for (agent in listOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper", "execution_agent")) {
+    @Test fun onlyAssignedTradingBotsMayPlaceOrders() {
+        for (agent in listOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper")) {
             assertFalse(agent, SkillRegistry.canPlaceOrders(agent, live = false))
             assertTrue(agent, SkillRegistry.canPlaceOrders(agent, live = true))
         }
-        for (reviewer in listOf("critic", "internal_audit", "day_vector", "bot_cipher", "oracle", "unknown")) {
+        for (reviewer in listOf("critic", "internal_audit", "execution_agent", "day_vector", "bot_cipher", "oracle", "unknown")) {
             assertFalse(reviewer, SkillRegistry.canPlaceOrders(reviewer, live = false))
             assertFalse(reviewer, SkillRegistry.canPlaceOrders(reviewer, live = true))
         }
