@@ -4,7 +4,7 @@ import { fetchEventIntelligence } from "./event-intelligence.js";
 import { bitgetFetch } from "./bitget.js";
 import { bitgetKlinesUrl, normalizeBitgetKlines } from "./exchanges.js";
 import { closedCandles, validateCandles } from "./feed-validation.js";
-// Bots and agents trade currency pairs only (see trading-universe.js).
+// Approved FX and Gold perpetuals are both available to the day-trading universe.
 export const DAY_TRADER_SYMBOLS = TRADING_SYMBOLS;
 export function isDayTraderSymbol(symbol) { return DAY_TRADER_SYMBOLS.includes(String(symbol || "").toUpperCase()); }
 const AGENTS = {
