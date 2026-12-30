@@ -73,4 +73,23 @@ class GoldStrategyTest {
             assertEquals(true, signal.setupId.startsWith("XAUUSDT:SCALP"))
         }
     }
+    @Test fun bullishScalperAndBearishDaySignalsKeepTheirOwnAgentOwnership() {
+        val (h4, h1, m5) = daySeries(-1)
+        val bearishDay = GoldStrategy.evaluateDay(h4, h1, m5).signal!!
+        assertEquals("SHORT", bearishDay.side)
+        assertEquals(true, GoldStrategy.signalMatchesAssignment(GoldStrategy.DAY_STRATEGY_ID, bearishDay))
+        assertEquals(false, GoldStrategy.signalMatchesAssignment(GoldStrategy.SCALP_STRATEGY_ID, bearishDay))
+
+        val scalpM5 = trend(60, 200.0, 0.1, 300_000L)
+        val base = trend(50, 200.0, 0.2, 60_000L)
+        val lows = base.l.copyOf()
+        for (i in base.size - 3 until base.size) lows[i] = base.c[i] - 1.5
+        val bullishScalp = GoldStrategy.evaluateScalp(
+            scalpM5, Series(base.t, base.o, base.h, lows, base.c, base.v)
+        ).signal!!
+        assertEquals("LONG", bullishScalp.side)
+        assertEquals(true, GoldStrategy.signalMatchesAssignment(GoldStrategy.SCALP_STRATEGY_ID, bullishScalp))
+        assertEquals(false, GoldStrategy.signalMatchesAssignment(GoldStrategy.DAY_STRATEGY_ID, bullishScalp))
+    }
+
 }
