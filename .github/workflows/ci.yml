@@ -459,9 +459,9 @@ jobs:
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply jp-sigma-fx-ledger --remote
-          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','d1_usage_totals','strategy_idea_audit','execution_runs') ORDER BY name;")"
+          verification="$(npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('order_ledger','strategy_state','strategy_signals','d1_usage_daily','d1_usage_totals','strategy_idea_audit','execution_runs','demo_wallets','demo_orders','demo_positions','demo_fills') ORDER BY name;")"
           printf '%s\n' "$verification"
-          for table in order_ledger strategy_state strategy_signals d1_usage_daily d1_usage_totals strategy_idea_audit execution_runs; do
+          for table in order_ledger strategy_state strategy_signals d1_usage_daily d1_usage_totals strategy_idea_audit execution_runs demo_wallets demo_orders demo_positions demo_fills; do
             grep -q "$table" <<<"$verification" || {
               echo "::error::D1 migration verification failed: required table $table is missing."
               exit 1
@@ -475,6 +475,11 @@ jobs:
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, table_name, rows_read, rows_written, calls, shed, updated_at FROM d1_usage_daily LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT day, rows_read, rows_written, updated_at FROM d1_usage_totals LIMIT 0;"
           npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT idea_id, created_at, mode, symbol, agent_id, direction, classification, filter_code, reason, evidence_json, payload_json FROM strategy_idea_audit LIMIT 0;"
+          # Demo storage is a separate virtual book and must never be confused with exchange-backed Live records.
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT uid, balance_usdt, initial_balance_usdt, updated_at FROM demo_wallets LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT uid, client_order_id, symbol, side, quantity, fill_price, fee_usdt, status, market_snapshot_json FROM demo_orders LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT uid, position_id, client_order_id, symbol, side, quantity, entry_price, margin_usdt, take_profit_price, status, realised_pnl_usdt FROM demo_positions LIMIT 0;"
+          npx wrangler d1 execute jp-sigma-fx-ledger --remote --command "SELECT uid, fill_id, client_order_id, position_id, quantity, price, fee_usdt, simulated, simulated_at FROM demo_fills LIMIT 0;"
 
       - name: Verify Bitget read-only authentication from GitHub runner egress
         if: steps.cloudflare-pages-access.outputs.can_deploy == 'true'
