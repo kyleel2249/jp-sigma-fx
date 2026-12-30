@@ -367,7 +367,7 @@ async function handleOrder({ request, env }, trail) {
   // Close-only requests may still use the account's recorded universe so old positions can be exited.
   const allowedSymbols = isCloseOnly
     ? await allowedSymbolsFor(env, auth.uid)
-    : ['GBPUSDUSDT'];
+    : ['GBPUSDUSDT', 'XAUUSDT'];
   if (isCloseOnly && !isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
