@@ -47,7 +47,6 @@ import com.scalper.bot.engine.TradeSignalType
 import com.scalper.bot.history.TradeHistory
 import com.scalper.bot.history.EventType
 import com.scalper.bot.history.JournalEvent
-import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.council.CouncilStore
 import com.scalper.bot.agents.CriticLab
