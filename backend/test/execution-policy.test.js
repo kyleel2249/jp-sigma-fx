@@ -37,10 +37,10 @@ test('bitgetFetch retries GET network errors but never retries POST', async () =
   assert.equal(postCalls, 1);
 });
 
-test('default trading universe is forex only', () => {
-  assert.deepEqual([...TRADING_SYMBOLS], ['GBPUSDUSDT']);
+test('default trading universe includes GBPUSD and Gold only', () => {
+  assert.deepEqual([...TRADING_SYMBOLS], ['GBPUSDUSDT', 'XAUUSDT']);
   for (const s of TRADING_SYMBOLS) assert.equal(isTradableSymbol(s), true);
-  for (const s of ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'XAUUSDT', 'XAGUSDT', '', undefined]) assert.equal(isTradableSymbol(s), false, String(s));
+  for (const s of ['BTCUSDT', 'ETHUSDT', 'XRPUSDT', 'XAUTUSDT', 'XAGUSDT', '', undefined]) assert.equal(isTradableSymbol(s), false, String(s));
   assert.equal(symbolRejection('BTCUSDT').error, 'symbol_not_in_trading_universe');
 });
 
