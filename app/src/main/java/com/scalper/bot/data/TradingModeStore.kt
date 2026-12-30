@@ -5,6 +5,8 @@ import android.content.Context
 /** Live-only execution mode. Legacy simulated-account preferences are purged during startup. */
 object TradingModeStore {
     const val LIVE = "live"
+    const val DEMO = "demo"
+    private const val ASSESSMENT_MODE_KEY = "assessment_mode"
     private const val LEGACY_MODE_KEY = "mode"
     private const val LEGACY_SIM_WALLET_KEY = "demo_wallet_v2"
     private const val LEGACY_SIM_BALANCE_KEY = "demo_balance_usd"
@@ -18,6 +20,16 @@ object TradingModeStore {
         }
     }
 
+    /** The execution selector is display-only. Execution engines must never read this value to start or stop trading. */
+    fun assessmentMode(): String = prefs?.getString(ASSESSMENT_MODE_KEY, LIVE)?.takeIf { it == LIVE || it == DEMO } ?: LIVE
+
+    @Synchronized
+    fun setAssessmentMode(mode: String) {
+        require(mode == LIVE || mode == DEMO)
+        prefs?.edit()?.putString(ASSESSMENT_MODE_KEY, mode)?.apply()
+    }
+
+    /** Actual execution ownership remains Live; Demo runs as a parallel shadow environment. */
     fun current(): String = LIVE
 
     /** Removes every persisted simulated-account setting and local simulated position is cleared by the trading controller. */
