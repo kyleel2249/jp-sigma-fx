@@ -37,39 +37,13 @@ object SkillRegistry {
         "market-regime-detection", "session-management", "risk-management", "audit-trail"
     )
     private val assignments: Map<String, List<String>> = mapOf(
-        "gold_day" to listOf("gold-and-precious-metals", "market-structure", "multi-timeframe-analysis", "breakout-and-retest", "liquidity-analysis", "volatility-forecasting"),
-        "gold_scalper" to listOf("gold-and-precious-metals", "scalping", "momentum-trading", "volatility-forecasting", "execution-quality"),
-        "day_atlas" to listOf("market-structure", "multi-timeframe-analysis", "ict-concepts", "ict-fibonacci-confluence", "liquidity-analysis", "predictive-market-analysis"),
-        "day_vega" to listOf("liquidity-sweeps", "order-flow-analysis", "cvd-analysis", "volume-profile-analysis", "volatility-forecasting", "spread-and-slippage-analysis"),
-        "day_vector" to listOf("breakout-and-retest", "multi-timeframe-analysis", "market-structure", "fair-value-gaps", "ict-fibonacci-confluence", "price-direction-prediction", "strategy-backtesting"),
-        "day_lyra" to listOf("killzones-and-sessions", "session-management", "market-regime-detection", "pattern-recognition", "session-performance"),
-        "day_sage" to listOf("regime-prediction", "macroeconomic-analysis", "economic-calendar-analysis", "predictive-model-validation", "strategy-qualification"),
-        "bot_atlas" to listOf("market-structure", "ict-concepts", "ict-fibonacci-confluence", "liquidity-analysis", "multi-timeframe-analysis"),
-        "bot_vega" to listOf("momentum-trading", "order-flow-analysis", "cvd-analysis", "tape-reading"),
-        "bot_vector" to listOf("breakout-and-retest", "trend-following", "ict-fibonacci-confluence", "multi-timeframe-analysis"),
-        "bot_lyra" to listOf("session-management", "pattern-recognition", "range-trading"),
-        "bot_sage" to listOf("market-regime-detection", "mean-reversion", "strategy-qualification"),
-        "bot_cipher" to listOf("order-flow-analysis", "cvd-analysis", "tape-reading", "anomaly-detection"),
-        "bot_nyx" to listOf("liquidity-sweeps", "market-structure", "ict-fibonacci-confluence", "smart-money-concepts"),
-        "bot_pulse" to listOf("momentum-trading", "volatility-forecasting", "ict-fibonacci-confluence", "order-flow-analysis"),
-        "bot_wraith" to listOf("liquidity-analysis", "liquidity-intelligence", "ict-fibonacci-confluence", "range-trading"),
-        "bot_shade" to listOf("mean-reversion", "range-trading", "market-regime-detection"),
-        "bot_morpheus" to listOf("pattern-recognition", "predictive-market-analysis", "anomaly-detection"),
-        "bot_razor" to listOf("execution-quality", "spread-and-slippage-analysis", "execution-risk"),
-        "bot_titan" to listOf("market-regime-detection", "volatility-forecasting", "risk-management"),
-        "bot_solstice" to listOf("risk-management", "capital-preservation", "risk-approval"),
-        "agent_atlas" to listOf("market-structure", "multi-timeframe-analysis", "ict-concepts"),
-        "agent_kestrel" to listOf("trend-following", "multi-timeframe-analysis", "market-regime-detection"),
-        "agent_lyra" to listOf("killzones-and-sessions", "session-management", "pattern-recognition"),
-        "oracle" to listOf("macroeconomic-analysis", "economic-calendar-analysis", "central-bank-analysis", "correlated-market-analysis"),
-        "meridian" to listOf("correlated-market-analysis", "portfolio-intelligence", "exposure-management", "market-liquidity-conditions"),
+        "gbp_day" to listOf("market-structure", "multi-timeframe-analysis", "breakout-and-retest", "liquidity-analysis", "ict-fibonacci-confluence", "strategy-qualification"),
+        "scalp_momentum" to listOf("scalping", "momentum-trading", "multi-timeframe-analysis", "execution-quality"),
+        "gold_day" to listOf("gold-and-precious-metals", "market-structure", "multi-timeframe-analysis", "breakout-and-retest", "liquidity-analysis"),
+        "gold_scalper" to listOf("gold-and-precious-metals", "scalping", "momentum-trading", "execution-quality"),
         "critic" to listOf("critic-agent", "independent-evidence-assessment", "strategy-backtesting", "out-of-sample-testing", "overfitting-detection", "strategy-rejection"),
-        "solstice" to listOf("risk-management", "capital-preservation", "drawdown-control", "execution-risk", "risk-approval"),
-        "titan" to listOf("market-regime-detection", "volatility-forecasting", "risk-management"),
         "execution_agent" to listOf("order-management", "bitget-integration", "execution-quality", "trade-reconciliation", "live-trading"),
-        "internal_audit" to listOf("internal-audit", "audit-trail", "anomaly-and-error-reporting"),
-        "scalping_squad" to listOf("scalping", "liquidity-intelligence", "tape-reading", "cvd-analysis", "execution-quality"),
-        "day_trading_squad" to listOf("day-trading", "market-structure", "predictive-market-analysis", "strategy-qualification")
+        "internal_audit" to listOf("internal-audit", "audit-trail", "anomaly-and-error-reporting")
     )
     fun specialist(agentId: String): List<String> = assignments[resolve(agentId)].orEmpty()
 
