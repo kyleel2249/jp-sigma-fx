@@ -60,7 +60,7 @@ object ForexMarketUniverse {
     /** GBPUSD reference market and its two contract spellings; CFD suffixes are not executable instruments. */
     fun isMajor(symbol: String): Boolean {
         val raw = symbol.trim().uppercase()
-        return canonicalForexPair(raw) in MAJORS
+        return raw == GBP_PERPETUAL
     }
 
     /** Currency identifiers retained for old CFD records and context parsing; CFD execution is disabled. */
