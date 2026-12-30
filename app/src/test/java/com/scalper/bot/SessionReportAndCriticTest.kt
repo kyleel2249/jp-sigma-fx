@@ -104,8 +104,7 @@ class SessionReportAndCriticTest {
             MarketCandle(1_000_000L + i * 300_000L, base, base + 0.4, base - 0.2, base + 0.2, 100.0)
         }
         val ids = StrategyIndicatorLibrary.evaluate(candles, MarketRegime.TRENDING_UP).signals.map { it.strategyId }.toSet()
-        listOf("nyx", "vega", "cipher", "razor", "pulse", "wraith", "vector", "shade").forEach { assertTrue(it, "bot_$it" in ids) }
-        listOf("atlas", "lyra", "kestrel", "oracle", "titan", "solstice", "morpheus", "meridian").forEach { assertTrue(it, "agent_$it" in ids) }
+        assertTrue("legacy persona bots are gone", ids.none { it.startsWith("bot_") || it.startsWith("agent_") })
     }
 
     @Test fun assignedStrategiesCanTradeWithValidEvidence() {

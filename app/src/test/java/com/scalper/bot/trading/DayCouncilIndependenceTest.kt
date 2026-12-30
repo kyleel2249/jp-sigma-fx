@@ -125,7 +125,7 @@ class DayCouncilIndependenceTest {
             val report = d.council!!
             assertEquals(5, d.botAssessments.size)
             assertEquals(5, d.botAssessments.map { it.botId }.toSet().size)
-            assertEquals(16, d.personaVotes.size)
+            assertEquals(0, d.personaVotes.size)
             val sig = d.signal ?: continue
             signals++
             assertEquals(sig.score, report.consensus)
