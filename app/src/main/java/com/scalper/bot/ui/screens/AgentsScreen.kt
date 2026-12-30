@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentRole
 import com.scalper.bot.agents.Critic
-import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.engine.AlphaAgentPersona
@@ -106,7 +105,7 @@ fun AgentsScreen() {
     ) {
         item { SessionCard() }
         item { SessionReportList() }
-        item { CompactAgentRoster() }
+        item { BotActivityRoster() }
 
         item {
             Card("Agent Lab") {
@@ -195,64 +194,6 @@ private fun Metric(label: String, r: BacktestResult) {
 }
 
 
-/** Four strategy-owned bots. Motion is driven by the live activity stream, not simulated work. */
-@Composable
-private fun CompactAgentRoster() {
-    val events = AgentActivityBus.events
-    val cfg = DepartmentStore.config
-    val mode = TradingModeStore.current()
-    val liveOrders = OrderLedger.all().filter { it.mode == TradingModeStore.LIVE && it.active }
-    val transition = rememberInfiniteTransition(label = "bot-activity")
-    val pulse by transition.animateFloat(initialValue = 0.38f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(920, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "activity-pulse")
-    val bots = listOf(
-        Triple("GBP Day Trader", "gbp_day", "GBP"),
-        Triple("GBP Scalper", "scalp_momentum", "GBP"),
-        Triple("Gold Day Trader", "gold_day", "GOLD"),
-        Triple("Gold Scalper", "gold_scalper", "GOLD")
-    )
-    val active = AutoTradeController.isScanning && cfg.dayEnabled
-    Card("Trading bots • 4 active") {
-        Text("Each bot owns its instrument strategy and both directional setups. No separate critic, audit or execution bot is registered.", color = TextSecondary, fontSize = 10.sp)
-        bots.forEach { (name, id, asset) ->
-            val latest = events.lastOrNull {
-                val symbol = it.symbol.uppercase()
-                if (asset == "GBP") symbol.contains("GBP") else symbol.contains("GOLD") || symbol.contains("XAU")
-            }
-            val recentlyActive = latest != null && System.currentTimeMillis() - latest.atMs < 90_000L
-            val hasOpen = liveOrders.any { order ->
-                val symbol = order.symbol.uppercase()
-                if (asset == "GBP") symbol.contains("GBP") else symbol.contains("GOLD") || symbol.contains("XAU")
-            }
-            val status = when {
-                hasOpen -> "POSITION OPEN"
-                recentlyActive -> latest?.kind?.name?.replace('_', ' ') ?: "ACTIVE"
-                active -> "SCANNING"
-                else -> "PAUSED"
-            }
-            val tint = if (hasOpen || recentlyActive || active) BullCyan else TextSecondary
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 3.dp),
-                horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(name, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(latest?.takeIf { recentlyActive }?.text ?: "$asset strategy • LONG / SHORT",
-                        color = TextSecondary, fontSize = 10.sp, maxLines = 2)
-                }
-                Text("●  $status", color = tint.copy(alpha = if (hasOpen || recentlyActive) pulse else 0.72f),
-                    fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-            Surface(color = SurfacePill, shape = RoundedCornerShape(99.dp),
-                modifier = Modifier.fillMaxWidth().height(3.dp)) {
-                Surface(color = tint.copy(alpha = if (recentlyActive || hasOpen) pulse else 0.42f),
-                    modifier = Modifier.fillMaxWidth(if (hasOpen) 1f else if (recentlyActive) 0.82f else if (active) 0.48f else 0.12f)) {}
-            }
-        }
-        Text(if (mode == TradingModeStore.LIVE) "LIVE execution • ${liveOrders.size} open positions"
-            else "Scanner ${if (active) "running" else "paused"} • execution remains strategy and risk controlled",
-            color = if (mode == TradingModeStore.LIVE && liveOrders.isNotEmpty()) BullCyan else TextSecondary, fontSize = 10.sp)
-    }
-}
 private data class ActivityRow(
     val atMs: Long,
     val title: String,

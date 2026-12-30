@@ -1,6 +1,5 @@
 package com.scalper.bot
 
-import com.scalper.bot.agents.CriticDesk
 import com.scalper.bot.agents.SessionEvidence
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.TradingSession as AgentTradingSession
@@ -85,16 +84,6 @@ class SessionReportAndCriticTest {
         assertTrue(!SessionReport.hasContent(window, emptyList(), emptyList()))
     }
 
-    @Test fun criticSeesForwardAndLiveTrades() {
-        val all = listOf(trade(10L, "FORWARD", -1.0, opened = 5L), trade(20L, "LIVE", -2.0, opened = 15L), trade(30L, "LIVE", 3.0, "ETHUSDT"))
-        val brief = CriticDesk.brief(all, "BTCUSDT", null)
-        assertEquals(listOf(15L, 5L), brief.losingEntryTimes)
-        assertTrue(brief.lines.first().contains("3 trades (2 Live); related: 2"))
-        val nyTrade = trade(40L, "FORWARD", 5.0, "BTCUSDT").copy(entrySession = "NEW_YORK")
-        val nyOnly = CriticDesk.brief(all + nyTrade, "BTCUSDT", null, session = "NEW_YORK")
-        assertEquals("NEW_YORK", nyOnly.session)
-        assertTrue(nyOnly.lines.none { it.contains("ASIA entries") })
-    }
 
     @Test fun entryContextSurvivesRestartAndIsUsedOnce() {
         val f = File(tmp.newFolder(), "c.tsv")
