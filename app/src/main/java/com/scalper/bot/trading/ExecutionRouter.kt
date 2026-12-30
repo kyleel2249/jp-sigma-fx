@@ -177,6 +177,39 @@ object ExecutionRouter {
     // Order placement
     // ---------------------------------------------------------------------------------------------------------------
 
+    /** Fan out the already-approved shared decision to the isolated Demo simulator before attempting Live. */
+    private suspend fun submitDemoShadow(intent: OrderIntent, requestedClientId: String?, botName: String, strategyId: String?, callerEvidence: JSONObject?) {
+        if (!BackendConfig.isConfigured || intent.broker.trim().lowercase() != "bitget") return
+        val sourceId = requestedClientId ?: java.util.UUID.randomUUID().toString()
+        val demoId = "D" + sourceId.replace("-", "").take(35)
+        val body = JSONObject()
+            .put("clientOrderId", demoId)
+            .put("requestedMode", "demo")
+            .put("symbol", intent.symbol)
+            .put("exchange", "bitget")
+            .put("side", intent.side)
+            .put("capitalUsd", intent.capitalUsd)
+            .put("leverage", intent.leverage)
+            .put("tpPercent", intent.tpPercent)
+            .put("slPercent", intent.slPercent)
+            .put("strategyId", strategyId ?: JSONObject.NULL)
+            .put("agentId", botName.ifBlank { "manual" })
+            .put("botId", botName.ifBlank { "manual" })
+            .put("agentExecution", botName.isNotBlank())
+        callerEvidence?.let { body.put("sessionEvidence", JSONObject(it.toString())) }
+        try {
+            val response = ApiClient.postJson("/api/orders", body.toString())
+            val payload = runCatching { JSONObject(response.body) }.getOrNull()
+            if (response.code == 200 && payload?.optBoolean("ok") == true) {
+                AgentActivityBus.operation(intent.symbol, "DEMO FILL", "Simulated ${intent.side} fill at ${payload.optDouble("entryPrice")} (no exchange order)", intent.side)
+            } else {
+                val reason = payload?.optString("error")?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}"
+                AgentActivityBus.operation(intent.symbol, "DEMO NOT FILLED", "Demo shadow execution: $reason", intent.side)
+            }
+        } catch (e: Exception) {
+            AgentActivityBus.operation(intent.symbol, "DEMO UNAVAILABLE", "Demo shadow execution could not reach its ledger: ${e.javaClass.simpleName}", intent.side)
+        }
+    }
     suspend fun executeLive(
         requested: OrderIntent,
         requestedClientId: String? = null,
@@ -185,6 +218,8 @@ object ExecutionRouter {
         callerEvidence: JSONObject? = null
     ): OrderResult {
         val intent = requested
+        // Demo receives the same approved intent independently; a Demo failure never blocks or changes Live.
+        submitDemoShadow(intent, requestedClientId, botName, strategyId, callerEvidence)
         val exchange = intent.broker.trim().lowercase()
         if (exchange != "bitget") return fail("Only Bitget execution is supported.")
         if (BackendConfig.isConfigured.not()) return fail("The Cloudflare live execution endpoint is not configured.")
