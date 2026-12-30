@@ -9,10 +9,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 import java.util.Random
 
 class DepartmentsTest {
+    @After fun restoreDefaultUniverse() { TradingUniverse.select(TradingUniverse.defaultSelection) }
     private fun position(id: String, symbol: String, capital: Double = 10.0) =
         ActiveScalpPosition(id, symbol, "Bitget", "LONG", "Cipher", capital, 100.0, 100.0, 99.0, 102.0, 0.0)
 
