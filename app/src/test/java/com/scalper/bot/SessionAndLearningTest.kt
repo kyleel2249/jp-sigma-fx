@@ -17,10 +17,12 @@ import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.SessionSchedule
 import com.scalper.bot.trading.TradingSession
 import com.scalper.bot.trading.TradingUniverse
+import com.scalper.bot.trading.TradingUniverse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -30,6 +32,7 @@ import java.time.ZoneOffset
 import java.time.ZoneId
 
 class SessionAndLearningTest {
+    @Before fun restoreDefaultUniverse() { TradingUniverse.select(TradingUniverse.defaultSelection) }
     @get:Rule val tmp = TemporaryFolder()
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
 
