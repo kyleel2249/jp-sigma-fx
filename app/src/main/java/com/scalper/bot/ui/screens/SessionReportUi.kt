@@ -145,6 +145,16 @@ fun SessionReportList(period: ExportRange? = null) {
                 Text(SessionReportCenter.title(name), color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { save(name) }) { Text("Save", color = BullCyan, fontSize = 11.sp) }
                 TextButton(onClick = { status = shareReport(context, name) }) { Text("Share", color = BullCyan, fontSize = 11.sp) }
+                TextButton(onClick = {
+                    android.app.AlertDialog.Builder(context)
+                        .setTitle("Delete session report?")
+                        .setMessage("Permanently delete this PDF from this phone? Export or share it first if you need a copy.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete") { _, _ ->
+                            val count = SessionReportCenter.deleteReports(setOf(name))
+                            status = if (count == 1) "Report deleted from this phone." else "Report could not be deleted."
+                        }.show()
+                }) { Text("Delete", color = TextSecondary, fontSize = 11.sp) }
             }
         }
         if (names.size > shown) TextButton(onClick = { shown += 10 }) { Text("Show more (${names.size - shown})", color = BullCyan, fontSize = 11.sp) }
