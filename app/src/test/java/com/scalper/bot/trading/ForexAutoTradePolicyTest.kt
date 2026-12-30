@@ -9,7 +9,7 @@ class ForexAutoTradePolicyTest {
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("XAUUSDT", GoldStrategy.DAY_STRATEGY_ID, "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("XAUUSDT", GoldStrategy.SCALP_STRATEGY_ID, "NEW_YORK"))
-        assertEquals(true, ForexAutoTradePolicy.refusal("XAUUSDT", GoldStrategy.DAY_STRATEGY_ID, "ASIA") != null)
+        assertNull(ForexAutoTradePolicy.refusal("XAUUSDT", GoldStrategy.DAY_STRATEGY_ID, "ASIA"))
         assertEquals(true, ForexAutoTradePolicy.refusal("XAUUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON") != null)
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK"))
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "DEPT:FOREX:DAY", "LONDON") != null)
@@ -25,11 +25,11 @@ class ForexAutoTradePolicyTest {
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "ASIA"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "LONDON"))
         assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "NEW_YORK"))
-        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", null) != null)
-        assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "UNKNOWN") != null)
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", null))
+        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "UNKNOWN"))
     }
 
-    @Test fun entryGateBlocksOtherSymbolsEvenWithoutStrategyId() {
+    @Test fun strategyOwnsSessionEligibilityAndScanningIsContinuous() {\n        assertEquals(true, ForexAutoTradePolicy.windowOpen(0L))\n        assertEquals(1234L, ForexAutoTradePolicy.nextWindow(1234L))\n        assertNull(ForexAutoTradePolicy.refusal("XAUUSDT", GoldStrategy.DAY_STRATEGY_ID, "ASIA"))\n        assertNull(ForexAutoTradePolicy.refusal("GBPUSDUSDT", "FOREX:MTF_BREAK_RETEST", "WEEKEND"))\n    }\n\n    @Test fun entryGateBlocksOtherSymbolsEvenWithoutStrategyId() {
         assertEquals(true, ForexAutoTradePolicy.refusal("BTCUSDT", null, "LONDON") != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("EURUSD", null, "LONDON") != null)
         assertEquals(true, ForexAutoTradePolicy.refusal("GBPUSDUSDT", null, "LONDON") != null)
