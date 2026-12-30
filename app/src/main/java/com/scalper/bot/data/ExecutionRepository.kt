@@ -40,6 +40,7 @@ object ExecutionRepository {
         val blocked = when {
             requestedMode != TradingModeStore.LIVE -> "Live is the only supported execution mode."
             TradingModeStore.current() != TradingModeStore.LIVE -> "Live execution mode is unavailable."
+            agent != null -> AgentControls.refusal(agent, requestedMode)
             else -> null
         }
 
