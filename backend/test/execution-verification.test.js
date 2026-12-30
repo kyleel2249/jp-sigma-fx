@@ -50,6 +50,33 @@ const statuses = (run) => Object.fromEntries(Object.entries(run.stages).map(([k,
 const now = Date.now();
 const filledOrder = { state: 'filled', baseVolume: '80', priceAvg: '1.2501', cTime: String(now) };
 
+test('read-only verification probes GBPUSD and Gold market data and signed account reads', async () => {
+  const env = live();
+  const seen = [];
+  const fetchImpl = async (input) => {
+    const url = new URL(String(input));
+    seen.push(url);
+    if (url.pathname.endsWith('/market/ticker')) return reply([{ symbol: url.searchParams.get('symbol'), lastPr: '2400' }]);
+    if (url.pathname.endsWith('/market/candles')) return reply([{ ts: String(now), open: '2400', high: '2401', low: '2399', close: '2400', baseVol: '1' }]);
+    if (url.pathname.endsWith('/position/all-position')) return reply([]);
+    if (url.pathname.endsWith('/position/history-position')) return reply({ list: [] });
+    if (url.pathname.endsWith('/order/fills')) return reply({ fillList: [] });
+    throw new Error('unexpected ' + url.pathname);
+  };
+  await withFetch(fetchImpl, async () => {
+    const response = await verificationPost({ env, request: new Request('https://x/api/verification', {
+      method: 'POST', headers: { 'cf-connecting-ip': '10.0.0.20' }, body: JSON.stringify({ action: 'probe' }),
+    }) });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.orderSent, false);
+    assert.equal(result.readsPassed, true);
+    for (const check of ['gold_market_ticker', 'gold_market_candles_1h', 'gold_market_candles_5m', 'gold_signed_position_history', 'gold_signed_fills'])
+      assert.ok(result.checks.some((item) => item.check === check && item.status === 'PASSED'), check);
+  });
+  assert.ok(seen.some((url) => url.searchParams.get('symbol') === 'XAUUSDT'));
+});
+
 test('an acknowledged but unfilled order is not counted as executed', async () => {
   const env = live();
   await withFetch(exchange({ order: { state: 'live', baseVolume: '0' } }).fetchImpl, async () => {
