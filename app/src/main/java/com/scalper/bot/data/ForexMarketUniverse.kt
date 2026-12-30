@@ -16,10 +16,11 @@ object ForexMarketUniverse {
     const val GBP_USDT_CONTRACT = "GBPUSDT"
     /** The contract Bitget actually lists for GBP/USD. */
     const val GBP_PERPETUAL = "GBPUSDUSDT"
-    val STRATEGY_PAIRS = setOf(GBP_PERPETUAL)
+    const val GOLD_PERPETUAL = "XAUUSDT"
+    val STRATEGY_PAIRS = setOf(GBP_PERPETUAL, GOLD_PERPETUAL)
 
     fun isBitgetForexPerpetual(symbol: String): Boolean {
-        return symbol.trim().uppercase() == GBP_PERPETUAL
+        return symbol.trim().uppercase() in STRATEGY_PAIRS
     }
 
     /** Only the dedicated GBPUSDUSDT perpetual is tradable; GBPUSD is retained as a market identity for context. */
@@ -36,7 +37,7 @@ object ForexMarketUniverse {
      */
     fun contractCandidates(symbol: String): List<String> {
         val s = symbol.trim().uppercase()
-        if (s == GBP_PERPETUAL) return listOf(GBP_PERPETUAL)
+        if (s in STRATEGY_PAIRS) return listOf(s)
         return if (s == "GBPUSD") listOf("GBPUSD") else emptyList()
     }
 
@@ -54,7 +55,7 @@ object ForexMarketUniverse {
     /** GBPUSD reference market and its two contract spellings; CFD suffixes are not executable instruments. */
     fun isMajor(symbol: String): Boolean {
         val raw = symbol.trim().uppercase()
-        return raw == GBP_PERPETUAL
+        return raw in STRATEGY_PAIRS
     }
 
     /** Currency identifiers retained for old CFD records and context parsing; CFD execution is disabled. */
@@ -98,13 +99,13 @@ object ForexMarketUniverse {
         return raw == "GBPUSD" || raw == GBP_PERPETUAL
     }
 
-    fun isForexStrategyPair(symbol: String): Boolean = symbol.trim().uppercase() == GBP_PERPETUAL
+    fun isForexStrategyPair(symbol: String): Boolean = symbol.trim().uppercase() in STRATEGY_PAIRS
 
     /** Returns only the active dedicated contract from the exchange-synced catalogue. */
     fun activeBitgetForexPerpetuals(instruments: List<Instrument>): List<String> =
         instruments.asSequence()
             .filter { it.exchange.equals("bitget", ignoreCase = true) && it.quote == "USDT" }
             .map { it.symbol.uppercase() }
-            .filter { it == GBP_PERPETUAL }
+            .filter { it in STRATEGY_PAIRS }
             .distinct().sorted().toList()
 }
