@@ -102,6 +102,22 @@ object SessionReportCenter {
 
     fun dismiss(name: String) = updatePending(pending - name)
 
+    /** Deletes selected report PDFs stored in this app's private device storage. */
+    @Synchronized
+    fun deleteReports(names: Set<String>): Int {
+        val folder = dir ?: return 0
+        val safe = names.filter { it.matches(Regex("jp-sigma-session-[A-Za-z-]+_\\\\d{4}-\\\\d{2}-\\\\d{2}_\\\\d{4}\\\\.pdf")) }
+        val deleted = safe.count { name ->
+            val file = File(folder, name)
+            file.parentFile == folder && file.isFile && file.delete()
+        }
+        if (deleted > 0) {
+            refresh()
+            updatePending(pending.filterNot { it in safe })
+        }
+        return deleted
+    }
+
     private fun updatePending(next: List<String>) {
         pending = next
         prefs?.edit()?.putString("pending", next.joinToString("\n"))?.apply()
