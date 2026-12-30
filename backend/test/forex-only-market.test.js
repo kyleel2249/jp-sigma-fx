@@ -20,21 +20,21 @@ const contract = (symbol) => ({
   pricePlace: '5', priceEndStep: '1', volumePlace: '0', sizeMultiplier: '1', minTradeNum: '1', maxMarketOrderQty: '100000', minTradeUSDT: '5', maxLever: '50',
 });
 
-test('forex listing predicate keeps currency contracts and drops everything else', () => {
-  for (const s of ['GBPUSDUSDT', 'gbpusdusdt']) assert.equal(isListedForexPerpetual(s), true, s);
+test('approved instrument predicate includes Gold and drops tokenised gold and unapproved products', () => {
+  for (const s of ['GBPUSDUSDT', 'gbpusdusdt', 'XAUUSDT']) assert.equal(isListedForexPerpetual(s), true, s);
   for (const s of ['EURUSDUSDT', 'USDJPYUSDT']) assert.equal(isListedForexPerpetual(s), false, s);
-  for (const s of ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUUSDT', 'XAUTUSDT', 'USDUSDT', '', null]) assert.equal(isListedForexPerpetual(s), false, String(s));
+  for (const s of ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'XAUTUSDT', 'USDUSDT', '', null]) assert.equal(isListedForexPerpetual(s), false, String(s));
 });
 
-test('instruments lists only the dedicated GBPUSD perpetual', async () => {
+test('instruments lists GBPUSD and Gold perpetuals', async () => {
   const payload = { code: '00000', data: ['BTCUSDT', 'EURUSDUSDT', 'XAUUSDT', 'GBPUSDUSDT', 'SOLUSDT', 'USDUSDT'].map(contract) };
   await withUpstream(payload, async () => {
     const res = await get(instruments, 'https://x/api/market/instruments?exchange=bitget');
     assert.equal(res.status, 200);
     const j = await res.json();
-    assert.equal(j.policy, 'forex_only');
-    assert.deepEqual(j.symbols, ['GBPUSDUSDT']);
-    assert.deepEqual(j.instruments.map((i) => i.symbol), ['GBPUSDUSDT']);
+    assert.equal(j.policy, 'forex_and_gold');
+    assert.deepEqual(j.symbols, ['XAUUSDT', 'GBPUSDUSDT']);
+    assert.deepEqual(j.instruments.map((i) => i.symbol), ['XAUUSDT', 'GBPUSDUSDT']);
     assert.equal(j.catalogueCount, 6);
   });
 });
@@ -48,16 +48,16 @@ test('ticker list is GBPUSD-only; a legacy non-target symbol stays exit-pricing-
   ] };
   await withUpstream(payload, async () => {
     const list = await (await get(tickers, 'https://x/api/market/tickers?exchange=bitget')).json();
-    assert.deepEqual(list.tickers.map((t) => t.symbol), ['GBPUSDUSDT']);
+    assert.deepEqual(list.tickers.map((t) => t.symbol), ['GBPUSDUSDT', 'XAUUSDT']);
     const legacy = await (await get(tickers, 'https://x/api/market/tickers?exchange=bitget&symbol=BTCUSDT')).json();
     assert.equal(legacy.exitPricingOnly, true);
     assert.equal(legacy.tickers[0].symbol, 'BTCUSDT');
   });
 });
 
-test('klines refuse every instrument except GBPUSDUSDT', async () => {
+test('klines accept GBPUSD and Gold but refuse tokenised gold and other instruments', async () => {
   await withUpstream({ code: '00000', data: [['1700000000000', '1.08', '1.09', '1.07', '1.085', '10', '10']] }, async (calls) => {
-    for (const symbol of ['BTCUSDT', 'XAUUSDT', 'SOLUSDT', 'EURUSDUSDT', 'USDJPYUSDT']) {
+    for (const symbol of ['BTCUSDT', 'XAUTUSDT', 'SOLUSDT', 'EURUSDUSDT', 'USDJPYUSDT']) {
       assert.equal((await get(klines, `https://x/api/market/klines?exchange=bitget&symbol=${symbol}&interval=15m`)).status, 400, symbol);
     }
     assert.equal(calls.length, 0);
