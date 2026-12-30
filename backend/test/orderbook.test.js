@@ -30,6 +30,16 @@ test('orderbook refuses unapproved contracts without calling Bitget', async () =
   } finally { globalThis.fetch = realFetch; }
 });
 
+test('Gold orderbook is accepted as a supported instrument', async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ code: '00000', data: { bids: [['2400', '1']], asks: [['2401', '1']] } }));
+  try {
+    const res = await orderbook({ request: { headers: new Headers(), url: 'https://x/api/market/orderbook?exchange=bitget&symbol=XAUUSDT' }, env: {} });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).symbol, 'XAUUSDT');
+  } finally { globalThis.fetch = realFetch; }
+});
+
 test('orderbook proxies a mocked upstream and caps depth', async () => {
   const realFetch = globalThis.fetch;
   let called = '';
