@@ -6,7 +6,7 @@ import {
 import { isListedForexPerpetual } from '../../_lib/forex-market.js';
 
 /**
- * GET /api/market/tickers?exchange=bitget : forex perpetual quotes only.
+ * GET /api/market/tickers?exchange=bitget : approved forex and Gold perpetual quotes only.
  * A single-symbol read (&symbol=) is answered for any valid contract so that a position already open on a non-forex
  * contract can still be priced, managed and closed; such a quote is flagged exitPricingOnly and is never listed.
  */
@@ -29,7 +29,7 @@ export async function onRequestGet({ request, env }) {
       ? list.filter((t) => t.symbol === symbol)
       : list.filter((t) => isListedForexPerpetual(t.symbol));
     const extra = symbol && !isListedForexPerpetual(symbol) ? { exitPricingOnly: true } : {};
-    return new Response(JSON.stringify({ ok: true, exchange, policy: 'forex_only', ...extra, tickers }), {
+    return new Response(JSON.stringify({ ok: true, exchange, policy: 'forex_and_gold', ...extra, tickers }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=2', ...cors },
     });
   } catch (e) {
