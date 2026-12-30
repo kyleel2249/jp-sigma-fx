@@ -54,10 +54,14 @@ test('Simulated, paper and missing execution modes are rejected instead of simul
   const base = { TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'true' };
   for (const requested of [undefined, 'simulated', 'paper', '']) {
     const result = resolveExecution(base, requested, 'anyone');
-    assert.equal(result.denied, 'live_mode_required');
+    assert.equal(result.denied, 'execution_mode_required');
     assert.equal(result.status, 400);
     assert.equal(result.mode, 'disabled');
   }
+  const demo = resolveExecution({}, 'demo', 'operator');
+  assert.deepEqual(demo, { mode: 'demo' }, 'Demo needs no Bitget credentials or Live flags');
+  const demoOff = resolveExecution({ DEMO_ENABLED: 'false' }, 'demo', 'operator');
+  assert.equal(demoOff.denied, 'demo_execution_disabled');
   const off = resolveExecution({ TRADING_MODE: 'live', LIVE_TRADING_ENABLED: 'false' }, 'live', 'anyone');
   assert.equal(off.denied, 'live_execution_not_enabled');
   assert.equal(off.status, 403);
