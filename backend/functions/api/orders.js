@@ -365,9 +365,7 @@ async function handleOrder({ request, env }, trail) {
   }
   // New entries are pinned to the one contract and do not depend on legacy per-user pair selections.
   // Close-only requests may still use the account's recorded universe so old positions can be exited.
-  const allowedSymbols = isCloseOnly
-    ? await allowedSymbolsFor(env, auth.uid)
-    : ['GBPUSDUSDT', 'XAUUSDT'];
+  const allowedSymbols = await allowedSymbolsFor(env, auth.uid);
   if (isCloseOnly && !isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
