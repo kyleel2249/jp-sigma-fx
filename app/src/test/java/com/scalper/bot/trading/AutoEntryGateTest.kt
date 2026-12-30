@@ -13,7 +13,9 @@ class AutoEntryGateTest {
     @Test fun everyWeekdayHourIsAnEntrySessionAndTheWeekendIsNot() {
         // London is open at 10:00Z; the one instrument is allowed, every other contract is refused at the same moment.
         assertNull(ForexAutoTradePolicy.entryRefusal("GBPUSDUSDT", at("2026-12-10T10:00:00Z")))
-        assertNotNull(ForexAutoTradePolicy.entryRefusal("GBPUSDT", at("2026-12-10T10:00:00Z")))
+        assertNull(ForexAutoTradePolicy.entryRefusal("GBPUSDT", at("2026-12-10T10:00:00Z")))
+        assertNull(ForexAutoTradePolicy.entryRefusal("XAUUSDT", at("2026-12-10T10:00:00Z")))
+        assertNotNull(ForexAutoTradePolicy.entryRefusal("XAUUSDT", at("2026-12-10T03:00:00Z")))
         for (other in listOf("EURUSDUSDT", "USDJPYUSDT", "XAUTUSDT", "BTCUSDT")) {
             assertNotNull(other, ForexAutoTradePolicy.entryRefusal(other, at("2026-12-10T10:00:00Z")))
         }
