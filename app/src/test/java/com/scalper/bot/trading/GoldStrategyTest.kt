@@ -52,19 +52,25 @@ class GoldStrategyTest {
             assertNotNull("direction=$direction", signal)
             assertEquals(if (direction > 0) "LONG" else "SHORT", signal!!.side)
             assertEquals(GoldStrategy.DAY_AGENT_ID, signal.botId)
-            assertEquals(GoldStrategy.DAY_STRATEGY_ID, GoldStrategy.DAY_STRATEGY_ID)
+            assertEquals(true, signal.setupId.startsWith("XAUUSDT:DAY"))
         }
     }
 
     @Test fun goldScalperConfirmsLongAndShortM1MomentumAfterM5Trend() {
         for (direction in listOf(1, -1)) {
             val m5 = trend(60, 200.0, direction * 0.1, 300_000L)
-            val m1 = trend(50, 200.0, direction * 0.2, 60_000L)
+            val base = trend(50, 200.0, direction * 0.2, 60_000L)
+            val high = base.h.copyOf()
+            val low = base.l.copyOf()
+            for (i in base.size - 3 until base.size) {
+                if (direction > 0) low[i] = base.c[i] - 1.5 else high[i] = base.c[i] + 1.5
+            }
+            val m1 = Series(base.t, base.o, high, low, base.c, base.v)
             val signal = GoldStrategy.evaluateScalp(m5, m1).signal
             assertNotNull("direction=$direction", signal)
             assertEquals(if (direction > 0) "LONG" else "SHORT", signal!!.side)
             assertEquals(GoldStrategy.SCALP_AGENT_ID, signal.botId)
-            assertEquals(GoldStrategy.SCALP_STRATEGY_ID, GoldStrategy.SCALP_STRATEGY_ID)
+            assertEquals(true, signal.setupId.startsWith("XAUUSDT:SCALP"))
         }
     }
 }
