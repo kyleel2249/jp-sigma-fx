@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -131,17 +132,44 @@ private fun floorTapeColor(ev: FloorEvent): Color = when (ev.kind) {
 }
 
 private fun floorMix(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-/** Point on a link between two nodes, bowed toward the core so crossing handoffs stay readable. */
-private fun floorCurve(a: Offset, b: Offset, core: Offset, t: Float): Offset {
-    val control = floorMix(floorMix(a, b, 0.5f), core, 0.45f)
-    return floorMix(floorMix(a, control, t), floorMix(control, b, t), t)
-}
-private fun floorNodes(w: Float, h: Float, rx: Float, ry: Float): List<Offset> {
-    val n = AgentRole.entries.size
-    return List(n) { i ->
-        val a = (-90f + i * (360f / n)) * PI.toFloat() / 180f
-        Offset(w / 2f + rx * cos(a), h / 2f + ry * sin(a))
+/** Agents that log work, in enum order. The Hypothesis Ledger is a store, not an agent, so it has no node. */
+private val FLOOR_AGENTS = AgentRole.entries.filter { it != AgentRole.LEDGER }
+
+/** Three rows: research (hexagons), analyst panel (diamonds), execution and review (squares). */
+private fun floorNodes(w: Float, h: Float): List<Offset> = FLOOR_AGENTS.map { role ->
+    when (role) {
+        AgentRole.RESEARCHER -> Offset(w * 0.18f, h * 0.15f)
+        AgentRole.CODER -> Offset(w * 0.50f, h * 0.15f)
+        AgentRole.TESTER -> Offset(w * 0.82f, h * 0.15f)
+        AgentRole.TRADER -> Offset(w * 0.55f, h * 0.83f)
+        AgentRole.REVIEWER -> Offset(w * 0.82f, h * 0.83f)
+        else -> Offset(w * (role.ordinal - AgentRole.PRICE.ordinal + 0.5f) / 6f, h * 0.49f)
     }
+}
+private fun floorSides(role: AgentRole): Int = when (role) {
+    AgentRole.RESEARCHER, AgentRole.CODER, AgentRole.TESTER -> 6
+    else -> 4
+}
+private fun floorPolygon(c: Offset, r: Float, sides: Int, degrees: Float): Path = Path().apply {
+    for (i in 0 until sides) {
+        val a = (degrees + i * 360f / sides) * PI.toFloat() / 180f
+        val x = c.x + r * cos(a)
+        val y = c.y + r * sin(a)
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+/** Right-angle route between two nodes: down or up to the lane between rows, across, then in. */
+private fun floorRoute(a: Offset, b: Offset, t: Float): Offset {
+    val lane = if (abs(a.y - b.y) < 1f) a.y - 24f else (a.y + b.y) / 2f
+    val legs = listOf(a, Offset(a.x, lane), Offset(b.x, lane), b)
+    val lengths = legs.zipWithNext { p, q -> (q - p).getDistance() }
+    var left = lengths.sum() * t.coerceIn(0f, 1f)
+    for (i in lengths.indices) {
+        if (left <= lengths[i] && lengths[i] > 0f) return floorMix(legs[i], legs[i + 1], left / lengths[i])
+        left -= lengths[i]
+    }
+    return b
 }
 private fun floorEase(t: Float): Float = t * t * (3f - 2f * t)
 private fun floorOut(t: Float): Float { val u = 1f - t; return 1f - u * u }
@@ -226,19 +254,15 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 }
                 FloorEventKind.PHASE -> {
                     val role = ev.role
-                    if (role != null) {
+                    if (role != null && role != AgentRole.LEDGER) {
                         val idx = role.ordinal
                         val c = floorTint(ev)
                         tints[role] = c
                         activeRole = role
                         activeSince = now
                         if (animate) pulses += FloorPulse(prevIdx, idx, c, now, 650)
-                        if (ev.text.contains("ledger", ignoreCase = true) && role != AgentRole.LEDGER) {
-                            tints[AgentRole.LEDGER] = FloorDim
-                            if (animate) pulses += FloorPulse(idx, AgentRole.LEDGER.ordinal, FloorDim, now, 900)
-                        }
                         if (prevIdx >= 0) route.add(FloorPulse(prevIdx, idx, c, now, 0))
-                        while (route.size > AgentRole.entries.size) route.removeAt(0)
+                        while (route.size > FLOOR_AGENTS.size) route.removeAt(0)
                         prevIdx = idx
                     }
                 }
@@ -363,9 +387,9 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                                 detectTapGestures { tap ->
                                     val w = size.width.toFloat()
                                     val h = size.height.toFloat()
-                                    val nodes = floorNodes(w, h, max(40f, w / 2f - 40.dp.toPx()), max(40f, h / 2f - 26.dp.toPx()))
+                                    val nodes = floorNodes(w, h)
                                     val hit = nodes.indices.minByOrNull { (nodes[it] - tap).getDistanceSquared() }
-                                    val role = hit?.takeIf { (nodes[it] - tap).getDistance() <= 24.dp.toPx() }?.let { AgentRole.entries[it] }
+                                    val role = hit?.takeIf { (nodes[it] - tap).getDistance() <= 24.dp.toPx() }?.let { FLOOR_AGENTS[it] }
                                     selected = if (role == selected) null else role
                                 }
                             }
@@ -478,141 +502,81 @@ private fun DrawScope.drawFloorStage(
     selected: AgentRole?,
     working: Boolean
 ) {
-    val roles = AgentRole.entries
-    val n = roles.size
     val w = size.width
     val h = size.height
-    val center = Offset(w / 2f, h / 2f)
-    val rx = max(40f, w / 2f - 40.dp.toPx())
-    val ry = max(40f, h / 2f - 26.dp.toPx())
-    val nodeR = 9.dp.toPx()
-    val coreR = 27.dp.toPx()
+    val pos = floorNodes(w, h)
+    val core = Offset(w * 0.17f, h * 0.83f)
     val ts = now / 1_000_000_000f
-    val deg = PI.toFloat() / 180f
-    val angles = List(n) { i -> (-90f + i * (360f / n)) * deg }
-    val pos = floorNodes(w, h, rx, ry)
+    val nodeR = 11.dp.toPx()
 
-    // Pipeline chords (research -> ... -> ledger) and faint spokes to the market core.
-    for (i in 0 until n - 1) drawLine(Color(0x26FFFFFF), pos[i], pos[i + 1], strokeWidth = 1.dp.toPx())
-    for (i in 0 until n) drawLine(Color(0x12FFFFFF), center, pos[i], strokeWidth = 1.dp.toPx())
-
-    // Orbit ring through the agents, and the handoffs of the current cycle flowing along it.
-    drawOval(Color(0x1FFFFFFF), Offset(center.x - rx, center.y - ry), Size(rx * 2f, ry * 2f), style = Stroke(1.dp.toPx()))
-    val flow = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 7.dp.toPx()), if (animate) -((ts * 24f) % 12f).dp.toPx() else 0f)
+    // Circuit traces of the current cycle, with dashes marching in the handoff direction.
+    val march = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()), if (animate) -((ts * 30f) % 12f).dp.toPx() else 0f)
     route.forEachIndexed { index, hop ->
         var previous = pos[hop.from]
-        val alpha = 0.15f + 0.45f * (index + 1f) / route.size
-        for (step in 1..16) {
-            val next = floorCurve(pos[hop.from], pos[hop.to], center, step / 16f)
-            drawLine(hop.color.copy(alpha = alpha), previous, next, strokeWidth = 1.5.dp.toPx(), pathEffect = flow)
+        for (step in 1..32) {
+            val next = floorRoute(pos[hop.from], pos[hop.to], step / 32f)
+            drawLine(hop.color.copy(alpha = 0.15f + 0.45f * (index + 1f) / route.size), previous, next, 1.5.dp.toPx(), pathEffect = march)
             previous = next
         }
     }
 
-    // Counter-rotating sweeps around the core, only while a cycle or live order exists.
+    // A scan line crosses the board while a cycle or live order exists.
     if (working && animate) {
-        listOf(Triple(7.dp.toPx(), 110f, 70f), Triple(13.dp.toPx(), -70f, 40f)).forEach { (gap, speed, sweep) ->
-            val r = coreR + gap
-            for (half in 0..1) {
-                drawArc(
-                    coreColor.copy(alpha = 0.65f), (ts * speed) % 360f + half * 180f, sweep, false,
-                    Offset(center.x - r, center.y - r), Size(r * 2f, r * 2f), style = Stroke(1.5.dp.toPx())
-                )
-            }
-        }
+        val y = h * ((ts * 0.45f) % 1f)
+        drawLine(coreColor.copy(alpha = 0.35f), Offset(0f, y), Offset(w, y), 2.dp.toPx())
     }
 
-    // Market core.
-    val breathe = if (animate) 0.5f + 0.5f * sin(ts * 2f) else 0.5f
-    drawCircle(coreColor.copy(alpha = 0.10f + 0.06f * breathe), radius = coreR + 14.dp.toPx() * (0.6f + 0.4f * breathe), center = center)
-    drawCircle(FloorCoreFill, radius = coreR, center = center)
-    drawCircle(coreColor.copy(alpha = 0.55f + 0.35f * breathe), radius = coreR, center = center, style = Stroke(width = 2.dp.toPx()))
-    val t1 = measurer.measure(coreTitle, TextStyle(color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold))
+    val t1 = measurer.measure(coreTitle, TextStyle(color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold))
     val t2 = measurer.measure(coreSub, TextStyle(color = coreSubColor, fontSize = 9.sp, fontWeight = FontWeight.SemiBold))
-    val totalH = (t1.size.height + t2.size.height).toFloat()
-    drawText(t1, topLeft = Offset(center.x - t1.size.width / 2f, center.y - totalH / 2f))
-    drawText(t2, topLeft = Offset(center.x - t2.size.width / 2f, center.y - totalH / 2f + t1.size.height))
+    drawText(t1, topLeft = Offset(max(0f, core.x - t1.size.width / 2f), core.y - t1.size.height))
+    drawText(t2, topLeft = Offset(max(0f, core.x - t2.size.width / 2f), core.y))
 
-    // Agent nodes.
-    for (i in 0 until n) {
-        val role = roles[i]
-        val p = pos[i]
+    FLOOR_AGENTS.forEachIndexed { i, role ->
         val tint = tints[role]
         val active = role == activeRole
-        val breath = if (animate) 0.5f + 0.5f * sin(ts * 1.6f + i * 0.7f) else 0.5f
-        val r = nodeR + (if (active) 2.dp.toPx() else 0f) + breath * 0.8.dp.toPx()
-        if (tint != null || active) {
-            val c = tint ?: FloorNeutral
-            drawCircle(c.copy(alpha = if (active) 0.28f else 0.14f), radius = r * 2f, center = p)
-        }
-        drawCircle(tint?.copy(alpha = 0.92f) ?: FloorIdle.copy(alpha = 0.7f + 0.3f * breath), radius = r, center = p)
-        if (active) drawCircle(Color.White, radius = r, center = p, style = Stroke(width = 1.5.dp.toPx()))
+        val sides = floorSides(role)
+        val base = if (sides == 6) 30f else if (role.ordinal >= AgentRole.TRADER.ordinal) 45f else 0f
+        // The active agent hops and spins; the others rock slightly out of step.
+        val hop = if (active && animate) abs(sin(ts * 6f)) * 4.dp.toPx() else 0f
+        val turn = if (!animate) base else if (active) base + ts * 120f else base + 6f * sin(ts + i * 0.8f)
+        val p = pos[i] - Offset(0f, hop)
+        val shape = floorPolygon(p, nodeR, sides, turn)
+        drawPath(shape, tint?.copy(alpha = 0.9f) ?: FloorIdle)
+        drawPath(shape, if (active) Color.White else (tint ?: FloorDim), style = Stroke(1.2.dp.toPx()))
+        if (active) drawPath(floorPolygon(p, nodeR + 6.dp.toPx(), sides, if (animate) base - ts * 90f else base), tint ?: FloorNeutral, style = Stroke(1.5.dp.toPx()))
         if (role == selected) drawCircle(
-            Color.White, radius = r + 5.dp.toPx(), center = p,
+            Color.White, radius = nodeR + 9.dp.toPx(), center = p,
             style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
         )
-        if (active && animate) {
-            val ph = ((((now - activeSince) / 1_000_000L) % 900L).toFloat() / 900f).coerceIn(0f, 1f)
-            drawCircle(
-                (tint ?: FloorNeutral).copy(alpha = (1f - ph) * 0.6f),
-                radius = r + ph * 16.dp.toPx(), center = p, style = Stroke(width = 1.5.dp.toPx())
-            )
-        }
         val lab = measurer.measure(
             floorShort(role),
-            TextStyle(
-                color = if (active) Color.White else (tint ?: FloorDim),
-                fontSize = 9.sp,
-                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
-            )
+            TextStyle(color = if (active) Color.White else (tint ?: FloorDim), fontSize = 9.sp,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
         )
-        val below = sin(angles[i]) >= -0.01f
-        val lx = (p.x - lab.size.width / 2f).coerceIn(2.dp.toPx(), max(2.dp.toPx(), w - lab.size.width - 2.dp.toPx()))
-        val ly = if (below) p.y + r + 3.dp.toPx() else p.y - r - 3.dp.toPx() - lab.size.height
-        drawText(lab, topLeft = Offset(lx, ly))
+        drawText(lab, topLeft = Offset((pos[i].x - lab.size.width / 2f).coerceIn(0f, max(0f, w - lab.size.width)), pos[i].y + nodeR + 6.dp.toPx()))
     }
 
     if (!animate) return
 
-    // Particles travelling between the agents that handed work to each other.
+    // Square packets carry work along the right-angle routes.
     for (pu in pulses) {
         val t = (((now - pu.startNanos) / 1_000_000f) / pu.durMs).coerceIn(0f, 1f)
-        val e = floorEase(t)
-        val a = if (pu.from < 0) center else pos[pu.from]
-        val b2 = if (pu.to < 0) center else pos[pu.to]
-        var previous = a
-        for (step in 1..12) {
-            val next = floorCurve(a, b2, center, e * step / 12f)
-            drawLine(pu.color.copy(alpha = 0.5f * (1f - t) * step / 12f), previous, next, strokeWidth = 2.dp.toPx())
-            previous = next
-        }
-        for (k in 0..4) {
-            val tt = (e - k * 0.045f).coerceAtLeast(0f)
-            val q = floorCurve(a, b2, center, tt)
-            drawCircle(
-                pu.color.copy(alpha = (1f - k * 0.2f) * (1f - t * 0.4f)),
-                radius = (3.6f - k * 0.5f).dp.toPx(), center = q
-            )
+        val a = if (pu.from < 0) core else pos[pu.from]
+        val b = if (pu.to < 0) core else pos[pu.to]
+        for (k in 0..3) {
+            val side = (8f - k * 1.6f).dp.toPx()
+            val q = floorRoute(a, b, floorEase((t - k * 0.06f).coerceAtLeast(0f)))
+            drawRect(pu.color.copy(alpha = (1f - k * 0.24f) * (1f - t * 0.3f)), q - Offset(side / 2f, side / 2f), Size(side, side))
         }
     }
 
-    // Bursts on entries, exits and decisions.
+    // Entries, exits and decisions throw expanding squares.
     for (bu in bursts) {
         val t = (((now - bu.startNanos) / 1_000_000f) / bu.durMs).coerceIn(0f, 1f)
-        val o = if (bu.origin < 0) center else pos[bu.origin]
-        val e = floorOut(t)
-        drawCircle(
-            bu.color.copy(alpha = (1f - t) * 0.5f),
-            radius = coreR * 0.6f + 46.dp.toPx() * e, center = o, style = Stroke(width = 1.5.dp.toPx())
-        )
-        for (k in 0 until 14) {
-            val ang = k * (2f * PI.toFloat() / 14f) + sin(k * 12.9898f) * 0.35f
-            val dist = 8.dp.toPx() + 54.dp.toPx() * e * (0.65f + 0.35f * abs(sin(k * 4.1f)))
-            val q = Offset(o.x + dist * cos(ang), o.y + dist * sin(ang))
-            drawCircle(
-                bu.color.copy(alpha = 1f - t),
-                radius = (2.6f * (1f - 0.5f * t)).dp.toPx(), center = q
-            )
+        val o = if (bu.origin < 0 || bu.origin > pos.lastIndex) core else pos[bu.origin]
+        for (k in 0..2) {
+            val r = nodeR + 46.dp.toPx() * floorOut((t - k * 0.12f).coerceAtLeast(0f))
+            drawPath(floorPolygon(o, r, 4, 45f + t * 90f + k * 20f), bu.color.copy(alpha = (1f - t) * 0.7f), style = Stroke(1.5.dp.toPx()))
         }
     }
 }
