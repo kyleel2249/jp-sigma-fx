@@ -25,6 +25,7 @@ object ForexMarketUniverse {
 
     /** Only the dedicated GBPUSDUSDT perpetual is tradable; GBPUSD is retained as a market identity for context. */
     fun displayPair(symbol: String): String {
+        if (symbol.trim().uppercase() == GOLD_PERPETUAL) return "Gold"
         val head = canonicalForexPair(symbol)
         return if (head.length == 6 && (isBitgetForexPerpetual(symbol) || isBitgetForexCfd(symbol) || head in SPOT_PAIRS)) {
             head.take(3) + "/" + head.takeLast(3)
@@ -38,7 +39,11 @@ object ForexMarketUniverse {
     fun contractCandidates(symbol: String): List<String> {
         val s = symbol.trim().uppercase()
         if (s in STRATEGY_PAIRS) return listOf(s)
-        return if (s == "GBPUSD") listOf("GBPUSD") else emptyList()
+        return when (s) {
+            GBP_USDT_CONTRACT -> listOf(GBP_PERPETUAL)
+            "GBPUSD" -> listOf("GBPUSD")
+            else -> emptyList()
+        }
     }
 
     /** Base/quote legs for contextual FX data; this function does not imply trading eligibility. */
