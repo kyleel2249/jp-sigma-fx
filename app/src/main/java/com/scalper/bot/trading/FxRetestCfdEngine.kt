@@ -103,7 +103,6 @@ object FxRetestCfdEngine {
     private const val SCAN_EVERY_MS = 30_000L
     private const val PAIR_GAP_MS = 60_000L
     private const val BATCH = 6
-    private const val ORDER_GAP_MS = 15 * 60_000L
     private const val CATALOG_EVERY_MS = 10 * 60_000L
     private const val CATALOG_RETRY_MS = 60_000L
     private const val QUOTE_MAX_AGE_MS = 15_000L
@@ -115,7 +114,6 @@ object FxRetestCfdEngine {
     private var prefs: SharedPreferences? = null
     private val lastScanAt = HashMap<String, Long>()
     private val usedBar = HashMap<String, Long>()
-    private val lastOrderAt = HashMap<String, Long>()
     private val lastNote = HashMap<String, String>()
     private var catalogAt = 0L
     private var catalog: List<ForexCfdInstrument> = emptyList()
@@ -269,10 +267,6 @@ object FxRetestCfdEngine {
             AutoTradeController.log("[RISK BLOCKED] $pair FX retest agent ($agentId): $why")
         }
 
-        val sentAt = lastOrderAt[symbol]
-        if (sentAt != null && System.currentTimeMillis() - sentAt < ORDER_GAP_MS) {
-            return refuse("an order for $pair was sent less than 15 minutes ago", true)
-        }
         DeptRecords.currencyBlackout(ForexEntryFilters.currencies(pair), System.currentTimeMillis())?.let {
             return refuse("Oracle: $it", false)
         }
@@ -284,7 +278,8 @@ object FxRetestCfdEngine {
             null
         }
         if (quote == null || System.currentTimeMillis() - quote.quoteTime > QUOTE_MAX_AGE_MS) return refuse("no fresh Bitget CFD quote", false)
-        ForexEntryFilters.spreadRefusal(quote.bid, quote.ask)?.let { return refuse(it, false) }
+        // The setup alone decides entry; a wide spread is recorded for review and does not block.
+        ForexEntryFilters.spreadRefusal(quote.bid, quote.ask)?.let { AutoTradeController.log("[RETEST NOTE] $pair: $it (not blocking)") }
         val plan = FxRetestCfdPlan.plan(signal, quote.mid)
         val exits = plan.exits ?: return refuse(plan.refusal ?: "no valid exit plan", true)
         // The analysis above made network calls; a stopped bot or a switched account belongs to the next pass, not this order.
@@ -333,7 +328,6 @@ object FxRetestCfdEngine {
                 strategyId = FxRetestCfdPlan.STRATEGY_ID, session = session, sessionEvidence = evidence, agent = agentId
             )
             if (result.accepted || result.message.contains("uncertain", ignoreCase = true)) {
-                lastOrderAt[symbol] = System.currentTimeMillis()
                 prefs?.edit()?.putLong("ord:$symbol", System.currentTimeMillis())?.apply()
             }
             if (result.accepted) {
