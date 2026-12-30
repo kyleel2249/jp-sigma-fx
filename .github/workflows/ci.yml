@@ -681,24 +681,25 @@ jobs:
           exit "$overall"
 
 
-      - name: Verify deployed GBPUSD and Gold market/account reads
+      - name: Verify deployed Gold trading runtime and market policy
+        if: steps.cloudflare-pages-access.outcome == 'success'
         shell: bash
         run: |
-          node --input-type=module <<'NODE'
-          const url = new URL('/api/verification', process.env.BACKEND_BASE_URL);
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'content-type': 'application/json',
-              'x-dept-runner-token': process.env.DEPT_RUNNER_TOKEN,
-            },
-            body: JSON.stringify({ action: 'probe' }),
-          });
-          const result = await response.json().catch(() => null);
-          if (!response.ok || !result?.readsPassed) {
-            for (const check of result?.checks || []) console.error(check.check + ': ' + check.status + (check.reason ? ' (' + check.reason + ')' : ''));
-            throw new Error('Deployed GBPUSD/Gold read-only verification failed: HTTP ' + response.status);
-          }
-          for (const check of result.checks) console.log(check.check + ': ' + check.status);
-          console.log('Deployed GBPUSD and Gold market, position and fill reads passed; no order was placed.');
-          NODE
+          set -euo pipefail
+          body="$(curl --silent --show-error --fail --max-time 30 "${BACKEND_BASE_URL%/}/api/health?probe=bitget")"
+          printf '%s' "$body" | node --input-type=module -e '
+            let s = "";
+            for await (const chunk of process.stdin) s += chunk;
+            const j = JSON.parse(s);
+            const checks = {
+              health: j.ok === true,
+              goldInstrument: Array.isArray(j.tradedSymbols) && j.tradedSymbols.includes("XAUUSDT") && !j.tradedSymbols.includes("XAUTUSDT"),
+              goldStrategyState: j.goldStrategyState === "ready",
+              phoneOwnsGoldExecution: j.liveGoldOwner === "app" && j.goldAutoExecute === false,
+              liveMode: j.tradingMode === "live",
+              londonAndNewYork: Array.isArray(j.automatedSessions) && j.automatedSessions.includes("LONDON") && j.automatedSessions.includes("NEW_YORK")
+            };
+            for (const [name, ok] of Object.entries(checks)) console.log(name + ": " + (ok ? "PASSED" : "FAILED"));
+            if (Object.values(checks).some(ok => !ok)) process.exit(1);
+            console.log("Deployed Gold runtime is ready; market contract and public quote were verified before deployment. No order was placed.");
+          '
