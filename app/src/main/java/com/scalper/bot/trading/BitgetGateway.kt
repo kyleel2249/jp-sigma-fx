@@ -245,6 +245,18 @@ class BitgetGateway(
         return settings to (settings.data?.text("holdMode") == "hedge_mode")
     }
 
+    /**
+     * Hedge mode lets the scalper and the day trader hold opposite sides. Bitget accepts the switch only while the
+     * account holds no position or open order, so it is made before an entry. Any failure leaves one-way mode in place.
+     */
+    private suspend fun enableHedgeMode(): Boolean = try {
+        read("POST", "/api/v3/account/set-hold-mode", JSONObject().put("holdMode", "hedge_mode").toString()).ok
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
     private suspend fun fills(q: Map<String, String>): HttpResult {
         val tail = window(q, q["idLessThan"]) ?: return ok(JSONObject().put("fillList", JSONArray()).put("endId", ""))
         val (settings, hedge) = hedgeMode()
@@ -324,8 +336,9 @@ class BitgetGateway(
     }
 
     private suspend fun placeOrder(input: JSONObject): HttpResult {
-        val (settings, hedge) = hedgeMode()
+        val (settings, accountHedge) = hedgeMode()
         if (!settings.ok) return settings.reply
+        var hedge = accountHedge
         var side = input.text("side")
         var positionLong = side == "buy"
         var closing = false
@@ -337,6 +350,7 @@ class BitgetGateway(
             closing = true
             positionLong = side == "sell"
         }
+        if (!closing && !hedge) hedge = enableHedgeMode()
         if (!closing && !hedge) {
             // A one-way account would net this against the other agent's opposite position.
             val opposite = read("GET", "/api/v3/position/current-position?category=$CATEGORY").rows().any {

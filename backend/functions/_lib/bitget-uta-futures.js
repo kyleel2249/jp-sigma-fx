@@ -144,6 +144,12 @@ export async function utaTranslate(env, url, init, send) {
       closing = true;
       positionLong = body.side === 'sell';
     }
+    // Hedge mode lets the scalper and the day trader hold opposite sides. Bitget accepts the switch only while the
+    // account holds no position or open order, so it is made before an entry; a refusal leaves one-way mode in place.
+    if (!closing && !mode.hedge) {
+      const switched = await call('POST', '/api/v3/account/set-hold-mode', null, { holdMode: 'hedge_mode' }).catch(() => null);
+      mode.hedge = Boolean(switched?.ok);
+    }
     if (!closing && !mode.hedge) {
       const held = await call('GET', '/api/v3/position/current-position', { category: CATEGORY });
       const opposite = rows(held.data).some((p) => p.symbol === body.symbol && Number(p.total ?? p.qty) > 0 &&
