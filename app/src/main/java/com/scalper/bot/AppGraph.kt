@@ -29,6 +29,7 @@ import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.desk.DeskRuntime
 import com.scalper.bot.data.SecureStore
 import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.data.DemoAssessmentStore
 import com.scalper.bot.risk.RiskGuard
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.trading.ExecutionRouter
@@ -53,6 +54,7 @@ object AppGraph {
         com.scalper.bot.agents.SkillRegistry.initialize(context.applicationContext)
         AuthRepository.init(context)
         TradingModeStore.init(context)
+        DemoAssessmentStore.start() // Read-only Demo assessment runs independently of the Live trading loop.
         PureStrategyStore.init(context)
         com.scalper.bot.trading.AgentControls.init(context)
         com.scalper.bot.trading.AgentVoteStore.init(context)
