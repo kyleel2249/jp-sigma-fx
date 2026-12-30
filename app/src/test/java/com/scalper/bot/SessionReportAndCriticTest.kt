@@ -118,8 +118,8 @@ class SessionReportAndCriticTest {
         listOf("atlas", "lyra", "kestrel", "oracle", "titan", "solstice", "morpheus", "meridian").forEach { assertTrue(it, "agent_$it" in ids) }
     }
     @Test fun everySessionCanTradeLive() {
-        assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
-        assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel"), SessionRuntime.agents(AgentTradingSession.LONDON))
+        assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel","gold_day","gold_scalper"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
+        assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel","gold_day","gold_scalper"), SessionRuntime.agents(AgentTradingSession.LONDON))
         assertTrue(SessionRuntime.agents(AgentTradingSession.ASIA).isNotEmpty())
         val evidence = SessionEvidence(
             bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
