@@ -47,7 +47,7 @@ class DepartmentsTest {
         assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingDept.DAY.pairs)
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertFalse(listOf("SOLUSDT", "JUPUSDT", "WIFUSDT", "BONKUSDT", "XAUTUSDT").any(TradingUniverse::allows))
-        assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSDT", "").any(TradingUniverse::allows))
+        assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "").any(TradingUniverse::allows))
     }
 
     @Test
