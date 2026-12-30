@@ -200,12 +200,10 @@ private fun CompactAgentRoster() {
     val sessionOpen = SessionSchedule.status(System.currentTimeMillis()).canTrade
     val workflowActive = events.mapNotNull { it.role }.toSet()
 
-    Card("Agent roster • 35 specialists") {
-        Text("14 workflow agents • 8 Alpha analysts • 8 scalping bots • 5 day-trading bots", color = TextSecondary, fontSize = 10.sp)
-        Text("Workflow: ${AgentRole.values().count { it in workflowActive }}/14 recently active", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    Card("Trading bots • 4 active") {
+        Text("GBP Day Trader • GBP Scalper • Gold Day Trader • Gold Scalper", color = TextSecondary, fontSize = 10.sp)
+        Text("Workflow stages active: ${AgentRole.values().count { it in workflowActive }}/${AgentRole.values().size}", color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Text(AgentRole.values().joinToString("  •  ") { it.label }, color = TextSecondary, fontSize = 10.sp)
-        Text("Alpha analysts: ${AlphaAgentPersona.values().joinToString(" • ") { it.agentName }}", color = TextSecondary, fontSize = 10.sp)
-        Text("Scalping squad: ${ScalperBotPersona.values().joinToString(" • ") { it.botName }}", color = TextSecondary, fontSize = 10.sp)
         val dayStatus = when {
             !cfg.dayEnabled -> "OFF"
             !AutoTradeController.isScanning -> "PAUSED"
