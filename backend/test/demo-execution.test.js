@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { simulateMarketFill, placeDemoOrder, demoSnapshot } from '../functions/_lib/demo-execution.js';
+import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot } from '../functions/_lib/demo-execution.js';
 
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
@@ -58,4 +58,18 @@ test('Demo refuses stale quotes and insufficient virtual margin', async () => {
   assert.equal(stale.error, 'demo_market_data_stale');
   const insufficient = await placeDemoOrder({ db, uid: 'operator', order, quote: { bid: 1.2, ask: 1.21, observedAtMs: 20_000 }, env: { DEMO_INITIAL_BALANCE_USDT: '100' }, now: 20_100 });
   assert.equal(insufficient.error, 'demo_insufficient_virtual_margin');
+});
+test('Demo close releases reserved margin without inflating wallet balance and records realised PnL', async () => {
+  const db = fakeD1();
+  const order = { clientOrderId: 'demo-order-close', symbol: 'GBPUSDUSDT', side: 'LONG', positionNotionalUsd: 1000, leverage: 10, tpPercent: 0.5 };
+  const opened = await placeDemoOrder({ db, uid: 'operator', order, quote: { bid: 1.25, ask: 1.251, observedAtMs: 10_000 }, env: {}, now: 10_100 });
+  assert.equal(opened.ok, true);
+  const closed = await closeDemoPosition({ db, uid: 'operator', positionId: opened.positionId, quote: { bid: 1.26, ask: 1.261, observedAtMs: 11_000 }, env: {}, now: 11_100 });
+  assert.equal(closed.ok, true);
+  assert.ok(closed.netPnlUsdt > 0);
+  const wallet = db.raw.prepare('SELECT balance_usdt FROM demo_wallets WHERE uid = ?').get('operator');
+  const expected = 10_000 - opened.feeUsdt + closed.grossPnlUsdt - closed.closeFeeUsdt;
+  assert.ok(Math.abs(wallet.balance_usdt - expected) < 0.000001);
+  const state = await demoSnapshot({ db, uid: 'operator', now: 11_100 });
+  assert.equal(state.positions.length, 0); assert.equal(state.trades.length, 1);
 });
