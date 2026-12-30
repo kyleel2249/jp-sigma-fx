@@ -134,7 +134,11 @@ export function validateForexContractSession(body, _now = Date.now(), _options =
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   const side = String(body?.side || '').trim().toUpperCase();
   const errors = [];
-  if (!isApprovedStrategy(body?.strategyId)) errors.push('approved_strategy_required');
+  const gold = symbol === 'XAUUSDT';
+  const instrumentStrategyOk = gold
+    ? [GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID].includes(body?.strategyId)
+    : symbol === 'GBPUSDUSDT' && [FOREX_STRATEGY_ID, FOREX_SCALP_STRATEGY_ID].includes(body?.strategyId);
+  if (!instrumentStrategyOk) errors.push('approved_instrument_strategy_required');
   if (!['LONG','SHORT'].includes(side)) errors.push('invalid_side');
   return { ok: errors.length === 0, errors, advisories: [], symbol, side };
 }
