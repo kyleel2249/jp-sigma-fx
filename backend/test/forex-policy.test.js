@@ -76,7 +76,7 @@ test('automated order boundary enforces only the dedicated pair and MTF identity
   }
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM', side: 'BUY' }, 'LONDON').error, 'invalid_side');
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:UNKNOWN' }, 'LONDON').error, 'approved_forex_strategy_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT' }, 'NEW_YORK').error, 'dedicated_gbpusdusdt_perpetual_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT' }, 'NEW_YORK').error, 'approved_perpetual_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'approved_perpetual_required');
   for (const strategyId of [GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID]) {
     for (const side of ['LONG', 'SHORT']) assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUUSDT', strategyId, side }, 'LONDON').ok, true);
