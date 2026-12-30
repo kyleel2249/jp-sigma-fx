@@ -1,14 +1,14 @@
 # Deployment
 
 ## 1. Cloudflare Pages (API)
-The `deploy-backend` CI job is manual: GitHub > Actions > CI > Run workflow on `main`. It deploys after backend tests pass; pushes and tags never deploy. Manual setup:
+The `deploy-backend` CI job runs automatically on every push to `main`, after backend tests pass. It can also be started by hand: GitHub > Actions > CI > Run workflow on `main`. Pull requests and tags never deploy. Manual setup:
 1. Pages project `jp-bots`, root directory `backend`, build command empty, output directory `public`.
 2. Variables live in `backend/wrangler.toml` (CI rewrites them from GitHub repository variables). Secrets are uploaded with `wrangler pages secret put NAME`.
 3. Verify: `curl https://<domain>/api/health` (reports `tradingMode` and `ledger`). CI performs this check after every deploy it runs using `BACKEND_BASE_URL` or the default `https://jp-bots.pages.dev`.
 4. `BACKEND_BASE_URL` must be the **deployed API origin** (normally `https://jp-bots.pages.dev`, or your custom domain), never the GitHub repository URL: the Android app and the CI health check call `<BACKEND_BASE_URL>/api/...`, which GitHub does not serve.
 
 ### How GitHub is connected to Cloudflare
-The `jp-bots` project is a **Pages (Direct Upload) project** deployed by GitHub Actions: a manual run of the CI workflow on `main` runs `deploy-backend`, which runs `wrangler pages deploy` with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. That workflow is the GitHub-to-Cloudflare link. (Cloudflare does not convert a Direct Upload project into a dashboard Git-integration project; if you want that instead, create a new Pages project with *Connect to Git* and move the domain over.)
+The `jp-bots` project is a **Pages (Direct Upload) project** deployed by GitHub Actions: a push to `main` (or a manual run of the CI workflow) runs `deploy-backend`, which runs `wrangler pages deploy` with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. That workflow is the GitHub-to-Cloudflare link. (Cloudflare does not convert a Direct Upload project into a dashboard Git-integration project; if you want that instead, create a new Pages project with *Connect to Git* and move the domain over.)
 
 **Turn off Cloudflare's own auto build.** If commits show a "Cloudflare Pages" check, the project is also connected to Git and Cloudflare builds on each push, independently of this repository. In the Cloudflare dashboard: Workers & Pages > `jp-bots` > Settings > Builds > Branch control: turn off automatic production branch deployments and set Preview branch to None.
 
