@@ -76,10 +76,16 @@ async function probe(env, base) {
 export async function onRequestPost({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`vp:${clientKey(request)}`, 30, 60_000)) return error(429, 'rate_limited');
-  const auth = await requireUser(request, env);
-  if (auth.error) return error(401, auth.error);
   let body;
   try { body = await request.json(); } catch { return error(400, 'invalid_json'); }
+  const internalProbe = body?.action === 'probe' &&
+    typeof env.DEPT_RUNNER_TOKEN === 'string' && env.DEPT_RUNNER_TOKEN.length >= 32 &&
+    request.headers.get('x-dept-runner-token') === env.DEPT_RUNNER_TOKEN;
+  let auth = null;
+  if (!internalProbe) {
+    auth = await requireUser(request, env);
+    if (auth.error) return error(401, auth.error);
+  }
 
   if (body?.action === 'blocked') {
     if (!recordable(body)) return error(400, 'invalid_blocked_report');
