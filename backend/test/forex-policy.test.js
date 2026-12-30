@@ -69,7 +69,13 @@ test('the dedicated system rejects every Forex CFD before catalogue or account a
 test('automated order boundary enforces only the dedicated pair and MTF identity', () => {
   const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
-  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM' }, 'LONDON').error, 'gbp_pair_mtf_strategy_required');
+  for (const strategyId of ['FOREX:MTF_BREAK_RETEST', 'FOREX:SCALP_EMA_MOMENTUM']) {
+    for (const side of ['LONG', 'SHORT']) {
+      assert.equal(validateAutomatedForexOrder({ ...valid, strategyId, side }, 'LONDON').ok, true);
+    }
+  }
+  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM', side: 'BUY' }, 'LONDON').error, 'invalid_side');
+  assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:UNKNOWN' }, 'LONDON').error, 'approved_forex_strategy_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT' }, 'NEW_YORK').error, 'dedicated_gbpusdusdt_perpetual_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').ok, true);
