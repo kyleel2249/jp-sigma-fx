@@ -128,8 +128,9 @@ test("an unreachable calendar is reported as an error and never as a clear one",
 });
 
 test("legacy perpetual Day Trader universe is empty by default under Forex-only mode",()=>{
- assert.deepEqual([...DAY_TRADER_SYMBOLS],["GBPUSDUSDT"]);
+ assert.deepEqual([...DAY_TRADER_SYMBOLS],["GBPUSDUSDT","XAUUSDT"]);
  assert.equal(isDayTraderSymbol("GBPUSDUSDT"),true);
+ assert.equal(isDayTraderSymbol("XAUUSDT"),true);
  for(const symbol of ["BTCUSDT","XAUTUSDT","SOLUSDT","SOPHUSDT"]) assert.equal(isDayTraderSymbol(symbol),false);
 });
 
