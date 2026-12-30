@@ -68,6 +68,10 @@ object GoldAgentCycleRunner {
             val evidence = JSONObject().apply {
                 put("observedAtMs", now); put("instrumentClass", "PRECIOUS_METAL"); put("strategyId", strategyId)
                 put("sessionGateAllowed", true); put("closedCandlesOnly", true)
+                val isDay = strategyId == GoldStrategy.DAY_STRATEGY_ID
+                put("h4TrendBias", isDay); put("h1CloseBreakout", isDay)
+                put("m5Retest", isDay); put("m5Rejection", isDay)
+                put("m5Trend", !isDay); put("m1Pullback", !isDay); put("m1Momentum", !isDay)
                 put("h1Bars", h1.size); put("m5Bars", m5.size); put("m1Bars", m1.size)
                 put("assignedSkills", org.json.JSONArray(skillAssignments[agentId].orEmpty()))
                 put("loadedSkillDocuments", skillDocuments.size)
