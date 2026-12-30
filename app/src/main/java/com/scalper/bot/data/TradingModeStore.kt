@@ -1,6 +1,9 @@
 package com.scalper.bot.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Live-only execution mode. Legacy simulated-account preferences are purged during startup. */
 object TradingModeStore {
@@ -13,10 +16,15 @@ object TradingModeStore {
     private const val LEGACY_MIRROR_KEY = "mirror_demo_to_live"
 
     @Volatile private var prefs: android.content.SharedPreferences? = null
+    private val _assessmentMode = MutableStateFlow(LIVE)
+    val assessmentModeState: StateFlow<String> = _assessmentMode.asStateFlow()
 
     fun init(context: Context) {
         if (prefs == null) synchronized(this) {
-            if (prefs == null) prefs = context.applicationContext.getSharedPreferences("jp_sigma_execution", Context.MODE_PRIVATE)
+            if (prefs == null) {
+                prefs = context.applicationContext.getSharedPreferences("jp_sigma_execution", Context.MODE_PRIVATE)
+                _assessmentMode.value = prefs?.getString(ASSESSMENT_MODE_KEY, LIVE)?.takeIf { it == LIVE || it == DEMO } ?: LIVE
+            }
         }
     }
 
@@ -27,6 +35,7 @@ object TradingModeStore {
     fun setAssessmentMode(mode: String) {
         require(mode == LIVE || mode == DEMO)
         prefs?.edit()?.putString(ASSESSMENT_MODE_KEY, mode)?.apply()
+        _assessmentMode.value = mode
     }
 
     /** Actual execution ownership remains Live; Demo runs as a parallel shadow environment. */
