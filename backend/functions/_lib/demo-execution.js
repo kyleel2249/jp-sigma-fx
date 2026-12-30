@@ -81,7 +81,8 @@ export async function closeDemoPosition({ db, uid, positionId, quote, env = {}, 
   const grossPnl = (exitPrice - Number(position.entry_price)) * Number(position.quantity) * direction;
   const closeFee = Number(position.quantity) * exitPrice * feeBps / 10_000;
   const netPnl = grossPnl - Number(position.fee_open_usdt) - closeFee;
-  const walletCredit = Number(position.margin_usdt) + grossPnl - closeFee;
+  // Margin is reserved in the open-position sum, not debited from wallet balance; release is implicit on close.
+  const walletCredit = grossPnl - closeFee;
   const fillId = `close-${position.client_order_id}`;
   try {
     await db.batch([
