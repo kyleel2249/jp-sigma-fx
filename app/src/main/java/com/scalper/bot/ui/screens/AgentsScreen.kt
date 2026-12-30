@@ -46,11 +46,8 @@ import com.scalper.bot.agents.AgentRole
 import com.scalper.bot.agents.Critic
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.AgentActivityBus
-import com.scalper.bot.engine.AlphaAgentPersona
-import com.scalper.bot.engine.ScalperBotPersona
 import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.trading.AutoTradeController
-import com.scalper.bot.trading.DayTradingBotPersona
 import com.scalper.bot.trading.DepartmentStore
 import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.SessionSchedule
