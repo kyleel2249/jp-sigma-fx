@@ -2,7 +2,7 @@ package com.scalper.bot
 
 import com.scalper.bot.trading.ExchangePositions
 import com.scalper.bot.trading.GoldStrategy
-import com.scalper.bot.trading.requiredPhoneEvidence
+import com.scalper.bot.trading.ExecutionRouter
 import com.scalper.bot.trading.shouldReconcileBeforeLiveEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,8 +27,8 @@ class ExecutionRouterTest {
     }
 
     @Test fun goldDayAndScalpHaveTheirOwnDirectRouteEvidenceRequirements() {
-        assertEquals(listOf("h1CloseBreakout", "m5Retest", "m5Rejection"), requiredPhoneEvidence(GoldStrategy.DAY_STRATEGY_ID))
-        assertEquals(listOf("m5Trend", "m1Pullback", "m1Momentum"), requiredPhoneEvidence(GoldStrategy.SCALP_STRATEGY_ID))
+        assertEquals(listOf("h1CloseBreakout", "m5Retest", "m5Rejection"), ExecutionRouter.requiredPhoneEvidence(GoldStrategy.DAY_STRATEGY_ID))
+        assertEquals(listOf("m5Trend", "m1Pullback", "m1Momentum"), ExecutionRouter.requiredPhoneEvidence(GoldStrategy.SCALP_STRATEGY_ID))
     }
 
     @Test fun takeProfitAloneIsNotProtection() {
