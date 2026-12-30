@@ -35,14 +35,21 @@ object PairStore {
             val cleaned = PairSelection(TradingUniverse.clean(requested.scalping), TradingUniverse.clean(requested.day))
             // Migrate a legacy selection containing only crypto/metals to the Forex default. An intentional empty selection stays empty.
             val legacyOnlyNonForex = requested.all.isNotEmpty() && cleaned.all.isEmpty()
-            val next = if (legacyOnlyNonForex) TradingUniverse.defaultSelection else cleaned
+            val migrateGold = !TradingSettings.goldInstrumentMigrationDone
+            val next = if (legacyOnlyNonForex) TradingUniverse.defaultSelection else if (migrateGold) {
+                PairSelection((cleaned.scalping + TradingUniverse.GOLD_SYMBOL).distinct(),
+                    (cleaned.day + TradingUniverse.GOLD_SYMBOL).distinct())
+            } else cleaned
             apply(next)
+            if (migrateGold) TradingSettings.goldInstrumentMigrationDone = true
             if (legacyOnlyNonForex) {
                 TradingSettings.scalpPairs = selection.scalping.joinToString(",")
                 TradingSettings.dayPairs = selection.day.joinToString(",")
             }
             // Only a selection the user actually made is pushed; legacy non-Forex selections are migrated above.
             sync()
+        } else if (!TradingSettings.goldInstrumentMigrationDone) {
+            TradingSettings.goldInstrumentMigrationDone = true
         }
     }
 
