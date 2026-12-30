@@ -384,8 +384,11 @@ object ExecutionRouter {
             note(route, reason)
             return fail(reason)
         }
-        val required = if (entry.strategyId == ForexScalpStrategy.STRATEGY_ID) listOf("m5Trend", "m1Pullback", "m1Momentum")
-            else listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
+        val required = when (entry.strategyId) {
+            ForexScalpStrategy.STRATEGY_ID, GoldStrategy.SCALP_STRATEGY_ID -> listOf("m5Trend", "m1Pullback", "m1Momentum")
+            GoldStrategy.DAY_STRATEGY_ID -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
+            else -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
+        }
         val missing = required.filter { !evidence.optBoolean(it, false) }
         stage("SIGNAL", if (missing.isEmpty()) PhoneVerifier.PASSED else PhoneVerifier.FAILED,
             if (missing.isEmpty()) null else "the strategy did not report: ${missing.joinToString()}")
