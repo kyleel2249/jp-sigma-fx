@@ -73,6 +73,13 @@ class LogArchive(private val dir: File, private val zone: ZoneId = ZoneId.system
         return out
     }
 
+    /** Deletes only complete dated log files selected by the caller; current-day logs may be retained. */
+    @Synchronized
+    fun deleteDays(days: Set<LocalDate>): Int {
+        if (days.isEmpty()) return 0
+        return dated().count { (day, file) -> day in days && file.isFile && file.delete() }
+    }
+
     fun sizeBytes(): Long = files().sumOf { it.length() }
     fun days(): Int = files().size
 }
