@@ -31,7 +31,7 @@ object ApiClient {
     }
 
     suspend fun get(path: String, bearer: String? = null): HttpResult =
-        execute(Request.Builder().url(BackendConfig.baseUrl + path).apply {
+        if (!BackendConfig.isConfigured) HttpResult(503, "{\"ok\":false,\"error\":\"Device-local mode: backend disabled\"}") else execute(Request.Builder().url(BackendConfig.baseUrl + path).apply {
             if (bearer != null) header("Authorization", "Bearer $bearer")
         }.get().build())
 
@@ -39,7 +39,7 @@ object ApiClient {
     suspend fun getUrl(url: String): HttpResult = execute(Request.Builder().url(url).get().build())
 
     suspend fun postJson(path: String, json: String, bearer: String? = null): HttpResult =
-        execute(Request.Builder().url(BackendConfig.baseUrl + path).apply {
+        if (!BackendConfig.isConfigured) HttpResult(503, "{\"ok\":false,\"error\":\"Device-local mode: backend disabled\"}") else execute(Request.Builder().url(BackendConfig.baseUrl + path).apply {
             if (bearer != null) header("Authorization", "Bearer $bearer")
         }.post(json.toRequestBody("application/json".toMediaType())).build())
 
