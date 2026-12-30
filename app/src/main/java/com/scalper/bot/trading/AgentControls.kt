@@ -32,6 +32,12 @@ class AgentControlBook {
     fun state(agent: String): AgentState = states[key(agent)] ?: AgentState()
     fun agents(): Set<String> = states.keys
 
+    fun retainAgents(allowed: Set<String>) {
+        val keep = allowed.map { key(it) }.toSet()
+        states.keys.retainAll(keep)
+        tickets.removeAll { key(it.agent) !in keep }
+    }
+
     fun setSwitch(agent: String, value: AgentSwitch) { states[key(agent)] = state(agent).copy(switch = value) }
     fun setLossLimit(usd: Double) { lossLimitUsd = if (usd.isFinite() && usd > 0.0) usd else 0.0 }
     fun restore(agent: String) {
@@ -132,6 +138,7 @@ object AgentControls {
         val p = context.applicationContext.getSharedPreferences("jp_sigma_agent_controls", Context.MODE_PRIVATE)
         prefs = p
         p.getString("book", null)?.let { runCatching { book.decode(it) } }
+        book.retainAgents(activeTradingAgentIds)
         // Initialize only newly discovered agents as Live. Existing Off or retired-mode permissions are preserved safely.
         if (!p.getBoolean(ALL_LIVE_KEY, false)) {
             val known = book.agents()
@@ -144,27 +151,24 @@ object AgentControls {
         version++
     }
 
-    /** Every automated trader by the id it orders under, plus any other id already seen. */
+    private val activeTradingAgentIds = setOf(
+        "gbp_day", ForexScalpStrategy.BOT_ID, GoldStrategy.DAY_AGENT_ID, GoldStrategy.SCALP_AGENT_ID
+    )
+
+    /** Only currently executable strategy owners appear in the permission controls. */
     @Synchronized
-    fun roster(): List<Pair<String, String>> {
-        val known = LinkedHashMap<String, String>()
-        fun add(id: String, label: String) { known.getOrPut(AgentControlBook.key(id)) { label } }
-        com.scalper.bot.engine.ScalperBotPersona.values().forEach { add(it.botName, "${it.botName} (scalper)") }
-        DayTradingBotPersona.values().forEach { add(it.botId, "${it.displayName} (day department)") }
-        add(TradingDept.SCALPING.name, "Scalping department")
-        RetestAgent.values().forEach { add(it.id, "Retest ${it.symbol}") }
-        DayStyle.bots.forEach { add(it.first, "${it.second} (day test)") }
-        add("forex", "Forex day squad")
-        add(ForexScalpStrategy.BOT_ID, ForexScalpStrategy.BOT_NAME)
-        add(GoldStrategy.DAY_AGENT_ID, "Gold Day Trader")
-        add(GoldStrategy.SCALP_AGENT_ID, "Gold Scalper")
-        book.agents().forEach { add(it, it) }
-        return known.toList()
-    }
+    fun roster(): List<Pair<String, String>> = listOf(
+        "gbp_day" to "GBP Day Trader",
+        ForexScalpStrategy.BOT_ID to ForexScalpStrategy.BOT_NAME,
+        GoldStrategy.DAY_AGENT_ID to "Gold Day Trader",
+        GoldStrategy.SCALP_AGENT_ID to "Gold Scalper"
+    )
 
     @Synchronized fun state(agent: String): AgentState = book.state(agent)
     @Synchronized fun lossLimitUsd(): Double = book.lossLimitUsd
-    @Synchronized fun refusal(agent: String, mode: String): String? = book.refusal(agent, mode.equals("live", true))
+    @Synchronized fun refusal(agent: String, mode: String): String? =
+        if (AgentControlBook.key(agent) !in activeTradingAgentIds) "Agent permission: $agent is retired or unassigned."
+        else book.refusal(agent, mode.equals("live", true))
     @Synchronized fun setSwitch(agent: String, value: AgentSwitch) { book.setSwitch(agent, value); save() }
     @Synchronized fun setLossLimit(usd: Double) { book.setLossLimit(usd); save() }
     @Synchronized fun restore(agent: String) { book.restore(agent); save() }
