@@ -7,7 +7,7 @@ import { bitgetHeaders } from '../_lib/sign.js';
 import { makerWaitMs, tryMakerEntry, MARKET_SUFFIX } from '../_lib/maker.js';
 import { bitgetFetch as boundedFetch } from '../_lib/bitget-net.js';
 import { bitgetFetch, floorSize, isEgressBlock, priceToTick } from '../_lib/bitget.js';
-import { allowedSymbolsFor, isTradableSymbol, symbolRejection } from '../_lib/trading-universe.js';
+import { allowedSymbolsFor, isTradableSymbol, symbolRejection, TRADING_SYMBOLS } from '../_lib/trading-universe.js';
 import { validateForexContractSession } from '../_lib/forex-policy.js';
 import { advanceRun, checkConfirmation, loadRun, recordable, runFromOrderRequest, saveRun, tapFetch } from '../_lib/execution-verification.js';
 import { placeDemoOrder } from '../_lib/demo-execution.js';
@@ -365,7 +365,7 @@ async function handleOrder({ request, env }, trail) {
   }
   // New entries are pinned to the one contract and do not depend on legacy per-user pair selections.
   // Close-only requests may still use the account's recorded universe so old positions can be exited.
-  const allowedSymbols = await allowedSymbolsFor(env, auth.uid);
+  const allowedSymbols = isCloseOnly ? [...TRADING_SYMBOLS] : await allowedSymbolsFor(env, auth.uid);
   if (isCloseOnly && !isTradableSymbol(body.symbol, allowedSymbols)) {
     return json({ ...symbolRejection(body.symbol, allowedSymbols), mode }, 422, cors);
   }
