@@ -82,6 +82,13 @@ object TradeHistory {
         catch (e: Exception) { Log.w("TradeHistory", "Could not read the log history", e); emptySequence() }
     }
 
+    /** Deletes selected local log days after queued writes have completed. */
+    fun deleteLogDays(days: Set<LocalDate>): Int {
+        val a = archive ?: return 0
+        return try { flush(); a.deleteDays(days) }
+        catch (e: Exception) { Log.w("TradeHistory", "Could not delete selected logs", e); 0 }
+    }
+
     fun sizeBytes(): Long = archive?.sizeBytes() ?: 0L
 
     fun title(kind: ExportKind, range: ExportRange): String = "JP SIGMA FX ${kind.label} (${range.label})"
