@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ForexStrategyAssignmentsTest {
-    @Test fun assignsExistingDayBots() {
-        assertEquals(setOf("day_atlas", "day_vega", "day_vector", "day_lyra", "day_sage"), ForexStrategyAssignments.assignedBotIds())
+    @Test fun assignsOnlyTheSingleGbpDayBot() {
+        assertEquals(setOf("gbp_day"), ForexStrategyAssignments.assignedBotIds())
         assertEquals("execution_agent", ForexStrategyAssignments.EXECUTION_OWNER)
     }
 
