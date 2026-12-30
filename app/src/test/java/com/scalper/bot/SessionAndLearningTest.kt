@@ -131,8 +131,9 @@ class SessionAndLearningTest {
         val ny = com.scalper.bot.agents.TradingSession.NEW_YORK
         for (agent in listOf("day_atlas", "bot_vega", "Vega")) {
             assertTrue(SessionRuntime.allowedSymbol(agent, "GBPUSDUSDT", ny))
-            listOf("BTCUSDT", "XRPUSDT", "ETHUSDT", "XAUTUSDT", "SOLUSDT", "SOPHUSDT", "XAUUSDT", "EURUSDUSDT")
-                .forEach { assertFalse("$agent must reject non-selected/non-Forex $it", SessionRuntime.allowedSymbol(agent, it, ny)) }
+            assertTrue(SessionRuntime.allowedSymbol(agent, "XAUUSDT", ny))
+            listOf("BTCUSDT", "XRPUSDT", "ETHUSDT", "XAUTUSDT", "SOLUSDT", "SOPHUSDT", "EURUSDUSDT")
+                .forEach { assertFalse("$agent must reject non-selected instruments $it", SessionRuntime.allowedSymbol(agent, it, ny)) }
         }
     }
 }
