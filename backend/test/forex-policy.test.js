@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
+import { FOREX_SPOT_PAIRS, FOREX_STRATEGY_ID, GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID, isForexBitgetPerpetual, validateForexSpotIntent, validateForexContractSession, validateAutomatedForexOrder, isAutomatedOrderIntent, entryPolicy } from '../functions/_lib/forex-policy.js';
 import { onRequestPost as forexCfdOrder } from '../functions/api/orders/forex-cfd.js';
 
 test('economic calendar policy is advisory in every legacy entry mode', () => {
@@ -77,7 +77,13 @@ test('automated order boundary enforces only the dedicated pair and MTF identity
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:SCALP_EMA_MOMENTUM', side: 'BUY' }, 'LONDON').error, 'invalid_side');
   assert.equal(validateAutomatedForexOrder({ ...valid, strategyId: 'FOREX:UNKNOWN' }, 'LONDON').error, 'approved_forex_strategy_required');
   assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'EURUSDUSDT' }, 'NEW_YORK').error, 'dedicated_gbpusdusdt_perpetual_required');
-  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'dedicated_gbpusdusdt_perpetual_required');
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUTUSDT' }, 'LONDON').error, 'approved_perpetual_required');
+  for (const strategyId of [GOLD_STRATEGY_ID, GOLD_SCALP_STRATEGY_ID]) {
+    for (const side of ['LONG', 'SHORT']) assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUUSDT', strategyId, side }, 'LONDON').ok, true);
+  }
+  assert.equal(validateAutomatedForexOrder({ ...valid, symbol: 'XAUUSDT', strategyId: FOREX_STRATEGY_ID }, 'LONDON').ok, false);
+  assert.equal(validateForexContractSession({ symbol: 'XAUUSDT', strategyId: GOLD_STRATEGY_ID, side: 'LONG' }).ok, true);
+  assert.equal(validateForexContractSession({ symbol: 'XAUUSDT', strategyId: FOREX_STRATEGY_ID, side: 'LONG' }).ok, false);
   assert.equal(validateAutomatedForexOrder({ ...valid, session: 'ASIA' }, 'ASIA').ok, true);
   assert.equal(validateAutomatedForexOrder({ ...valid, session: '' }, null).ok, true);
 });
