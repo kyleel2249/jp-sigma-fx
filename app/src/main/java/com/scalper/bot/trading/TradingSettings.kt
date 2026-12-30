@@ -33,6 +33,10 @@ object TradingSettings {
         get() = prefs?.getBoolean("scalper_enabled", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("scalper_enabled", v)?.apply() }
 
+    var goldInstrumentMigrationDone: Boolean
+        get() = prefs?.getBoolean("gold_instrument_migration_v1", false) ?: false
+        set(v) { prefs?.edit()?.putBoolean("gold_instrument_migration_v1", v)?.apply() }
+
     var directFallback: Boolean
         get() = prefs?.getBoolean("direct_fallback", true) ?: true
         set(v) { prefs?.edit()?.putBoolean("direct_fallback", v)?.apply() }
