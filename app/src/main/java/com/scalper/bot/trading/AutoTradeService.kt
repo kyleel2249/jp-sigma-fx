@@ -50,7 +50,7 @@ class AutoTradeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             AppGraph.init(applicationContext)
-            AutoTradeController.stop("[AUTO STOPPED] Stopped from the notification.")
+            AutoTradeController.stopAll("[AUTO STOPPED] Stopped from the notification.")
             shutdown()
             return START_NOT_STICKY
         }
@@ -61,7 +61,7 @@ class AutoTradeService : Service() {
         }
         // After a process kill there is no Activity, so rebuild the app graph here; this also restores the controller.
         AppGraph.init(applicationContext)
-        if (!AutoTradeController.isRunning) {
+        if (!AutoTradeController.isScanning) {
             shutdown()
             return START_NOT_STICKY
         }
@@ -91,7 +91,7 @@ class AutoTradeService : Service() {
         heartbeat = scope.launch {
             while (isActive) {
                 delay(HEARTBEAT_MS)
-                if (!AutoTradeController.isRunning) {
+                if (!AutoTradeController.isScanning) {
                     shutdown()
                     return@launch
                 }
@@ -166,7 +166,7 @@ class AutoTradeService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, AutoTradeService::class.java).setAction(ACTION_STOP), flags)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("JP SIGMA FX is auto-trading")
+            .setContentTitle(if (AutoTradeController.isRunning) "JP SIGMA FX is auto-trading" else "JP SIGMA FX Demo auto-trading (simulated)")
             .setContentText(AutoTradeController.statusLine())
             .setStyle(NotificationCompat.BigTextStyle().bigText(AutoTradeController.statusLine()))
             .setOngoing(true)

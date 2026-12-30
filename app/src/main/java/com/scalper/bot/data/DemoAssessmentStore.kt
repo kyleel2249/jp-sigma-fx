@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-data class DemoPositionSummary(val positionId: String, val symbol: String, val side: String, val quantity: Double, val entryPrice: Double, val notionalUsd: Double, val takeProfitPrice: Double?)
+data class DemoPositionSummary(val positionId: String, val symbol: String, val side: String, val quantity: Double, val entryPrice: Double, val notionalUsd: Double, val takeProfitPrice: Double?, val strategyId: String = "")
 data class DemoTradeSummary(val symbol: String, val side: String, val entryPrice: Double, val exitPrice: Double, val realisedPnlUsdt: Double, val closedAt: Long)
 
 data class DemoAssessmentSnapshot(
@@ -72,7 +72,7 @@ object DemoAssessmentStore {
                     val rows = root.optJSONArray("positions") ?: return@buildList
                     for (i in 0 until rows.length()) {
                         val p = rows.optJSONObject(i) ?: continue
-                        add(DemoPositionSummary(p.optString("position_id"), p.optString("symbol"), p.optString("side"), p.optDouble("quantity"), p.optDouble("entry_price"), p.optDouble("notional_usd"), p.optDouble("take_profit_price").takeIf { it > 0.0 }))
+                        add(DemoPositionSummary(p.optString("position_id"), p.optString("symbol"), p.optString("side"), p.optDouble("quantity"), p.optDouble("entry_price"), p.optDouble("notional_usd"), p.optDouble("take_profit_price").takeIf { it > 0.0 }, p.optString("strategy_id")))
                     }
                 },
                 trades = buildList {

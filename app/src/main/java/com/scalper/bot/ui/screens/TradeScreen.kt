@@ -64,6 +64,9 @@ fun TradeScreen(
     var topMode by remember { mutableStateOf("Forex") }
     val executionMode = TradingModeStore.LIVE
     val assessmentMode by TradingModeStore.assessmentModeState.collectAsState()
+    // The Auto switch and AUTO tile act on the environment being viewed.
+    val demoView = assessmentMode == TradingModeStore.DEMO
+    val autoOn = if (demoView) AutoTradeController.isDemoRunning else isAutoRunning
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
     var confirmLiveStart by remember { mutableStateOf(false) }
@@ -72,6 +75,7 @@ fun TradeScreen(
     // kept alive by a foreground service), so they survive tab switches, backgrounding and screen lock. This screen only
     // observes them and sends commands.
     val isAutoRunning = AutoTradeController.isRunning
+    val isScanning = AutoTradeController.isScanning
     val liveOrderNotice = AutoTradeController.liveOrderNotice
 
     // Editable settings start from what the running bot is actually using, never from fresh defaults, so coming back to
@@ -339,7 +343,7 @@ fun TradeScreen(
                     "OPEN" to openLiveOrders.size.toString(),
                     "PENDING" to workingOrderCount.toString(),
                     "AGENTS" to botCount.toString(),
-                    "AUTO" to if (isAutoRunning) "ON" else "OFF"
+                    "AUTO" to if (autoOn) "ON" else "OFF"
                 ).forEach { (label, value) ->
                     Surface(
                         color = CardDark,
@@ -353,7 +357,7 @@ fun TradeScreen(
                             Text(label, color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                             Text(
                                 value,
-                                color = if (label == "AUTO" && isAutoRunning) BullCyan else TextPrimary,
+                                color = if (label == "AUTO" && autoOn) BullCyan else TextPrimary,
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -544,14 +548,14 @@ fun TradeScreen(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (isAutoRunning) "AUTO ON" else "AUTO OFF",
-                        color = if (isAutoRunning) BullCyan else TextSecondary,
+                        text = (if (demoView) "DEMO " else "") + (if (autoOn) "AUTO ON" else "AUTO OFF"),
+                        color = if (autoOn) BullCyan else TextSecondary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.width(6.dp))
                     Switch(
-                        checked = isAutoRunning,
+                        checked = autoOn,
                         enabled = true,
                         onCheckedChange = { enabled ->
                             if (enabled) {
@@ -560,10 +564,12 @@ fun TradeScreen(
                                 ) {
                                     notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
-                                if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
+                                if (demoView) AutoTradeController.startDemo()
+                                else if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
                                 else AutoTradeController.start()
                             } else {
-                                AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
+                                if (demoView) AutoTradeController.stopDemo("[DEMO STOPPED] Demo auto-trading paused.")
+                                else AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
                             }
                         },
                         colors = SwitchDefaults.colors(
@@ -583,7 +589,7 @@ fun TradeScreen(
 
         item { ExecutionVerificationCard() }
 
-        item { MtfSetupCard(autoRunning = isAutoRunning) }
+        item { MtfSetupCard(autoRunning = isScanning) }
 
         item {
             var scalper by remember { mutableStateOf(com.scalper.bot.trading.TradingSettings.scalperEnabled) }
@@ -596,9 +602,9 @@ fun TradeScreen(
             }
         }
 
-        item { WhyNoTradeCard(mode = executionMode) }
+        item { WhyNoTradeCard(mode = AutoTradeController.auditMode) }
 
-        item { BackgroundRunCard(running = isAutoRunning) }
+        item { BackgroundRunCard(running = isScanning) }
 
         item { SessionCard() }
 

@@ -119,7 +119,7 @@ fun DayTradingSquadCard() {
             Text("DAY TRADING SQUAD • 5 BOTS", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
                 if (!cfg.dayEnabled) "Department disabled"
-                else if (!AutoTradeController.isRunning) "Auto-trader stopped • squad is ready but not scanning"
+                else if (!AutoTradeController.isScanning) "Auto-trader stopped • squad is ready but not scanning"
                 else if (mode == TradingModeStore.LIVE && cfg.liveDaySquadEnabled) "Live gate ON • signals pass the shared Live risk and execution pipeline"
                 else if (mode == TradingModeStore.LIVE) "Live gate OFF • Day squad cannot place Live orders"
                 else "Live execution only",
@@ -143,7 +143,7 @@ fun DayTradingSquadCard() {
                         Text(
                             when {
                                 !cfg.dayEnabled -> "OFF"
-                                !AutoTradeController.isRunning -> "PAUSED"
+                                !AutoTradeController.isScanning -> "PAUSED"
                                 mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
                                 mode == TradingModeStore.LIVE && liveOpen > 0 -> "LIVE OPEN $liveOpen"
                                 mode == TradingModeStore.LIVE -> "LIVE SCANNING"

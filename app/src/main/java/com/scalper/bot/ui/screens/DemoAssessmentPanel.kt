@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.DemoAssessmentStore
+import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
@@ -41,6 +42,13 @@ fun DemoAssessmentPanel() {
                 Text("DEMO ACCOUNT · SIMULATED", color = Color(0xFFF0B90B), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { scope.launch { DemoAssessmentStore.refreshNow() } }) { Text("Refresh") }
             }
+            Text(
+                when {
+                    AutoTradeController.isRunning -> "Live auto is on: its orders are also mirrored here."
+                    AutoTradeController.isDemoRunning -> "Demo auto is on: simulated orders only."
+                    else -> "Demo auto is off. Use the Auto switch on this page to start it."
+                }, color = TextSecondary, fontSize = 11.sp
+            )
             if (!snapshot.available) {
                 Text(snapshot.problem, color = TextSecondary, fontSize = 12.sp)
             } else {

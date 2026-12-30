@@ -24,6 +24,8 @@ import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.BitgetStream
+import com.scalper.bot.data.BackendConfig
+import com.scalper.bot.data.DemoAssessmentStore
 import com.scalper.bot.data.ExecutionRepository
 import com.scalper.bot.data.FeedBreaker
 import com.scalper.bot.data.FeedValidator
@@ -109,8 +111,16 @@ object AutoTradeController {
 
 
     // ---- Observable state (Compose reads these directly) -------------------------------------------------------------
+    /** Live auto-trading is armed. Its orders are also mirrored to the Demo ledger. */
     var isRunning by mutableStateOf(false)
         private set
+    /** Demo auto-trading is armed. On its own it only ever writes simulated orders; Bitget is never sent anything. */
+    var isDemoRunning by mutableStateOf(false)
+        private set
+    /** The strategy loop is needed by at least one environment. */
+    val isScanning: Boolean get() = isRunning || isDemoRunning
+    /** Environment whose audit trail the current scan belongs to. */
+    val auditMode: String get() = if (!isRunning && isDemoRunning) TradingModeStore.DEMO else TradingModeStore.LIVE
     var pickedPair by mutableStateOf<PickedPair?>(null)
         private set
     var config by mutableStateOf(AutoConfig())
@@ -231,7 +241,7 @@ object AutoTradeController {
             persist(running = false)
             return
         }
-        if (!snap.wasRunning) return
+        if (!snap.wasRunning && !snap.wasDemoRunning) return
         val mode = TradingModeStore.current()
         when {
             mode == TradingModeStore.LIVE && !RESUME_LIVE_AFTER_PROCESS_DEATH -> {
@@ -240,6 +250,8 @@ object AutoTradeController {
             }
             else -> {
                 log("[AUTO RESUMED] Background auto-trading resumed after the app was restarted.")
+                isRunning = snap.wasRunning
+                isDemoRunning = snap.wasDemoRunning
                 begin()
             }
         }
@@ -251,10 +263,42 @@ object AutoTradeController {
         if (isRunning) return true
         AgentActivityBus.operation(stage = "BOT STARTED", detail = "Autonomous ${TradingModeStore.current()} loop started; background service requested.")
         log("[AUTO STARTED] ${universeLine()} Multiple positions may be open at once (min $1 capital). Keeps running in the background.")
+        isRunning = true
         begin()
         if (TradingModeStore.current() == TradingModeStore.LIVE) reportLiveReadiness()
         return true
     }
+
+    /** Turn Demo auto-trading on. It shares the scan and strategies with Live but never places an exchange order. */
+    fun startDemo(): Boolean {
+        if (appContext == null) return false
+        if (isDemoRunning) return true
+        if (!BackendConfig.isConfigured) {
+            log("[DEMO] Not started: the backend that holds the Demo ledger is not configured.")
+            return false
+        }
+        isDemoRunning = true
+        log("[DEMO STARTED] Demo auto-trading on. Orders are simulated; nothing is sent to Bitget.")
+        if (job?.isActive == true) persist() else begin()
+        return true
+    }
+
+    /** Turn Demo auto-trading off. Live is untouched, and open Demo positions stay in the Demo ledger. */
+    fun stopDemo(reason: String? = null) {
+        if (reason != null) log(reason)
+        isDemoRunning = false
+        if (isRunning) persist() else shutdownLoop()
+    }
+
+    /** Panic stop (notification, Telegram): both environments. */
+    fun stopAll(reason: String? = null) {
+        isDemoRunning = false
+        stop(reason)
+    }
+
+    /** True when the Demo-only loop already simulated this setup, so a later Live order is not mirrored twice. */
+    fun demoHolds(setupId: String): Boolean =
+        setupId.isNotEmpty() && SetupLedger.taken(usedSignals, "demo:$setupId", System.currentTimeMillis())
 
     /** Right after the switch is turned on in Live, says what (if anything) would stop an order. */
     private fun reportLiveReadiness() {
@@ -272,7 +316,6 @@ object AutoTradeController {
         mtfCache = null
         dayBotActivity.clear()
         candleRotation.clear()
-        isRunning = true
         persist()
         val ctx = appContext
         if (ctx != null && !AutoTradeService.start(ctx)) {
@@ -287,8 +330,13 @@ object AutoTradeController {
     fun stop(reason: String? = null) {
         AgentActivityBus.operation(stage = "BOT STOPPED", detail = reason ?: "Autonomous loop stopped by user.")
         if (reason != null) log(reason)
-        generation++
         isRunning = false
+        // Demo keeps the shared loop, stream and keep-alive service running.
+        if (isDemoRunning) persist() else shutdownLoop()
+    }
+
+    private fun shutdownLoop() {
+        generation++
         job?.cancel()
         job = null
         BitgetStream.stop()
@@ -298,13 +346,13 @@ object AutoTradeController {
 
     fun updateConfig(next: AutoConfig) {
         config = next.sanitized()
-        if (isRunning) persist()
+        if (isScanning) persist()
     }
 
     /** One-line status for the foreground notification. */
     fun statusLine(): String {
-        val mode = TradingModeStore.current().uppercase(Locale.US)
-        val liveOpen = OrderLedger.openLive().size
+        val mode = auditMode.uppercase(Locale.US)
+        val liveOpen = if (isRunning) OrderLedger.openLive().size else 0
         val session = if (SessionStore.sessionsOnly) " • " + SessionSchedule.status(System.currentTimeMillis()).label else ""
         val base = if (liveOpen > 0) "$mode • $liveOpen open on exchange • scanning markets" else "$mode • scanning markets"
         val age = if (lastTickAtMs > 0L) ((System.currentTimeMillis() - lastTickAtMs) / 1000L).coerceAtLeast(0L) else null
@@ -314,12 +362,12 @@ object AutoTradeController {
     // ---- Loop --------------------------------------------------------------------------------------------------------
 
     private suspend fun runLoop(gen: Int) {
-        while (isRunning && gen == generation) {
+        while (isScanning && gen == generation) {
             delay(TICK_MS + backoffMs())
-            if (!isRunning || gen != generation) return
+            if (!isScanning || gen != generation) return
             try {
                 tickMutex.withLock {
-                    if (isRunning && gen == generation) tick(config, TradingModeStore.current())
+                    if (isScanning && gen == generation) tick(config, TradingModeStore.current())
                 }
                 consecutiveErrors = 0
                 lastTickAtMs = System.currentTimeMillis()
@@ -346,6 +394,7 @@ object AutoTradeController {
         BitgetStream.stop()
         generation++
         isRunning = false
+        isDemoRunning = false
         persist()
         appContext?.let { AutoTradeService.stop(it) }
     }
@@ -482,7 +531,7 @@ object AutoTradeController {
             val results = coroutineScope { targets.map { async { evaluate(dept, it, paused) } }.awaitAll() }
             // Audit and publish only real evaluations; an unchanged candle set is not a new observation.
             val evaluatedNow = results.filter { it.fresh }
-            evaluatedNow.forEach { auditDepartment(dept, it, mode) }
+            evaluatedNow.forEach { auditDepartment(dept, it, auditMode) }
             // Publish per-bot decisions only when a bot's state changes, keeping the tape complete without duplicate spam.
             results.forEach { result ->
                 result.decision.botAssessments.forEach { assessment ->
@@ -527,10 +576,14 @@ object AutoTradeController {
             }
             for (r in signals) {
                 val signal = r.decision.signal!!
+                if (!isScanning || TradingModeStore.current() != mode) return
+                if (!isRunning) {
+                    enterDemo(cfg, r.symbol, signal)
+                    continue
+                }
                 if (usedSignals["${dept.name}:${r.symbol}"] == signal.barT) continue
                 if (SetupLedger.taken(usedSignals, signal.setupId, System.currentTimeMillis())) continue
-                if (!isRunning || TradingModeStore.current() != mode) return
-                    enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
+                enterDepartment(cfg, mode, r.symbol, signal, r.ictFib)
             }
         }
     }
@@ -681,24 +734,7 @@ object AutoTradeController {
             SetupLedger.claim(usedSignals, signal.setupId, System.currentTimeMillis())
             persist()
             val strategySession = SessionRuntime.current()?.name.orEmpty()
-            val strategyEvidence = JSONObject().apply {
-                put("setupType", if (scalp) ForexScalpStrategy.TAG else ForexMultiTimeframeBreakRetest.TAG)
-                put("botId", signal.botId)
-                put("observedAtMs", System.currentTimeMillis())
-                if (scalp) {
-                    put("m5Trend", "m5_trend" in signal.tags)
-                    put("m1Pullback", "m1_pullback" in signal.tags)
-                    put("m1Momentum", "m1_momentum_close" in signal.tags)
-                } else {
-                    put("h4Bias", side.lowercase())
-                    put("h1Bias", side.lowercase())
-                }
-                put("h1CloseBreakout", "h1_close_breakout" in signal.tags)
-                put("m5Retest", "m5_retest" in signal.tags)
-                put("m5Rejection", "m5_rejection" in signal.tags)
-                put("m5RejectionDirection", side.lowercase())
-                put("signalId", signal.setupId)
-            }
+            val strategyEvidence = evidenceFor(signal)
             val exec = ExecutionRepository.placeOrder(
                 intent, requestedMode = mode, botName = signal.botName, strategyId = strategyId,
                 session = strategySession, sessionEvidence = strategyEvidence, agent = signal.botId
@@ -715,6 +751,64 @@ object AutoTradeController {
                 runCatching { AgentActivityBus.operation(symbol, "LIVE ORDER ACCEPTED", "${dept.label} / ${signal.botName} [${signal.botId}] $side; exchange order ${exec.exchangeOrderId ?: "accepted; ID unavailable"}; ${EntryStopPolicy.entryProtection}", side, CycleDecision.TRADE) }
                 log("[LIVE ORDER ACCEPTED] ${dept.label}: $symbol $side • ${exec.exchangeOrderId ?: "accepted; ID unavailable"}. ${EntryStopPolicy.entryProtection} Confirming on the exchange.")
             }
+        }
+    }
+
+    private fun evidenceFor(signal: DeptSignal): JSONObject = JSONObject().apply {
+        val scalp = signal.dept == TradingDept.SCALPING
+        val side = signal.side
+        put("setupType", if (scalp) ForexScalpStrategy.TAG else ForexMultiTimeframeBreakRetest.TAG)
+        put("botId", signal.botId)
+        put("observedAtMs", System.currentTimeMillis())
+        if (scalp) {
+            put("m5Trend", "m5_trend" in signal.tags)
+            put("m1Pullback", "m1_pullback" in signal.tags)
+            put("m1Momentum", "m1_momentum_close" in signal.tags)
+        } else {
+            put("h4Bias", side.lowercase())
+            put("h1Bias", side.lowercase())
+        }
+        put("h1CloseBreakout", "h1_close_breakout" in signal.tags)
+        put("m5Retest", "m5_retest" in signal.tags)
+        put("m5Rejection", "m5_rejection" in signal.tags)
+        put("m5RejectionDirection", side.lowercase())
+        put("signalId", signal.setupId)
+    }
+
+    /**
+     * Demo-only entry: same signal and order parameters as Live, sent to the simulator alone. Setup claims are kept
+     * apart from Live's so turning Live on later can still take a setup that Demo already simulated.
+     */
+    private suspend fun enterDemo(cfg: AutoConfig, symbol: String, signal: DeptSignal) {
+        val dept = signal.dept
+        val scalp = dept == TradingDept.SCALPING
+        val strategyId = if (scalp) ForexScalpStrategy.STRATEGY_ID else ForexMultiTimeframeBreakRetest.STRATEGY_ID
+        val key = "DEMO:${dept.name}:$symbol"
+        val setup = if (signal.setupId.isEmpty()) "" else "demo:${signal.setupId}"
+        if (usedSignals[key] == signal.barT || SetupLedger.taken(usedSignals, setup, System.currentTimeMillis())) return
+        // Same rule as Live: the scalper does not add to its own open position.
+        if (scalp) {
+            DemoAssessmentStore.refreshNow()
+            val demo = DemoAssessmentStore.snapshot.value
+            if (!demo.available || demo.positions.any { it.strategyId == strategyId && it.side == signal.side }) return
+        }
+        if (!isDemoRunning || isRunning) return
+        Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}",
+            TradingModeStore.DEMO, signal.tags.map { AuditCondition(it, true) })
+        val intent = OrderIntent(symbol, ExchangePolicy.LABEL, signal.side, cfg.capitalUsd, cfg.leverage, signal.tpPercent, signal.slPercent)
+        withContext(NonCancellable) {
+            usedSignals[key] = signal.barT
+            SetupLedger.claim(usedSignals, setup, System.currentTimeMillis())
+            persist()
+            val evidence = evidenceFor(signal).put("session", SessionRuntime.current()?.name.orEmpty())
+            val result = ExecutionRouter.submitDemoOnly(intent, signal.botName, strategyId, evidence)
+            SetupLedger.settle(usedSignals, setup, result.filled, result.message)
+            persist()
+            Audit.note(symbol, "Demo simulator", if (result.filled) AuditOutcome.EXECUTED else AuditOutcome.REJECTED,
+                result.message, AuditStage.ORDER, TradingModeStore.DEMO)
+            log(if (result.filled) "[DEMO FILL] ${dept.label}: $symbol ${signal.side}. ${result.message}"
+                else "[DEMO NOT FILLED] ${dept.label}: $symbol ${signal.side}. ${result.message}")
+            DemoAssessmentStore.refreshNow()
         }
     }
 
@@ -739,6 +833,7 @@ object AutoTradeController {
         try {
             val snap = AutoTradeSnapshot(
                 wasRunning = running,
+                wasDemoRunning = isDemoRunning,
                 config = config,
                 position = null,
                 tpPercent = null,

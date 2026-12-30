@@ -208,7 +208,8 @@ private fun CompactAgentRoster() {
         Text("Scalping squad: ${ScalperBotPersona.values().joinToString(" • ") { it.botName }}", color = TextSecondary, fontSize = 10.sp)
         val dayStatus = when {
             !cfg.dayEnabled -> "OFF"
-            !AutoTradeController.isRunning -> "PAUSED"
+            !AutoTradeController.isScanning -> "PAUSED"
+            !AutoTradeController.isRunning -> if (sessionOpen) "DEMO SCANNING" else "MARKET CLOSED"
             mode == TradingModeStore.LIVE && !cfg.liveDaySquadEnabled -> "LIVE GATED"
             !sessionOpen -> "MARKET CLOSED"
             mode == TradingModeStore.LIVE && liveOrders.isNotEmpty() -> "LIVE • ${liveOrders.size} open"

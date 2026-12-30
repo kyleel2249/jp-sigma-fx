@@ -40,6 +40,8 @@ Switching must not stop or start either engine, change agent/bot state or strate
 
 Provide environment-specific balances, open positions, orders, fills, trade history, agent activity, logs, session reports and performance. Side-by-side comparisons must identify simulation assumptions and must not imply simulated fills equal real fills.
 
+Each environment has its own Auto switch, shown for the environment in view. The Live switch arms Live, whose orders are also mirrored to Demo. The Demo switch arms Demo only: the same signals go to the simulator and nothing is sent to Bitget. Changing the view itself starts and stops nothing. Demo-only setup claims are stored apart from Live's.
+
 ## 6. Permanent future-change rule
 
 **Every future change must apply equally to Live and Demo.** This includes bug fixes, new features, strategy and parameter changes, agent/bot changes, indicators, timeframes, market-data changes, risk rules, sizing, execution improvements, reporting, accounting, configuration, database schema and architecture.

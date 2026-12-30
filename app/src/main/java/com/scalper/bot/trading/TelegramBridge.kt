@@ -109,10 +109,10 @@ object TelegramBridge {
     }
 
     private fun run(command: RemoteCommand): String = when (command) {
-        RemoteCommand.Status -> (if (AutoTradeController.isRunning) "RUNNING • " else "STOPPED • ") + AutoTradeController.statusLine() +
+        RemoteCommand.Status -> (if (AutoTradeController.isScanning) "RUNNING • " else "STOPPED • ") + AutoTradeController.statusLine() +
             (DeptRecords.blackout(System.currentTimeMillis())?.let { " • $it" } ?: "")
         RemoteCommand.Stop -> {
-            AutoTradeController.stop("[REMOTE STOP] Stopped from Telegram.")
+            AutoTradeController.stopAll("[REMOTE STOP] Stopped from Telegram.")
             "Bot stopped. ${EntryStopPolicy.openPositionProtection}"
         }
         is RemoteCommand.Pause -> {

@@ -78,7 +78,8 @@ internal data class AutoTradeSnapshot(
     /** Every open position. The single-position fields above mirror the first one so older snapshots still restore. */
     val positions: List<ManagedPosition> = emptyList(),
     /** "DEPT:SYMBOL" to the signal candle already traded, so a restart cannot re-enter the same signal. */
-    val usedSignals: Map<String, Long> = emptyMap()
+    val usedSignals: Map<String, Long> = emptyMap(),
+    val wasDemoRunning: Boolean = false
 ) {
     /** The open positions, upgrading a snapshot written by a single-position build. */
     fun restoredPositions(): List<ManagedPosition> {
@@ -90,6 +91,7 @@ internal data class AutoTradeSnapshot(
     fun toJson(): String {
         val o = JSONObject()
             .put("wasRunning", wasRunning)
+            .put("wasDemoRunning", wasDemoRunning)
             .put("config", config.toJson())
         position?.let { o.put("position", positionJson(it)) }
         if (positions.isNotEmpty()) {
@@ -171,6 +173,7 @@ internal data class AutoTradeSnapshot(
                 val used = o.optJSONObject("usedSignals")
                 AutoTradeSnapshot(
                     wasRunning = o.optBoolean("wasRunning", false),
+                    wasDemoRunning = o.optBoolean("wasDemoRunning", false),
                     config = o.optJSONObject("config")?.let { AutoConfig.fromJson(it) } ?: AutoConfig(),
                     position = o.optJSONObject("position")?.let { parsePosition(it) },
                     tpPercent = if (o.has("tpPercent")) o.optDouble("tpPercent").takeIf { it.isFinite() } else null,
