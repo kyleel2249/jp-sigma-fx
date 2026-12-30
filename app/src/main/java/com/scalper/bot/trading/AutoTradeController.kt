@@ -420,7 +420,7 @@ object AutoTradeController {
             BitgetStream.ensure((setOf(TradingUniverse.ONLY_SYMBOL, TradingUniverse.GOLD_SYMBOL) + OrderFlowHub.tracked()).toSet())
             scanDepartments(cfg, mode, departments)
             val goldNow = System.currentTimeMillis()
-            if (goldNow - goldScanAtMs >= 15_000L && TradingUniverse.GOLD_SYMBOL in PairStore.selection.all) {
+            if (goldNow - goldScanAtMs >= 60_000L && TradingUniverse.GOLD_SYMBOL in PairStore.selection.all) {
                 goldScanAtMs = goldNow
                 val gold = AgentCycleRunner.runGold(TradingUniverse.GOLD_SYMBOL, cfg.capitalUsd, cfg.leverage)
                 gold?.results?.forEach { result ->
