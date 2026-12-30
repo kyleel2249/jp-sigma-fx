@@ -1,8 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { simulateMarketFill, placeDemoOrder } from '../functions/_lib/demo-execution.js';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { simulateMarketFill, placeDemoOrder, demoSnapshot } from '../functions/_lib/demo-execution.js';
 
-test('Demo market fills use the executable bid/ask and apply fee and slippage', () => {
+function fakeD1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../migrations/0028_demo_execution_ledger.sql', import.meta.url), 'utf8'));
+  const statement = (sql, args = []) => ({
+    bind: (...values) => statement(sql, values),
+    run: async () => { const result = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(result.changes || 0) } }; },
+    all: async () => ({ results: db.prepare(sql).all(...args) }),
+    first: async () => db.prepare(sql).get(...args) ?? null,
+  });
+  return { prepare: (sql) => statement(sql), batch: async (statements) => {
+    db.exec('BEGIN'); try { for (const s of statements) db.prepare(s.sql).run(...s.args); db.exec('COMMIT'); }
+    catch (e) { db.exec('ROLLBACK'); throw e; }
+  }, raw: db };
+}
+
+test('Demo market fills use executable bid/ask and apply fees and slippage', () => {
   const long = simulateMarketFill({ side: 'LONG', bid: 1.25, ask: 1.251, notionalUsd: 1000 });
   const short = simulateMarketFill({ side: 'SHORT', bid: 1.25, ask: 1.251, notionalUsd: 1000 });
   assert.equal(long.ok, true); assert.equal(short.ok, true);
@@ -10,7 +27,7 @@ test('Demo market fills use the executable bid/ask and apply fee and slippage', 
   assert.ok(long.feeUsdt > 0); assert.ok(long.spreadBps > 0);
 });
 
-test('Demo refuses missing, crossed, invalid or stale quotes rather than fabricating a fill', () => {
+test('Demo rejects missing, crossed, invalid quotes rather than inventing a fill', () => {
   for (const input of [
     { side: 'LONG', bid: 1.2, ask: null, notionalUsd: 10 },
     { side: 'LONG', bid: 1.3, ask: 1.2, notionalUsd: 10 },
@@ -19,44 +36,25 @@ test('Demo refuses missing, crossed, invalid or stale quotes rather than fabrica
   ]) assert.equal(simulateMarketFill(input).ok, false);
 });
 
-function fakeDb() {
-  const rows = { wallet: null, orders: [], positions: [], fills: [] };
-  const db = {
-    prepare(sql) {
-      let args = [];
-      const q = { bind: (...a) => { args = a; return q; },
-        first: async () => {
-          if (sql.includes('FROM demo_orders WHERE')) return rows.orders.find(x => x.uid === args[0] && x.client_order_id === args[1]) || null;
-          if (sql.includes('FROM demo_wallets')) return rows.wallet;
-          if (sql.includes('SUM(margin_usdt)')) return { used: rows.positions.filter(x => x.status === 'OPEN').reduce((s,x) => s+x.margin_usdt,0) };
-          return null;
-        },
-        all: async () => ({ results: [] }),
-        run: async () => {
-          if (sql.includes('INSERT OR IGNORE INTO demo_wallets') && !rows.wallet) rows.wallet = { balance_usdt: args[1], initial_balance_usdt: args[2], updated_at: args[3] };
-          if (sql.includes('UPDATE demo_wallets')) rows.wallet.balance_usdt = args[0];
-          return { success: true };
-        }
-      }; return q;
-    },
-    batch: async (statements) => {
-      // The production D1 batch is atomic; this fake applies the expected inserts for the focused unit test.
-      const orderArgs = statements[0].bindArgs || [];
-      return statements;
-    },
-    _rows: rows
-  };
-  const originalPrepare = db.prepare.bind(db);
-  db.prepare = (sql) => { const q = originalPrepare(sql); const oldBind=q.bind; q.bind=(...args)=>{ q._args=args; const b=oldBind(...args); b._sql=sql; b._args=args; return b; }; return q; };
-  db.batch = async (stmts) => {
-    // Test only exercises the insufficient-margin and stale-quote branches before the batch.
-    return stmts;
-  };
-  return db;
-}
+test('Demo opens a durable virtual position without Bitget credentials and is idempotent', async () => {
+  const db = fakeD1();
+  const order = { clientOrderId: 'demo-order-001', symbol: 'GBPUSDUSDT', side: 'LONG', positionNotionalUsd: 1000, leverage: 10, tpPercent: 0.5, strategyId: 'FOREX:MTF_BREAK_RETEST', agentId: 'day_atlas', botId: 'atlas' };
+  const quote = { bid: 1.25, ask: 1.251, observedAtMs: 10_000 };
+  const first = await placeDemoOrder({ db, uid: 'operator', order, quote, env: {}, now: 11_000 });
+  assert.equal(first.ok, true); assert.equal(first.mode, 'demo'); assert.equal(first.simulated, true);
+  assert.ok(first.entryPrice > quote.ask);
+  const second = await placeDemoOrder({ db, uid: 'operator', order, quote, env: {}, now: 12_000 });
+  assert.equal(second.duplicate, true);
+  const state = await demoSnapshot({ db, uid: 'operator', now: 12_000 });
+  assert.equal(state.positions.length, 1); assert.equal(state.orders.length, 1); assert.equal(state.fills.length, 1);
+  assert.equal(state.fills[0].simulated, 1);
+});
 
-test('Demo requires no exchange credentials and rejects stale public market data', async () => {
-  const db = fakeDb();
-  const result = await placeDemoOrder({ db, uid: 'u1', env: {}, now: 20_000, order: { clientOrderId: 'd-1', side: 'LONG', positionNotionalUsd: 100, leverage: 10 }, quote: { bid: 1.2, ask: 1.21, observedAtMs: 1 } });
-  assert.equal(result.error, 'demo_market_data_stale');
+test('Demo refuses stale quotes and insufficient virtual margin', async () => {
+  const db = fakeD1();
+  const order = { clientOrderId: 'demo-order-002', symbol: 'GBPUSDUSDT', side: 'LONG', positionNotionalUsd: 100_000, leverage: 1, tpPercent: 0.5 };
+  const stale = await placeDemoOrder({ db, uid: 'operator', order, quote: { bid: 1.2, ask: 1.21, observedAtMs: 1 }, env: {}, now: 20_000 });
+  assert.equal(stale.error, 'demo_market_data_stale');
+  const insufficient = await placeDemoOrder({ db, uid: 'operator', order, quote: { bid: 1.2, ask: 1.21, observedAtMs: 20_000 }, env: { DEMO_INITIAL_BALANCE_USDT: '100' }, now: 20_100 });
+  assert.equal(insufficient.error, 'demo_insufficient_virtual_margin');
 });
