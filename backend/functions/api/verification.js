@@ -46,7 +46,7 @@ async function probe(env, base) {
       ['market_candles_1h', `/api/v2/mix/market/candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=1H&limit=5`],
       ['market_candles_5m', `/api/v2/mix/market/candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=5m&limit=5`],
     ]) {
-      try { const r = await get(path); add(`${key}_${suffix}`, r.ok && Boolean(r.body.data?.length), r.detail); }
+      try { const r = await get(path); add(`${key === 'gbpusd' ? '' : 'gold_'}${suffix}`, r.ok && Boolean(r.body.data?.length), r.detail); }
       catch (e) { add(`${key}_${suffix}`, false, String(e.message || e).slice(0, 120)); }
     }
   }
@@ -59,7 +59,7 @@ async function probe(env, base) {
         ['signed_position_history', `/api/v2/mix/position/history-position?productType=USDT-FUTURES&symbol=${symbol}&limit=1`],
         ['signed_fills', `/api/v2/mix/order/fills?productType=USDT-FUTURES&symbol=${symbol}&startTime=${Date.now() - 86_400_000}&endTime=${Date.now()}&limit=1`],
       ]) {
-        try { const r = await signedGet(env, base, path); add(`${key}_${suffix}`, r.ok, `Bitget HTTP ${r.http} code ${r.code ?? 'none'}${r.msg ? `: ${r.msg}` : ''}`); }
+        try { const r = await signedGet(env, base, path); add(`${key === 'gbpusd' ? '' : 'gold_'}${suffix}`, r.ok, `Bitget HTTP ${r.http} code ${r.code ?? 'none'}${r.msg ? `: ${r.msg}` : ''}`); }
         catch (e) { add(`${key}_${suffix}`, false, String(e.message || e).slice(0, 120)); }
       }
     }
