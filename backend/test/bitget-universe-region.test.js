@@ -72,7 +72,7 @@ test('manual new entries are also restricted to GBPUSDUSDT perpetual', async () 
 test('the order endpoint refuses missing execution mode instead of simulating an order', async () => {
   const result = await send({ ...order, requestedMode: undefined });
   assert.equal(result.status, 400);
-  assert.equal(result.body.error, 'live_mode_required');
+  assert.equal(result.body.error, 'execution_mode_required');
   assert.equal(result.calls.length, 0);
 });
 
