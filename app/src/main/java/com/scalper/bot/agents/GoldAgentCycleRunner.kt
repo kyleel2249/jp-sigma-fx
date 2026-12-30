@@ -55,7 +55,7 @@ object GoldAgentCycleRunner {
             if (signal == null) { results += GoldEngineResult(strategyId, decision, "NO_SIGNAL", decision.note); continue }
             val key = "$strategyId:$pair:${signal.side}"
             val agentId = if (signal.dept == TradingDept.DAY) GoldStrategy.DAY_AGENT_ID else GoldStrategy.SCALP_AGENT_ID
-            val alreadyRecorded = OrderLedger.all().any {
+            val alreadyRecorded = OrderLedger.history().any {
                 it.symbol == pair && it.strategyId == strategyId && it.side == signal.side && it.createdAt >= signal.barT
             }
             if (handled[key] == signal.barT || alreadyRecorded) {
