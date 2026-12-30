@@ -20,7 +20,8 @@ class BundleSources(
     val council: List<String> = emptyList(),
     val audit: List<AuditRecord> = emptyList(),
     val lab: List<String> = emptyList(),
-    val hypotheses: List<IdeaRecord> = emptyList()
+    val hypotheses: List<IdeaRecord> = emptyList(),
+    val demo: List<String> = emptyList()
 )
 
 /** Complete Live-only session package. Research-only desk analytics are clearly separated from exchange orders. */
@@ -39,7 +40,8 @@ object SessionBundle {
         "Complete trade log",
         "Trade council minutes",
         "Decision audit: evaluations, refusals, failed conditions, technical failures and order lifecycles",
-        "Strategy Lab: historical analysis and research results"
+        "Strategy Lab: historical analysis and research results",
+        "Demo account: simulated fills and closed trades"
     )
 
     private fun num(d: Double, dp: Int) = String.format(Locale.US, "%.${dp}f", d)
@@ -164,6 +166,9 @@ object SessionBundle {
             yieldAll(part(10, PARTS[9]) { AuditReport.lines(s.audit.filter { it.atMs in from..to }, zone) })
             yieldAll(part(11, PARTS[10]) {
                 if (s.lab.isEmpty()) sequenceOf("No Strategy Lab results are available.") else s.lab.asSequence()
+            })
+            yieldAll(part(12, PARTS[11]) {
+                if (s.demo.isEmpty()) sequenceOf("No Demo records for this session.") else s.demo.asSequence()
             })
             yield("")
             yield("END OF SESSION PACKAGE")

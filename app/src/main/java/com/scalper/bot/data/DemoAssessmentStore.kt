@@ -25,7 +25,9 @@ data class DemoAssessmentSnapshot(
     val positions: List<DemoPositionSummary> = emptyList(),
     val trades: List<DemoTradeSummary> = emptyList(),
     val updatedAt: Long? = null,
-    val problem: String = "Demo ledger has not synced yet."
+    val problem: String = "Demo ledger has not synced yet.",
+    /** When simulated orders filled and positions closed, for session reporting. */
+    val fillTimes: List<Long> = emptyList()
 )
 
 /** Read-only Demo assessment polling. It has no exchange credentials and never controls either execution engine. */
@@ -81,6 +83,10 @@ object DemoAssessmentStore {
                         val p = rows.optJSONObject(i) ?: continue
                         add(DemoTradeSummary(p.optString("symbol"), p.optString("side"), p.optDouble("entry_price"), p.optDouble("exit_price"), p.optDouble("realised_pnl_usdt"), p.optLong("closed_at")))
                     }
+                },
+                fillTimes = listOf("orders" to "created_at", "trades" to "closed_at").flatMap { (table, column) ->
+                    val rows = root.optJSONArray(table)
+                    (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it)?.optLong(column)?.takeIf { at -> at > 0L } }
                 },
                 updatedAt = wallet?.optLong("updated_at")?.takeIf { it > 0L },
                 problem = if (wallet == null) "Demo is ready; its virtual wallet will be created on the first simulated order." else ""

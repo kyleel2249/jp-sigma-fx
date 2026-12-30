@@ -14,6 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import com.scalper.bot.AppGraph
 import com.scalper.bot.council.CouncilStore
+import com.scalper.bot.data.BackendConfig
+import com.scalper.bot.data.DemoAssessmentStore
+import com.scalper.bot.history.SessionTrades
 import com.scalper.bot.MainActivity
 import com.scalper.bot.desk.DeskRuntime
 import com.scalper.bot.history.BundleSources
@@ -45,7 +48,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Writes ONE combined PDF after every trading session ([SessionBundle]: session report, trade journal, order records,
+ * Writes ONE combined PDF after each trading session in which a trade was executed ([SessionBundle]: session report, trade journal, order records,
  * hypothesis ledger, desk and department research, activity timeline, the complete log and the Strategy Lab), keeps it on the phone, and announces it with a notification and an in-app pop-up. If Android stopped the
  * app, missed sessions are packaged the next time it runs.
  */
@@ -56,6 +59,7 @@ object SessionReportCenter {
     private const val LOOKBACK_MS = 30L * 24 * 3600 * 1000
     private const val CHANNEL_ID = "session_reports"
     private const val KEEP_REPORTS = 90
+    private const val SETTLE_MS = 60L * 60 * 1000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     @Volatile private var dir: File? = null
@@ -112,6 +116,21 @@ object SessionReportCenter {
         val now = System.currentTimeMillis()
         val checked = maxOf(p.getLong("checked", now), now - LOOKBACK_MS)
         for (window in SessionReport.ended(checked, now - GRACE_MS)) {
+            val to = window.endMs + GRACE_MS
+            DemoAssessmentStore.refreshNow()
+            val history = OrderLedger.history()
+            val liveCloses = withContext(Dispatchers.Main.immediate) { AppGraph.hub.fullJournal() }
+                .filter { it.executionMode.equals("LIVE", true) }.map { it.atMs }
+            val demo = DemoAssessmentStore.snapshot.value
+            if (!SessionTrades.executed(window.startMs, to, history, liveCloses, demo.fillTimes)) {
+                // Wait a while for an unconfirmed order or an unreachable Demo ledger before calling the session trade-free.
+                val pendingAnswer = SessionTrades.unsettled(window.startMs, to, history) || (BackendConfig.isConfigured && !demo.available)
+                if (pendingAnswer && now - window.endMs < SETTLE_MS) break
+                // The council still sits and learns from the session; only the report is skipped.
+                try { CouncilStore.conveneFor(window) } catch (c: CancellationException) { throw c } catch (e: Exception) { Log.w("SessionReport", "the trade council could not sit", e) }
+                p.edit().putLong("checked", window.endMs).apply()
+                continue
+            }
             val name = write(window, p.getLong("reported_end", window.startMs))
             if (name != null) {
                 p.edit().putLong("reported_end", window.endMs).apply()
@@ -189,9 +208,9 @@ object SessionReportCenter {
                 council = council,
                 audit = DecisionAudit.between(from, to),
                 lab = lab,
-                hypotheses = com.scalper.bot.history.Hypotheses.records()
+                hypotheses = com.scalper.bot.history.Hypotheses.records(),
+                demo = demoLines(from, to, zone)
             )
-            // Emit a package for every completed market session, even when it had zero trades or decisions.
             val day = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm", Locale.US).format(Instant.ofEpochMilli(window.endMs).atZone(zone))
             val name = "jp-sigma-session-${window.session.label.replace(' ', '-')}_$day.pdf"
             val tmp = File(folder, "$name.tmp")
@@ -208,6 +227,16 @@ object SessionReportCenter {
                 .drop(KEEP_REPORTS).forEach { it.delete() }
             name
         }
+    }
+
+    private fun demoLines(from: Long, to: Long, zone: ZoneId): List<String> {
+        val demo = DemoAssessmentStore.snapshot.value
+        if (!demo.available) return listOf("[The Demo ledger could not be read: ${demo.problem}]")
+        val closed = demo.trades.filter { it.closedAt in from..to }.sortedBy { it.closedAt }
+        return listOf("Simulated results only; nothing here was sent to Bitget.",
+            "Simulated fills and closes in this session: ${demo.fillTimes.count { it in from..to }}",
+            "Closed Demo trades: ${closed.size}, net ${String.format(Locale.US, "%.4f", closed.sumOf { it.realisedPnlUsdt })} USDT") +
+            closed.map { "${ReportFormat.time(it.closedAt, zone)}  ${it.symbol} ${it.side} ${it.entryPrice} to ${it.exitPrice}, net ${String.format(Locale.US, "%.4f", it.realisedPnlUsdt)} USDT" }
     }
 
     private fun notify(context: Context, name: String) {
