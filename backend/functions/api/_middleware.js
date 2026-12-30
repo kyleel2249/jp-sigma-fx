@@ -32,7 +32,7 @@ const refusal = (payload, status) => new Response(JSON.stringify(payload), {
 
 /** Orders refused here never reach the handler, so their verification record is written here. */
 async function recordRefusal(env, uid, body, response) {
-  if (!recordable(body) || await loadRun(env, uid, body.clientOrderId)) return;
+  if (body?.requestedMode === 'demo' || !recordable(body) || await loadRun(env, uid, body.clientOrderId)) return;
   const payload = await response.clone().json().catch(() => null);
   await saveRun(env, runFromOrderRequest({ uid, body, status: response.status, payload, calls: [] }));
 }
@@ -116,7 +116,7 @@ export async function onRequest(context) {
     if (!auth.error && v.ok) {
       uid = auth.uid;
       order = v.order;
-      requestedMode = 'live';
+      requestedMode = body.requestedMode === 'demo' ? 'demo' : 'live';
       await recordIntent(env, uid, order, requestedMode);
     }
   } catch {
@@ -124,7 +124,7 @@ export async function onRequest(context) {
   }
 
   const response = await safeNext(next);
-  if (uid && order) {
+  if (uid && order && requestedMode !== 'demo') {
     const write = response.clone().json().catch(() => null)
       .then((payload) => recordOutcome(env, uid, order.clientOrderId, outcomeFromResponse(response.status, payload)));
     if (typeof context.waitUntil === 'function') context.waitUntil(write); else await write;
