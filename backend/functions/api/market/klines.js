@@ -5,7 +5,7 @@ import {
 } from '../../_lib/exchanges.js';
 import { FOREX_ONLY_ERROR, isListedForexPerpetual } from '../../_lib/forex-market.js';
 
-/** Bitget USDT perpetual candles for forex contracts only. Forex CFD candles: /api/market/forex-candles. */
+/** Bitget USDT perpetual candles for approved FX and Gold contracts. Forex CFD candles: /api/market/forex-candles. */
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`k:${clientKey(request)}`, 120, 60_000)) return error(429, 'rate_limited');
