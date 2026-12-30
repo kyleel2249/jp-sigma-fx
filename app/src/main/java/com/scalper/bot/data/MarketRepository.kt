@@ -50,8 +50,8 @@ object MarketRepository {
 
 
     /**
-     * The active forex USDT perpetuals, backend-first with public exchange fallback. JP SIGMA FX lists forex pairs only:
-     * crypto, metals and other non-forex contracts are filtered out of both sources.
+     * The active approved FX and Gold USDT perpetuals, backend-first with public exchange fallback. Unapproved metals,
+     * tokenised gold, crypto and other non-approved contracts are filtered out of both sources.
      */
     suspend fun instruments(broker: String): List<String> {
         val ex = exchangeParam(broker) ?: return emptyList()
@@ -82,7 +82,7 @@ object MarketRepository {
     @Volatile private var perpetualsAt = 0L
     @Volatile private var perpetualsCache: List<String> = emptyList()
 
-    /** The Bitget forex perpetual list, re-read at most every five minutes; a failed read keeps the last good list. */
+    /** The Bitget approved FX and Gold perpetual list, re-read at most every five minutes; a failed read keeps the last good list. */
     private suspend fun listedPerpetuals(): List<String> {
         val now = System.currentTimeMillis()
         if (perpetualsCache.isNotEmpty() && now - perpetualsAt < 5 * 60_000L) return perpetualsCache
@@ -91,10 +91,10 @@ object MarketRepository {
         return fresh.ifEmpty { perpetualsCache }
     }
 
-    /** The only strategy candle source: GBPUSDUSDT Bitget USDT perpetuals. No spot or CFD fallback exists. */
+    /** Strategy candle source for approved Bitget USDT perpetuals. No spot or CFD fallback exists. */
     suspend fun forexKlines(pair: String, interval: String, limit: Int = 400): List<Kline> {
         val symbol = pair.trim().uppercase()
-        if (symbol != TradingUniverse.ONLY_SYMBOL || interval !in setOf("5m", "1h")) return emptyList()
+        if (!TradingUniverse.allows(symbol) || interval !in setOf("1m", "5m", "15m", "1h", "4h")) return emptyList()
         if (symbol !in listedPerpetuals()) return emptyList()
         return klines(symbol, "bitget", interval, limit)
     }
