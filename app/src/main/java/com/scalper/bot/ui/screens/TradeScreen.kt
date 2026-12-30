@@ -63,6 +63,7 @@ fun TradeScreen(
 
     var topMode by remember { mutableStateOf("Forex") }
     val executionMode = TradingModeStore.LIVE
+    val assessmentMode by TradingModeStore.assessmentModeState.collectAsState()
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
     var confirmLiveStart by remember { mutableStateOf(false) }
@@ -364,7 +365,9 @@ fun TradeScreen(
 
         item { TestLabCard() }
 
-        when (bottomPanelTab) {
+        if (assessmentMode == TradingModeStore.DEMO) {
+            item { DemoAssessmentPanel() }
+        } else when (bottomPanelTab) {
             "Positions" -> {
                 if (openLiveOrders.isEmpty()) {
                     item {
