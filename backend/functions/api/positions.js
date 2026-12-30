@@ -40,6 +40,8 @@ export async function onRequestGet({ request, env }) {
 
 // Fees 0.12 + slippage 0.05 + spread 0.02 + funding buffer 0.01; keep in sync with TakeProfitLadder.ROUND_TRIP_PCT.
 const ROUND_TRIP_PCT = 0.20;
+const NET_PROFIT_MARGIN_PCT = 0.03;
+const MIN_NET_PROFIT_PCT = ROUND_TRIP_PCT + NET_PROFIT_MARGIN_PCT;
 
 /**
  * Trailing profit stop-loss. The stop attached at entry trails: once it exists, any move that TIGHTENS it and stays behind
@@ -52,10 +54,15 @@ export function trailingProfitStopLossAllowed(side, stopLoss, position) {
   const long = side === 'LONG';
   const behindMark = long ? stopLoss < position.markPrice : stopLoss > position.markPrice;
   if (!behindMark) return false;
+  if (!(position.entryPrice > 0) || !Number.isFinite(position.entryPrice)) return false;
+  // Every user-managed TPSL update must lock estimated round-trip costs plus a tick/rounding margin.
+  // Tightening an existing loss-side structural stop remains the separate protective-stop responsibility,
+  // not a profit TPSL update.
+  const needed = position.entryPrice * (MIN_NET_PROFIT_PCT / 100) - position.entryPrice * 1e-9;
+  const locksNetProfit = long ? stopLoss - position.entryPrice >= needed : position.entryPrice - stopLoss >= needed;
+  if (!locksNetProfit) return false;
   if (position.stopLoss > 0) return long ? stopLoss > position.stopLoss : stopLoss < position.stopLoss;
-  if (!(position.entryPrice > 0)) return false;
-  const needed = position.entryPrice * (ROUND_TRIP_PCT / 100) - position.entryPrice * 1e-9;
-  return long ? stopLoss - position.entryPrice >= needed : position.entryPrice - stopLoss >= needed;
+  return true;
 }
 
 // Backward-compatible export for existing clients/tests; behavior remains TPSL profit-only.
