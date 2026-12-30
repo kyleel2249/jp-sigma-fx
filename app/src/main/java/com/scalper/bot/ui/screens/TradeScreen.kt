@@ -64,9 +64,6 @@ fun TradeScreen(
     var topMode by remember { mutableStateOf("Forex") }
     val executionMode = TradingModeStore.LIVE
     val assessmentMode by TradingModeStore.assessmentModeState.collectAsState()
-    // The Auto switch and AUTO tile act on the environment being viewed.
-    val demoView = assessmentMode == TradingModeStore.DEMO
-    val autoOn = if (demoView) AutoTradeController.isDemoRunning else isAutoRunning
     val orderScope = rememberCoroutineScope()
     var submittingManual by remember { mutableStateOf(false) }
     var confirmLiveStart by remember { mutableStateOf(false) }
@@ -76,6 +73,9 @@ fun TradeScreen(
     // observes them and sends commands.
     val isAutoRunning = AutoTradeController.isRunning
     val isScanning = AutoTradeController.isScanning
+    // The Auto switch and AUTO tile act on the environment being viewed.
+    val demoView = assessmentMode == TradingModeStore.DEMO
+    val autoOn = if (demoView) AutoTradeController.isDemoRunning else isAutoRunning
     val liveOrderNotice = AutoTradeController.liveOrderNotice
 
     // Editable settings start from what the running bot is actually using, never from fresh defaults, so coming back to
