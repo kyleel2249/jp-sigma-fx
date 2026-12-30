@@ -21,7 +21,7 @@ import com.scalper.bot.agents.Gates
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.agents.AgentActivityBus
-import com.scalper.bot.agents.GoldAgentCycleRunner
+import com.scalper.bot.agents.AgentCycleRunner
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.BitgetStream
@@ -422,7 +422,7 @@ object AutoTradeController {
             val goldNow = System.currentTimeMillis()
             if (goldNow - goldScanAtMs >= 15_000L && TradingUniverse.GOLD_SYMBOL in PairStore.selection.all) {
                 goldScanAtMs = goldNow
-                val gold = GoldAgentCycleRunner.run(TradingUniverse.GOLD_SYMBOL, cfg.capitalUsd, cfg.leverage)
+                val gold = AgentCycleRunner.runGold(TradingUniverse.GOLD_SYMBOL, cfg.capitalUsd, cfg.leverage)
                 gold?.results?.forEach { result ->
                     val signal = result.decision.signal
                     val side = signal?.side
