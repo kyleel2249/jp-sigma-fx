@@ -37,8 +37,8 @@ export function gbpUsdStrategyRefusal(body) {
 }
 
 /**
- * Hard server-side boundary for the one automated strategy and its exact Bitget perpetual contract.
- * Spot and CFD routes are disabled. The strategy runs in the Asia-Pacific, London and New York sessions; Bitget contract availability remains exchange-controlled.
+ * Hard server-side boundary for the assigned day-trading and scalping strategies on their exact Bitget perpetual.
+ * Both departments may submit LONG or SHORT when their own strategy confirms the direction. Spot and CFD routes remain disabled.
  */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is
@@ -53,7 +53,9 @@ export function withRequiredForexCfdPairs(list) {
 export function validateAutomatedForexOrder(body, _currentSession = null) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };
-  if (body?.strategyId !== FOREX_STRATEGY_ID) return { ok: false, error: 'gbp_pair_mtf_strategy_required' };
+  if (!isApprovedStrategy(body?.strategyId)) return { ok: false, error: 'approved_forex_strategy_required' };
+  const side = String(body?.side || '').trim().toUpperCase();
+  if (!['LONG', 'SHORT'].includes(side)) return { ok: false, error: 'invalid_side' };
   return { ok: true, symbol };
 }
 
