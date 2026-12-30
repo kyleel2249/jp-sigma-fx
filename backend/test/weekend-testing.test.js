@@ -9,7 +9,7 @@ test('every supported FX and Gold strategy can be ranked and pass its instrument
   assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT').allowed, true);
   const gold = sanitizeRankings({ eligible: ['GOLD:MTF_BREAK_RETEST', 'GOLD:SCALP_EMA_MOMENTUM'].map(strategyId => ({ strategyId, symbol: 'XAUUSDT', score: 1 })) });
   for (const strategyId of ['GOLD:MTF_BREAK_RETEST', 'GOLD:SCALP_EMA_MOMENTUM']) assert.equal(strategyEligibility(gold, strategyId, 'XAUUSDT').allowed, true);
-  assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', 'XAUUSDT').allowed, true);
+  assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', 'XAUUSDT').allowed, false);
 });
 
 const trade = (t, bars = 2) => ({ t, gross: 1, costR: 0.1, bars });
