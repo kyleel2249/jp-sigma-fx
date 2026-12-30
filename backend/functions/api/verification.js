@@ -47,7 +47,7 @@ async function probe(env, base) {
       ['market_candles_5m', `/api/v2/mix/market/candles?symbol=${symbol}&productType=USDT-FUTURES&granularity=5m&limit=5`],
     ]) {
       try { const r = await get(path); add(`${key === 'gbpusd' ? '' : 'gold_'}${suffix}`, r.ok && Boolean(r.body.data?.length), r.detail); }
-      catch (e) { add(`${key}_${suffix}`, false, String(e.message || e).slice(0, 120)); }
+      catch (e) { add(`${key === 'gbpusd' ? '' : 'gold_'}${suffix}`, false, String(e.message || e).slice(0, 120)); }
     }
   }
   if (!hasKeys(env)) add('signed_positions', false, 'bitget_credentials_not_configured');
