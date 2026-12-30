@@ -8,11 +8,9 @@ import org.json.JSONObject
  * session, strategy, exchange or server-side execution checks.
  */
 object SkillRegistry {
-    const val VERSION = "1.3.0"
+    const val VERSION = "1.4.0"
     private const val LIVE_ORDERS = "live-trading"
-    /** Independent reviewers judge trades, so they never hold order permission. */
-    private val reviewers = setOf("critic", "internal_audit")
-    private val orderOwners = setOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper", "execution_agent")
+    private val orderOwners = setOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper")
     @Volatile private var applicationContext: Context? = null
     @Volatile private var cachedDocuments: Map<String, String>? = null
 
@@ -42,9 +40,6 @@ object SkillRegistry {
         "scalp_momentum" to listOf("scalping", "momentum-trading", "multi-timeframe-analysis", "execution-quality"),
         "gold_day" to listOf("gold-and-precious-metals", "market-structure", "multi-timeframe-analysis", "breakout-and-retest", "liquidity-analysis"),
         "gold_scalper" to listOf("gold-and-precious-metals", "scalping", "momentum-trading", "execution-quality"),
-        "critic" to listOf("critic-agent", "independent-evidence-assessment", "strategy-backtesting", "out-of-sample-testing", "overfitting-detection", "strategy-rejection"),
-        "execution_agent" to listOf("order-management", "bitget-integration", "execution-quality", "trade-reconciliation", "live-trading"),
-        "internal_audit" to listOf("internal-audit", "audit-trail", "anomaly-and-error-reporting")
     )
     fun specialist(agentId: String): List<String> = assignments[resolve(agentId)].orEmpty()
 
