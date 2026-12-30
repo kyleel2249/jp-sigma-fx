@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 
 const CONTRACT = /^[A-Z0-9]{2,16}USDT$/;
+const SUPPORTED = new Set(['GBPUSDUSDT', 'XAUUSDT']);
 
 export function parseSymbols(text) {
   return [...new Set(String(text ?? '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean))];
@@ -21,8 +22,8 @@ export async function resolveSelectedSymbols(env = process.env, fetchImpl = fetc
   const manual = parseSymbols(env.RESEARCH_SYMBOLS);
   if (manual.length) {
     if (manual.some((s) => !CONTRACT.test(s))) throw new Error('RESEARCH_SYMBOLS contains an invalid contract; expected Bitget USDT contract symbols.');
-    if (manual.some((s) => s !== 'GBPUSDUSDT')) throw new Error('JP SIGMA FX research is restricted to GBPUSDUSDT perpetual.');
-    return { symbols: ['GBPUSDUSDT'], source: 'RESEARCH_SYMBOLS' };
+    if (manual.some((s) => !SUPPORTED.has(s))) throw new Error('JP SIGMA FX research supports GBPUSDUSDT and XAUUSDT only.');
+    return { symbols: manual, source: 'RESEARCH_SYMBOLS' };
   }
   const base = String(env.BACKEND_BASE_URL || '').trim().replace(/\/+$/, '');
   const token = String(env.DEPT_RUNNER_TOKEN || '');
@@ -34,14 +35,14 @@ export async function resolveSelectedSymbols(env = process.env, fetchImpl = fetc
   if (!response.ok || !body?.ok || !Array.isArray(body.symbols)) throw new Error(`Selected-pair lookup failed (HTTP ${response.status}); refusing to run.`);
   const symbols = parseSymbols(body.symbols.join(','));
   if (symbols.some((s) => !CONTRACT.test(s))) throw new Error('The backend returned an invalid contract in the selection; refusing to run.');
-  if (symbols.some((s) => s !== 'GBPUSDUSDT')) throw new Error('Backend selection violated the GBPUSDUSDT-only research policy.');
-  return { symbols: ['GBPUSDUSDT'], source: 'dedicated instrument policy' };
+  if (symbols.some((s) => !SUPPORTED.has(s))) throw new Error('Backend selection contains an unsupported research instrument.');
+  return { symbols: symbols.filter((s) => SUPPORTED.has(s)), source: 'selected instrument policy' };
 }
 
 async function main() {
   const { symbols, source } = await resolveSelectedSymbols();
-  const hasPairs = symbols.length === 1 && symbols[0] === 'GBPUSDUSDT';
-  console.log(`Dedicated trading instrument (${source}): GBPUSDUSDT`);
+  const hasPairs = symbols.length > 0;
+  console.log(`Supported trading instruments (${source}): ${symbols.join(', ') || 'none'}`);
   if (process.env.GITHUB_ENV && hasPairs) fs.appendFileSync(process.env.GITHUB_ENV, `RESEARCH_SYMBOLS=${symbols.join(',')}\n`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `has_pairs=${hasPairs}\nsymbols=${symbols.join(',')}\n`);
 }
