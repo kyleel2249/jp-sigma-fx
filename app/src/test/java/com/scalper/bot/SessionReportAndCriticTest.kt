@@ -31,6 +31,23 @@ class SessionReportAndCriticTest {
         listOf("strategies voting: ema_trend"), mode, opened
     )
 
+    @Test fun assignedStrategiesCanTradeWithValidEvidence() {
+        val evidence = SessionEvidence(
+            bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
+            rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
+            cvdConfirmed=true, tapeAggressionConfirmed=true, spreadBps=4.0, bosConfirmed=true,
+            expectedSlippageBps=5.0, marketDataFresh=true, marketIntelligenceAvailable=true
+        )
+        assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
+        assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
+        listOf("trend","momentum","meanrev").forEach { family ->
+            AgentTradingSession.values().forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
+            assertTrue(family, SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
+        }
+        val noRange = evidence.copy(rangeRegime = false, vwapMeanReversion = false, liquidityRejection = false)
+        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,noRange,"meanrev",true,false).allowed)
+    }
+
     @Test fun findsSessionsThatEndedInTheInterval() {
         val ended = SessionReport.ended(ms("2026-12-03T16:00:00Z"), ms("2026-12-03T23:00:00Z"))
         assertEquals(listOf(TradingSession.LONDON, TradingSession.NEW_YORK), ended.map { it.session })
