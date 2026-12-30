@@ -1,0 +1,75 @@
+package com.scalper.bot.agents
+
+import com.scalper.bot.data.ExecutionRepository
+import com.scalper.bot.data.MarketRepository
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.risk.OrderIntent
+import com.scalper.bot.strategy.Series
+import com.scalper.bot.trading.GoldStrategy
+import com.scalper.bot.trading.TradingDept
+import com.scalper.bot.trading.TradingUniverse
+import org.json.JSONObject
+
+data class GoldEngineResult(val strategyId: String, val decision: com.scalper.bot.trading.DeptDecision, val executionStatus: String, val executionMessage: String)
+data class GoldCycleReport(val symbol: String, val session: String?, val results: List<GoldEngineResult>, val h1Bars: Int, val m5Bars: Int, val m1Bars: Int)
+
+/** Executes Gold day and scalp engines on real, completed Bitget candles through the shared order pipeline. */
+object GoldAgentCycleRunner {
+    private const val H1 = 3_600_000L
+    private const val M5 = 300_000L
+    private const val M1 = 60_000L
+    private val handled = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun closed(rows: List<com.scalper.bot.data.Kline>, interval: Long, now: Long) = rows.filter { it.t + interval <= now }
+    private fun h4(rows: List<com.scalper.bot.data.Kline>): Series {
+        val groups = rows.indices.groupBy { rows[it].t / (4L * H1) }.toSortedMap().values
+            .filter { it.size == 4 && rows[it.last()].t - rows[it.first()].t == 3L * H1 }
+        return Series(LongArray(groups.size) { rows[groups[it].first()].t },
+            DoubleArray(groups.size) { rows[groups[it].first()].o },
+            DoubleArray(groups.size) { g -> groups[g].maxOf { rows[it].h } },
+            DoubleArray(groups.size) { g -> groups[g].minOf { rows[it].l } },
+            DoubleArray(groups.size) { rows[groups[it].last()].c },
+            DoubleArray(groups.size) { g -> groups[g].sumOf { rows[it].v } })
+    }
+
+    suspend fun run(symbol: String, capitalUsd: Double, leverage: Int): GoldCycleReport? {
+        val pair = symbol.trim().uppercase()
+        if (pair != GoldStrategy.SYMBOL || !TradingUniverse.allows(pair)) return null
+        val session = SessionRuntime.current()?.name
+        if (session !in setOf("LONDON", "NEW_YORK")) return GoldCycleReport(pair, session, emptyList(), 0, 0, 0)
+        val now = System.currentTimeMillis()
+        val h1 = closed(MarketRepository.klines(pair, "Bitget", "1h", 420), H1, now)
+        val m5 = closed(MarketRepository.klines(pair, "Bitget", "5m", 420), M5, now)
+        val m1 = closed(MarketRepository.klines(pair, "Bitget", "1m", 420), M1, now)
+        if (h1.size < 55 || m5.size < 55 || m1.size < 40 ||
+            now - (h1.last().t + H1) > 2 * H1 || now - (m5.last().t + M5) > 6 * M5 || now - (m1.last().t + M1) > 3 * M1)
+            return GoldCycleReport(pair, session, emptyList(), h1.size, m5.size, m1.size)
+        val decisions = listOfNotNull(
+            if (pair in PairStore.selection.day) GoldStrategy.DAY_STRATEGY_ID to GoldStrategy.evaluateDay(h4(h1), Series.from(h1), Series.from(m5)) else null,
+            if (pair in PairStore.selection.scalping) GoldStrategy.SCALP_STRATEGY_ID to GoldStrategy.evaluateScalp(Series.from(m5), Series.from(m1)) else null
+        )
+        val results = ArrayList<GoldEngineResult>()
+        for ((strategyId, decision) in decisions) {
+            val signal = decision.signal
+            if (signal == null) { results += GoldEngineResult(strategyId, decision, "NO_SIGNAL", decision.note); continue }
+            val key = "$strategyId:$pair:${signal.side}"
+            if (handled[key] == signal.barT) { results += GoldEngineResult(strategyId, decision, "ALREADY_HANDLED", "Confirmation candle already submitted."); continue }
+            val evidence = JSONObject().apply {
+                put("observedAtMs", now); put("instrumentClass", "PRECIOUS_METAL"); put("strategyId", strategyId)
+                put("sessionGateAllowed", true); put("closedCandlesOnly", true)
+                put("h1Bars", h1.size); put("m5Bars", m5.size); put("m1Bars", m1.size)
+                put("tags", org.json.JSONArray(signal.tags)); put("reasons", org.json.JSONArray(signal.reasons))
+            }
+            handled[key] = signal.barT
+            val mode = TradingModeStore.current()
+            val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
+            val result = ExecutionRepository.placeOrder(intent, requestedMode = mode,
+                agent = if (signal.dept == TradingDept.DAY) GoldStrategy.DAY_AGENT_ID else GoldStrategy.SCALP_AGENT_ID,
+                botName = signal.botName, strategyId = strategyId, session = session, sessionEvidence = evidence)
+            if (!result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handled.remove(key, signal.barT)
+            results += GoldEngineResult(strategyId, decision,
+                if (result.accepted) if (mode == TradingModeStore.LIVE) "LIVE_ACCEPTED" else "DEMO_ACCEPTED" else "SERVER_REJECTED",
+                result.message)
+        }
+        return GoldCycleReport(pair, session, results, h1.size, m5.size, m1.size)
+    }
+}
