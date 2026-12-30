@@ -769,13 +769,14 @@ object ExecutionRouter {
      */
     private suspend fun closeDemoShadow(liveClientOrderId: String) {
         if (!BackendConfig.isConfigured) return
+        val symbol = OrderLedger.get(liveClientOrderId)?.symbol ?: return
         val demoClientId = "D" + liveClientOrderId.replace("-", "").take(35)
         val positionId = "demo-$demoClientId"
         try {
             val response = ApiClient.postJson("/api/demo/positions/close", JSONObject().put("positionId", positionId).toString())
-            if (response.code != 200) AgentActivityBus.operation("GBPUSDUSDT", "DEMO CLOSE NOT CONFIRMED", "Demo close not confirmed: HTTP ${response.code}")
+            if (response.code != 200) AgentActivityBus.operation(symbol, "DEMO CLOSE NOT CONFIRMED", "Demo close not confirmed: HTTP ${response.code}")
         } catch (_: Exception) {
-            AgentActivityBus.operation("GBPUSDUSDT", "DEMO CLOSE UNAVAILABLE", "Demo close request could not reach the Demo ledger.")
+            AgentActivityBus.operation(symbol, "DEMO CLOSE UNAVAILABLE", "Demo close request could not reach the Demo ledger.")
         }
     }
 
