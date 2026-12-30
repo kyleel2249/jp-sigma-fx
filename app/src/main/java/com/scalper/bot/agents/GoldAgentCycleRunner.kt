@@ -82,6 +82,14 @@ object GoldAgentCycleRunner {
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val result = ExecutionRepository.placeOrder(intent, requestedMode = mode,
                 agent = agentId, botName = signal.botName, strategyId = strategyId, session = session, sessionEvidence = evidence)
+            val status = when {
+                result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
+                result.accepted -> "ORDER_ACCEPTED"
+                result.message.contains("uncertain", ignoreCase = true) ||
+                    result.message.contains("ambiguous", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
+                else -> "EXECUTION_REJECTED"
+            }
+            results += GoldEngineResult(strategyId, decision, status, result.message)
         }
         return GoldCycleReport(pair, session, results, h1.size, m5.size, m1.size)
     }
