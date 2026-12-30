@@ -57,6 +57,8 @@ internal fun LivePositionFeeCard(
             }
             if (entryPrice != null) LiquidationLines(entry.side, entryPrice, markPrice, entry.leverage, position?.liquidationPrice, entry.trailingStopPrice ?: position?.stopLoss)
             if (entryPrice != null) {
+                TpslGauge(entryPrice, markPrice, position?.takeProfit ?: entry.tpPrice, entry.trailingStopPrice ?: position?.stopLoss,
+                    long = entry.side.uppercase(Locale.US).let { it == "LONG" || it == "BUY" })
                 TpslLines(entry.side, entryPrice, position?.takeProfit ?: entry.tpPrice, entry.trailingStopPrice ?: position?.stopLoss, entry.wantedStopPrice) {
                     position?.let { held -> OpenPositionPnl.live(entry.side, held.size, entryPrice, it)?.netUsd }
                 }

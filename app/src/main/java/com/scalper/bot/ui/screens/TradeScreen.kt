@@ -1,5 +1,13 @@
 package com.scalper.bot.ui.screens
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.time.ZoneId
+import java.time.LocalDate
+import com.scalper.bot.trading.OpenPositionPnl
+import com.scalper.bot.accounting.LiveAccounting
+import com.scalper.bot.accounting.LedgerTrade
+import androidx.compose.animation.animateColorAsState
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -124,6 +132,16 @@ fun TradeScreen(
         }
     }
     val livePositions by ExecutionRouter.livePositions.collectAsState()
+
+    // Closed Live results, assembled from Bitget fills, fees and funding.
+    var closedTrades by remember { mutableStateOf<List<LedgerTrade>>(emptyList()) }
+    var resultFilter by remember { mutableStateOf("All") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            closedTrades = withContext(Dispatchers.IO) { LiveAccounting.snapshot().closedTradeDetails.sortedByDescending { it.closedAtMs } }
+            delay(5000)
+        }
+    }
 
     // Close trade: which cards are closing, what each reported, and the Live position awaiting confirmation.
     var closingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -307,12 +325,14 @@ fun TradeScreen(
                     listOf(
                         "Positions" to "Positions($posCount)",
                         "Orders" to "Orders($workingOrderCount)",
+                        "Results" to "Results(${closedTrades.size})",
                         "Bots" to "Bots($botCount)",
                         "Logs" to "Logs(${AutoTradeController.logs.size})"
                     ).forEach { (key, label) ->
                         val sel = bottomPanelTab == key
+                        val tabColor by animateColorAsState(if (sel) SurfacePill else Color.Transparent, label = key)
                         Surface(
-                            color = if (sel) SurfacePill else Color.Transparent,
+                            color = tabColor,
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.clickable { bottomPanelTab = key }
                         ) {
@@ -328,6 +348,25 @@ fun TradeScreen(
                 }
 
             }
+        }
+
+        item {
+            // Bitget merges orders on one pair and side into one position, so each is counted once.
+            val positions = openLiveOrders.distinctBy { it.symbol to it.side }
+            val nets = positions.map { entry ->
+                val held = livePositions[entry.clientOrderId]
+                val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
+                val mark = marks[entry.symbol]
+                if (held != null && entryPrice != null && mark != null) OpenPositionPnl.live(entry.side, held.size, entryPrice, mark)?.netUsd else null
+            }
+            val zone = ZoneId.systemDefault()
+            val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+            NetProfitBanner(
+                openNet = if (nets.any { it == null }) null else nets.filterNotNull().sum(),
+                today = closedTrades.filter { it.closedAtMs >= startOfDay }.sumOf { it.net },
+                allTime = closedTrades.sumOf { it.net },
+                wins = closedTrades.count { it.net >= 0.0 }, total = closedTrades.size
+            )
         }
 
         item {
@@ -368,6 +407,12 @@ fun TradeScreen(
         if (assessmentMode == TradingModeStore.DEMO) {
             item { DemoAssessmentPanel() }
         } else when (bottomPanelTab) {
+            "Results" -> {
+                item { ResultFilter(resultFilter, closedTrades) { resultFilter = it } }
+                val shown = closedTrades.filter { resultFilter == "All" || (resultFilter == "Wins") == (it.net >= 0.0) }.take(30)
+                if (shown.isEmpty()) item { Text("No closed trades to show yet.", color = TextSecondary, fontSize = 12.sp) }
+                items(shown, key = { "closed-" + it.id }) { LiveClosedTradeCard(it, "") }
+            }
             "Positions" -> {
                 if (openLiveOrders.isEmpty()) {
                     item {
@@ -833,25 +878,9 @@ fun TradeScreen(
                         Text("$${String.format("%.2f", selectedCapital * leverage)}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
 
-                    Button(
-                        onClick = { submitManualOrder("LONG") },
-                        enabled = !submittingManual,
-                        colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
-                    ) {
-                        Text("Open long", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
+                    TradeActionButton("Open long", up = true, enabled = !submittingManual) { submitManualOrder("LONG") }
 
-                    Button(
-                        onClick = { submitManualOrder("SHORT") },
-                        enabled = !submittingManual,
-                        colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = Color.White),
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth().height(42.dp)
-                    ) {
-                        Text("Open short", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
+                    TradeActionButton("Open short", up = false, enabled = !submittingManual) { submitManualOrder("SHORT") }
                 }
 
                 Surface(

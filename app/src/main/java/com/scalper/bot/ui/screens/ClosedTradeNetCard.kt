@@ -1,5 +1,8 @@
 package com.scalper.bot.ui.screens
 
+import com.scalper.bot.trading.OrderLedger
+import com.scalper.bot.trading.TradeInsights
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,6 +42,9 @@ internal fun LiveClosedTradeCard(trade: LedgerTrade, syncProblem: String) {
             CostLine("Actual trading fees", -trade.fees)
             CostLine("Funding (signed)", trade.funding)
             CostLine("NET PROFIT AFTER COSTS", pnl, strong = true)
+            Text(if (pnl >= 0.0) "Why it made a profit" else "Why it lost", color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            val why = remember(trade) { TradeInsights.reasons(trade, TradeInsights.orderFor(trade, OrderLedger.all())) }
+            why.forEach { Text("• $it", color = TextPrimary, fontSize = 10.sp) }
             if (!trade.feesKnown || syncProblem.isNotBlank()) {
                 Text(
                     if (!trade.feesKnown) "Fee details are incomplete for one or more fills; net is provisional."
