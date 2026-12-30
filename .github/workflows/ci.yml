@@ -687,7 +687,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          body="$(curl --silent --show-error --fail --max-time 30 "${BACKEND_BASE_URL%/}/api/health?probe=bitget")"
+          body="$(curl --silent --show-error --fail --max-time 30 "${BACKEND_BASE_URL%/}/api/health")"
           printf '%s' "$body" | node --input-type=module -e '
             let s = "";
             for await (const chunk of process.stdin) s += chunk;
