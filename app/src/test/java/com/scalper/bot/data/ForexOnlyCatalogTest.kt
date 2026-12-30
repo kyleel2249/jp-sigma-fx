@@ -1,6 +1,9 @@
 package com.scalper.bot.data
 
+import com.scalper.bot.trading.GoldStrategy
+import com.scalper.bot.trading.TradingUniverse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,6 +15,13 @@ class ForexOnlyCatalogTest {
         val all = listOf("BTCUSDT", "ETHUSDT", "SOLUSDT", "XAUUSDT", "XAUTUSDT", "USDUSDT", "EURUSDUSDT", "GBPUSDUSDT", "USDJPYUSDT")
             .map { contract(it) }
         assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), InstrumentParsers.forexOnly(all).map { it.symbol }.sorted())
+    }
+
+    @Test fun goldHasDedicatedDayAndScalpEnginesAndExcludesTokenisedGold() {
+        assertTrue(TradingUniverse.allows(GoldStrategy.SYMBOL))
+        assertFalse(TradingUniverse.allows("XAUTUSDT"))
+        assertEquals("GOLD:MTF_BREAK_RETEST", GoldStrategy.DAY_STRATEGY_ID)
+        assertEquals("GOLD:SCALP_EMA_MOMENTUM", GoldStrategy.SCALP_STRATEGY_ID)
     }
 
     @Test fun otherVenuesAreNeverListed() {
