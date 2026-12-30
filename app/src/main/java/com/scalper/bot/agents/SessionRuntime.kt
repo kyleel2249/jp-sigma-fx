@@ -55,7 +55,7 @@ object SessionRuntime {
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
     /** Every bot and agent, in every session, is limited to the [TradingUniverse]. */
     fun allowedSymbol(agentId: String, symbol: String, session: TradingSession? = current()): Boolean =
-        TradingUniverse.allows(symbol)
+        TradingUniverse.allows(symbol) && TradingUniverse.selection.all.any { TradingUniverse.canonical(it) == TradingUniverse.canonical(symbol) }
     fun current(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("UTC"))): TradingSession? {
         fun active(zone:String,start:LocalTime,end:LocalTime):Boolean {
             val local=now.withZoneSameInstant(ZoneId.of(zone))
