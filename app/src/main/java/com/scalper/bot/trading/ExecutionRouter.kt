@@ -220,7 +220,7 @@ object ExecutionRouter {
         val intent = requested
         val executionClientId = requestedClientId ?: java.util.UUID.randomUUID().toString()
         // Demo receives the same approved intent independently; a Demo failure never blocks or changes Live.
-        submitDemoShadow(intent, executionClientId, botName, strategyId, callerEvidence)
+        scope.launch { submitDemoShadow(intent, executionClientId, botName, strategyId, callerEvidence) }
         val exchange = intent.broker.trim().lowercase()
         if (exchange != "bitget") return fail("Only Bitget execution is supported.")
         if (BackendConfig.isConfigured.not()) return fail("The Cloudflare live execution endpoint is not configured.")
@@ -781,7 +781,7 @@ object ExecutionRouter {
 
     suspend fun closeLiveManually(clientOrderId: String): ManualClose {
         // A close decision is mirrored to Demo independently; it can never delay or block the actual Live close.
-        closeDemoShadow(clientOrderId)
+        scope.launch { closeDemoShadow(clientOrderId) }
         val result = scope.async { maintenance.withLock { closeLiveLocked(clientOrderId) } }.await()
         if (result.accepted) scope.launch { delay(2_000L); tick(full = true) }
         return result
