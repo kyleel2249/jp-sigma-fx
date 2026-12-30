@@ -23,7 +23,7 @@ test('legacy 15m/1h retest scanner is disabled without market-data requests', as
     assert.equal(response.status, 200);
     assert.equal(body.mode, 'disabled');
     assert.equal(body.reason, 'dedicated_mtf_strategy_only');
-    assert.deepEqual(body.selectedPairs, ['GBPUSDUSDT']);
+    assert.deepEqual(body.selectedPairs, ['GBPUSDUSDT', 'XAUUSDT']);
     assert.deepEqual(body.results, []);
     assert.equal(calls, 0);
   } finally { globalThis.fetch = original; }
