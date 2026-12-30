@@ -681,18 +681,24 @@ jobs:
           exit "$overall"
 
 
-      - name: Probe end-to-end verification reads on the deployed backend (places no order)
+      - name: Verify deployed GBPUSD and Gold market/account reads
         shell: bash
         run: |
-          set -euo pipefail
-          response="$(curl --silent --show-error --max-time 90 -X POST -H 'content-type: application/json' \
-            --data '{"action":"probe"}' "${BACKEND_BASE_URL%/}/api/verification" || true)"
-          printf '%s' "$response" | node -e '
-            let s="";
-            process.stdin.on("data",d=>s+=d).on("end",()=>{
-              try {
-                const j=JSON.parse(s);
-                for (const c of j.checks) console.log(c.check+": "+c.status+(c.reason?" ("+c.reason+")":""));
-                if (!j.readsPassed) console.log("::warning::Execution verification probe: at least one Bitget read failed; see the lines above.");
-              } catch { console.log("::warning::Execution verification probe returned no readable result."); }
-            });'
+          node --input-type=module <<'NODE'
+          const url = new URL('/api/verification', process.env.BACKEND_BASE_URL);
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-dept-runner-token': process.env.DEPT_RUNNER_TOKEN,
+            },
+            body: JSON.stringify({ action: 'probe' }),
+          });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result?.readsPassed) {
+            for (const check of result?.checks || []) console.error(check.check + ': ' + check.status + (check.reason ? ' (' + check.reason + ')' : ''));
+            throw new Error('Deployed GBPUSD/Gold read-only verification failed: HTTP ' + response.status);
+          }
+          for (const check of result.checks) console.log(check.check + ': ' + check.status);
+          console.log('Deployed GBPUSD and Gold market, position and fill reads passed; no order was placed.');
+          NODE
