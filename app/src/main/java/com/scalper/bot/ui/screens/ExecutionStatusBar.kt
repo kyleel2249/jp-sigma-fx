@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,9 @@ import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.SafetyGate
 import com.scalper.bot.trading.SuspendKind
 import com.scalper.bot.trading.TradingSettings
+import com.scalper.bot.data.TradingModeStore
+import com.scalper.bot.data.DemoAssessmentStore
+import kotlinx.coroutines.launch
 
 private fun hasBitgetKeys(): Boolean = AppGraph.secureStore?.has("bitget") == true
 
@@ -45,6 +49,9 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
     val health by BackendHealthMonitor.health.collectAsState()
     val route by ExecutionRouter.status.collectAsState()
     val suspension by SafetyGate.suspension.collectAsState()
+    val demoSnapshot by DemoAssessmentStore.snapshot.collectAsState()
+    var assessmentMode by remember { mutableStateOf(TradingModeStore.assessmentMode()) }
+    val assessmentScope = rememberCoroutineScope()
 
     val green = Color(0xFF00C087)
     val amber = Color(0xFFF0B90B)
@@ -79,6 +86,22 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                 }
             }
         }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("ASSESSMENT", color = text, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { assessmentMode = TradingModeStore.LIVE; TradingModeStore.setAssessmentMode(assessmentMode) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Text("LIVE", color = if (assessmentMode == TradingModeStore.LIVE) green else text, fontSize = 11.sp)
+            }
+            TextButton(onClick = { assessmentMode = TradingModeStore.DEMO; TradingModeStore.setAssessmentMode(assessmentMode); assessmentScope.launch { DemoAssessmentStore.refreshNow() } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Text("DEMO", color = if (assessmentMode == TradingModeStore.DEMO) green else text, fontSize = 11.sp)
+            }
+        }
+        if (assessmentMode == TradingModeStore.DEMO) {
+            val demoText = if (demoSnapshot.available) {
+                "DEMO · virtual balance ${demoSnapshot.balanceUsdt?.let { "%.2f".format(it) } ?: "—"} USDT · ${demoSnapshot.openPositions} open · ${demoSnapshot.closedTrades} closed"
+            } else "DEMO · ${demoSnapshot.problem}"
+            Text(demoText, color = amber, fontSize = 10.sp, maxLines = 2)
+        }
+
         // No account or sign-in strip: the app is open access. AuthStatusRow stays available but is no longer shown.
         // The backend live-blocker warning is intentionally not rendered; the route status above already reflects it.
         var deviceOn by remember(com.scalper.bot.trading.AutoTradeController.isRunning) { mutableStateOf(TradingSettings.deviceExecution) }
