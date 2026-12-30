@@ -4,17 +4,25 @@ import { bitgetHeaders } from '../../_lib/sign.js';
 import { resolveBitgetBaseUrl, resolveExecution } from '../orders.js';
 import { bitgetFetch } from '../../_lib/bitget.js';
 
-/** Normalises Bitget v2 history-position into the shape the app reads. Returns null for an unusable payload. */
+const finiteNumber = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Normalises Bitget v2 history-position. netProfit is the exchange-reported realised net figure; never substitute gross PnL. */
 export function normalizeBitgetClosedPositions(payload) {
   const list = payload && payload.code === '00000' && payload.data && Array.isArray(payload.data.list) ? payload.data.list : null;
   if (!list) return null;
   return list.map((p) => ({
     symbol: String(p.symbol || ''),
     side: p.holdSide === 'long' ? 'LONG' : p.holdSide === 'short' ? 'SHORT' : '',
-    openAvgPrice: Number(p.openAvgPrice),
-    closeAvgPrice: Number(p.closeAvgPrice),
-    pnl: Number(p.pnl),
-    netProfit: Number(p.netProfit),
+    openAvgPrice: finiteNumber(p.openAvgPrice),
+    closeAvgPrice: finiteNumber(p.closeAvgPrice),
+    pnl: finiteNumber(p.pnl),
+    // Bitget's netProfit includes exchange deductions. If absent/unparseable, return null rather than mislabel gross PnL as net.
+    netProfit: finiteNumber(p.netProfit),
+    netProfitVerified: finiteNumber(p.netProfit) !== null,
     openedAt: Number(p.ctime),
     closedAt: Number(p.utime),
   })).filter((p) => p.symbol && p.side);
