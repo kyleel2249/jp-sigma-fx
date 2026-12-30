@@ -9,6 +9,8 @@ const POSITIONS = '/api/v2/mix/position/all-position?productType=USDT-FUTURES&ma
 const PLACE = '/api/v2/mix/order/place-tpsl-order';
 // Fees 0.12 + slippage 0.05 + spread 0.02 + funding buffer 0.01; keep in sync with TakeProfitLadder.ROUND_TRIP_PCT.
 const ROUND_TRIP_PCT = 0.20;
+const NET_PROFIT_MARGIN_PCT = 0.03;
+const MIN_NET_PROFIT_PCT = ROUND_TRIP_PCT + NET_PROFIT_MARGIN_PCT;
 
 export function validateSetTpsl(body) {
   const symbol = String(body?.symbol || '');
@@ -30,7 +32,7 @@ export function netProfitTriggerAllowed(order, position) {
   if (!position || !(position.entryPrice > 0) || !(position.markPrice > 0)) return false;
   const dir = order.side === 'LONG' ? 1 : -1;
   const price = Number(order.triggerPrice);
-  if (!(dir * (price - position.entryPrice) > position.entryPrice * (ROUND_TRIP_PCT / 100))) return false;
+  if (!(dir * (price - position.entryPrice) > position.entryPrice * (MIN_NET_PROFIT_PCT / 100))) return false;
   return order.planType === 'pos_loss' ? dir * (position.markPrice - price) > 0 : dir * (price - position.markPrice) > 0;
 }
 
