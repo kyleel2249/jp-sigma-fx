@@ -43,9 +43,9 @@ test('Bitget perpetual classifier accepts only GBPUSDUSDT', () => {
 test('backend MTF validator checks strategy identity and direction only', () => {
   const body = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', side: 'SHORT' };
   assert.equal(validateForexContractSession(body).ok, true);
-  // Instrument identity is checked once by the order route's fixed allowedSymbols list.
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }).ok, true);
+  // Instrument identity and strategy family are bound at the server boundary.
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSDT' }).ok, false);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'EURUSDT' }).ok, false);
   assert.equal(validateForexContractSession({ ...body, strategyId: 'FOREX:SCALP' }).ok, false);
   assert.equal(validateForexContractSession({ ...body, side: 'BUY' }).ok, false);
   // Session labels and duplicated H4/H1/M5 evidence are not re-evaluated at the execution boundary.
@@ -98,7 +98,7 @@ test('MTF execution boundary does not duplicate the strategy evidence decision',
   assert.equal(validateForexContractSession(body, now, { open: true }).ok, true);
   assert.equal(validateForexContractSession({ ...body, session: 'ASIA' }, now).ok, true);
   assert.equal(validateForexContractSession({ ...body, sessionEvidence: { ...body.sessionEvidence, observedAtMs: now - 61_000 } }, now).ok, true);
-  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, true);
+  assert.equal(validateForexContractSession({ ...body, symbol: 'GBPUSD' }, now).ok, false);
   const spot = {
     strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSD', side: 'LONG', capitalUsd: 100, leverage: 2, tpPercent: 0.9, slPercent: 0.3,
     sessionEvidence: { observedAtMs: now, h4Bias: 'LONG', h1Bias: 'LONG', h1CloseBreakout: true, m5Retest: true, m5Rejection: false, m5RejectionDirection: 'LONG' }
