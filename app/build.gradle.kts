@@ -19,7 +19,7 @@ android {
         // Override with -PBACKEND_BASE_URL=... (CI passes the BACKEND_BASE_URL repository variable, which may be empty;
         // a blank value falls back to the default so the app never ships without a backend).
         val backendUrl = (project.findProperty("BACKEND_BASE_URL") as String?)?.trim()?.trimEnd('/')
-            ?.takeIf { it.isNotEmpty() } ?: "https://jp-bots.pages.dev"
+            ?.takeIf { it.isNotEmpty() } ?: ""
         buildConfigField("String", "BACKEND_BASE_URL", "\"$backendUrl\"")
     }
 
