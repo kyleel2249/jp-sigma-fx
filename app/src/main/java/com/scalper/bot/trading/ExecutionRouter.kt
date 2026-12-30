@@ -368,11 +368,9 @@ object ExecutionRouter {
         else -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
     }
 
-    /** The same entry rules the server enforces (strategy, contract, side, weekend), plus the trading session. */
+    /** Device-route authorization follows only the assigned strategy, instrument and valid direction. */
     internal fun phoneEntryRefusal(symbol: String, side: String, strategyId: String?, session: String?, nowMs: Long): String? {
         if (side != "LONG" && side != "SHORT") return "Side must be LONG or SHORT."
-        val day = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneOffset.UTC).dayOfWeek
-        if (day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY) return "Live entries are closed at weekends (UTC)."
         return ForexAutoTradePolicy.refusal(symbol, strategyId, session, nowMs)
     }
 
