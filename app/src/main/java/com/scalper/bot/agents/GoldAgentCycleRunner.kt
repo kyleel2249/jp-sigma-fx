@@ -86,7 +86,8 @@ object GoldAgentCycleRunner {
                 result.accepted && mode == TradingModeStore.LIVE -> "LIVE_ACCEPTED"
                 result.accepted -> "ORDER_ACCEPTED"
                 result.message.contains("uncertain", ignoreCase = true) ||
-                    result.message.contains("ambiguous", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
+                    result.message.contains("ambiguous", ignoreCase = true) ||
+                    result.message.contains("unknown", ignoreCase = true) -> "AMBIGUOUS_RECONCILIATION_REQUIRED"
                 else -> "EXECUTION_REJECTED"
             }
             results += GoldEngineResult(strategyId, decision, status, result.message)
