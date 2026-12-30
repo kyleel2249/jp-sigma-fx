@@ -22,7 +22,7 @@ enum class TradingDept(
         listOf("GBPUSDUSDT")
     );
 
-    val pairs: List<String> get() = if (this == SCALPING) TradingUniverse.selection.scalping else TradingUniverse.selection.day
+    val pairs: List<String> get() = (if (this == SCALPING) TradingUniverse.selection.scalping else TradingUniverse.selection.day).filterNot { it == TradingUniverse.GOLD_SYMBOL }
 
     /** Live Day entries on a pair outside the original core list must earn promotion first. */
     fun extraPair(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(symbol) && symbol !in CORE_PAIRS
