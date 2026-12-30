@@ -21,6 +21,7 @@ import com.scalper.bot.agents.Gates
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
 import com.scalper.bot.agents.AgentActivityBus
+import com.scalper.bot.agents.GoldAgentCycleRunner
 import com.scalper.bot.agents.CycleDecision
 import com.scalper.bot.agents.CycleReport
 import com.scalper.bot.data.BitgetStream
@@ -132,6 +133,7 @@ object AutoTradeController {
     // ---- Per-position bookkeeping (read by the loop, persisted in the snapshot) --------------------------------------
     private val usedSignals = HashMap<String, Long>()
     private val deptScanAt = HashMap<TradingDept, Long>()
+    private var goldScanAtMs = 0L
     private var mtfCache: Evaluated? = null
     private var mtfCacheDueMs = 0L
     private val forexCfdScanAt = HashMap<String, Long>()
@@ -415,8 +417,21 @@ object AutoTradeController {
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
-            BitgetStream.ensure((setOf(TradingUniverse.ONLY_SYMBOL) + OrderFlowHub.tracked()).toSet())
+            BitgetStream.ensure((setOf(TradingUniverse.ONLY_SYMBOL, TradingUniverse.GOLD_SYMBOL) + OrderFlowHub.tracked()).toSet())
             scanDepartments(cfg, mode, departments)
+            val goldNow = System.currentTimeMillis()
+            if (goldNow - goldScanAtMs >= 15_000L && TradingUniverse.GOLD_SYMBOL in PairStore.selection.all) {
+                goldScanAtMs = goldNow
+                val gold = GoldAgentCycleRunner.run(TradingUniverse.GOLD_SYMBOL, cfg.capitalUsd, cfg.leverage)
+                gold?.results?.forEach { result ->
+                    val signal = result.decision.signal
+                    val side = signal?.side
+                    AgentActivityBus.operation(TradingUniverse.GOLD_SYMBOL, "GOLD ${result.executionStatus}",
+                        "${result.strategyId} • ${signal?.side ?: result.decision.note} • ${result.executionMessage}", side,
+                        if (result.executionStatus == "LIVE_ACCEPTED") CycleDecision.TRADE else null)
+                    if (signal != null && result.executionStatus == "LIVE_ACCEPTED") log("[GOLD LIVE ORDER] ${signal.side} • ${result.executionMessage}")
+                }
+            }
         } else {
             // Agents still need real prints and depth for the symbols they are analysing.
             val wanted = OrderFlowHub.tracked()
