@@ -39,7 +39,7 @@ test('instruments lists GBPUSD and Gold perpetuals', async () => {
   });
 });
 
-test('ticker list is GBPUSD-only; a legacy non-target symbol stays exit-pricing-only', async () => {
+test('ticker list includes GBPUSD and Gold; a legacy non-target symbol stays exit-pricing-only', async () => {
   const payload = { code: '00000', data: [
     { symbol: 'BTCUSDT', lastPr: '60000', change24h: '0.01' },
     { symbol: 'GBPUSDUSDT', lastPr: '1.27', change24h: '0.001' },
@@ -64,5 +64,10 @@ test('klines accept GBPUSD and Gold but refuse tokenised gold and other instrume
     const ok = await get(klines, 'https://x/api/market/klines?exchange=bitget&symbol=GBPUSDUSDT&interval=15m');
     assert.equal(ok.status, 200);
     assert.equal((await ok.json()).candles.length, 1);
+    const gold = await get(klines, 'https://x/api/market/klines?exchange=bitget&symbol=XAUUSDT&interval=15m');
+    assert.equal(gold.status, 200);
+    const goldBody = await gold.json();
+    assert.equal(goldBody.symbol, 'XAUUSDT');
+    assert.equal(goldBody.candles.length, 1);
   });
 });
