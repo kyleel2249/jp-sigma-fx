@@ -34,6 +34,17 @@ class HistoryTest {
         assertEquals(2, reopened.days())
     }
 
+    @Test fun selectedOldLogDaysCanBeDeletedWithoutTouchingToday() {
+        val dir = tmp.newFolder()
+        val archive = LogArchive(dir, ZoneOffset.UTC)
+        val old = LocalDate.of(2026, 12, 28)
+        val today = LocalDate.of(2026, 12, 30)
+        archive.append("old", old.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        archive.append("today", today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        assertEquals(1, archive.deleteDays(setOf(old)))
+        assertEquals(listOf("today"), archive.read { it.map { line -> line.message }.toList() })
+        assertEquals(0, archive.deleteDays(setOf(old)))
+    }
     @Test fun journalKeepsEverythingWithoutDuplicates() {
         val f = File(tmp.newFolder(), "j.jsonl")
         val j = JournalArchive(f)
