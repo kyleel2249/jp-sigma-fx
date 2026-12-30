@@ -58,4 +58,19 @@ class AgentControlBookTest {
         assertNotNull(book.refusal("cipher", live = true))
     }
 
+    @Test fun goldDayAndScalperHaveIndependentLivePermissions() {
+        val book = AgentControlBook()
+        assertNull(book.refusal(GoldStrategy.DAY_AGENT_ID, live = true))
+        assertNull(book.refusal(GoldStrategy.SCALP_AGENT_ID, live = true))
+        book.setSwitch(GoldStrategy.DAY_AGENT_ID, AgentSwitch.OFF)
+        assertNotNull(book.refusal(GoldStrategy.DAY_AGENT_ID, live = true))
+        assertNull(book.refusal(GoldStrategy.SCALP_AGENT_ID, live = true))
+    }
+
+    @Test fun bothGoldAgentsAreVisibleInTheAgentControlRoster() {
+        val ids = AgentControls.roster().map { it.first }.toSet()
+        assertTrue(GoldStrategy.DAY_AGENT_ID in ids)
+        assertTrue(GoldStrategy.SCALP_AGENT_ID in ids)
+    }
+
 }
