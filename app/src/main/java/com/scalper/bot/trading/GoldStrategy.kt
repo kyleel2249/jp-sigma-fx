@@ -12,6 +12,17 @@ object GoldStrategy {
     const val DAY_AGENT_ID = "gold_day"
     const val SCALP_AGENT_ID = "gold_scalper"
 
+    /**
+     * Department ownership is strategy-based, never direction-based:
+     * the Gold scalper may open LONG or SHORT from its M5/M1 momentum setup;
+     * the Gold day trader may open LONG or SHORT from its H4/H1/M5 structure setup.
+     */
+    fun signalMatchesAssignment(strategyId: String, signal: DeptSignal): Boolean = when (strategyId) {
+        DAY_STRATEGY_ID -> signal.dept == TradingDept.DAY && signal.botId == DAY_AGENT_ID
+        SCALP_STRATEGY_ID -> signal.dept == TradingDept.SCALPING && signal.botId == SCALP_AGENT_ID
+        else -> false
+    }
+
     fun evaluateDay(h4: Series, h1: Series, m5: Series): DeptDecision {
         fun no(note: String) = DeptDecision(null, note)
         if (h4.size < 55 || h1.size < 35 || m5.size < 30) return no("Gold MTF history warming up")
