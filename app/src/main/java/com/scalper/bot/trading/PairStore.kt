@@ -77,7 +77,7 @@ object PairStore {
                     val token = AuthRepository.idToken()
                     token != null && ApiClient.postJson(
                         "/api/settings/pairs",
-                        JSONObject().put("symbols", JSONArray(TradingUniverse.symbols)).toString(), token
+                        JSONObject().put("symbols", JSONArray(selection.all)).toString(), token
                     ).code in 200..299
                 } catch (e: CancellationException) {
                     throw e
