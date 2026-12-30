@@ -9,6 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -128,6 +131,18 @@ private fun floorTapeColor(ev: FloorEvent): Color = when (ev.kind) {
 }
 
 private fun floorMix(a: Offset, b: Offset, t: Float) = Offset(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+/** Point on a link between two nodes, bowed toward the core so crossing handoffs stay readable. */
+private fun floorCurve(a: Offset, b: Offset, core: Offset, t: Float): Offset {
+    val control = floorMix(floorMix(a, b, 0.5f), core, 0.45f)
+    return floorMix(floorMix(a, control, t), floorMix(control, b, t), t)
+}
+private fun floorNodes(w: Float, h: Float, rx: Float, ry: Float): List<Offset> {
+    val n = AgentRole.entries.size
+    return List(n) { i ->
+        val a = (-90f + i * (360f / n)) * PI.toFloat() / 180f
+        Offset(w / 2f + rx * cos(a), h / 2f + ry * sin(a))
+    }
+}
 private fun floorEase(t: Float): Float = t * t * (3f - 2f * t)
 private fun floorOut(t: Float): Float { val u = 1f - t; return 1f - u * u }
 private fun floorPrice(d: Double): String =
@@ -162,6 +177,8 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
     var activeSince by remember { mutableLongStateOf(0L) }
     var coreColor by remember { mutableStateOf(FloorDim) }
     var coreSymbol by remember { mutableStateOf("") }
+    val route = remember { mutableStateListOf<FloorPulse>() }
+    var selected by remember { mutableStateOf<AgentRole?>(null) }
     var toast by remember { mutableStateOf<Pair<String, Color>?>(null) }
 
     // Frame clock. Slows to ~12 fps when nothing is moving or the panel is collapsed.
@@ -172,7 +189,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 pulses.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
                 bursts.removeAll { t - it.startNanos > it.durMs * 1_000_000L }
             }
-            val busy = pulses.isNotEmpty() || bursts.isNotEmpty() || activeRole != null || OrderLedger.all().any { it.mode == "live" && it.active }
+            val busy = hub.running || pulses.isNotEmpty() || bursts.isNotEmpty() || activeRole != null || OrderLedger.all().any { it.mode == "live" && it.active }
             if (!expandedNow || !busy || !animate) delay(80)
         }
     }
@@ -200,6 +217,7 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
             when (ev.kind) {
                 FloorEventKind.CYCLE_START -> {
                     tints.clear()
+                    route.clear()
                     activeRole = null
                     coreSymbol = ev.symbol
                     coreColor = FloorNeutral
@@ -219,6 +237,8 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                             tints[AgentRole.LEDGER] = FloorDim
                             if (animate) pulses += FloorPulse(idx, AgentRole.LEDGER.ordinal, FloorDim, now, 900)
                         }
+                        if (prevIdx >= 0) route.add(FloorPulse(prevIdx, idx, c, now, 0))
+                        while (route.size > AgentRole.entries.size) route.removeAt(0)
                         prevIdx = idx
                     }
                 }
@@ -337,11 +357,23 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                 val a11y = "Live agent trading floor. $status"
                 Box {
                     Canvas(
-                        modifier = Modifier.fillMaxWidth().height(230.dp).semantics { contentDescription = a11y }
+                        modifier = Modifier.fillMaxWidth().height(230.dp)
+                            .semantics { contentDescription = a11y }
+                            .pointerInput(Unit) {
+                                detectTapGestures { tap ->
+                                    val w = size.width.toFloat()
+                                    val h = size.height.toFloat()
+                                    val nodes = floorNodes(w, h, max(40f, w / 2f - 40.dp.toPx()), max(40f, h / 2f - 26.dp.toPx()))
+                                    val hit = nodes.indices.minByOrNull { (nodes[it] - tap).getDistanceSquared() }
+                                    val role = hit?.takeIf { (nodes[it] - tap).getDistance() <= 24.dp.toPx() }?.let { AgentRole.entries[it] }
+                                    selected = if (role == selected) null else role
+                                }
+                            }
                     ) {
                         drawFloorStage(
                             nowNanos, measurer, tints, activeRole, activeSince, pulses, bursts,
-                            coreColor, coreTitle, coreSub.take(11), coreSubColor, animate
+                            coreColor, coreTitle, coreSub.take(11), coreSubColor, animate,
+                            route, selected, running || liveOrder != null
                         )
                     }
                     val t = toast
@@ -351,6 +383,16 @@ fun TradingFloor(expanded: Boolean, onToggle: () -> Unit, modifier: Modifier = M
                             modifier = Modifier.align(Alignment.TopEnd)
                         )
                     }
+                }
+                val pick = selected
+                if (pick != null) {
+                    val last = AgentActivityBus.events.lastOrNull { it.role == pick }
+                    Text(
+                        "${floorShort(pick)}: ${last?.text ?: "no activity logged yet"}",
+                        color = TextPrimary, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Text("Tap an agent to see its latest log.", color = TextSecondary, fontSize = 9.sp)
                 }
                 if (liveOrder != null) Text("LIVE ${liveOrder.state} • ${liveOrder.botName} • exchange protection ${if (liveOrder.protectionVerified) "verified" else "pending verification"}", color = BullCyan, fontSize = 10.sp)
                 Spacer(Modifier.height(6.dp))
@@ -431,7 +473,10 @@ private fun DrawScope.drawFloorStage(
     coreTitle: String,
     coreSub: String,
     coreSubColor: Color,
-    animate: Boolean
+    animate: Boolean,
+    route: List<FloorPulse>,
+    selected: AgentRole?,
+    working: Boolean
 ) {
     val roles = AgentRole.entries
     val n = roles.size
@@ -445,11 +490,37 @@ private fun DrawScope.drawFloorStage(
     val ts = now / 1_000_000_000f
     val deg = PI.toFloat() / 180f
     val angles = List(n) { i -> (-90f + i * (360f / n)) * deg }
-    val pos = List(n) { i -> Offset(center.x + rx * cos(angles[i]), center.y + ry * sin(angles[i])) }
+    val pos = floorNodes(w, h, rx, ry)
 
     // Pipeline chords (research -> ... -> ledger) and faint spokes to the market core.
     for (i in 0 until n - 1) drawLine(Color(0x26FFFFFF), pos[i], pos[i + 1], strokeWidth = 1.dp.toPx())
     for (i in 0 until n) drawLine(Color(0x12FFFFFF), center, pos[i], strokeWidth = 1.dp.toPx())
+
+    // Orbit ring through the agents, and the handoffs of the current cycle flowing along it.
+    drawOval(Color(0x1FFFFFFF), Offset(center.x - rx, center.y - ry), Size(rx * 2f, ry * 2f), style = Stroke(1.dp.toPx()))
+    val flow = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 7.dp.toPx()), if (animate) -((ts * 24f) % 12f).dp.toPx() else 0f)
+    route.forEachIndexed { index, hop ->
+        var previous = pos[hop.from]
+        val alpha = 0.15f + 0.45f * (index + 1f) / route.size
+        for (step in 1..16) {
+            val next = floorCurve(pos[hop.from], pos[hop.to], center, step / 16f)
+            drawLine(hop.color.copy(alpha = alpha), previous, next, strokeWidth = 1.5.dp.toPx(), pathEffect = flow)
+            previous = next
+        }
+    }
+
+    // Counter-rotating sweeps around the core, only while a cycle or live order exists.
+    if (working && animate) {
+        listOf(Triple(7.dp.toPx(), 110f, 70f), Triple(13.dp.toPx(), -70f, 40f)).forEach { (gap, speed, sweep) ->
+            val r = coreR + gap
+            for (half in 0..1) {
+                drawArc(
+                    coreColor.copy(alpha = 0.65f), (ts * speed) % 360f + half * 180f, sweep, false,
+                    Offset(center.x - r, center.y - r), Size(r * 2f, r * 2f), style = Stroke(1.5.dp.toPx())
+                )
+            }
+        }
+    }
 
     // Market core.
     val breathe = if (animate) 0.5f + 0.5f * sin(ts * 2f) else 0.5f
@@ -476,6 +547,10 @@ private fun DrawScope.drawFloorStage(
         }
         drawCircle(tint?.copy(alpha = 0.92f) ?: FloorIdle.copy(alpha = 0.7f + 0.3f * breath), radius = r, center = p)
         if (active) drawCircle(Color.White, radius = r, center = p, style = Stroke(width = 1.5.dp.toPx()))
+        if (role == selected) drawCircle(
+            Color.White, radius = r + 5.dp.toPx(), center = p,
+            style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
+        )
         if (active && animate) {
             val ph = ((((now - activeSince) / 1_000_000L) % 900L).toFloat() / 900f).coerceIn(0f, 1f)
             drawCircle(
@@ -505,11 +580,15 @@ private fun DrawScope.drawFloorStage(
         val e = floorEase(t)
         val a = if (pu.from < 0) center else pos[pu.from]
         val b2 = if (pu.to < 0) center else pos[pu.to]
-        val cur = floorMix(a, b2, e)
-        drawLine(pu.color.copy(alpha = 0.35f * (1f - t)), a, cur, strokeWidth = 2.dp.toPx())
+        var previous = a
+        for (step in 1..12) {
+            val next = floorCurve(a, b2, center, e * step / 12f)
+            drawLine(pu.color.copy(alpha = 0.5f * (1f - t) * step / 12f), previous, next, strokeWidth = 2.dp.toPx())
+            previous = next
+        }
         for (k in 0..4) {
             val tt = (e - k * 0.045f).coerceAtLeast(0f)
-            val q = floorMix(a, b2, tt)
+            val q = floorCurve(a, b2, center, tt)
             drawCircle(
                 pu.color.copy(alpha = (1f - k * 0.2f) * (1f - t * 0.4f)),
                 radius = (3.6f - k * 0.5f).dp.toPx(), center = q
