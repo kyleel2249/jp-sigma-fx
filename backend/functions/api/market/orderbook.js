@@ -5,7 +5,7 @@ import {
 } from '../../_lib/exchanges.js';
 import { FOREX_ONLY_ERROR, isListedForexPerpetual } from '../../_lib/forex-market.js';
 
-// Public, read-only depth snapshot used by the Trade screen, for forex contracts only. Never calls a signed endpoint.
+// Public, read-only depth snapshot used by the Trade screen, for approved FX and Gold contracts. Never calls a signed endpoint.
 export async function onRequestGet({ request, env }) {
   const cors = corsHeaders(request, env);
   if (!rateLimit(`o:${clientKey(request)}`, 120, 60_000)) return error(429, 'rate_limited');
