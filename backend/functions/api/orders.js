@@ -413,7 +413,8 @@ async function handleOrder({ request, env }, trail) {
         ask: Number(tickerRow?.askPr),
         observedAtMs: Number(tickerRow?.ts || tickerData?.requestTime),
       };
-      const simulated = await placeDemoOrder({ db: env.LEDGER_DB, uid: auth.uid, order: v.order, quote, env, now: Date.now() });
+      const demoOrder = { ...v.order, strategyId: body.strategyId || null, agentId: body.agentId || body.agent || null, botId: body.botId || null };
+      const simulated = await placeDemoOrder({ db: env.LEDGER_DB, uid: auth.uid, order: demoOrder, quote, env, now: Date.now() });
       if (!simulated.ok) return json({ ok: false, mode, simulated: true, error: simulated.error, message: simulated.error, ...simulated }, simulated.status || 422, cors);
       log('order_demo_simulated', { uid: auth.uid, symbol: v.order.symbol, side: v.order.side, clientOrderId: v.order.clientOrderId });
       return json({ ...simulated, mode: 'demo', simulated: true }, 200, cors);
