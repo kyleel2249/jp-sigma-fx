@@ -36,7 +36,7 @@ object PairStore {
             // Migrate a legacy selection containing only crypto/metals to the Forex default. An intentional empty selection stays empty.
             val legacyOnlyNonForex = requested.all.isNotEmpty() && cleaned.all.isEmpty()
             val migrateGold = !TradingSettings.goldInstrumentMigrationDone
-            val next = if (legacyOnlyNonForex) TradingUniverse.defaultSelection else if (migrateGold) {
+            val next = if (legacyOnlyNonForex) TradingUniverse.defaultSelection else if (migrateGold && cleaned.all.isNotEmpty()) {
                 PairSelection((cleaned.scalping + TradingUniverse.GOLD_SYMBOL).distinct(),
                     (cleaned.day + TradingUniverse.GOLD_SYMBOL).distinct())
             } else cleaned
