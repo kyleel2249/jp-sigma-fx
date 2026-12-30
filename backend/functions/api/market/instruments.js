@@ -4,8 +4,8 @@ import { normalizeBitgetInstruments } from '../../_lib/instruments.js';
 import { isListedForexPerpetual } from '../../_lib/forex-market.js';
 
 /**
- * GET /api/market/instruments?exchange=bitget : the forex USDT perpetuals with their contract rules.
- * JP SIGMA FX lists forex pairs only; crypto, metals and other non-forex contracts are not returned.
+ * GET /api/market/instruments?exchange=bitget : the approved forex and gold USDT perpetuals with their contract rules.
+ * JP SIGMA FX lists approved forex and gold contracts; crypto and tokenised gold are not returned.
  * Forex CFDs are listed by /api/market/forex-instruments.
  */
 export async function onRequestGet({ request, env }) {
@@ -22,7 +22,7 @@ export async function onRequestGet({ request, env }) {
     const instruments = parsed.instruments.filter((item) => isListedForexPerpetual(item.symbol));
     const symbols = instruments.map((item) => item.symbol);
     return new Response(JSON.stringify({
-      ok: true, exchange, policy: 'forex_only', count: instruments.length, catalogueCount: parsed.instruments.length,
+      ok: true, exchange, policy: 'forex_and_gold', count: instruments.length, catalogueCount: parsed.instruments.length,
       symbols, forexPerpetuals: symbols, instruments,
     }), {
       headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', ...cors },
