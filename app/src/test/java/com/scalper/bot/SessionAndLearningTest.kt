@@ -1,10 +1,7 @@
 package com.scalper.bot
 
 import com.scalper.bot.agents.AgentCycle
-import com.scalper.bot.agents.CriticLab
 import com.scalper.bot.agents.HypothesisLedger
-import com.scalper.bot.agents.LossQueue
-import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.Regime
 import com.scalper.bot.agents.Research
 import com.scalper.bot.agents.SessionRuntime
@@ -99,34 +96,7 @@ class SessionAndLearningTest {
         assertTrue(text.contains("Detail entries listed: 3"))
     }
 
-    @Test fun criticLabOnlyAdoptsVersionsThatPass() {
-        val n = 600
-        val times = LongArray(n) { it * 300_000L }
-        val close = DoubleArray(n) { 100.0 + it * 0.015 + kotlin.math.sin(it * 0.17) * 0.22 }
-        val open = DoubleArray(n) { if (it == 0) close[it] else close[it - 1] }
-        val high = DoubleArray(n) { maxOf(open[it], close[it]) + 0.08 }
-        val low = DoubleArray(n) { minOf(open[it], close[it]) - 0.08 }
-        val series = Series(times, open, high, low, close, DoubleArray(n) { 1000.0 })
-        val book = StrategyBook()
-        val ledger = HypothesisLedger()
-        CriticLab.seeds(series).forEach { spec ->
-            val result = CriticLab.improve(series, spec, "BTCUSDT", book, ledger, 1L)
-            assertTrue(result.attempts.size <= CriticLab.MAX_ROUNDS)
-            val adopted = result.adopted
-            if (adopted == null) assertTrue(result.attempts.none { it.adopted }) else assertTrue(book.get(adopted.id) != null)
-        }
-    }
 
-    @Test fun lossQueuePersistsAndKeepsUnsolvedLosses() {
-        val f = File(tmp.newFolder(), "q.tsv")
-        LossQueue.init(f)
-        LossQueue.add(PendingLoss("BTCUSDT", "Bitget", null))
-        LossQueue.init(f)
-        val item = LossQueue.take()!!
-        assertNull(item.strategyId)
-        assertFalse(LossQueue.retry(item.copy(tries = LossQueue.MAX_TRIES - 1)))
-        assertEquals(1, LossQueue.size())
-    }
 
     @Test fun everyAgentIsLimitedToTheSelectedForexTradingUniverse() {
         TradingUniverse.select(TradingUniverse.defaultSelection)

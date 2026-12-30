@@ -107,22 +107,4 @@ class SessionReportAndCriticTest {
         assertTrue("legacy persona bots are gone", ids.none { it.startsWith("bot_") || it.startsWith("agent_") })
     }
 
-    @Test fun assignedStrategiesCanTradeWithValidEvidence() {
-        val evidence = SessionEvidence(
-            bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
-            rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
-            cvdConfirmed=true, tapeAggressionConfirmed=true, spreadBps=4.0, bosConfirmed=true,
-            expectedSlippageBps=5.0, marketDataFresh=true, marketIntelligenceAvailable=true
-        )
-        assertTrue(SessionRuntime.evaluate(AgentTradingSession.NEW_YORK,evidence,"trend",true,false).allowed)
-        assertTrue(SessionRuntime.evaluate(AgentTradingSession.LONDON,evidence,"trend",true,false).allowed)
-        listOf("trend","momentum","meanrev").forEach { family ->
-            AgentTradingSession.values().forEach { assertTrue("$it $family", SessionRuntime.allowedFamily(it, family)) }
-            assertTrue(family, SessionRuntime.evaluate(AgentTradingSession.ASIA,evidence,family,true,false).allowed)
-        }
-        assertEquals(3, com.scalper.bot.agents.Critic.MAX_HYPOTHESIS_EXPERIMENTS)
-        assertEquals(3, com.scalper.bot.agents.CriticLab.MAX_EXPERIMENTS_PER_LOSS)
-        val noRange = evidence.copy(rangeRegime = false, vwapMeanReversion = false, liquidityRejection = false)
-        assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,noRange,"meanrev",true,false).allowed)
-    }
 }

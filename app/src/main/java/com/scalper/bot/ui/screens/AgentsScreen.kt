@@ -43,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.AppGraph
 import com.scalper.bot.agents.AgentRole
-import com.scalper.bot.agents.Critic
 import com.scalper.bot.agents.SessionRuntime
 import com.scalper.bot.agents.AgentActivityBus
 import com.scalper.bot.data.TradingModeStore
