@@ -410,10 +410,7 @@ object AutoTradeController {
             lastCriticMs = now
             reviseNextLoss()
         }
-        if (!entriesAllowed()) {
-            Audit.note("MARKET", "Session schedule", AuditOutcome.NO_OPPORTUNITY, "The FX market is closed for the weekend; scanning resumes with the Sunday Asia-Pacific open.", AuditStage.SYSTEM, mode)
-            return
-        }
+        // Strategy-only entry policy: scan continuously. Each assigned strategy decides whether a setup qualifies.
         val departments = DepartmentStore.config
         val deptStrategies = usesDepartmentStrategies(departments, mode)
         if (deptStrategies) {
@@ -459,8 +456,7 @@ object AutoTradeController {
         return tradable.filter { it.symbol in pairs }
     }
 
-    private fun entriesAllowed(): Boolean =
-        ForexAutoTradePolicy.windowOpen(System.currentTimeMillis())
+    private fun entriesAllowed(): Boolean = true
 
     private fun announce(status: SessionStatus) {
         if (status.label == lastSessionLabel) return
@@ -713,9 +709,8 @@ object AutoTradeController {
         val key = "${dept.name}:$symbol"
         val scalp = dept == TradingDept.SCALPING
         val strategyId = if (scalp) ForexScalpStrategy.STRATEGY_ID else ForexMultiTimeframeBreakRetest.STRATEGY_ID
-        // Scalps repeat every few minutes and carry no stop-loss, so the scalper does not add to its own open position.
-        if (scalp && OrderLedger.all().any { it.strategyId == strategyId && it.side == signal.side &&
-                (it.state == OrderState.CONFIRMED || it.unresolved) }) return
+        // A qualified new setup may open another position even when this strategy already has an open
+        // position in the same direction. SetupLedger below prevents duplicate execution of the same setup.
         runCatching { Audit.signal(symbol, "${signal.botName} [${signal.botId}]", "${dept.label} ${signal.side} score ${signal.score}/100: ${signal.reasons.joinToString("; ")}", mode,
             signal.tags.map { AuditCondition(it, true) } + listOfNotNull(ictFib?.let {
                 AuditCondition("ICT/Fibonacci confluence", true,
