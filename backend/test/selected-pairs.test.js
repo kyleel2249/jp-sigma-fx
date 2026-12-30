@@ -5,10 +5,12 @@ import { parseSymbols, resolveSelectedSymbols } from '../scripts/selected-pairs.
 const TOKEN = 'x'.repeat(40);
 const reply = (body, status = 200) => async () => ({ ok: status < 400, status, json: async () => body });
 
-test('manual research selection is pinned to GBPUSDUSDT', async () => {
+test('manual research selection accepts only GBPUSDUSDT and XAUUSDT', async () => {
   const out = await resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'gbpusdusdt,GBPUSDUSDT' });
   assert.deepEqual(out.symbols, ['GBPUSDUSDT']);
-  await assert.rejects(() => resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'EURUSDUSDT,GBPUSDUSDT' }), /restricted to GBPUSDUSDT/);
+  const gold = await resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'xauusdt,GBPUSDUSDT' });
+  assert.deepEqual(gold.symbols, ['XAUUSDT', 'GBPUSDUSDT']);
+  await assert.rejects(() => resolveSelectedSymbols({ RESEARCH_SYMBOLS: 'EURUSDUSDT,GBPUSDUSDT' }), /supports GBPUSDUSDT and XAUUSDT/);
 });
 
 test('an invalid manual contract is refused', async () => {
@@ -19,13 +21,15 @@ test('without a selection source it refuses instead of assuming a universe', asy
   await assert.rejects(() => resolveSelectedSymbols({}), /refusing to assume/);
 });
 
-test('the backend selection is read and empty legacy preferences still resolve the dedicated pair', async () => {
+test('the backend selection is read without widening the supported instrument set', async () => {
   const env = { BACKEND_BASE_URL: 'https://example.test/', DEPT_RUNNER_TOKEN: TOKEN };
   const full = await resolveSelectedSymbols(env, reply({ ok: true, symbols: ['GBPUSDUSDT'] }));
   assert.deepEqual(full.symbols, ['GBPUSDUSDT']);
-  await assert.rejects(() => resolveSelectedSymbols(env, reply({ ok: true, symbols: ['EURUSDUSDT'] })), /violated the GBPUSDUSDT-only/);
+  await assert.rejects(() => resolveSelectedSymbols(env, reply({ ok: true, symbols: ['EURUSDUSDT'] })), /unsupported research instrument/);
+  const gold = await resolveSelectedSymbols(env, reply({ ok: true, symbols: ['XAUUSDT', 'GBPUSDUSDT'] }));
+  assert.deepEqual(gold.symbols, ['XAUUSDT', 'GBPUSDUSDT']);
   const empty = await resolveSelectedSymbols(env, reply({ ok: true, symbols: [] }));
-  assert.deepEqual(empty.symbols, ['GBPUSDUSDT']);
+  assert.deepEqual(empty.symbols, []);
 });
 
 test('an unreadable selection stops the run', async () => {
