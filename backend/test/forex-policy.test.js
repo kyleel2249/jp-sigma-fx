@@ -114,3 +114,26 @@ test('agent metadata cannot bypass automated-order classification by omitting st
   ]) assert.equal(isAutomatedOrderIntent(body), true);
   assert.equal(isAutomatedOrderIntent({ symbol: 'EURUSD', side: 'LONG' }), false);
 });
+
+
+test('Gold day trader and scalper may each execute either confirmed direction', () => {
+  const cases = [
+    [GOLD_STRATEGY_ID, 'SHORT'],
+    [GOLD_STRATEGY_ID, 'LONG'],
+    [GOLD_SCALP_STRATEGY_ID, 'LONG'],
+    [GOLD_SCALP_STRATEGY_ID, 'SHORT'],
+  ];
+  for (const [strategyId, side] of cases) {
+    const body = { symbol: 'XAUUSDT', strategyId, side };
+    assert.equal(validateForexContractSession(body).ok, true, JSON.stringify(body));
+    assert.equal(validateAutomatedForexOrder(body).ok, true, JSON.stringify(body));
+  }
+  for (const body of [
+    { symbol: 'XAUUSDT', strategyId: 'FOREX:MTF_BREAK_RETEST', side: 'LONG' },
+    { symbol: 'XAUUSDT', strategyId: GOLD_SCALP_STRATEGY_ID, side: 'BUY' },
+    { symbol: 'XAUTUSDT', strategyId: GOLD_SCALP_STRATEGY_ID, side: 'LONG' },
+  ]) {
+    assert.equal(validateForexContractSession(body).ok, false, JSON.stringify(body));
+    assert.equal(validateAutomatedForexOrder(body).ok, false, JSON.stringify(body));
+  }
+});
