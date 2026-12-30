@@ -37,6 +37,8 @@ object SkillRegistry {
         "market-regime-detection", "session-management", "risk-management", "audit-trail"
     )
     private val assignments: Map<String, List<String>> = mapOf(
+        "gold_day" to listOf("gold-and-precious-metals", "market-structure", "multi-timeframe-analysis", "breakout-and-retest", "liquidity-analysis", "volatility-forecasting"),
+        "gold_scalper" to listOf("gold-and-precious-metals", "scalping", "momentum-trading", "volatility-forecasting", "execution-quality"),
         "day_atlas" to listOf("market-structure", "multi-timeframe-analysis", "ict-concepts", "ict-fibonacci-confluence", "liquidity-analysis", "predictive-market-analysis"),
         "day_vega" to listOf("liquidity-sweeps", "order-flow-analysis", "cvd-analysis", "volume-profile-analysis", "volatility-forecasting", "spread-and-slippage-analysis"),
         "day_vector" to listOf("breakout-and-retest", "multi-timeframe-analysis", "market-structure", "fair-value-gaps", "ict-fibonacci-confluence", "price-direction-prediction", "strategy-backtesting"),
