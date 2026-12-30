@@ -407,10 +407,11 @@ async function handleOrder({ request, env }, trail) {
       return json({ ok: false, mode, error: 'bitget_ticker_unavailable', message: 'Unable to obtain a valid Bitget USDT futures price.' }, 502, cors);
     }
     if (mode === 'demo') {
+      const tickerRow = Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data;
       const quote = {
-        bid: Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.bidPr),
-        ask: Number((Array.isArray(tickerData?.data) ? tickerData.data[0] : tickerData?.data)?.askPr),
-        observedAtMs: Date.now(),
+        bid: Number(tickerRow?.bidPr),
+        ask: Number(tickerRow?.askPr),
+        observedAtMs: Number(tickerRow?.ts || tickerData?.requestTime),
       };
       const simulated = await placeDemoOrder({ db: env.LEDGER_DB, uid: auth.uid, order: v.order, quote, env, now: Date.now() });
       if (!simulated.ok) return json({ ok: false, mode, simulated: true, error: simulated.error, message: simulated.error, ...simulated }, simulated.status || 422, cors);
