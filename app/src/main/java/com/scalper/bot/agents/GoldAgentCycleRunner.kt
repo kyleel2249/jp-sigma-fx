@@ -6,6 +6,7 @@ import com.scalper.bot.data.TradingModeStore
 import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.GoldStrategy
+import com.scalper.bot.trading.PairStore
 import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.trading.TradingUniverse
 import org.json.JSONObject
@@ -35,7 +36,7 @@ object GoldAgentCycleRunner {
         val pair = symbol.trim().uppercase()
         if (pair != GoldStrategy.SYMBOL || !TradingUniverse.allows(pair)) return null
         val session = SessionRuntime.current()?.name
-        if (session !in setOf("LONDON", "NEW_YORK")) return GoldCycleReport(pair, session, emptyList(), 0, 0, 0)
+        if (session == null || session !in setOf("LONDON", "NEW_YORK")) return GoldCycleReport(pair, session, emptyList(), 0, 0, 0)
         val now = System.currentTimeMillis()
         val h1 = closed(MarketRepository.klines(pair, "Bitget", "1h", 420), H1, now)
         val m5 = closed(MarketRepository.klines(pair, "Bitget", "5m", 420), M5, now)
