@@ -65,11 +65,39 @@ export async function placeDemoOrder({ db, uid, order, quote, env = {}, now = Da
     message: 'Simulated market fill recorded in the isolated Demo ledger. No Bitget order was submitted.' };
 }
 
+export async function closeDemoPosition({ db, uid, positionId, quote, env = {}, now = Date.now() }) {
+  if (!db || !uid || !positionId) return { ok: false, status: 400, error: 'demo_close_input_invalid' };
+  const observedAt = Number(quote?.observedAtMs);
+  if (!Number.isFinite(observedAt) || now < observedAt || now - observedAt > 15_000) return { ok: false, status: 409, error: 'demo_market_data_stale' };
+  const position = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND position_id = ? AND status = 'OPEN'").bind(uid, positionId).first();
+  if (!position) return { ok: false, status: 404, error: 'demo_position_not_found_or_closed' };
+  const bid = Number(quote.bid), ask = Number(quote.ask);
+  if (!finitePositive(bid) || !finitePositive(ask) || ask < bid) return { ok: false, status: 422, error: 'demo_market_snapshot_invalid' };
+  const slippageBps = Number(env.DEMO_SLIPPAGE_BPS ?? DEFAULT_SLIPPAGE_BPS);
+  const feeBps = Number(env.DEMO_FEE_BPS ?? DEFAULT_FEE_BPS);
+  if (!Number.isFinite(slippageBps) || slippageBps < 0 || slippageBps > 100 || !Number.isFinite(feeBps) || feeBps < 0 || feeBps > 100) return { ok: false, status: 503, error: 'demo_simulator_configuration_invalid' };
+  const exitPrice = (position.side === 'LONG' ? bid : ask) * (position.side === 'LONG' ? 1 - slippageBps / 10_000 : 1 + slippageBps / 10_000);
+  const direction = position.side === 'LONG' ? 1 : -1;
+  const grossPnl = (exitPrice - Number(position.entry_price)) * Number(position.quantity) * direction;
+  const closeFee = Number(position.quantity) * exitPrice * feeBps / 10_000;
+  const netPnl = grossPnl - Number(position.fee_open_usdt) - closeFee;
+  const walletCredit = Number(position.margin_usdt) + grossPnl - closeFee;
+  const fillId = `close-${position.client_order_id}`;
+  try {
+    await db.batch([
+      db.prepare("UPDATE demo_positions SET status = 'CLOSED', closed_at = ?, exit_price = ?, realised_pnl_usdt = ?, fee_close_usdt = ? WHERE uid = ? AND position_id = ? AND status = 'OPEN'").bind(now, round(exitPrice), round(netPnl), round(closeFee), uid, positionId),
+      db.prepare('UPDATE demo_wallets SET balance_usdt = balance_usdt + ?, updated_at = ? WHERE uid = ?').bind(walletCredit, now, uid),
+      db.prepare('INSERT INTO demo_fills(uid,fill_id,client_order_id,position_id,symbol,side,quantity,price,fee_usdt,liquidity_type,simulated,simulated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)').bind(uid, fillId, position.client_order_id, positionId, position.symbol, position.side === 'LONG' ? 'SELL_CLOSE' : 'BUY_CLOSE', position.quantity, round(exitPrice), round(closeFee), 'SIMULATED_MARKET_CLOSE', now)
+    ]);
+  } catch { return { ok: false, status: 503, error: 'demo_close_write_failed' }; }
+  return { ok: true, mode: 'demo', simulated: true, positionId, exitPrice: round(exitPrice), grossPnlUsdt: round(grossPnl), netPnlUsdt: round(netPnl), closeFeeUsdt: round(closeFee), message: 'Demo position closed in the isolated virtual ledger. No exchange order was sent.' };
+}
 export async function demoSnapshot({ db, uid, now = Date.now() }) {
   if (!db || !uid) return { ok: false, error: 'demo_ledger_unavailable' };
   const wallet = await db.prepare('SELECT balance_usdt, initial_balance_usdt, updated_at FROM demo_wallets WHERE uid = ?').bind(uid).first();
   const positions = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'OPEN' ORDER BY opened_at DESC").bind(uid).all();
   const orders = await db.prepare('SELECT * FROM demo_orders WHERE uid = ? ORDER BY created_at DESC LIMIT 100').bind(uid).all();
   const fills = await db.prepare('SELECT * FROM demo_fills WHERE uid = ? ORDER BY simulated_at DESC LIMIT 200').bind(uid).all();
-  return { ok: true, mode: 'demo', simulated: true, now, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [] };
+  const trades = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'CLOSED' ORDER BY closed_at DESC LIMIT 100").bind(uid).all();
+  return { ok: true, mode: 'demo', simulated: true, now, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
 }
