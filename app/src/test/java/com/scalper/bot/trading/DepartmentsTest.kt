@@ -43,8 +43,8 @@ class DepartmentsTest {
     fun departmentsTradeExactlyTheRequestedPairs() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
         // Scalping and Day both execute and each holds the one pair (commit 4600b13).
-        assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
-        assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
+        assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingDept.SCALPING.pairs)
+        assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingDept.DAY.pairs)
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertFalse(listOf("SOLUSDT", "JUPUSDT", "WIFUSDT", "BONKUSDT", "XAUTUSDT").any(TradingUniverse::allows))
         assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "XAUUSDT", "").any(TradingUniverse::allows))
@@ -55,12 +55,12 @@ class DepartmentsTest {
         try {
             TradingUniverse.select(PairSelection(listOf("gbpusdt", "BTCUSDT", "bad symbol"), listOf("EURUSDUSDT", "DOGEUSDT")))
             assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
-            assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
+            assertTrue(TradingDept.DAY.pairs.isEmpty())
             assertTrue(TradingUniverse.allows("GBPUSDUSDT"))
             assertFalse(TradingUniverse.allows("EURUSDUSDT"))
             assertFalse(TradingUniverse.allows("SOLUSDT"))
             TradingUniverse.select(PairSelection(emptyList(), emptyList()))
-            assertEquals(listOf("GBPUSDUSDT"), TradingDept.allPairs)
+            assertTrue(TradingDept.allPairs.isEmpty())
         } finally {
             TradingUniverse.select(TradingUniverse.defaultSelection)
         }
@@ -227,9 +227,10 @@ class DepartmentsTest {
         assertTrue("expected the day-trading engine to produce signals, got $found", found > 0)
     }
 
-    @Test fun metalContractsCannotEnterTheForexOnlyPairSelection() {
-        assertEquals(listOf("GBPUSDUSDT"), TradingUniverse.clean(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT")))
-        assertFalse(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT").any(TradingUniverse::allows))
+    @Test fun goldIsAllowedButTokenisedGoldAndCryptoAreExcluded() {
+        assertEquals(listOf("XAUUSDT"), TradingUniverse.clean(listOf("XAUTUSDT", "XAUUSDT", "BTCUSDT")))
+        assertTrue(TradingUniverse.allows("XAUUSDT"))
+        assertFalse(listOf("XAUTUSDT", "BTCUSDT").any(TradingUniverse::allows))
         assertTrue(RetestAgent.values().all { TradingUniverse.allows(it.contract) })
     }
 }
