@@ -69,7 +69,7 @@ object ForexDayTradingCouncil {
             assessment("gbp_day", "GBP Day Trader", "Complete H4/H1/M5 strategy", signal != null,
                 signal?.reasons ?: listOf(decision.note), decision.note)
         )
-        // The strategy signal decides; the other assessments are recorded and never veto it.
+        // The one assigned bot owns the complete setup; its signal is the sole strategy decision.
         val approved = signal != null
         return DeptDecision(
             if (approved) signal else null,
