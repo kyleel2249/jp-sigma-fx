@@ -5,7 +5,6 @@ import com.scalper.bot.strategy.StrategySpec
 /** Notified as the agents develop, rewrite and approve ideas. Discards are reported by [HypothesisLedger]. */
 interface IdeaObserver {
     fun authored(symbol: String, regime: String, specs: List<StrategySpec>)
-    fun rewritten(symbol: String, change: CriticChange, adopted: Boolean, verdict: String)
     fun approved(symbol: String, spec: StrategySpec, verdict: String)
 
     /** An idea that may trade or be watched while evidence builds. It is not an approval. */

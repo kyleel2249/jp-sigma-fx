@@ -3,9 +3,7 @@ package com.scalper.bot.trading
 import android.content.Context
 import android.util.Log
 import com.scalper.bot.AppGraph
-import com.scalper.bot.agents.LossQueue
 import com.scalper.bot.agents.AgentActivityBus
-import com.scalper.bot.agents.PendingLoss
 import com.scalper.bot.agents.RuleText
 import com.scalper.bot.data.ApiClient
 import com.scalper.bot.data.AuthRepository
@@ -263,7 +261,6 @@ object LiveCloseRecorder {
             AppGraph.hub.onTradeClosed(e.symbol, ExchangePolicy.LABEL, e.side, m.openAvg, m.closeAvg, pct, net, reason, null, e.strategyId, "LIVE",
                 m.closedAt.takeIf { it > 0L } ?: now, m.openedAt)
             // Today's Live realised figure is set from the Bitget ledger (LiveAccounting); adding it here as well would count it twice.
-            if (net < 0.0) LossQueue.add(PendingLoss(e.symbol, ExchangePolicy.LABEL, e.strategyId))
         }
         val f = { d: Double, dp: Int -> String.format(Locale.US, "%.${dp}f", d) }
         val summary = "LIVE ${e.side} closed ${e.symbol}: net ${f(net, 4)} USDT (${f(pct, 3)}% price move)"
@@ -277,7 +274,7 @@ object LiveCloseRecorder {
                     "strategy used: ${e.strategyId ?: "not recorded for this order"}",
                     rules?.let { "strategy rules: $it" },
                     "route: ${e.route}; order ${e.exchangeOrderId ?: e.clientOrderId}",
-                    if (net < 0.0) "Critic: this loss was queued; the Critic will rewrite this strategy's rules and every attempt is journaled." else null
+                    if (net < 0.0) "Closed at a loss." else null
                 )
             )
         )

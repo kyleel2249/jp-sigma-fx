@@ -481,7 +481,7 @@ object ExecutionRouter {
                 .put("entryPrice", entry.entryPrice ?: JSONObject.NULL).put("exchangeOrderId", entry.exchangeOrderId ?: JSONObject.NULL)
                 .put("note", entry.note).put("exitPnl", "not_available_from_position_snapshot"))
         try {
-            ApiClient.postJson("/api/critic", JSONObject().put("action", "lifecycle").put("session", session).put("trade", trade).toString(), token)
+            ApiClient.postJson("/api/trades/lifecycle", JSONObject().put("action", "lifecycle").put("session", session).put("trade", trade).toString(), token)
         } catch (c: CancellationException) { throw c } catch (_: Exception) { /* local order ledger remains available for retry/reconciliation */ }
     }
 

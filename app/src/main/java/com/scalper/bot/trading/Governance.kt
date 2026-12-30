@@ -44,7 +44,7 @@ object Governance {
         checks += CriticGate.review(CriticInput(
             demoted = strategyId != null && AppGraph.strategyBook.isDemoted(strategyId),
             recentLosses = recent,
-            lossAwaitingReview = com.scalper.bot.agents.LossQueue.hasPending(strategyId)
+            lossAwaitingReview = false
         ))
 
         // 3. Mandatory evidence-family vote.

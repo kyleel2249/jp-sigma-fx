@@ -29,7 +29,6 @@ export function sessionPolicyFor(symbol, session) {
   const key = String(session || "").trim().toUpperCase();
   return pair === "XAUUSDT" ? (GOLD_SESSION_POLICIES[key] || null) : pair === "GBPUSDUSDT" ? (SESSION_POLICIES[key] || null) : null;
 }
-export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
 function localMinutes(date, timeZone) {

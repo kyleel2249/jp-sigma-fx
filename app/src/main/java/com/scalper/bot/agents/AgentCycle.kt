@@ -108,7 +108,6 @@ data class CycleReport(
     val side: String?,
     val intent: OrderIntent?,
     val panel: PanelResult? = null,
-    val criticChanges: List<CriticChange> = emptyList(),
     val dataLabel: String = "REAL",
     val atMs: Long = 0L,
     val session: TradingSession? = null,
@@ -368,32 +367,10 @@ object AgentCycle {
         if (probation.isNotEmpty()) say(AgentRole.TESTER, "Controlled forward test: ${probation.size} under-sampled strategies may trade.")
         val candidates = passed0.ifEmpty { provisional }.ifEmpty { probation }
         val probationIds = probation.map { it.spec.id }.toSet()
-        // Independent Critic records competing explanations before any parameter change.
-        say(AgentRole.CRITIC, "Competing root-cause hypotheses: " + Critic.competingHypotheses().joinToString(" | ") { "${it.id}: ${it.title}" })
-        // Critic: bounded rewrite is judged on the same ordinary-cost in-sample/out-of-sample split.
-        val parents = HashMap<String, String>()
-        val changes = ArrayList<CriticChange>()
-        val variants = ArrayList<Scored>()
-        for (p in passed0.take(3)) {
-            val ch = Critic.rewrite(design, p.spec, c.cfg, isEnd, c.ledger, c.symbol, regime, c.nowMs) ?: continue
-            val (vp, vf) = evaluate(design, listOf(ch.newSpec), g, c.cfg)
-            if (vp.isNotEmpty()) {
-                variants += vp[0]; changes += ch; parents[ch.newSpec.id] = ch.parentId
-                c.observer?.rewritten(c.symbol, ch, true, "Passed ordinary-cost in-sample/out-of-sample gates.")
-                say(AgentRole.CRITIC, "${ch.parentId}: ${ch.targeted.size} exact losing trades examined; rewrote ${ch.ruleDescription} ${ch.before} -> ${ch.after}, avoiding ${ch.avoidedLosers} of them (PF ${f2(ch.pfBefore)} -> ${f2(ch.pfAfter)}). Passed gates.")
-            } else {
-                c.observer?.rewritten(c.symbol, ch, false, "Failed gates: " + (vf.firstOrNull()?.second ?: "unknown"))
-                val findings = findingsOf(ch.newSpec)
-                val stage = if (Evidence.classify(findings) == EvidenceClass.INSUFFICIENT_EVIDENCE) "INCONCLUSIVE" else "CRITIC"
-                c.ledger.record(ch.newSpec, c.symbol, regime, stage, vf.firstOrNull()?.second ?: "failed gates after rewrite", ch.parentId, c.nowMs, c.session?.name, findings)
-                say(AgentRole.CRITIC, "${ch.parentId}: rewrite of ${ch.ruleDescription} failed the gates and was written to the ledger.")
-            }
-        }
-        if (changes.isEmpty() && passed0.isNotEmpty()) say(AgentRole.CRITIC, "No single-rule rewrite improved the worst losing trades without hurting profit or drawdown.")
 
         // Qualification uses ordinary-cost in-sample/out-of-sample gates only.
         // Qualification uses ordinary-cost in-sample/out-of-sample evidence only.
-        val ranked = (candidates + variants).sortedByDescending { it.score }.take(5)
+        val ranked = candidates.sortedByDescending { it.score }.take(5)
         val approved = ArrayList<Scored>()
         for (p in ranked) {
             val onProbation = p.spec.id in probationIds
