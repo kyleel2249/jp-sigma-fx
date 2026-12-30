@@ -53,6 +53,11 @@ object GoldAgentCycleRunner {
         for ((strategyId, decision) in decisions) {
             val signal = decision.signal
             if (signal == null) { results += GoldEngineResult(strategyId, decision, "NO_SIGNAL", decision.note); continue }
+            if (!GoldStrategy.signalMatchesAssignment(strategyId, signal)) {
+                results += GoldEngineResult(strategyId, decision, "ASSIGNMENT_MISMATCH",
+                    "Signal does not belong to the strategy's assigned Gold agent; no order was submitted.")
+                continue
+            }
             val key = "$strategyId:$pair:${signal.side}"
             val agentId = if (signal.dept == TradingDept.DAY) GoldStrategy.DAY_AGENT_ID else GoldStrategy.SCALP_AGENT_ID
             val alreadyRecorded = OrderLedger.history().any {
