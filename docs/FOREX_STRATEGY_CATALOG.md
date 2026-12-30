@@ -1,9 +1,9 @@
-# Forex strategy catalog
+# FX and Gold strategy catalog
 
 Generated from `backend/functions/_lib/forex-strategy-catalog.js`; do not edit by hand. Run
 `node backend/scripts/generate-strategy-catalog-doc.mjs` after changing the catalog.
 
-77 strategies: 17 implemented, 1 with only a building block, 59 not implemented.
+79 strategies: 19 implemented, 1 with only a building block, 59 not implemented.
 The list covers the strategy families traders commonly use; it cannot be exhaustive, because variants are endless.
 A strategy is marked implemented only when the files named for it exist in this repository. Implemented does not mean
 validated or approved to trade: see `docs/STRATEGY_VALIDATION.md` and the weekend ranking for that.
@@ -33,6 +33,7 @@ validated or approved to trade: see `docs/STRATEGY_VALIDATION.md` and the weeken
 | Bollinger/Keltner squeeze | Enter when compressed volatility expands in one direction. | Not implemented |  |
 | Break and retest | Wait for a close beyond a zone, then enter on a rejection at the retest; wick breaks and deep returns are filtered out. | Implemented in this repository | `app/src/main/java/com/scalper/bot/trading/BreakRetestStrategy.kt`<br>`app/src/main/java/com/scalper/bot/trading/FxBreakoutRetest.kt`<br>`backend/functions/_lib/fx-break-retest.js` |
 | H4/H1/M5 break and retest | Higher-timeframe bias, H1 closed breakout, then an M5 retest with rejection. | Implemented in this repository | `app/src/main/java/com/scalper/bot/trading/ForexMultiTimeframeBreakRetest.kt`<br>`backend/functions/api/orders/forex-cfd.js` |
+| Gold H4/H1/M5 break and retest | Gold H4 trend, H1 close-confirmed breakout, then an M5 retest and directional rejection. | Implemented in this repository | `app/src/main/java/com/scalper/bot/trading/GoldStrategy.kt`<br>`app/src/main/java/com/scalper/bot/agents/GoldAgentCycleRunner.kt` |
 | MACD histogram and RSI regime momentum | Vote with momentum when the MACD histogram and RSI regime agree. | Implemented in this repository | `app/src/main/java/com/scalper/bot/trading/StrategyIndicatorLibrary.kt` |
 | Rate-of-change momentum | Trade the strongest recent price change in its own direction. roc() exists as an indicator only. | Building block exists, no strategy built on it | `app/src/main/java/com/scalper/bot/strategy/Indicators.kt` |
 | Inside bar and NR4/NR7 | Trade the break of an unusually narrow bar or an inside bar. | Not implemented |  |
@@ -99,6 +100,7 @@ validated or approved to trade: see `docs/STRATEGY_VALIDATION.md` and the weeken
 | Strategy | What it does | Status | Where |
 | --- | --- | --- | --- |
 | M1 EMA momentum scalp | H1 bias, then an M1 pullback with momentum and RSI confirmation. | Implemented in this repository | `backend/functions/api/orders/forex-cfd.js` |
+| Gold M5/M1 EMA momentum scalp | Gold M5 EMA20/EMA50 trend, then an M1 EMA9/EMA21 pullback and directional momentum close. | Implemented in this repository | `app/src/main/java/com/scalper/bot/trading/GoldStrategy.kt`<br>`app/src/main/java/com/scalper/bot/agents/GoldAgentCycleRunner.kt` |
 | Spread and liquidity-rebate scalp | Capture the spread with passive quotes. | Not implemented |  |
 | News scalp | Trade the first impulse after a release. | Not implemented |  |
 
