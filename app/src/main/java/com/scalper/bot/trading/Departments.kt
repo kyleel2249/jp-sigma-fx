@@ -14,7 +14,7 @@ enum class TradingDept(
     SCALPING(
         "Scalping", "1m", 300, 5_000L, 20 * 60_000L,
         "Liquidity sweeps, bid/ask aggression, absorption, CVD, order-book imbalance, rapid execution",
-        listOf("GBPUSDUSDT")
+        listOf("GBPUSDUSDT", "XAUUSDT")
     ),
     DAY(
         "Day Trading", "15m", 600, 60_000L, 24 * 60 * 60_000L,
@@ -28,7 +28,7 @@ enum class TradingDept(
     fun extraPair(symbol: String): Boolean = com.scalper.bot.data.ForexMarketUniverse.isBitgetForexPerpetual(symbol) && symbol !in CORE_PAIRS
 
     companion object {
-        private val CORE_PAIRS = setOf("GBPUSDUSDT")
+        private val CORE_PAIRS = setOf("GBPUSDUSDT", "XAUUSDT")
         val allPairs: List<String> get() = values().flatMap { it.pairs }.distinct()
     }
 }
