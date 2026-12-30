@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { RANKABLE_SYMBOLS, sanitizeRankings, strategyEligibility } from '../functions/_lib/strategy-rankings.js';
 import { mergeForwardTrades, carryForward, validateState, makeSnapshot } from '../functions/_lib/research-lab.js';
 
-test('every pair a retest agent can order can be published and pass the live gate', () => {
+test('every supported FX and Gold strategy can be ranked and pass its instrument-specific live gate', () => {
   const ranking = sanitizeRankings({ eligible: RANKABLE_SYMBOLS.map((symbol) => ({ strategyId: 'FOREX:MTF_BREAK_RETEST', symbol, score: 1 })) });
-  assert.deepEqual(RANKABLE_SYMBOLS, ['GBPUSDUSDT']);
-  for (const symbol of RANKABLE_SYMBOLS) assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', symbol).allowed, true, symbol);
+  assert.deepEqual(RANKABLE_SYMBOLS, ['GBPUSDUSDT', 'XAUUSDT']);
+  assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', 'GBPUSDUSDT').allowed, true);
+  const gold = sanitizeRankings({ eligible: ['GOLD:MTF_BREAK_RETEST', 'GOLD:SCALP_EMA_MOMENTUM'].map(strategyId => ({ strategyId, symbol: 'XAUUSDT', score: 1 })) });
+  for (const strategyId of ['GOLD:MTF_BREAK_RETEST', 'GOLD:SCALP_EMA_MOMENTUM']) assert.equal(strategyEligibility(gold, strategyId, 'XAUUSDT').allowed, true);
+  assert.equal(strategyEligibility(ranking, 'FOREX:MTF_BREAK_RETEST', 'XAUUSDT').allowed, true);
 });
 
 const trade = (t, bars = 2) => ({ t, gross: 1, costR: 0.1, bars });
