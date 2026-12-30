@@ -1,4 +1,4 @@
-// Catalog of forex trading strategies and how each one stands in THIS repository.
+// Catalog of FX and Gold trading strategies and how each one stands in THIS repository.
 // The status is checked by tests: an "implemented" entry must point at files that exist, so the catalog cannot claim
 // more than the code delivers. It describes strategies; it never places or authorises an order.
 
@@ -50,6 +50,8 @@ export const STRATEGIES = Object.freeze([
     [T + 'BreakRetestStrategy.kt', T + 'FxBreakoutRetest.kt', 'backend/functions/_lib/fx-break-retest.js']),
   s('mtf-break-retest', 'breakout', 'H4/H1/M5 break and retest', 'Higher-timeframe bias, H1 closed breakout, then an M5 retest with rejection.',
     [T + 'ForexMultiTimeframeBreakRetest.kt', 'backend/functions/api/orders/forex-cfd.js']),
+  s('gold-mtf-break-retest', 'breakout', 'Gold H4/H1/M5 break and retest', 'Gold H4 trend, H1 close-confirmed breakout, then an M5 retest and directional rejection.',
+    [T + 'GoldStrategy.kt', 'app/src/main/java/com/scalper/bot/agents/GoldAgentCycleRunner.kt']),
   s('macd-rsi-momentum', 'breakout', 'MACD histogram and RSI regime momentum', 'Vote with momentum when the MACD histogram and RSI regime agree.', [LIB]),
   s('roc-momentum', 'breakout', 'Rate-of-change momentum', 'Trade the strongest recent price change in its own direction.', ['app/src/main/java/com/scalper/bot/strategy/Indicators.kt'], 'indicator_only', 'roc() exists as an indicator only.'),
   s('inside-bar-nr7', 'breakout', 'Inside bar and NR4/NR7', 'Trade the break of an unusually narrow bar or an inside bar.'),
@@ -92,6 +94,8 @@ export const STRATEGIES = Object.freeze([
   s('ny-open-overlap', 'session', 'New York open and overlap', 'Trade the London/New York overlap volatility.'),
   // Scalping
   s('scalp-ema-momentum', 'scalping', 'M1 EMA momentum scalp', 'H1 bias, then an M1 pullback with momentum and RSI confirmation.', ['backend/functions/api/orders/forex-cfd.js']),
+  s('gold-ema-momentum-scalp', 'scalping', 'Gold M5/M1 EMA momentum scalp', 'Gold M5 EMA20/EMA50 trend, then an M1 EMA9/EMA21 pullback and directional momentum close.',
+    [T + 'GoldStrategy.kt', 'app/src/main/java/com/scalper/bot/agents/GoldAgentCycleRunner.kt']),
   s('spread-scalp', 'scalping', 'Spread and liquidity-rebate scalp', 'Capture the spread with passive quotes.'),
   s('news-scalp', 'scalping', 'News scalp', 'Trade the first impulse after a release.'),
   // Order flow
@@ -141,7 +145,7 @@ export function filterCatalog({ family, status, q } = {}, list = STRATEGIES) {
 export function renderCatalogMarkdown(list = STRATEGIES) {
   const { total, byStatus } = catalogSummary(list);
   const lines = [
-    '# Forex strategy catalog', '',
+    '# FX and Gold strategy catalog', '',
     'Generated from `backend/functions/_lib/forex-strategy-catalog.js`; do not edit by hand. Run',
     '`node backend/scripts/generate-strategy-catalog-doc.mjs` after changing the catalog.', '',
     `${total} strategies: ${byStatus.implemented} implemented, ${byStatus.indicator_only} with only a building block, ${byStatus.not_implemented} not implemented.`,
