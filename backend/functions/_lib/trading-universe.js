@@ -1,4 +1,4 @@
-// Single-instrument boundary. No environment variable or persisted selection may widen it.
+// Explicit two-instrument boundary. No environment variable or persisted selection may widen it.
 export const TRADING_SYMBOLS = Object.freeze(['GBPUSDUSDT', 'XAUUSDT']);
 export const ONLY_TRADING_SYMBOL = 'GBPUSDUSDT';
 export const GOLD_TRADING_SYMBOL = 'XAUUSDT';
@@ -33,12 +33,12 @@ export function toMarketSymbol(contract) {
     FOREX_FIAT_BASES.includes(code.slice(0, 3)) && FOREX_FIAT_BASES.includes(code.slice(3))
     ? `${code.slice(0, 3)}/${code.slice(3)}` : null;
 }
-/** Legacy stored selections are narrowed to the one supported perpetual. */
+/** Legacy stored selections are narrowed to the approved FX and Gold perpetuals. */
 export function normalizeSymbols(list) {
   if (!Array.isArray(list) || list.length > 100) return null;
   return TRADING_SYMBOLS.filter((symbol) => !Array.isArray(list) || list.length === 0 || list.some((value) => canonicalSymbol(value) === symbol));
 }
-/** Old persisted selections cannot widen the dedicated system. */
+/** Server order authority is limited to the approved FX and Gold contracts. */
 export async function allowedSymbolsFor(_env, _uid) { return [...TRADING_SYMBOLS]; }
 export async function allowedSymbolsForSignals(_env) { return [...TRADING_SYMBOLS]; }
 export function isTradableSymbol(symbol, _allowed = TRADING_SYMBOLS) {
