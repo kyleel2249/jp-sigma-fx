@@ -54,7 +54,7 @@ private fun Tick(text: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Choose only Forex-linked Bitget contracts for the legacy perpetual execution route. */
+/** Choose approved GBP/USD and Gold Bitget perpetual contracts. */
 @Composable
 fun PairPickerCard() {
     var open by rememberSaveable { mutableStateOf(false) }
@@ -68,7 +68,7 @@ fun PairPickerCard() {
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("FOREX PAIRS TO TRADE", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("TRADING INSTRUMENTS", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { open = !open }) { Text(if (open) "Done" else "Choose pairs") }
             }
             Text("Trading: ${selection.all.joinToString(" · ") { it.removeSuffix("USDT") }.ifEmpty { "nothing (no pair selected)" }}", color = BullCyan, fontSize = 11.sp)
@@ -76,7 +76,7 @@ fun PairPickerCard() {
             if (!open) return@Column
 
             Text("Up to ${TradingUniverse.MAX_PER_DEPARTMENT} per department. Open positions on unticked pairs are still managed. " +
-                "Added pairs must pass the promotion gate before Live department orders. Thin markets can fill far from the shown price.",
+                "Only approved GBP/USD and Gold perpetuals are selectable. Thin markets can fill far from the shown price.",
                 color = TextSecondary, fontSize = 10.sp)
             OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Search pair") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             val listed = instruments.filter { it.exchange == "bitget" && ForexMarketUniverse.isBitgetForexPerpetual(it.symbol) }.map { it.symbol }
@@ -91,7 +91,7 @@ fun PairPickerCard() {
             }
             if (rows.size > SHOWN) Text("${rows.size - SHOWN} more. Search to narrow the list.", color = TextSecondary, fontSize = 10.sp)
             Row {
-                TextButton(onClick = { PairStore.update(TradingUniverse.defaultSelection) }) { Text("Clear to Forex-only defaults") }
+                TextButton(onClick = { PairStore.update(TradingUniverse.defaultSelection) }) { Text("Restore supported defaults") }
                 TextButton(onClick = { PairStore.update(PairSelection(emptyList(), emptyList())) }) { Text("Clear all") }
             }
         }
