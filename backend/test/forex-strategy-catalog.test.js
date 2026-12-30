@@ -33,11 +33,14 @@ test('the committed catalog markdown is generated from the strategy inventory', 
   assert.equal(doc.trimEnd(), renderCatalogMarkdown().trimEnd());
 });
 
-test('the active instrument policy still permits only the GBPUSD MTF perpetual', () => {
+test('the active instrument policy permits GBPUSD and Gold but excludes tokenised Gold', () => {
   const policy = fs.readFileSync(path.join(root, 'docs/FOREX_ONLY_UNIVERSE.md'), 'utf8');
   assert.match(policy, /GBPUSDUSDT/);
-  assert.match(policy, /only|sole|single/i);
+  assert.match(policy, /XAUUSDT/);
+  assert.match(policy, /XAUTUSDT/);
   assert.match(policy, /MTF|Multi-Timeframe/i);
+  assert.ok(STRATEGIES.some((x) => x.id === 'gold-mtf-break-retest' && x.status === 'implemented'));
+  assert.ok(STRATEGIES.some((x) => x.id === 'gold-ema-momentum-scalp' && x.status === 'implemented'));
 });
 
 test('filters by family, status and text; unknown values match nothing', () => {
