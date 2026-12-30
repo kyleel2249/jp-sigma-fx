@@ -19,7 +19,7 @@ object AgentCycleRunner {
     suspend fun backtestAllForexPairs() = ForexValidationRunner.backtestAll()
     suspend fun forwardTestAllForexPairs() = ForexValidationRunner.forwardTestAll()
 
-    /** Legacy generic multi-strategy cycle is disabled; new entries use runForex() and the GBPUSD MTF strategy only. */
+    /** Legacy generic multi-strategy cycle is disabled; new entries use the dedicated GBPUSD and Gold day/scalp strategy engines. */
     @Suppress("UNUSED_PARAMETER")
     suspend fun run(
         symbol: String,
