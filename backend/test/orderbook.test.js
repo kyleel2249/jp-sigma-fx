@@ -17,12 +17,12 @@ test('orderbook validates input before any upstream call', async () => {
   assert.equal((await orderbook({ request: mk('https://x/api/market/orderbook?exchange=kraken&symbol=GBPUSDUSDT'), env: {} })).status, 400);
 });
 
-test('orderbook refuses non-forex contracts without calling Bitget', async () => {
+test('orderbook refuses unapproved contracts without calling Bitget', async () => {
   const realFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => { calls++; return new Response('{}'); };
   try {
-    for (const symbol of ['SOLUSDT', 'BTCUSDT', 'XAUUSDT', 'USDUSDT']) {
+    for (const symbol of ['SOLUSDT', 'BTCUSDT', 'XAUTUSDT', 'USDUSDT']) {
       const res = await orderbook({ request: { headers: new Headers(), url: `https://x/api/market/orderbook?exchange=bitget&symbol=${symbol}` }, env: {} });
       assert.equal(res.status, 400, symbol);
     }
