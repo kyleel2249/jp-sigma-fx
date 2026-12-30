@@ -1,6 +1,6 @@
 # GBPUSDUSDT strategy validation and performance status
 
-JP SIGMA FX trades one contract only: **Bitget GBPUSDUSDT USDT perpetual**. The only permitted entry strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`).
+JP SIGMA FX trades one contract only: **Bitget GBPUSDUSDT USDT perpetual**. Two entry strategies are permitted: the GBPUSD Multi-Timeframe Strategy (FOREX:MTF_BREAK_RETEST) and the Momentum Scalper (FOREX:SCALP_EMA_MOMENTUM, M5 EMA trend with an M1 pullback). Both may trade LONG or SHORT.
 
 ## Keep market conditions and strategy performance separate
 

@@ -67,7 +67,7 @@ test('the dedicated system rejects every Forex CFD before catalogue or account a
 });
 
 test('automated order boundary enforces only the dedicated pair and MTF identity', () => {
-  const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON' };
+  const valid = { strategyId: FOREX_STRATEGY_ID, symbol: 'GBPUSDUSDT', session: 'LONDON', side: 'LONG' };
   assert.equal(validateAutomatedForexOrder(valid, 'LONDON').ok, true);
   for (const strategyId of ['FOREX:MTF_BREAK_RETEST', 'FOREX:SCALP_EMA_MOMENTUM']) {
     for (const side of ['LONG', 'SHORT']) {

@@ -24,7 +24,7 @@ object GbpUsdStrategyLock {
     fun isGbpUsd(symbol: String?): Boolean =
         symbol != null && symbol.trim().uppercase().substringBefore('.') in MARKET_NAMES
 
-    /** Only the canonical perpetual paired with the approved MTF strategy can create a new entry. */
+    /** Only the canonical perpetual paired with the MTF strategy or the scalper can create a new entry. */
     fun allows(symbol: String?, strategyId: String?): Boolean =
         symbol != null && canonicalSymbol(symbol).trim().uppercase() == PERPETUAL &&
             (strategyId == STRATEGY_ID || strategyId == ForexScalpStrategy.STRATEGY_ID)
@@ -40,7 +40,7 @@ object GbpUsdStrategyLock {
     /** Automated orders must name the one allowed instrument and strategy. */
     fun automatedRefusal(symbol: String?, strategyId: String?, automated: Boolean): String? =
         if (!automated || allows(symbol, strategyId)) null
-        else "${symbol?.take(24) ?: "Unknown symbol"} is not eligible. Automated entries require $PERPETUAL and $STRATEGY_NAME."
+        else "${symbol?.take(24) ?: "Unknown symbol"} is not eligible. Automated entries require $PERPETUAL using $STRATEGY_NAME or the scalper."
 
     /** The contract to use for exchange calls: the legacy "GBPUSDT" alias is the GBPUSDUSDT perpetual; everything else is unchanged. */
     fun canonicalSymbol(symbol: String): String =

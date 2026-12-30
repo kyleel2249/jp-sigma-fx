@@ -2,7 +2,9 @@
 
 JP SIGMA FX is now dedicated to the Bitget `GBPUSDUSDT` perpetual. The legacy alias `GBPUSDT` is normalized to the canonical `GBPUSDUSDT` contract. No spot pair, CFD, other FX perpetual, crypto, metal or index is eligible for new entries.
 
-The only allowed strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`), implemented by `ForexMultiTimeframeBreakRetest` and run by `ForexAgentCycleRunner`:
+Exactly two strategies are permitted: the **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`) and the **Momentum Scalper** (`FOREX:SCALP_EMA_MOMENTUM`, M5 EMA trend with an M1 pullback). Both may trade LONG or SHORT.
+
+The scalper is implemented by `ForexScalpStrategy`. The day strategy is implemented by `ForexMultiTimeframeBreakRetest` and run by `ForexAgentCycleRunner`:
 
 - H4 EMA20/EMA50 directional bias and structural zone.
 - H1 candle must close beyond the H4 zone; wick-only breaks do not qualify.
@@ -14,10 +16,10 @@ The only allowed strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BRE
 | Layer | Enforcement |
 |---|---|
 | Android instrument universe | `TradingUniverse` always returns only `GBPUSDUSDT`; old selections cannot widen it |
-| Android strategy selection | `ForexStrategyAssignments.supports` and `ForexMultiTimeframeBreakRetest` are GBPUSD-only |
-| Android execution | `ForexAutoTradePolicy` blocks every other instrument and every other strategy |
+| Android strategy selection | `GbpUsdStrategyLock.allows` admits only the two approved strategies on GBPUSDUSDT |
+| Android execution | `ForexAutoTradePolicy` blocks every other instrument and any strategy other than these two |
 | Backend order universe | `trading-universe.js` always resolves to `GBPUSDUSDT` |
-| Backend strategy validation | Only `FOREX:MTF_BREAK_RETEST` can pass the automated GBPUSD contract route |
+| Backend strategy validation | Only `FOREX:MTF_BREAK_RETEST` and `FOREX:SCALP_EMA_MOMENTUM` can pass the automated GBPUSD contract route |
 | CFD / spot routes | CFD orders are refused; spot-FX order validation always refuses |
 | Legacy signal scanner | The separate 15m/1h retest-agent scanner is disabled |
 | Research | Backtest, forward-test and scheduled research symbol resolution are pinned to `GBPUSDUSDT` |

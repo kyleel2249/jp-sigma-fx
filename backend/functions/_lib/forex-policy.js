@@ -19,13 +19,13 @@ export function isAutomatedOrderIntent(body) {
       .some((value) => String(value || '').trim().length > 0);
 }
 
-/** The only strategy that may trade GBP/USD. Every other strategy is disabled for GBPUSD, GBPUSDT and GBPUSDUSDT. */
+/** Only the two approved strategies may trade GBP/USD. Every other strategy is disabled for GBPUSD, GBPUSDT and GBPUSDUSDT. */
 export const GBPUSD_STRATEGY_NAME = 'GBPUSD Multi-Timeframe Strategy';
 const GBPUSD_MARKETS = Object.freeze(['GBPUSDUSDT']);
 /** The dedicated GBPUSDUSDT Bitget perpetual only. */
 export const isGbpUsdSymbol = (symbol) => GBPUSD_MARKETS.includes(String(symbol || '').trim().toUpperCase().split('.')[0]);
 /**
- * GBP/USD strategy lock. Automated GBP/USD intents must identify the GBPUSD Multi-Timeframe Strategy.
+ * GBP/USD strategy lock. Automated GBP/USD intents must identify the multi-timeframe strategy or the scalper.
  * The general instrument boundary rejects every non-target contract; the order endpoint also requires this strategy
  * identity for every new entry, including requests without bot metadata.
  */
@@ -33,13 +33,9 @@ export function gbpUsdStrategyRefusal(body) {
   if (!isGbpUsdSymbol(body?.symbol) || !isAutomatedOrderIntent(body)) return null;
   if (isApprovedStrategy(body?.strategyId)) return null;
   return { error: 'gbpusd_strategy_locked',
-    message: `GBPUSD and GBPUSDT trade only the ${GBPUSD_STRATEGY_NAME}; every other strategy is disabled for them.` };
+    message: `GBPUSD and GBPUSDT trade only the ${GBPUSD_STRATEGY_NAME} or the scalper; every other strategy is disabled for them.` };
 }
 
-/**
- * Hard server-side boundary for the assigned day-trading and scalping strategies on their exact Bitget perpetual.
- * Both departments may submit LONG or SHORT when their own strategy confirms the direction. Spot and CFD routes remain disabled.
- */
 /**
  * CFD pairs that are forced into every user's Scalp and Day selection. Empty: AUDCAD.s (Bitget account suffix is
  * case-sensitive) is an optional pair, selected or cleared per department like every other CFD pair.
@@ -50,6 +46,10 @@ export const REQUIRED_FOREX_CFD_PAIRS = Object.freeze([]);
 export function withRequiredForexCfdPairs(list) {
   return [];
 }
+/**
+ * Hard server-side boundary for the assigned day-trading and scalping strategies on their exact Bitget perpetual.
+ * Both departments may submit LONG or SHORT when their own strategy confirms the direction. Spot and CFD routes remain disabled.
+ */
 export function validateAutomatedForexOrder(body, _currentSession = null) {
   const symbol = String(body?.symbol || '').trim().toUpperCase();
   if (symbol !== 'GBPUSDUSDT') return { ok: false, error: 'dedicated_gbpusdusdt_perpetual_required' };

@@ -263,6 +263,7 @@ jobs:
         run: |
           set -euo pipefail
           raw="${LIVE_UIDS_RAW:-}"
+          raw="${raw%,}"  # no configured UIDs leaves a trailing comma; it is not a bad entry
           if [[ -n "$raw" ]]; then printf '::add-mask::%s\n' "$raw"; fi
           normalized="$(node backend/scripts/normalize-live-uid-allowlist.mjs "$raw")"
           if [[ -n "$normalized" ]]; then printf '::add-mask::%s\n' "$normalized"; fi
@@ -270,7 +271,7 @@ jobs:
           if [[ -z "$normalized" ]]; then
             echo "::warning::No valid explicit Live UID was configured; Live execution remains disabled."
           elif [[ "$normalized" != "$raw" ]]; then
-            echo "::warning::Wildcard, duplicate, or malformed Live UID entries were discarded; only explicit UIDs remain."
+            echo "::warning::Duplicate or malformed Live UID entries were discarded."
           else
             echo "Explicit Live UID allowlist loaded and masked; values are not printed."
           fi

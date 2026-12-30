@@ -10,24 +10,22 @@ The permanent target architecture is **Live + parallel Demo**: Live continues re
 
 ## Current execution implementation status
 
-**The currently deployed execution implementation remains Live-only until the complete isolated Demo engine, durable Demo ledger, shared signal fan-out, assessment UI and parity tests have been implemented and verified.** Do not treat this policy or a Demo selector/mock screen as proof that Demo is operational.
+## Current execution behaviour
 
-
-
-- The app always resolves its execution mode to Live. Account-mode switching is disabled.
-- Home and Assets read balances from the connected Bitget account.
-- Trade positions and order status come from the exchange order ledger; local simulated positions are not created or restored.
-- The backend rejects requests without an explicit Live execution mode.
-- Live orders require `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, an explicitly authorized UID in `LIVE_TRADING_UIDS`, valid Bitget credentials, and the exchange's actual account, instrument, margin, quantity and contract rules.
-- A missing or invalid Live configuration fails closed. It does not fall back to simulation.
+- Live places real orders on the connected Bitget account. Demo simulates separately and never falls back to Live.
+- Every order request must state `requestedMode=live` or `requestedMode=demo`.
+- Server Live orders require `TRADING_MODE=live`, `LIVE_TRADING_ENABLED=true`, valid Bitget credentials and the exchange's own account and contract rules.
+- **The API is open access:** no sign-in is required, and the deployment workflow allowlists `*`, so any caller who can reach the backend can use it, including Live order routes. See `backend/functions/_lib/auth.js`.
+- Bitget may refuse the server's network region. In that case use Device execution in the app (`docs/DEVICE_EXECUTION.md`).
+- The app does not fabricate exchange fills or local P/L for a submitted Live order.
 
 ## Trading instrument and strategy
 
 - **Only `GBPUSDUSDT` is eligible for new entries, scanning, backtesting, forward testing, and strategy signal journaling.**
 - Bitget's `GBPUSDUSDT` contract is the canonical instrument. The legacy alias `GBPUSDT` is normalized to it; it is not a second market.
 - All other crypto, metal, index, FX perpetual, spot FX and CFD instruments are removed from the tradable universe. Legacy non-target positions remain close/manage-only where the existing position-management path requires them.
-- The only permitted entry strategy is **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`): H4 trend and structural zone, H1 candle-close breakout, then M5 retest and directional rejection.
-- Legacy 15m/1h retest agents, Forex scalping strategies, CFD entries and spot-FX order paths are disabled.
+- Exactly two strategies are permitted: the **GBPUSD Multi-Timeframe Strategy** (`FOREX:MTF_BREAK_RETEST`) and the **Momentum Scalper** (`FOREX:SCALP_EMA_MOMENTUM`, M5 EMA trend with an M1 pullback). Both may trade LONG or SHORT. The multi-timeframe strategy uses an H4 trend and structural zone, an H1 candle-close breakout, then an M5 retest and directional rejection.
+- Legacy 15m/1h retest agents, the CFD scalp runner, CFD entries and spot-FX order paths are disabled.
 - Entries are allowed in any session (Asia, London, New York); only FX market closure and the daily rollover pause them. Market-data freshness, directional setup evidence, spread/slippage checks, Critic audit, and exchange reconciliation remain separate execution controls.
 - The app does not fabricate exchange fills or local P/L for a submitted Live order.
 

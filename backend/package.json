@@ -13,6 +13,6 @@
     "build": "wrangler pages functions build ./functions --outdir ./.wrangler/pages-functions"
   },
   "devDependencies": {
-    "wrangler": "4.169.0"
+    "wrangler": "4.175.0"
   }
 }
