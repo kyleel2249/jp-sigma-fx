@@ -48,9 +48,9 @@ data class SessionGate(val allowed: Boolean, val session: TradingSession?, val e
 
 object SessionRuntime {
     private val assignments = mapOf(
-        TradingSession.ASIA to listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_atlas","agent_kestrel"),
-        TradingSession.NEW_YORK to listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel","gold_day","gold_scalper"),
-        TradingSession.LONDON to listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel","gold_day","gold_scalper"),
+        TradingSession.ASIA to listOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper"),
+        TradingSession.NEW_YORK to listOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper"),
+        TradingSession.LONDON to listOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper")
     )
     fun agents(session: TradingSession?) = session?.let { assignments[it] }.orEmpty()
     /** Every bot and agent, in every session, is limited to the [TradingUniverse]. */
