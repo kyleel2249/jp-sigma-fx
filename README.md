@@ -2,9 +2,17 @@
 
 JP SIGMA FX is a dedicated **GBPUSDUSDT Bitget perpetual** trading system. The Android app is built with Kotlin and Jetpack Compose; its backend runs on Cloudflare Pages Functions with D1 for durable execution and audit records.
 
-## Live-only execution
+## Execution environments and permanent parity rule
 
-**Live is the only execution mode.**
+The permanent target architecture is **Live + parallel Demo**: Live continues real Bitget execution while Demo independently simulates execution from the same market data and shared agent/strategy decisions. Demo must not require a separate API key. Selecting Live or Demo is an assessment-view choice only and must never stop or alter either engine.
+
+**Mandatory for every future change:** all fixes, features, strategy/agent/bot changes, risk and sizing changes, market-data changes, reporting, accounting, configuration and schema changes must apply equally to Live and Demo. Shared decision logic must be implemented once; only the execution adapters may differ. Every change requires parity tests for both environments. See [Permanent Live + Demo Environment Parity Policy](docs/EXECUTION_ENVIRONMENT_PARITY.md).
+
+## Current execution implementation status
+
+**The currently deployed execution implementation remains Live-only until the complete isolated Demo engine, durable Demo ledger, shared signal fan-out, assessment UI and parity tests have been implemented and verified.** Do not treat this policy or a Demo selector/mock screen as proof that Demo is operational.
+
+
 
 - The app always resolves its execution mode to Live. Account-mode switching is disabled.
 - Home and Assets read balances from the connected Bitget account.
