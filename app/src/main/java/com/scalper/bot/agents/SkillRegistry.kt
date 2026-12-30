@@ -12,6 +12,7 @@ object SkillRegistry {
     private const val LIVE_ORDERS = "live-trading"
     /** Independent reviewers judge trades, so they never hold order permission. */
     private val reviewers = setOf("critic", "internal_audit")
+    private val orderOwners = setOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper", "execution_agent")
     @Volatile private var applicationContext: Context? = null
     @Volatile private var cachedDocuments: Map<String, String>? = null
 
@@ -61,7 +62,7 @@ object SkillRegistry {
             ?: name
     }
     fun forAgent(agentId: String): List<String> {
-        val orders = if (resolve(agentId) in reviewers) emptyList() else listOf(LIVE_ORDERS)
+        val orders = if (resolve(agentId) in orderOwners) listOf(LIVE_ORDERS) else emptyList()
         return (shared + specialist(agentId) + orders).distinct()
     }
     fun canPlaceOrders(agentId: String, live: Boolean): Boolean =
