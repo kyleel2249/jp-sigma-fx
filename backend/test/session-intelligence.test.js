@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {blockingEvents,SESSION_POLICIES,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
+import {blockingEvents,SESSION_POLICIES,GOLD_SESSION_POLICIES,sessionPolicyFor,DAY_TRADER_SYMBOLS,isDayTraderSymbol,evaluateSessionSetup,evaluateEvidenceFamilies,economicEvents,correlatedMarkets,currentTradingSession,marketIntelligence} from "../functions/_lib/session-intelligence.js";
 import {resetEventCache} from "../functions/_lib/event-intelligence.js";
 import {scoreValidation,auditValidation,diagnoseTrade,makeTradeLifecycle,validateExperimentBudget} from "../functions/_lib/critic-auditor.js";
 import {validateSignal} from "../functions/api/strategy/dept-run.js";
@@ -26,6 +26,16 @@ test("every session describes only the GBPUSD MTF strategy",()=>{
   assert.equal(SESSION_POLICIES.SYDNEY,undefined);
   assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
   assert.ok(evaluateSessionSetup("SYDNEY",base).reasons.includes("unknown_session"));
+});
+
+test("Gold has dedicated day and scalp agents in London and New York only",()=>{
+  for (const session of ["LONDON","NEW_YORK"]) {
+    const policy = sessionPolicyFor("XAUUSDT", session);
+    assert.deepEqual(policy.agents, ["gold_day","gold_scalper"]);
+    assert.deepEqual(policy.setups, ["GOLD:MTF_BREAK_RETEST","GOLD:SCALP_EMA_MOMENTUM"]);
+  }
+  assert.equal(sessionPolicyFor("XAUUSDT","ASIA"), null);
+  assert.equal(sessionPolicyFor("XAUTUSDT","LONDON").setup, "GBPUSD_MTF_BREAK_RETEST");
 });
 
 test("session metadata does not re-evaluate strategy evidence or execution filters",()=>{
