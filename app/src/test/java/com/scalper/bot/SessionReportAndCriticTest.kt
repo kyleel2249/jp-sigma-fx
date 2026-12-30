@@ -27,7 +27,6 @@ import java.time.ZoneOffset
 class SessionReportAndCriticTest {
     @get:Rule val tmp = TemporaryFolder()
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
-
     private fun trade(at: Long, mode: String, usd: Double, symbol: String = "BTCUSDT", opened: Long = 0L) = TradeReport(
         "id$at$mode", at, symbol, "Bitget", "LONG", "S1", 100.0, 101.0, usd, usd, "TP HIT", "REAL", emptyList(), null,
         listOf("strategies voting: ema_trend"), mode, opened
@@ -108,7 +107,9 @@ class SessionReportAndCriticTest {
         assertNull(TradeContexts.take("LIVE", "BTCUSDT", "LONG"))
     }
 
-    @Test fun everyBotAndAgentIsRepresentedInTheStrategyVote() {
+    @Test fun activeTradingRosterIsFourDedicatedBots() {
+        val expected = listOf("gbp_day", "scalp_momentum", "gold_day", "gold_scalper")
+        AgentTradingSession.values().forEach { assertEquals(expected, SessionRuntime.agents(it)) }
         val candles = (0 until 120).map { i ->
             val base = 100.0 + i * 0.25
             MarketCandle(1_000_000L + i * 300_000L, base, base + 0.4, base - 0.2, base + 0.2, 100.0)
@@ -117,10 +118,8 @@ class SessionReportAndCriticTest {
         listOf("nyx", "vega", "cipher", "razor", "pulse", "wraith", "vector", "shade").forEach { assertTrue(it, "bot_$it" in ids) }
         listOf("atlas", "lyra", "kestrel", "oracle", "titan", "solstice", "morpheus", "meridian").forEach { assertTrue(it, "agent_$it" in ids) }
     }
-    @Test fun everySessionCanTradeLive() {
-        assertEquals(listOf("bot_vega","bot_cipher","bot_nyx","bot_pulse","agent_atlas","agent_kestrel","gold_day","gold_scalper"), SessionRuntime.agents(AgentTradingSession.NEW_YORK))
-        assertEquals(listOf("day_atlas","day_vega","bot_vega","bot_cipher","agent_lyra","agent_kestrel","gold_day","gold_scalper"), SessionRuntime.agents(AgentTradingSession.LONDON))
-        assertTrue(SessionRuntime.agents(AgentTradingSession.ASIA).isNotEmpty())
+
+    @Test fun assignedStrategiesCanTradeWithValidEvidence() {
         val evidence = SessionEvidence(
             bias="long", sweep=true, reclaim=true, displacement=true, fvg=true, retest=true,
             rangeRegime=true, vwapMeanReversion=true, liquidityRejection=true,
@@ -138,5 +137,4 @@ class SessionReportAndCriticTest {
         val noRange = evidence.copy(rangeRegime = false, vwapMeanReversion = false, liquidityRejection = false)
         assertTrue(!SessionRuntime.evaluate(AgentTradingSession.ASIA,noRange,"meanrev",true,false).allowed)
     }
-
 }
