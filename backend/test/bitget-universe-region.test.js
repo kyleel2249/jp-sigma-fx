@@ -45,27 +45,27 @@ async function send(body, bitget = () => [{ cloudflare: 'block' }, 403], extraEn
   } finally { globalThis.fetch = real; }
 }
 
-test('only the Forex default passes server risk validation, and only on Bitget', () => {
+test('only approved FX and Gold defaults pass server risk validation, and only on Bitget', () => {
   const limits = limitsFromEnv({});
   assert.equal(validateOrder(order, limits).ok, true, 'GBPUSDUSDT');
-  for (const symbol of ['XRPUSDT', 'BTCUSDT', 'ETHUSDT', 'XAUUSDT', 'SOLUSDT']) assert.equal(validateOrder({ ...order, symbol }, limits).ok, false, symbol);
+  for (const symbol of ['XRPUSDT', 'BTCUSDT', 'ETHUSDT', 'XAUTUSDT', 'SOLUSDT']) assert.equal(validateOrder({ ...order, symbol }, limits).ok, false, symbol);
   for (const exchange of ['bybit', 'mt5']) assert.equal(validateOrder({ ...order, exchange }, limits).ok, false, exchange);
 });
 
 test('the order endpoint refuses other symbols and exchanges in Live without calling Bitget', async () => {
   const symbol = await send({ ...order, symbol: 'XRPUSDT', requestedMode: 'live' });
-  assert.equal(symbol.body.error, 'symbol is not traded: only GBPUSDUSDT');
+  assert.equal(symbol.body.error, 'approved_instrument_strategy_required');
   assert.equal(symbol.calls.length, 0);
   const exchange = await send({ ...order, exchange: 'bybit', requestedMode: 'live' });
   assert.equal(exchange.body.error, 'unsupported_exchange');
   assert.equal(exchange.calls.length, 0);
 });
 
-test('manual new entries are also restricted to GBPUSDUSDT perpetual', async () => {
+test('manual new entries require an approved instrument strategy', async () => {
   const manual = { ...order, symbol: 'EURUSDUSDT', strategyId: undefined, agentId: undefined, botId: undefined, agent: undefined };
   const result = await send(manual);
   assert.equal(result.status, 422);
-  assert.equal(result.body.error, 'forex_strategy_required');
+  assert.equal(result.body.error, 'approved_instrument_strategy_required');
   assert.equal(result.calls.length, 0);
 });
 
