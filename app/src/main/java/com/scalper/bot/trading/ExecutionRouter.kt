@@ -56,7 +56,7 @@ data class RouteStatus(
 )
 
 /**
- * Submits only decisions emitted by GBPUSD Multi-Timeframe Strategy. This layer does not re-evaluate market direction,
+ * Submits approved GBPUSD and Gold day/scalp decisions through the shared execution route. This layer does not re-evaluate market direction,
  * strategy quality, Critic votes, department approvals or evidence-family ballots. It handles exchange readiness,
  * idempotency, order submission and reconciliation only.
  */
