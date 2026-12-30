@@ -17,6 +17,17 @@ export const SESSION_POLICIES = {
   NEW_YORK: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
   LONDON: { agents: ["day_vector"], mode: "strategy_only", setup: "GBPUSD_MTF_BREAK_RETEST", requirements: ["H4 directional structure","H1 candle-close breakout","M5 retest","M5 directional rejection"] },
 };
+
+/** Gold has two independent executable agents and trades only during London and New York. */
+export const GOLD_SESSION_POLICIES = {
+  NEW_YORK: { agents: ["gold_day", "gold_scalper"], mode: "strategy_only", setups: ["GOLD:MTF_BREAK_RETEST", "GOLD:SCALP_EMA_MOMENTUM"], requirements: ["H4 EMA trend bias", "H1 completed-candle structural breakout", "M5 retest and rejection for day trades", "M5 EMA trend and M1 EMA pullback/momentum for scalps"] },
+  LONDON: { agents: ["gold_day", "gold_scalper"], mode: "strategy_only", setups: ["GOLD:MTF_BREAK_RETEST", "GOLD:SCALP_EMA_MOMENTUM"], requirements: ["H4 EMA trend bias", "H1 completed-candle structural breakout", "M5 retest and rejection for day trades", "M5 EMA trend and M1 EMA pullback/momentum for scalps"] },
+};
+export function sessionPolicyFor(symbol, session) {
+  const pair = String(symbol || "").trim().toUpperCase();
+  const key = String(session || "").trim().toUpperCase();
+  return pair === "XAUUSDT" ? (GOLD_SESSION_POLICIES[key] || null) : (SESSION_POLICIES[key] || null);
+}
 export const CRITIC_WEIGHTS = { outOfSampleProfitability:25, profitFactorExpectancy:20, drawdownRiskStability:15, doubledCostRobustness:15, regimeRobustness:10, sampleSufficiency:10, executionReliability:5 };
 const finite = (v) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 const num = (v, d=0) => finite(v) ? Number(v) : d;
