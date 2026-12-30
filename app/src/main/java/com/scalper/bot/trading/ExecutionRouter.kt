@@ -362,6 +362,12 @@ object ExecutionRouter {
     internal fun usesPhoneRoute(deviceExecution: Boolean, egressBlocked: Boolean, serverMode: String?): Boolean =
         deviceExecution && egressBlocked && serverMode == "live"
 
+    internal fun requiredPhoneEvidence(strategyId: String?): List<String> = when (strategyId) {
+        ForexScalpStrategy.STRATEGY_ID, GoldStrategy.SCALP_STRATEGY_ID -> listOf("m5Trend", "m1Pullback", "m1Momentum")
+        GoldStrategy.DAY_STRATEGY_ID -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
+        else -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
+    }
+
     /** The same entry rules the server enforces (strategy, contract, side, weekend), plus the trading session. */
     internal fun phoneEntryRefusal(symbol: String, side: String, strategyId: String?, session: String?, nowMs: Long): String? {
         if (side != "LONG" && side != "SHORT") return "Side must be LONG or SHORT."
@@ -384,11 +390,7 @@ object ExecutionRouter {
             note(route, reason)
             return fail(reason)
         }
-        val required = when (entry.strategyId) {
-            ForexScalpStrategy.STRATEGY_ID, GoldStrategy.SCALP_STRATEGY_ID -> listOf("m5Trend", "m1Pullback", "m1Momentum")
-            GoldStrategy.DAY_STRATEGY_ID -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
-            else -> listOf("h1CloseBreakout", "m5Retest", "m5Rejection")
-        }
+        val required = requiredPhoneEvidence(entry.strategyId)
         val missing = required.filter { !evidence.optBoolean(it, false) }
         stage("SIGNAL", if (missing.isEmpty()) PhoneVerifier.PASSED else PhoneVerifier.FAILED,
             if (missing.isEmpty()) null else "the strategy did not report: ${missing.joinToString()}")
