@@ -8,6 +8,7 @@ function fakeD1() {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/0028_demo_execution_ledger.sql', import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({
+    sql, args,
     bind: (...values) => statement(sql, values),
     run: async () => { const result = db.prepare(sql).run(...args); return { success: true, meta: { changes: Number(result.changes || 0) } }; },
     all: async () => ({ results: db.prepare(sql).all(...args) }),
