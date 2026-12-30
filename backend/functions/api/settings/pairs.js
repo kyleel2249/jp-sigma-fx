@@ -1,6 +1,6 @@
 import { requireUser } from '../../_lib/auth.js';
 import { clientKey, json, rateLimit } from '../../_lib/http.js';
-import { allowedSymbolsFor, canonicalSymbol, normalizeSymbols, ONLY_TRADING_SYMBOL } from '../../_lib/trading-universe.js';
+import { allowedSymbolsFor, canonicalSymbol, normalizeSymbols, TRADING_SYMBOLS } from '../../_lib/trading-universe.js';
 
 /** GET returns the signed-in user's tradable pairs. POST { symbols: [...] } replaces them. */
 export async function onRequestGet({ request, env }) {
@@ -17,8 +17,8 @@ export async function onRequestPost({ request, env }) {
   try { body = await request.json(); } catch { return json({ ok: false, error: 'invalid_json' }, 400); }
   const requested = body?.symbols;
   if (!Array.isArray(requested) || requested.length > 100 ||
-      requested.some((value) => typeof value !== 'string' || !value.trim() || canonicalSymbol(value) !== ONLY_TRADING_SYMBOL)) {
-    return json({ ok: false, error: 'instrument_not_in_dedicated_universe', allowedSymbols: [ONLY_TRADING_SYMBOL] }, 400);
+      requested.some((value) => typeof value !== 'string' || !value.trim() || !TRADING_SYMBOLS.includes(canonicalSymbol(value)))) {
+    return json({ ok: false, error: 'instrument_not_in_dedicated_universe', allowedSymbols: TRADING_SYMBOLS }, 400);
   }
   const symbols = normalizeSymbols(requested);
   if (!symbols) return json({ ok: false, error: 'invalid_symbols' }, 400);
