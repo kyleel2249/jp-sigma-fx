@@ -1,6 +1,5 @@
 package com.scalper.bot.history
 
-import com.scalper.bot.agents.CriticChange
 import com.scalper.bot.agents.IdeaObserver
 import com.scalper.bot.agents.LedgerEntry
 import com.scalper.bot.agents.RuleText
@@ -29,23 +28,6 @@ class LearningRecorder(private val seenFile: File, private val sink: (JournalEve
         specs.forEach { note(symbol, it, IdeaVerdict.GENERATED) }
         val fresh = unseen(specs.map { key("new", symbol, it) to it })
         if (fresh.isNotEmpty()) sink(JournalEvent(now(), EventType.NEW_IDEA, symbol, "${fresh.size} new ideas developed ($regime)", fresh.map(RuleText::describe)))
-    }
-
-    override fun rewritten(symbol: String, change: CriticChange, adopted: Boolean, verdict: String) {
-        note(symbol, change.newSpec, IdeaVerdict.GENERATED)
-        val losers = change.targeted.joinToString(", ") { "${it.side} ${"%.2f".format(java.util.Locale.US, it.pct)}% ${it.exit}" }
-        sink(
-            JournalEvent(
-                now(), EventType.REWRITE, symbol, "Critic rewrote ${change.ruleDescription} of ${change.parentId}: ${if (adopted) "kept" else "rejected"}",
-                listOf(
-                    "old rule: ${change.before}", "rewritten rule: ${change.after}",
-                    "new strategy: ${RuleText.describe(change.newSpec)}",
-                    "losing trades examined: $losers", "losers avoided: ${change.avoidedLosers}",
-                    "backtest profit factor: ${"%.2f".format(java.util.Locale.US, change.pfBefore)} -> ${"%.2f".format(java.util.Locale.US, change.pfAfter)}",
-                    "verdict: $verdict"
-                )
-            )
-        )
     }
 
     private fun note(symbol: String, spec: StrategySpec, verdict: IdeaVerdict) {
