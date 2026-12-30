@@ -1,10 +1,12 @@
 # Trading universe
 
-JP SIGMA FX is dedicated to GBPUSDUSDT USDT-FUTURES on Bitget.
+JP SIGMA FX trades only the approved Bitget USDT-FUTURES instruments GBPUSDUSDT and XAUUSDT (Gold).
 
-- Entries, scanning, strategy evaluation, backtests, forward tests and signal journaling are restricted to GBPUSDUSDT.
-- No other FX pair, crypto, metal, spot-FX or CFD instrument is part of the active universe.
-- Only two entry strategies are permitted: the GBPUSD Multi-Timeframe Strategy (FOREX:MTF_BREAK_RETEST) and the Momentum Scalper (FOREX:SCALP_EMA_MOMENTUM, M5 EMA trend with an M1 pullback). Both may trade LONG or SHORT.
-- Every timeframe and market-derived observation comes from Bitget USDT-FUTURES.
-- Missing or stale Bitget data causes DATA UNAVAILABLE; no third-party fallback is permitted.
+- Entries, scanning, strategy evaluation, research and signal journaling are restricted to GBPUSDUSDT and XAUUSDT.
+- XAUTUSDT (tokenised gold), every other metal, crypto, unapproved FX pair, spot-FX and CFD instruments are excluded.
+- GBPUSDUSDT uses the GBPUSD Multi-Timeframe Strategy (FOREX:MTF_BREAK_RETEST) and Momentum Scalper (FOREX:SCALP_EMA_MOMENTUM).
+- XAUUSDT uses the Gold H4/H1/M5 Break-and-Retest Day strategy (GOLD:MTF_BREAK_RETEST) and Gold M5/M1 EMA Momentum Scalper (GOLD:SCALP_EMA_MOMENTUM).
+- Each assigned strategy may trade LONG or SHORT when its own completed-candle conditions qualify.
+- Automated entries are restricted to London and New York sessions. Gold and GBPUSD use Bitget USDT-FUTURES market data and the shared risk, order, reconciliation and audit pipeline.
+- Missing or stale Bitget data causes DATA UNAVAILABLE; no third-party price fallback is permitted.
 - Legacy CFD and spot order routes remain hard-disabled.
