@@ -11,6 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+data class DemoPositionSummary(val positionId: String, val symbol: String, val side: String, val quantity: Double, val entryPrice: Double, val notionalUsd: Double, val takeProfitPrice: Double?)
+data class DemoTradeSummary(val symbol: String, val side: String, val entryPrice: Double, val exitPrice: Double, val realisedPnlUsdt: Double, val closedAt: Long)
+
 data class DemoAssessmentSnapshot(
     val available: Boolean = false,
     val balanceUsdt: Double? = null,
@@ -19,6 +22,8 @@ data class DemoAssessmentSnapshot(
     val closedTrades: Int = 0,
     val recentOrders: Int = 0,
     val recentFills: Int = 0,
+    val positions: List<DemoPositionSummary> = emptyList(),
+    val trades: List<DemoTradeSummary> = emptyList(),
     val updatedAt: Long? = null,
     val problem: String = "Demo ledger has not synced yet."
 )
@@ -63,6 +68,20 @@ object DemoAssessmentStore {
                 closedTrades = root.optJSONArray("trades")?.length() ?: 0,
                 recentOrders = root.optJSONArray("orders")?.length() ?: 0,
                 recentFills = root.optJSONArray("fills")?.length() ?: 0,
+                positions = buildList {
+                    val rows = root.optJSONArray("positions") ?: return@buildList
+                    for (i in 0 until rows.length()) {
+                        val p = rows.optJSONObject(i) ?: continue
+                        add(DemoPositionSummary(p.optString("position_id"), p.optString("symbol"), p.optString("side"), p.optDouble("quantity"), p.optDouble("entry_price"), p.optDouble("notional_usd"), p.optDouble("take_profit_price").takeIf { it > 0.0 }))
+                    }
+                },
+                trades = buildList {
+                    val rows = root.optJSONArray("trades") ?: return@buildList
+                    for (i in 0 until rows.length()) {
+                        val p = rows.optJSONObject(i) ?: continue
+                        add(DemoTradeSummary(p.optString("symbol"), p.optString("side"), p.optDouble("entry_price"), p.optDouble("exit_price"), p.optDouble("realised_pnl_usdt"), p.optLong("closed_at")))
+                    }
+                },
                 updatedAt = wallet?.optLong("updated_at")?.takeIf { it > 0L },
                 problem = if (wallet == null) "Demo is ready; its virtual wallet will be created on the first simulated order." else ""
             )
