@@ -124,7 +124,7 @@ export async function onRequest(context) {
   }
 
   const response = await safeNext(next);
-  if (uid && order && requestedMode !== 'demo') {
+  if (uid && order) {
     const write = response.clone().json().catch(() => null)
       .then((payload) => recordOutcome(env, uid, order.clientOrderId, outcomeFromResponse(response.status, payload)));
     if (typeof context.waitUntil === 'function') context.waitUntil(write); else await write;
