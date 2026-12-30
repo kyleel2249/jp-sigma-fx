@@ -67,7 +67,7 @@ export async function allowedSymbolsForSignals(env) {
 }
 export function isTradableSymbol(symbol, allowed = TRADING_SYMBOLS) {
   const value = canonicalSymbol(symbol);
-  return TRADING_SYMBOLS.includes(value) && Array.isArray(allowed) && allowed.includes(value);
+  return TRADING_SYMBOLS.includes(value) && Array.isArray(allowed) && allowed.some((candidate) => canonicalSymbol(candidate) === value);
 }
 export function symbolRejection(symbol, _allowed = TRADING_SYMBOLS) {
   const shown = String(symbol ?? '').slice(0, 24) || 'This symbol';
