@@ -4,6 +4,7 @@ import { buildHistoryPath } from '../functions/_lib/bitget-history.js';
 import { onRequestGet as fills } from '../functions/api/history/fills.js';
 import { onRequestGet as bills } from '../functions/api/history/bills.js';
 import { onRequestGet as account } from '../functions/api/history/account.js';
+import { normalizeBitgetClosedPositions } from '../functions/api/positions/history.js';
 
 // Open access: any bearer value runs as the identity configured in DEFAULT_USER_ID.
 const authorization = 'Bearer open-access';
@@ -58,3 +59,17 @@ test('a Bitget error is surfaced with its code and never as ok', () => withFetch
   assert.equal(j.ok, false);
   assert.equal(j.error, 'bitget_40012');
 }));
+
+
+test('closed-position net profit is exchange-reported after deductions, never inferred from gross PnL', () => {
+  const rows = normalizeBitgetClosedPositions({ code: '00000', data: { list: [
+    { symbol: 'XAUUSDT', holdSide: 'long', openAvgPrice: '100', closeAvgPrice: '101', pnl: '10', netProfit: '8.75', ctime: '1', utime: '2' },
+    { symbol: 'GBPUSDUSDT', holdSide: 'short', openAvgPrice: '100', closeAvgPrice: '99', pnl: '10', ctime: '3', utime: '4' },
+  ] } });
+  assert.equal(rows[0].pnl, 10);
+  assert.equal(rows[0].netProfit, 8.75);
+  assert.equal(rows[0].netProfitVerified, true);
+  assert.equal(rows[1].pnl, 10);
+  assert.equal(rows[1].netProfit, null, 'gross PnL must not be reported as net profit');
+  assert.equal(rows[1].netProfitVerified, false);
+});
