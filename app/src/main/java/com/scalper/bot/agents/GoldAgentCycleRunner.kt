@@ -7,6 +7,7 @@ import com.scalper.bot.risk.OrderIntent
 import com.scalper.bot.strategy.Series
 import com.scalper.bot.trading.GoldStrategy
 import com.scalper.bot.trading.PairStore
+import com.scalper.bot.trading.OrderLedger
 import com.scalper.bot.trading.TradingDept
 import com.scalper.bot.trading.TradingUniverse
 import org.json.JSONObject
@@ -53,23 +54,30 @@ object GoldAgentCycleRunner {
             val signal = decision.signal
             if (signal == null) { results += GoldEngineResult(strategyId, decision, "NO_SIGNAL", decision.note); continue }
             val key = "$strategyId:$pair:${signal.side}"
-            if (handled[key] == signal.barT) { results += GoldEngineResult(strategyId, decision, "ALREADY_HANDLED", "Confirmation candle already submitted."); continue }
+            val agentId = if (signal.dept == TradingDept.DAY) GoldStrategy.DAY_AGENT_ID else GoldStrategy.SCALP_AGENT_ID
+            val alreadyRecorded = OrderLedger.all().any {
+                it.symbol == pair && it.strategyId == strategyId && it.side == signal.side && it.createdAt >= signal.barT
+            }
+            if (handled[key] == signal.barT || alreadyRecorded) {
+                handled[key] = signal.barT
+                results += GoldEngineResult(strategyId, decision, "ALREADY_HANDLED", "Confirmation candle already submitted or recorded.")
+                continue
+            }
+            val skillAssignments = SkillRegistry.forCycle(agentId, listOf(GoldStrategy.DAY_AGENT_ID, GoldStrategy.SCALP_AGENT_ID))
+            val skillDocuments = SkillRegistry.loadDocuments(skillAssignments.values.flatten())
             val evidence = JSONObject().apply {
                 put("observedAtMs", now); put("instrumentClass", "PRECIOUS_METAL"); put("strategyId", strategyId)
                 put("sessionGateAllowed", true); put("closedCandlesOnly", true)
                 put("h1Bars", h1.size); put("m5Bars", m5.size); put("m1Bars", m1.size)
+                put("assignedSkills", org.json.JSONArray(skillAssignments[agentId].orEmpty()))
+                put("loadedSkillDocuments", skillDocuments.size)
                 put("tags", org.json.JSONArray(signal.tags)); put("reasons", org.json.JSONArray(signal.reasons))
             }
             handled[key] = signal.barT
             val mode = TradingModeStore.current()
             val intent = OrderIntent(pair, "Bitget", signal.side, capitalUsd, leverage, signal.tpPercent, signal.slPercent)
             val result = ExecutionRepository.placeOrder(intent, requestedMode = mode,
-                agent = if (signal.dept == TradingDept.DAY) GoldStrategy.DAY_AGENT_ID else GoldStrategy.SCALP_AGENT_ID,
-                botName = signal.botName, strategyId = strategyId, session = session, sessionEvidence = evidence)
-            if (!result.accepted && !result.message.contains("uncertain", ignoreCase = true)) handled.remove(key, signal.barT)
-            results += GoldEngineResult(strategyId, decision,
-                if (result.accepted) if (mode == TradingModeStore.LIVE) "LIVE_ACCEPTED" else "DEMO_ACCEPTED" else "SERVER_REJECTED",
-                result.message)
+                agent = agentId, botName = signal.botName, strategyId = strategyId, session = session, sessionEvidence = evidence)
         }
         return GoldCycleReport(pair, session, results, h1.size, m5.size, m1.size)
     }
