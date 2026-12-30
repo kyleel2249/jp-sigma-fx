@@ -4,7 +4,7 @@ import com.scalper.bot.strategy.Indicators
 import com.scalper.bot.strategy.Series
 import kotlin.math.max
 
-/** Five independent Forex Day bot assessments over H4/H1/M5 closed candles. */
+/** One GBP day bot owns the complete H4/H1/M5 setup; component checks are evidence, not separate agents. */
 object ForexDayTradingCouncil {
     private const val H4_MS = 4L * 60L * 60L * 1000L
     private fun h4From(h1: Series): Series {
@@ -66,27 +66,15 @@ object ForexDayTradingCouncil {
                 if (qualifies) emptyList() else listOf(waiting))
 
         val assessments = listOf(
-            assessment("day_atlas", "Atlas", "H4 Trend Agent", dir != 0,
-                listOf("H4 EMA20/EMA50 trend " + (if (dir > 0) "bullish" else if (dir < 0) "bearish" else "neutral")),
-                "H4 directional bias is not established"),
-            assessment("day_vega", "Vega", "H4 Zone Agent", zone.isFinite(),
-                listOf("H4 structural " + (if (dir > 0) "resistance" else "support") + " zone " + zone),
-                "H4 structural zone is unavailable"),
-            assessment("day_vector", "Vector", "H1 Structure and M5 Confirmation Agent", signal != null,
-                signal?.reasons ?: listOf(decision.note), decision.note),
-            assessment("day_lyra", "Lyra", "Retest Agent", breakout && retestTouched,
-                listOf("H1 breakout fresh=$breakout", "M5 retest touched=$retestTouched"),
-                "confirmed H1 breakout and fresh M5 retest are both required"),
-            assessment("day_sage", "Sage", "Independent Volatility and Regime Agent", regimeAcceptable && dir != 0,
-                listOf("H1 ATR/price volatility " + volatilityPct + "%", "Volatility regime within configured 0.005%-1.5% band"),
-                "volatility regime is unavailable or outside the configured band")
+            assessment("gbp_day", "GBP Day Trader", "Complete H4/H1/M5 strategy", signal != null,
+                signal?.reasons ?: listOf(decision.note), decision.note)
         )
         // The strategy signal decides; the other assessments are recorded and never veto it.
         val approved = signal != null
         return DeptDecision(
             if (approved) signal else null,
-            if (approved) "Forex council approved " + signal!!.side + ": " + assessments.count { it.status == "QUALIFIED" } + "/5 independent assessments passed"
-            else "Forex council waiting: " + assessments.filter { it.status != "QUALIFIED" }.joinToString { it.displayName + "=" + it.status } + "; " + decision.note,
+            if (approved) "Forex council approved " + signal!!.side + ": " + "the assigned GBP Day Trader setup passed"
+            else "GBP Day Trader waiting: " + decision.note,
             botAssessments = assessments,
             setup = decision.setup
         )
