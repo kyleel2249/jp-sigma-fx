@@ -35,7 +35,7 @@ test("Gold has dedicated day and scalp agents in London and New York only",()=>{
     assert.deepEqual(policy.setups, ["GOLD:MTF_BREAK_RETEST","GOLD:SCALP_EMA_MOMENTUM"]);
   }
   assert.equal(sessionPolicyFor("XAUUSDT","ASIA"), null);
-  assert.equal(sessionPolicyFor("XAUTUSDT","LONDON").setup, "GBPUSD_MTF_BREAK_RETEST");
+  assert.equal(sessionPolicyFor("XAUTUSDT","LONDON"), null);
 });
 
 test("session metadata does not re-evaluate strategy evidence or execution filters",()=>{
