@@ -16,7 +16,7 @@ object InstrumentParsers {
     data class Page(val instruments: List<Instrument>, val nextCursor: String?)
 
     /** USD quoted in USDT is a stablecoin peg, not a currency pair. */
-    private const val ONLY_SYMBOL = "GBPUSDUSDT"
+    private val APPROVED_SYMBOLS = setOf("GBPUSDUSDT", "XAUUSDT")
 
     private fun d(v: Any?): Double? = v?.toString()?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
@@ -25,7 +25,7 @@ object InstrumentParsers {
      * other non-forex contract are left out of every picker, scanner, bot and agent.
      */
     fun forexOnly(list: List<Instrument>): List<Instrument> =
-        list.filter { it.exchange.equals("bitget", true) && it.symbol.equals(ONLY_SYMBOL, true) }
+        list.filter { it.exchange.equals("bitget", true) && it.symbol.uppercase() in APPROVED_SYMBOLS }
 
     fun parseBitget(body: String): Page? {
         val root = JSONObject(body)
@@ -114,7 +114,7 @@ data class InstrumentSyncStatus(
  * The Bitget forex perpetuals, synced from the exchange (backend first, public endpoints as fallback), cached on disk so
  * the picker works offline, and refreshed periodically by the trading runtime.
  *
- * [all] holds forex contracts only: it is what every picker, scanner, bot and agent sees. Contract rules for every synced
+ * [all] holds approved forex and gold contracts only: it is what every picker, scanner, bot and agent sees. Contract rules for every synced
  * contract are still kept privately so that [find]/[resolve] can size the close of a position that was opened on a
  * non-forex contract before the forex-only policy; nothing new can be opened on one.
  */
@@ -170,7 +170,7 @@ object InstrumentRepository {
         val current = _all.value
         val bitget = fetchExchange("bitget")
         if (bitget == null) {
-            _status.value = _status.value.copy(syncing = false, error = if (current.isEmpty()) "Bitget did not answer; no forex pairs available yet." else "Bitget unreachable; showing the last synced forex list.")
+            _status.value = _status.value.copy(syncing = false, error = if (current.isEmpty()) "Bitget did not answer; no forex pairs available yet." else "Bitget unreachable; showing the last synced approved instrument list.")
             return@withLock false
         }
         val now = System.currentTimeMillis()
