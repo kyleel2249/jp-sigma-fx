@@ -17,13 +17,10 @@ class ForexDayTradingCouncilTest {
         return Series(t, o, h, l, c, v)
     }
 
-    @Test fun everyExistingDayBotSubmitsAnIndependentForexAssessment() {
+    @Test fun oneGbpDayBotOwnsTheCompleteForexSetup() {
         val decision = DayTradingSquad.evaluateForex("GBPUSD", series(240, 3_600_000L), series(120, 300_000L))
-        assertEquals(
-            setOf("day_atlas", "day_vega", "day_vector", "day_lyra", "day_sage"),
-            decision.botAssessments.map { it.botId }.toSet()
-        )
-        assertEquals(5, decision.botAssessments.size)
+        assertEquals(setOf("gbp_day"), decision.botAssessments.map { it.botId }.toSet())
+        assertEquals(1, decision.botAssessments.size)
     }
 
     @Test fun forexCouncilRejectsCryptoAndGoldSymbols() {
