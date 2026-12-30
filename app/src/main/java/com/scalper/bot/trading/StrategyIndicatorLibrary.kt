@@ -206,15 +206,14 @@ object StrategyIndicatorLibrary {
         // Auction/ICT/Wyckoff confluence is a separate vote layer, not an order command.
         val auctionSnapshot = AuctionMarketStrategyEngine.evaluate(candles)
         signals += auctionSnapshot.signals
-        signals += PersonaStrategies.evaluate(c, orderFlow, market)
 
         // The composite trend record is visible and auditable, but is not counted as an extra vote beside its component indicators.
         val eligible = signals.filter { it.strategyId != "institutional_trend_analysis" && it.score >= 55 && it.direction != SetupDirection.NEUTRAL }
         val rejected = signals.filter { it !in eligible }.map { "${it.strategyId}: no qualified directional signal (score=${it.score})" } +
             if (!volatilitySafe) listOf("atr_volatility_guard: high volatility") else emptyList()
         // Indicators that read the same thing are one piece of evidence: each family counts once, at its strongest vote.
-        val technical = eligible.filter { it.strategyId !in PersonaStrategies.CONTEXT_AGENT_IDS }
-        val context = eligible.filter { it.strategyId in PersonaStrategies.CONTEXT_AGENT_IDS }
+        val technical = eligible
+        val context = emptyList<StrategySignal>()
         fun independent(list: List<StrategySignal>, side: SetupDirection) =
             list.filter { it.direction == side }.groupBy(::evidenceFamilyOf).values.sumOf { family -> family.maxOf { it.score } }
         val technicalLong = independent(technical, SetupDirection.LONG)

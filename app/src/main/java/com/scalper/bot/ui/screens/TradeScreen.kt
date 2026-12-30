@@ -95,8 +95,6 @@ fun TradeScreen(
     var tpPct by remember { mutableStateOf(saved.tpPercent.toString()) }
     var slPct by remember { mutableStateOf(saved.slPercent.toString()) }
 
-    var selectedBot by remember { mutableStateOf(saved.bot) }
-    var selectedAlphaAgent by remember { mutableStateOf(saved.alphaAgent) }
     var activePair by remember { mutableStateOf(initialSymbol) }
     var activeBroker by remember { mutableStateOf(initialBroker) }
     var bottomPanelTab by remember { mutableStateOf("Positions") }
@@ -169,7 +167,7 @@ fun TradeScreen(
         )
     }
     val workingOrderCount = ledgerOrders.count { it.unresolved }
-    val botCount = ScalperBotPersona.entries.size + AlphaAgentPersona.entries.size
+    val botCount = 4
 
     val instruments by InstrumentRepository.all.collectAsState()
     val instrumentStatus by InstrumentRepository.status.collectAsState()
@@ -186,7 +184,7 @@ fun TradeScreen(
     // Push the settings to the controller whenever they change.
     val tpValue = tpPct.toDoubleOrNull() ?: 0.45
     val slValue = slPct.toDoubleOrNull() ?: 0.20
-    LaunchedEffect(selectedCapital, leverage, marginMode, orderType, tpSlEnabled, tpValue, slValue, selectedBot, selectedAlphaAgent) {
+    LaunchedEffect(selectedCapital, leverage, marginMode, orderType, tpSlEnabled, tpValue, slValue) {
         AutoTradeController.updateConfig(
             AutoConfig(
                 capitalUsd = selectedCapital,
@@ -195,9 +193,7 @@ fun TradeScreen(
                 orderType = orderType,
                 tpSlEnabled = tpSlEnabled,
                 tpPercent = tpValue,
-                slPercent = slValue,
-                bot = selectedBot,
-                alphaAgent = selectedAlphaAgent
+                slPercent = slValue
             )
         )
     }
@@ -414,52 +410,7 @@ fun TradeScreen(
             }
 
             "Bots" -> {
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(ScalperBotPersona.entries) { bot ->
-                            val sel = bot == selectedBot
-                            Surface(
-                                color = if (sel) SurfacePill else CardDark,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.clickable {
-                                    selectedBot = bot
-                                    AutoTradeController.log("[BOT] Switched active scalper to ${bot.botName}")
-                                }
-                            ) {
-                                Text(
-                                    text = bot.botName,
-                                    color = if (sel) BullCyan else TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-                item {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(AlphaAgentPersona.entries) { agent ->
-                            val sel = agent == selectedAlphaAgent
-                            Surface(
-                                color = if (sel) SurfacePill else CardDark,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.clickable {
-                                    selectedAlphaAgent = agent
-                                    AutoTradeController.log("[AGENT] Switched active risk/regime agent to ${agent.agentName}")
-                                }
-                            ) {
-                                Text(
-                                    text = agent.agentName,
-                                    color = if (sel) Color(0xFFF0B90B) else TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                item { BotActivityRoster() }
             }
 
             "Logs" -> {
