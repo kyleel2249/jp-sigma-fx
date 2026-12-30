@@ -43,8 +43,9 @@ class DepartmentsTest {
     fun departmentsTradeExactlyTheRequestedPairs() {
         TradingUniverse.select(TradingUniverse.defaultSelection)
         // Scalping and Day both execute and each holds the one pair (commit 4600b13).
-        assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingDept.SCALPING.pairs)
-        assertEquals(listOf("GBPUSDUSDT", "XAUUSDT"), TradingDept.DAY.pairs)
+        assertEquals(listOf("GBPUSDUSDT"), TradingDept.SCALPING.pairs)
+        assertEquals(listOf("GBPUSDUSDT"), TradingDept.DAY.pairs)
+        assertTrue(TradingUniverse.selection.all.containsAll(listOf("GBPUSDUSDT", "XAUUSDT")))
         assertTrue(TradingDept.allPairs.all(TradingUniverse::allows))
         assertFalse(listOf("SOLUSDT", "JUPUSDT", "WIFUSDT", "BONKUSDT", "XAUTUSDT").any(TradingUniverse::allows))
         assertFalse(listOf("BTCUSDT", "ETHUSDT", "XRPUSDT", "").any(TradingUniverse::allows))
