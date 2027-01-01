@@ -126,15 +126,7 @@ private fun TradeActions(what: String, closing: Boolean, note: String?, onEditTp
         ) {
             Text("TP/SL", fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
-        OutlinedButton(
-            onClick = onClose,
-            enabled = !closing,
-            border = BorderStroke(1.dp, BearRed),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = BearRed),
-            modifier = Modifier.weight(1f).semantics { contentDescription = "Close trade $what" }
-        ) {
-            Text(if (closing) "Working…" else "Close trade", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
+        CloseTradeButton(busy = closing, label = "Close trade", what = what, modifier = Modifier.weight(1f), onClick = onClose)
     }
 }
 

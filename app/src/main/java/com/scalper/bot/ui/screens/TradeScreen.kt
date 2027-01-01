@@ -159,6 +159,30 @@ fun TradeScreen(
             }
         }
     }
+    var confirmCloseAll by remember { mutableStateOf(false) }
+    if (confirmCloseAll) {
+        AlertDialog(
+            onDismissRequest = { confirmCloseAll = false },
+            title = { Text("Close all Live positions?") },
+            text = { Text("This sends a real market order on Bitget for every open position listed here (${openLiveOrders.size}). " +
+                "If Auto is on, agents may open new positions when new setups qualify.") },
+            confirmButton = { TextButton(onClick = {
+                confirmCloseAll = false
+                val targets = openLiveOrders.filterNot { it.clientOrderId in closingIds }
+                val ids = targets.map { it.clientOrderId }.toSet()
+                closingIds = closingIds + ids
+                closeNotes = closeNotes - ids
+                orderScope.launch {
+                    try {
+                        ExecutionRouter.closeEveryLivePosition(targets).forEach { (id, result) -> closeNotes = closeNotes + (id to result.message) }
+                    } finally {
+                        closingIds = closingIds - ids
+                    }
+                }
+            }) { Text("Close all", color = BearRed) } },
+            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Keep open") } }
+        )
+    }
     var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
     editLive?.let { entry ->
         val held = livePositions[entry.clientOrderId]
@@ -427,7 +451,10 @@ fun TradeScreen(
                         }
                     }
                 }
-                                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
+                if (openLiveOrders.isNotEmpty()) {
+                    item { CloseAllButton(count = openLiveOrders.size, busy = closingIds.isNotEmpty()) { confirmCloseAll = true } }
+                }
+                items(openLiveOrders, key = { "live-" + it.clientOrderId }) { entry ->
                     val id = entry.clientOrderId
                     val shared = openLiveOrders.count { it.symbol == entry.symbol && it.side == entry.side &&
                         it.route.startsWith("direct") == entry.route.startsWith("direct") }

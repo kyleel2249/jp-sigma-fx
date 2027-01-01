@@ -7,7 +7,7 @@ import { onRequestGet } from '../functions/api/demo/state.js';
 
 function ledger() {
   const db = new DatabaseSync(':memory:');
-  for (const f of ['0028_demo_execution_ledger.sql', '0029_demo_wallet_events.sql']) db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['0028_demo_execution_ledger.sql', '0029_demo_wallet_events.sql', '0030_demo_history_marks.sql']) db.exec(readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({ sql, args, bind: (...v) => statement(sql, v),
     run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     all: async () => ({ results: db.prepare(sql).all(...args) }),

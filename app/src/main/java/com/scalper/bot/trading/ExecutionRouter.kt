@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,6 +68,14 @@ object ExecutionRouter {
     private val maintenance = Mutex()
     @Volatile private var lastPhoneCheck = 0L
     private val closeSentAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /**
+     * One lock per exchange position, held only while a close is being sent. A Close tap therefore never waits behind a
+     * whole reconciliation pass, and the app's own exits cannot send a second close for the same position meanwhile.
+     */
+    private val closeGates = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private fun closeGate(e: LedgerEntry): Mutex = closeGates.getOrPut("${e.symbol}|${e.side}|${e.route.startsWith("direct")}") { Mutex() }
+    private fun closeInFlight(clientOrderId: String): Boolean =
+        closeSentAt[clientOrderId]?.let { System.currentTimeMillis() - it < ManualClosePolicy.RESEND_AFTER_MS } == true
     private val _status = MutableStateFlow(RouteStatus())
     val status: StateFlow<RouteStatus> = _status.asStateFlow()
     private val _livePositions = MutableStateFlow<Map<String, ExchangePosition>>(emptyMap())
@@ -606,7 +615,13 @@ object ExecutionRouter {
         } else return
         val current = OrderLedger.get(e.clientOrderId) ?: return
         if (exitIfDue(current, p, now, isDirect, creds, token)) return
-        if (p.entryPrice > 0.0 && !managePartial(current, p, isDirect, creds, token)) updateLiveTrailingStop(current, p, isDirect, creds, token)
+        if (p.entryPrice > 0.0) {
+            val acted = closeGate(current).withLock {
+                val latest = OrderLedger.get(e.clientOrderId)
+                latest == null || closeInFlight(e.clientOrderId) || managePartial(latest, p, isDirect, creds, token)
+            }
+            if (!acted) updateLiveTrailingStop(current, p, isDirect, creds, token)
+        }
         if (!EntryStopPolicy.ATTACH_STOP_LOSS_AT_ENTRY) manageProfitTpsl(OrderLedger.get(e.clientOrderId) ?: return, p, isDirect, creds, token)
     }
 
@@ -779,10 +794,28 @@ object ExecutionRouter {
     suspend fun closeLiveManually(clientOrderId: String): ManualClose {
         // A close decision is mirrored to Demo independently; it can never delay or block the actual Live close.
         scope.launch { closeDemoShadow(clientOrderId) }
-        val result = scope.async { maintenance.withLock { closeLiveLocked(clientOrderId) } }.await()
-        if (result.accepted) scope.launch { delay(2_000L); tick(full = true) }
+        val result = scope.async {
+            val entry = OrderLedger.get(clientOrderId)
+            if (entry == null) closeLiveLocked(clientOrderId) else closeGate(entry).withLock { closeLiveLocked(clientOrderId) }
+        }.await()
+        if (result.accepted) scope.launch { delay(1_000L); tick(full = true) }
         return result
     }
+
+    /**
+     * The Close all button: one full close per exchange position, sent in parallel. Orders that share a position are
+     * covered by that one close. Returns the outcome for every order id given.
+     */
+    suspend fun closeEveryLivePosition(entries: List<LedgerEntry>): Map<String, ManualClose> = scope.async {
+        entries.groupBy { Triple(it.symbol, it.side, it.route.startsWith("direct")) }.values.map { shared ->
+            async {
+                val result = closeLiveManually(shared.first().clientOrderId)
+                // The other orders in this position have their own Demo mirrors, which close with it.
+                if (result.accepted) shared.drop(1).forEach { scope.launch { closeDemoShadow(it.clientOrderId) } }
+                shared.map { it.clientOrderId to result }
+            }
+        }.awaitAll().flatten().toMap()
+    }.await()
 
     private suspend fun closeLiveLocked(clientOrderId: String): ManualClose {
         val entry = OrderLedger.get(clientOrderId)
@@ -812,7 +845,10 @@ object ExecutionRouter {
 
     /** Market-closes the whole remaining position. Sent at most once while its outcome is unknown. */
     private suspend fun closeAll(entry: LedgerEntry, position: ExchangePosition, why: String, isDirect: Boolean, creds: VenueCredentials?, token: String?): Boolean =
-        sendFullClose(entry, position, why, isDirect, creds, token, retried = true).first != DirectStatus.NOT_SENT
+        closeGate(entry).withLock {
+            closeInFlight(entry.clientOrderId) ||
+                sendFullClose(entry, position, why, isDirect, creds, token, retried = true).first != DirectStatus.NOT_SENT
+        }
 
     /** [retried] says whether reconciliation will try again by itself after a failure. */
     private suspend fun sendFullClose(

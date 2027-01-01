@@ -171,13 +171,39 @@ export async function adjustDemoWallet({ db, uid, action, amountUsdt, quotes, en
   } catch { return { ok: false, status: 503, error: 'demo_wallet_write_failed' }; }
 }
 
+export async function closeAllDemoPositions({ db, uid, positions, quotes, env = {}, now = Date.now() }) {
+  const closed = [], failed = [];
+  for (const p of positions) {
+    const quote = quotes.get(p.symbol);
+    const result = quote ? await closeDemoPosition({ db, uid, positionId: p.position_id, quote, env, now })
+      : { ok: false, error: 'demo_market_data_unavailable' };
+    // Already closed or reset by someone else: it is no longer open, which is what was asked for.
+    if (result.ok || result.error === 'demo_position_not_found_or_closed') closed.push(p.position_id);
+    else failed.push({ positionId: p.position_id, symbol: p.symbol, error: result.error });
+  }
+  return { ok: true, mode: 'demo', simulated: true, closed, failed };
+}
+
+export async function setDemoHistory({ db, uid, action, now = Date.now() }) {
+  if (!db || !uid) return { ok: false, status: 503, error: 'demo_ledger_unavailable' };
+  if (!['clear', 'restore'].includes(action)) return { ok: false, status: 400, error: 'demo_history_action_invalid' };
+  const clearedAt = action === 'clear' ? now : 0;
+  try {
+    await db.prepare('INSERT INTO demo_history_marks(uid,cleared_at) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET cleared_at = excluded.cleared_at').bind(uid, clearedAt).run();
+    return { ok: true, mode: 'demo', simulated: true, action, clearedAt };
+  } catch { return { ok: false, status: 503, error: 'demo_history_write_failed' }; }
+}
+
 export async function demoSnapshot({ db, uid, quotes, env = {}, now = Date.now() }) {
   if (!db || !uid) return { ok: false, error: 'demo_ledger_unavailable' };
   const wallet = await db.prepare('SELECT balance_usdt, initial_balance_usdt, updated_at FROM demo_wallets WHERE uid = ?').bind(uid).first();
   const positions = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'OPEN' ORDER BY opened_at DESC").bind(uid).all();
-  const orders = await db.prepare('SELECT * FROM demo_orders WHERE uid = ? ORDER BY created_at DESC LIMIT 100').bind(uid).all();
-  const fills = await db.prepare('SELECT * FROM demo_fills WHERE uid = ? ORDER BY simulated_at DESC LIMIT 200').bind(uid).all();
-  const trades = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'CLOSED' ORDER BY closed_at DESC LIMIT 100").bind(uid).all();
+  // The history tables arrive with migrations 0029/0030; an older database still serves the rest of the snapshot.
+  let clearedAt = 0;
+  try { clearedAt = Number((await db.prepare('SELECT cleared_at FROM demo_history_marks WHERE uid = ?').bind(uid).first())?.cleared_at || 0); } catch { clearedAt = 0; }
+  const orders = await db.prepare('SELECT * FROM demo_orders WHERE uid = ? AND created_at > ? ORDER BY created_at DESC LIMIT 100').bind(uid, clearedAt).all();
+  const fills = await db.prepare('SELECT * FROM demo_fills WHERE uid = ? AND simulated_at > ? ORDER BY simulated_at DESC LIMIT 200').bind(uid, clearedAt).all();
+  const trades = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'CLOSED' AND closed_at > ? ORDER BY closed_at DESC LIMIT 100").bind(uid, clearedAt).all();
   const open = positions?.results || [];
   const cash = wallet ? Number(wallet.balance_usdt) : defaultDemoBalance(env);
   const reserved = round(open.reduce((sum, p) => sum + Number(p.margin_usdt), 0), 8);
@@ -187,6 +213,6 @@ export async function demoSnapshot({ db, uid, quotes, env = {}, now = Date.now()
     startingBalanceUsdt: wallet ? Number(wallet.initial_balance_usdt) : defaultDemoBalance(env) };
   // The audit table arrives with migration 0029; an older database still serves the rest of the snapshot.
   let walletEvents = [];
-  try { walletEvents = (await db.prepare('SELECT action, amount_usdt, balance_after_usdt, positions_discarded, created_at FROM demo_wallet_events WHERE uid = ? ORDER BY created_at DESC LIMIT 10').bind(uid).all())?.results || []; } catch { walletEvents = []; }
-  return { ok: true, mode: 'demo', simulated: true, now, account, walletEvents, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
+  try { walletEvents = (await db.prepare('SELECT action, amount_usdt, balance_after_usdt, positions_discarded, created_at FROM demo_wallet_events WHERE uid = ? AND created_at > ? ORDER BY created_at DESC LIMIT 10').bind(uid, clearedAt).all())?.results || []; } catch { walletEvents = []; }
+  return { ok: true, mode: 'demo', simulated: true, now, account, walletEvents, historyClearedAt: clearedAt, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
 }
