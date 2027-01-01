@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot } from '../functions/_lib/demo-execution.js';
+import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot, adjustDemoWallet } from '../functions/_lib/demo-execution.js';
 
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../migrations/0028_demo_execution_ledger.sql', import.meta.url), 'utf8'));
+  for (const file of ['0028_demo_execution_ledger.sql', '0029_demo_wallet_events.sql']) db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({
     sql, args,
     bind: (...values) => statement(sql, values),
@@ -15,7 +15,7 @@ function fakeD1() {
     first: async () => db.prepare(sql).get(...args) ?? null,
   });
   return { prepare: (sql) => statement(sql), batch: async (statements) => {
-    db.exec('BEGIN'); try { for (const s of statements) db.prepare(s.sql).run(...s.args); db.exec('COMMIT'); }
+    db.exec('BEGIN'); try { const out = statements.map((s) => ({ meta: { changes: Number(db.prepare(s.sql).run(...s.args).changes) } })); db.exec('COMMIT'); return out; }
     catch (e) { db.exec('ROLLBACK'); throw e; }
   }, raw: db };
 }
@@ -72,4 +72,78 @@ test('Demo close releases reserved margin without inflating wallet balance and r
   assert.ok(Math.abs(wallet.balance_usdt - expected) < 0.000001);
   const state = await demoSnapshot({ db, uid: 'operator', now: 11_100 });
   assert.equal(state.positions.length, 0); assert.equal(state.trades.length, 1);
+});
+const ORDER = { clientOrderId: 'demo-wallet-1', symbol: 'GBPUSDUSDT', side: 'LONG', positionNotionalUsd: 1000, leverage: 10, tpPercent: 0.5 };
+const openOne = (db) => placeDemoOrder({ db, uid: 'operator', order: ORDER, quote: { bid: 1.25, ask: 1.251, observedAtMs: 10_000 }, now: 10_100 });
+const marks = (bid, ask, at = 20_000) => new Map([['GBPUSDUSDT', { bid, ask, observedAtMs: at }]]);
+const adjust = (db, action, amountUsdt, extra = {}) => adjustDemoWallet({ db, uid: 'operator', action, amountUsdt, now: 20_000, ...extra });
+
+test('Demo wallet can be set before any order, and reset restores the chosen starting amount', async () => {
+  const db = fakeD1();
+  assert.equal((await adjust(db, 'set_balance', '2500.50')).balanceUsdt, 2500.5);
+  assert.equal((await demoSnapshot({ db, uid: 'operator', now: 20_000 })).account.equityUsdt, 2500.5);
+  assert.equal((await adjust(db, 'reset', 500)).balanceUsdt, 500);
+  await adjust(db, 'set_balance', 900, { now: 20_001 });
+  const restored = await adjust(db, 'reset', undefined, { now: 20_002 });
+  assert.equal(restored.balanceUsdt, 500);
+  const state = await demoSnapshot({ db, uid: 'operator', now: 20_003 });
+  assert.equal(state.walletEvents.length, 4);
+  assert.equal(state.account.startingBalanceUsdt, 500);
+});
+
+test('Demo wallet rejects invalid amounts and unknown actions without changing the balance', async () => {
+  const db = fakeD1();
+  await adjust(db, 'set_balance', 100);
+  for (const bad of [0, -5, '', 'abc', '1e9', true, null, undefined, NaN, Infinity, 2_000_000_000]) {
+    assert.equal((await adjust(db, 'set_balance', bad)).error, 'demo_amount_invalid', String(bad));
+  }
+  assert.equal((await adjust(db, 'drain', 5)).error, 'demo_wallet_action_invalid');
+  assert.equal(db.raw.prepare('SELECT balance_usdt FROM demo_wallets').get().balance_usdt, 100);
+});
+
+test('Demo equity edit accounts for unrealised P&L and needs fresh quotes', async () => {
+  const db = fakeD1();
+  assert.equal((await openOne(db)).ok, true);
+  assert.equal((await adjust(db, 'set_equity', 5000)).error, 'demo_market_data_stale');
+  assert.equal((await adjust(db, 'set_equity', 5000, { quotes: marks(1.26, 1.261, 1) })).error, 'demo_market_data_stale');
+  const quotes = marks(1.26, 1.261);
+  assert.equal((await adjust(db, 'set_equity', 5000, { quotes })).ok, true);
+  const state = await demoSnapshot({ db, uid: 'operator', quotes, now: 20_000 });
+  assert.ok(Math.abs(state.account.equityUsdt - 5000) < 1e-6);
+  assert.ok(state.account.unrealisedPnlUsdt > 0);
+  assert.equal(state.positions.length, 1);
+});
+
+test('Demo wallet cannot be set below the margin reserved by open positions', async () => {
+  const db = fakeD1();
+  await openOne(db);
+  const low = await adjust(db, 'set_balance', 50);
+  assert.equal(low.error, 'demo_amount_below_reserved_margin');
+  assert.equal(low.reservedMarginUsdt, 100);
+  assert.equal(low.minimumUsdt, 100);
+});
+
+test('Demo reset discards open positions, keeps history, and a late close cannot pay into the new wallet', async () => {
+  const db = fakeD1();
+  const opened = await openOne(db);
+  const reset = await adjust(db, 'reset', 1000);
+  assert.equal(reset.positionsDiscarded, 1);
+  const late = await closeDemoPosition({ db, uid: 'operator', positionId: opened.positionId, quote: { bid: 1.3, ask: 1.301, observedAtMs: 20_000 }, now: 20_100 });
+  assert.equal(late.error, 'demo_position_not_found_or_closed');
+  const state = await demoSnapshot({ db, uid: 'operator', now: 20_200 });
+  assert.equal(state.account.balanceUsdt, 1000);
+  assert.equal(state.positions.length, 0);
+  assert.equal(state.orders.length, 1);
+  assert.equal(db.raw.prepare('SELECT status FROM demo_positions').get().status, 'RESET');
+});
+
+test('Demo close that loses a race with a reset is not credited', async () => {
+  const db = fakeD1();
+  const opened = await openOne(db);
+  const realBatch = db.batch;
+  db.batch = async (statements) => { db.batch = realBatch; await adjust(db, 'reset', 1000); return realBatch(statements); };
+  const late = await closeDemoPosition({ db, uid: 'operator', positionId: opened.positionId, quote: { bid: 1.3, ask: 1.301, observedAtMs: 20_000 }, now: 20_100 });
+  assert.equal(late.ok, false);
+  assert.equal(db.raw.prepare('SELECT balance_usdt FROM demo_wallets').get().balance_usdt, 1000);
+  assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM demo_fills WHERE liquidity_type = 'SIMULATED_MARKET_CLOSE'").get().n, 0);
 });

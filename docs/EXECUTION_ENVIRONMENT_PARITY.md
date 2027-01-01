@@ -32,6 +32,10 @@ Every order, position, fill, balance, event and report must carry an explicit en
 
 Demo must have no code path, credentials, permissions or network route capable of submitting, modifying or cancelling a real Bitget order. Do not implement Demo as a Live request with a different label. Live and Demo balances, positions, order IDs, ledgers, P&L and reports must never be mixed.
 
+### Documented adapter difference: manual wallet edits
+
+Demo's virtual wallet can be edited or reset by the user (`POST /api/demo/wallet`). Live has no equivalent: its balance and equity are whatever Bitget reports and the app never writes them. This changes no strategy decision, signal or sizing rule.
+
 ## 5. Assessment selector
 
 The Live/Demo selector changes only which environment's records are displayed. Both engines continue running regardless of the selected view.

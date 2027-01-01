@@ -15,6 +15,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +31,7 @@ import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -36,6 +40,7 @@ import org.json.JSONObject
 fun DemoAssessmentPanel() {
     val snapshot by DemoAssessmentStore.snapshot.collectAsState()
     val scope = rememberCoroutineScope()
+    var closeProblem by remember { mutableStateOf<String?>(null) }
     Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -52,8 +57,9 @@ fun DemoAssessmentPanel() {
             if (!snapshot.available) {
                 Text(snapshot.problem, color = TextSecondary, fontSize = 12.sp)
             } else {
-                Text("Virtual balance: ${snapshot.balanceUsdt?.let { "%.2f".format(it) } ?: "—"} USDT", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                DemoWalletSection(snapshot)
                 Text("${snapshot.openPositions} open positions · ${snapshot.closedTrades} closed trades · ${snapshot.recentOrders} orders · ${snapshot.recentFills} simulated fills", color = TextSecondary, fontSize = 11.sp)
+                closeProblem?.let { Text(it, color = Color(0xFFF6465D), fontSize = 11.sp) }
                 if (snapshot.positions.isEmpty()) Text("No open Demo positions.", color = TextSecondary, fontSize = 12.sp)
                 snapshot.positions.forEach { position ->
                     Surface(color = Color(0xFF202329), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -65,7 +71,14 @@ fun DemoAssessmentPanel() {
                             }
                             TextButton(onClick = {
                                 scope.launch {
-                                    ApiClient.postJson("/api/demo/positions/close", JSONObject().put("positionId", position.positionId).toString())
+                                    closeProblem = try {
+                                        val response = ApiClient.postJson("/api/demo/positions/close", JSONObject().put("positionId", position.positionId).toString())
+                                        if (response.code == 200) null else "${position.symbol} was not closed (HTTP ${response.code})."
+                                    } catch (c: CancellationException) {
+                                        throw c
+                                    } catch (e: Exception) {
+                                        "${position.symbol}: no answer from the Demo ledger."
+                                    }
                                     DemoAssessmentStore.refreshNow()
                                 }
                             }) { Text("Close", color = Color(0xFFF0B90B), fontSize = 11.sp) }

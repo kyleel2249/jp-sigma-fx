@@ -73,3 +73,9 @@ CI also compiles Cloudflare Pages Functions, runs backend and Android tests, bui
 The production Worker configuration is in `backend/wrangler.toml`. Keep Live execution disabled unless the intended Bitget account credentials and UID authorization are configured. Never commit API secrets; configure them as Cloudflare secrets and GitHub Actions secrets where required.
 
 See [Instrument and strategy status](docs/INSTRUMENT_AND_STRATEGY_STATUS.md), [Deployment](docs/DEPLOYMENT.md), [Bitget connectivity](docs/BITGET_CONNECTIVITY.md), [Device execution](docs/DEVICE_EXECUTION.md), and [Live auto trading](docs/LIVE_AUTO_TRADING.md).
+
+## Demo wallet controls
+
+In the app: Trade tab, switch the view to **Demo**, then use **Edit equity**, **Edit wallet** or **Reset** on the Demo account card. Amounts run from 1 to 1,000,000,000 USDT. Reset discards open Demo positions (closed trades and orders are kept). Live balances come from Bitget and cannot be edited.
+
+API: `POST /api/demo/wallet` with `{"action":"set_balance"|"set_equity"|"reset","amountUsdt":10000}`. `amountUsdt` is optional for `reset` (restores the starting amount). Every change is recorded in `demo_wallet_events` (migration `0029`).
