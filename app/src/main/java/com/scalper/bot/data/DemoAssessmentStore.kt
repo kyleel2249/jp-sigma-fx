@@ -14,7 +14,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
-data class DemoPositionSummary(val positionId: String, val symbol: String, val side: String, val quantity: Double, val entryPrice: Double, val notionalUsd: Double, val takeProfitPrice: Double?, val strategyId: String = "")
+data class DemoPositionSummary(val positionId: String, val symbol: String, val side: String, val quantity: Double, val entryPrice: Double, val notionalUsd: Double, val takeProfitPrice: Double?, val strategyId: String = "",
+    /** Valuation from the Demo ledger; null without a fresh quote. */
+    val markPrice: Double? = null, val grossUsd: Double? = null, val netUsd: Double? = null, val marginUsd: Double? = null,
+    val leverage: Double? = null, val openFeeUsd: Double? = null, val closeFeeUsd: Double? = null, val slippageUsd: Double? = null,
+    val liquidationPrice: Double? = null, val breakEvenPrice: Double? = null)
 data class DemoTradeSummary(val symbol: String, val side: String, val entryPrice: Double, val exitPrice: Double, val realisedPnlUsdt: Double, val closedAt: Long)
 
 data class DemoAssessmentSnapshot(
@@ -182,7 +186,10 @@ object DemoAssessmentStore {
                     val rows = root.optJSONArray("positions") ?: return@buildList
                     for (i in 0 until rows.length()) {
                         val p = rows.optJSONObject(i) ?: continue
-                        add(DemoPositionSummary(p.optString("position_id"), p.optString("symbol"), p.optString("side"), p.optDouble("quantity"), p.optDouble("entry_price"), p.optDouble("notional_usd"), p.optDouble("take_profit_price").takeIf { it > 0.0 }, p.optString("strategy_id")))
+                        fun num(key: String) = if (p.isNull(key)) null else p.optDouble(key).takeIf { it.isFinite() }
+                        add(DemoPositionSummary(p.optString("position_id"), p.optString("symbol"), p.optString("side"), p.optDouble("quantity"), p.optDouble("entry_price"), p.optDouble("notional_usd"), p.optDouble("take_profit_price").takeIf { it > 0.0 }, p.optString("strategy_id"),
+                            num("mark_price"), num("gross_pnl_usdt"), num("net_pnl_usdt"), num("margin_usdt"), num("leverage"),
+                            num("fee_open_usdt"), num("fee_close_est_usdt"), num("slippage_est_usdt"), num("liquidation_price_est"), num("breakeven_price")))
                     }
                 },
                 trades = buildList {

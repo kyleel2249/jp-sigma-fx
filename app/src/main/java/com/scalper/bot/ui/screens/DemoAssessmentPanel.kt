@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.scalper.bot.data.DemoAssessmentStore
+import com.scalper.bot.data.DemoPositionSummary
 import com.scalper.bot.trading.AutoTradeController
 import com.scalper.bot.ui.theme.CardDark
 import com.scalper.bot.ui.theme.TextPrimary
@@ -58,13 +59,12 @@ fun DemoAssessmentPanel() {
                 else CloseAllButton(count = snapshot.positions.size, busy = closing.isNotEmpty()) { DemoAssessmentStore.closeAll() }
                 snapshot.positions.forEach { position ->
                     Surface(color = Color(0xFF202329), shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("${position.symbol} ${position.side}", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text("Entry ${position.entryPrice} · Qty ${position.quantity} · Notional ${"%.2f".format(position.notionalUsd)} USDT", color = TextSecondary, fontSize = 10.sp)
-                                Text("TP ${position.takeProfitPrice ?: "not set"}", color = TextSecondary, fontSize = 10.sp)
-                            }
-                            CloseTradeButton(busy = position.positionId in closing, label = "Close",
+                        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${position.symbol} ${position.side} · DEMO", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            PositionFigures(demoFigures(position))
+                            Text("Simulated. Demo positions have no stop and are never liquidated; the liquidation price is indicative.",
+                                color = TextSecondary, fontSize = 9.sp)
+                            CloseTradeButton(busy = position.positionId in closing, label = "Close", modifier = Modifier.fillMaxWidth(),
                                 what = "${position.symbol} ${position.side} Demo") { DemoAssessmentStore.close(position.positionId) }
                         }
                     }
@@ -80,4 +80,34 @@ fun DemoAssessmentPanel() {
             }
         }
     }
+}
+
+private fun demoFigures(p: DemoPositionSummary): List<Figure> {
+    val direction = if (p.side == "SHORT") -1.0 else 1.0
+    // Net if the take-profit fills, using the same open fee and closing-cost rate as the current valuation.
+    val mark = p.markPrice
+    val closingRate = if (mark != null && mark > 0.0 && p.closeFeeUsd != null && p.slippageUsd != null)
+        (p.closeFeeUsd + p.slippageUsd) / (mark * p.quantity) else null
+    val netAtTp = p.takeProfitPrice?.let { tp -> closingRate?.let { (tp - p.entryPrice) * p.quantity * direction - (p.openFeeUsd ?: 0.0) - tp * p.quantity * it } }
+    val costs = if (p.grossUsd != null && p.netUsd != null) p.grossUsd - p.netUsd else null
+    return listOf(
+        Figure("Net profit", figureSigned(p.netUsd), FigureColors.signedValue(p.netUsd)),
+        Figure("Return on margin", figureRoe(p.netUsd, p.marginUsd), FigureColors.signedValue(p.netUsd)),
+        Figure("Open P&L (before costs)", figureSigned(p.grossUsd), FigureColors.signedValue(p.grossUsd)),
+        Figure("All deductions", figureUsd(costs), FigureColors.cost),
+        Figure("Entry fee paid", figureUsd(p.openFeeUsd), FigureColors.cost),
+        Figure("Est. closing fee", figureUsd(p.closeFeeUsd), FigureColors.cost),
+        Figure("Est. slippage", figureUsd(p.slippageUsd), FigureColors.cost),
+        Figure("Margin", figureUsd(p.marginUsd), FigureColors.margin),
+        Figure("Entry price", figurePrice(p.entryPrice), FigureColors.entry),
+        Figure("Current price", figurePrice(p.markPrice), FigureColors.price),
+        Figure("Quantity", figureQty(p.quantity), FigureColors.size),
+        Figure("Notional at entry", figureUsd(p.notionalUsd), FigureColors.size),
+        Figure("Leverage", figureLeverage(p.leverage), FigureColors.size),
+        Figure("Break-even price", figurePrice(p.breakEvenPrice), FigureColors.warn),
+        Figure("Take-profit (TP)", p.takeProfitPrice?.let { figurePrice(it) } ?: "not set", FigureColors.profit),
+        Figure("Net if TP fills", figureSigned(netAtTp), FigureColors.signedValue(netAtTp)),
+        Figure("Stop (SL)", "not set", FigureColors.loss),
+        Figure("Est. liquidation price", p.liquidationPrice?.let { figurePrice(it) } ?: "none at this leverage", FigureColors.warn)
+    )
 }

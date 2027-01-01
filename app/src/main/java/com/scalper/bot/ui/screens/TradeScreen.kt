@@ -362,7 +362,7 @@ fun TradeScreen(
                         ) {
                             Text(
                                 text = label,
-                                color = if (sel) BullCyan else TextSecondary,
+                                color = if (sel) BullCyan else tabTone(key),
                                 fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
@@ -381,7 +381,7 @@ fun TradeScreen(
                 val held = livePositions[entry.clientOrderId]
                 val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
                 val mark = marks[entry.symbol]
-                if (held != null && entryPrice != null && mark != null) OpenPositionPnl.live(entry.side, held.size, entryPrice, mark)?.netUsd else null
+                if (held != null && entryPrice != null && mark != null) OpenPositionPnl.live(held, entry.side, entryPrice, mark)?.netUsd else null
             }
             val zone = ZoneId.systemDefault()
             val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
@@ -1071,6 +1071,14 @@ private fun BackgroundRunCard(running: Boolean) {
             }
         }
     }
+}
+
+private fun tabTone(key: String): Color = when (key) {
+    "Positions" -> Tone.GO.label
+    "Orders" -> Tone.EDIT.label
+    "Results" -> Tone.SHARE.label
+    "Bots" -> Tone.INFO.label
+    else -> Tone.PLAIN.label
 }
 
 private fun formatCapital(value: Double): String =

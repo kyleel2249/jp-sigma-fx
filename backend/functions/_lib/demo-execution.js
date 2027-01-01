@@ -99,6 +99,31 @@ export async function closeDemoPosition({ db, uid, positionId, quote, env = {}, 
   return { ok: true, mode: 'demo', simulated: true, positionId, exitPrice: round(exitPrice), grossPnlUsdt: round(grossPnl), netPnlUsdt: round(netPnl), closeFeeUsdt: round(closeFee), message: 'Demo position closed in the isolated virtual ledger. No exchange order was sent.' };
 }
 
+/**
+ * Each open position valued as closeDemoPosition would close it now: same side of the quote, slippage and fee.
+ * Value fields are null without a fresh quote. The liquidation price is indicative only; Demo never liquidates.
+ */
+export function describeOpenPositions(positions, quotes, env = {}, now = Date.now()) {
+  const slip = Number(env.DEMO_SLIPPAGE_BPS ?? DEFAULT_SLIPPAGE_BPS) / 10_000;
+  const feeRate = Number(env.DEMO_FEE_BPS ?? DEFAULT_FEE_BPS) / 10_000;
+  return positions.map((p) => {
+    const long = p.side === 'LONG', dir = long ? 1 : -1;
+    const entry = Number(p.entry_price), qty = Number(p.quantity), margin = Number(p.margin_usdt), openFee = Number(p.fee_open_usdt);
+    const leverage = margin > 0 ? round(Number(p.notional_usd) / margin, 4) : null;
+    const q = quotes?.get(p.symbol);
+    const mark = long ? Number(q?.bid) : Number(q?.ask);
+    const fresh = finitePositive(mark) && Math.abs(now - Number(q?.observedAtMs)) <= QUOTE_MAX_AGE_MS;
+    const out = { ...p, leverage, liquidation_price_est: leverage > 1 ? round(entry * (1 - dir / leverage), 8) : null,
+      breakeven_price: qty > 0 ? round((entry + dir * openFee / qty) / ((1 - dir * feeRate) * (1 - dir * slip)), 8) : null,
+      mark_price: null, gross_pnl_usdt: null, slippage_est_usdt: null, fee_close_est_usdt: null, net_pnl_usdt: null };
+    if (!fresh) return out;
+    const exit = mark * (1 - dir * slip);
+    const gross = (mark - entry) * qty * dir, slippage = (mark - exit) * qty * dir, closeFee = qty * exit * feeRate;
+    return { ...out, mark_price: mark, gross_pnl_usdt: round(gross, 8), slippage_est_usdt: round(slippage, 8),
+      fee_close_est_usdt: round(closeFee, 8), net_pnl_usdt: round(gross - slippage - openFee - closeFee, 8) };
+  });
+}
+
 export const DEMO_MIN_AMOUNT_USDT = 1;
 export const DEMO_MAX_AMOUNT_USDT = 1_000_000_000;
 const QUOTE_MAX_AGE_MS = 15_000;
@@ -214,5 +239,5 @@ export async function demoSnapshot({ db, uid, quotes, env = {}, now = Date.now()
   // The audit table arrives with migration 0029; an older database still serves the rest of the snapshot.
   let walletEvents = [];
   try { walletEvents = (await db.prepare('SELECT action, amount_usdt, balance_after_usdt, positions_discarded, created_at FROM demo_wallet_events WHERE uid = ? AND created_at > ? ORDER BY created_at DESC LIMIT 10').bind(uid, clearedAt).all())?.results || []; } catch { walletEvents = []; }
-  return { ok: true, mode: 'demo', simulated: true, now, account, walletEvents, historyClearedAt: clearedAt, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
+  return { ok: true, mode: 'demo', simulated: true, now, account, walletEvents, historyClearedAt: clearedAt, wallet: wallet || null, positions: describeOpenPositions(open, quotes, env, now), orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
 }

@@ -335,8 +335,9 @@ fun AssetsScreen(
                     item { Text(if (balance == null) accountNote else "No open Bitget futures positions.", color = TextSecondary, fontSize = 12.sp) }
                 }
                 items(positions) { position ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenTradeTab() }.padding(vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenTradeTab() },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -349,6 +350,8 @@ fun AssetsScreen(
                             Text(if (hideBalances) "****" else String.format(Locale.US, "%.4f", position.size), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text("${money(position.notionalUsd)} USDT", color = TextSecondary, fontSize = 11.sp)
                         }
+                    }
+                    if (!hideBalances) PositionFigures(accountFigures(position))
                     }
                 }
             } else {
@@ -510,4 +513,26 @@ private fun VenueRow(title: String, value: String, connected: Boolean) {
         }
         Text(value, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     }
+}
+
+/** The figures of a position as Bitget reports it, valued at the price in that same report. */
+private fun accountFigures(p: ExchangePosition): List<Figure> {
+    val mark = (p.notionalUsd / p.size).takeIf { p.size > 0.0 && it > 0.0 }
+    val now = mark?.let { com.scalper.bot.trading.OpenPositionPnl.live(p, p.side, p.entryPrice, it) }
+    val margin = p.marginUsd ?: p.leverage?.let { p.size * p.entryPrice / it }
+    fun netAt(at: Double?) = at?.let { com.scalper.bot.trading.OpenPositionPnl.live(p, p.side, p.entryPrice, it)?.netUsd }
+    return listOf(
+        Figure("Net profit", figureSigned(now?.netUsd), FigureColors.signedValue(now?.netUsd)),
+        Figure("Open P&L (before costs)", figureSigned(now?.grossUsd), FigureColors.signedValue(now?.grossUsd)),
+        Figure("All deductions", figureUsd(now?.costsUsd), FigureColors.cost),
+        Figure("Return on margin", figureRoe(now?.netUsd, margin), FigureColors.signedValue(now?.netUsd)),
+        Figure("Margin", figureUsd(margin), FigureColors.margin),
+        Figure("Leverage", figureLeverage(p.leverage), FigureColors.size),
+        Figure("Entry price", figurePrice(p.entryPrice.takeIf { it > 0.0 }), FigureColors.entry),
+        Figure("Current price", figurePrice(mark), FigureColors.price),
+        Figure("Take-profit (TP)", p.takeProfit?.let { figurePrice(it) } ?: "not set", FigureColors.profit),
+        Figure("Net if TP fills", figureSigned(netAt(p.takeProfit)), FigureColors.signedValue(netAt(p.takeProfit))),
+        Figure("Stop (SL)", p.stopLoss?.let { figurePrice(it) } ?: "not set", FigureColors.loss),
+        Figure("Net if SL fills", figureSigned(netAt(p.stopLoss)), FigureColors.signedValue(netAt(p.stopLoss)))
+    )
 }

@@ -40,15 +40,14 @@ internal fun LivePositionFeeCard(
 ) {
     val entryPrice = position?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
     val now = if (position != null && entryPrice != null && markPrice != null)
-        OpenPositionPnl.live(entry.side, position.size, entryPrice, markPrice) else null
+        OpenPositionPnl.live(position, entry.side, entryPrice, markPrice) else null
     Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             PositionHeader("${entry.symbol} ${entry.side}", now)
-            Text("LIVE • ${entry.exchange.uppercase(Locale.US)} • ${entry.leverage}x • Entry ${entryPrice?.let { price(it) } ?: "—"} • Current ${markPrice?.let { price(it) } ?: "—"}",
-                color = TextSecondary, fontSize = 10.sp)
+            Text("LIVE • ${entry.exchange.uppercase(Locale.US)}", color = TextSecondary, fontSize = 10.sp)
+            PositionFigures(liveFigures(entry, position, entryPrice, markPrice, now))
             if (now != null) {
-                PnlLines(now)
-                Text("Net on the size Bitget reports as still open, after estimated fees. Funding actually charged is settled in the closed-trade ledger.",
+                Text("Net is after trading fees, spread, slippage and funding. Closing costs are estimates; the closed-trade ledger has the settled amounts.",
                     color = TextSecondary, fontSize = 9.sp)
             } else {
                 Text(if (position == null) "Waiting for Bitget to report this position's size; no figure is guessed from the order amount."
@@ -59,7 +58,7 @@ internal fun LivePositionFeeCard(
                 TpslGauge(entryPrice, markPrice, position?.takeProfit ?: entry.tpPrice, entry.trailingStopPrice ?: position?.stopLoss,
                     long = entry.side.uppercase(Locale.US).let { it == "LONG" || it == "BUY" })
                 TpslLines(entry.side, entryPrice, position?.takeProfit ?: entry.tpPrice, entry.trailingStopPrice ?: position?.stopLoss, entry.wantedStopPrice) {
-                    position?.let { held -> OpenPositionPnl.live(entry.side, held.size, entryPrice, it)?.netUsd }
+                    position?.let { held -> OpenPositionPnl.live(held, entry.side, entryPrice, it)?.netUsd }
                 }
                 Text("The app places and moves the stop while it is running; Bitget then holds it. A fast market can fill worse than the stop.",
                     color = TextSecondary, fontSize = 9.sp)
@@ -133,10 +132,39 @@ private fun PositionHeader(title: String, now: OpenPnl?) {
     }
 }
 
-@Composable
-private fun PnlLines(now: OpenPnl) {
-    Line("Gross at current price", signed(now.grossUsd))
-    Line("Est. fees + execution/funding costs", signed(-now.costsUsd))
+/** Every figure of one Live position. Anything that cannot be known yet shows as a dash. */
+private fun liveFigures(entry: LedgerEntry, held: ExchangePosition?, entryPrice: Double?, mark: Double?, now: OpenPnl?): List<Figure> {
+    val leverage = held?.leverage ?: entry.leverage.toDouble().takeIf { it > 0.0 }
+    val margin = held?.marginUsd ?: if (held != null && entryPrice != null && leverage != null) held.size * entryPrice / leverage else null
+    val costs = if (held != null && entryPrice != null) OpenPositionPnl.deductions(held.size, entryPrice, held.paidFeeUsd, held.fundingUsd) else null
+    val breakEven = if (held != null && entryPrice != null && costs != null) OpenPositionPnl.breakEven(entry.side, held.size, entryPrice, costs.totalUsd) else null
+    val tp = held?.takeProfit ?: entry.tpPrice
+    val stop = entry.trailingStopPrice ?: held?.stopLoss
+    fun netAt(at: Double?) = if (held != null && entryPrice != null && at != null) OpenPositionPnl.live(held, entry.side, entryPrice, at)?.netUsd else null
+    val liquidation = entryPrice?.let { LiquidationRisk.view(entry.side, it, mark, entry.leverage, held?.liquidationPrice) }
+    return listOf(
+        Figure("Net profit", figureSigned(now?.netUsd), FigureColors.signedValue(now?.netUsd)),
+        Figure("Return on margin", figureRoe(now?.netUsd, margin), FigureColors.signedValue(now?.netUsd)),
+        Figure("Open P&L (before costs)", figureSigned(now?.grossUsd), FigureColors.signedValue(now?.grossUsd)),
+        Figure("All deductions", figureUsd(costs?.totalUsd), FigureColors.cost),
+        Figure("Trading fees, both ways", figureUsd(costs?.feesUsd), FigureColors.cost),
+        Figure("Spread and slippage", figureUsd(costs?.slippageUsd), FigureColors.cost),
+        Figure("Funding", figureUsd(costs?.fundingUsd), FigureColors.cost),
+        Figure("Margin", figureUsd(margin), FigureColors.margin),
+        Figure("Entry price", figurePrice(entryPrice), FigureColors.entry),
+        Figure("Current price", figurePrice(mark), FigureColors.price),
+        Figure("Quantity", held?.let { figureQty(it.size) } ?: "—", FigureColors.size),
+        Figure("Position value", figureUsd(if (held != null && mark != null) held.size * mark else null), FigureColors.size),
+        Figure("Leverage", figureLeverage(leverage), FigureColors.size),
+        Figure("Break-even price", figurePrice(breakEven), FigureColors.warn),
+        Figure("Take-profit (TP)", figurePrice(tp), FigureColors.profit),
+        Figure("Net if TP fills", figureSigned(netAt(tp)), FigureColors.signedValue(netAt(tp))),
+        Figure("Stop (SL)", if (stop == null) "not set" else figurePrice(stop), FigureColors.loss),
+        Figure("Net if SL fills", figureSigned(netAt(stop)), FigureColors.signedValue(netAt(stop))),
+        Figure(if (held?.liquidationPrice != null) "Liquidation price" else "Est. liquidation price",
+            liquidation?.let { figurePrice(it.price) } ?: "none at this leverage", FigureColors.warn),
+        Figure("Margin lost if liquidated", if (liquidation == null) "—" else figureUsd(margin), FigureColors.loss)
+    )
 }
 
 @Composable

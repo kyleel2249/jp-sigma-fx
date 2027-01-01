@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot, adjustDemoWallet, closeAllDemoPositions, setDemoHistory } from '../functions/_lib/demo-execution.js';
+import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot, adjustDemoWallet, closeAllDemoPositions, setDemoHistory, describeOpenPositions } from '../functions/_lib/demo-execution.js';
 
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
@@ -175,4 +175,27 @@ test('Demo history reset hides past records, keeps open positions and the wallet
   const restored = await demoSnapshot({ db, uid: 'operator', now: 14_001 });
   assert.deepEqual([restored.trades.length, restored.orders.length, restored.fills.length], [1, 2, 3]);
   assert.equal((await setDemoHistory({ db, uid: 'operator', action: 'delete' })).error, 'demo_history_action_invalid');
+});
+
+test('open Demo positions are valued exactly as closing them would settle', async () => {
+  const d1 = fakeD1();
+  const now = Date.now();
+  for (const [side, id] of [['LONG', 'val-long'], ['SHORT', 'val-short']]) {
+    const order = { clientOrderId: id, symbol: 'GBPUSDUSDT', side, positionNotionalUsd: 1000, leverage: 10, tpPercent: 0.5 };
+    await placeDemoOrder({ db: d1, uid: 'u', order, quote: { bid: 1.25, ask: 1.2502, observedAtMs: now }, now });
+  }
+  const quote = { bid: 1.256, ask: 1.2562, observedAtMs: now };
+  const rows = d1.raw.prepare("SELECT * FROM demo_positions WHERE status = 'OPEN'").all();
+  const described = describeOpenPositions(rows, new Map([['GBPUSDUSDT', quote]]), {}, now);
+  for (const p of described) {
+    assert.equal(p.leverage, 10);
+    assert.ok(p.side === 'LONG' ? p.liquidation_price_est < p.entry_price : p.liquidation_price_est > p.entry_price);
+    const even = { bid: p.breakeven_price, ask: p.breakeven_price, observedAtMs: now };
+    const [atEven] = describeOpenPositions([p], new Map([['GBPUSDUSDT', even]]), {}, now);
+    assert.ok(Math.abs(atEven.net_pnl_usdt) < 1e-4);
+    const closed = await closeDemoPosition({ db: d1, uid: 'u', positionId: p.position_id, quote, now });
+    assert.ok(Math.abs(closed.netPnlUsdt - p.net_pnl_usdt) < 1e-6);
+  }
+  const [stale] = describeOpenPositions(rows, new Map(), {}, now);
+  assert.equal(stale.net_pnl_usdt, null);
 });
