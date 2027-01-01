@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -122,19 +121,13 @@ fun AgentsScreen() {
                         }
                     }
                 }
-                Button(
-                    onClick = {
+                ColorButton(Tone.GO, onClick = {
                         pairs.getOrNull(pairIdx)?.let { p ->
                             scope.launch { hub.runCycle(p.first, p.second, 10.0, 10, p.third) }
                         }
-                    },
-                    enabled = !hub.running && pairs.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(if (hub.running) "Running..." else "Run agent cycle", fontWeight = FontWeight.Bold) }
+                    }, enabled = !hub.running && pairs.isNotEmpty(), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) { Text(if (hub.running) "Running..." else "Run agent cycle", fontWeight = FontWeight.Bold) }
                 Text(hub.status, color = TextSecondary, fontSize = 12.sp)
-                Button(onClick = { hub.opportunityMode = !hub.opportunityMode }, colors = ButtonDefaults.buttonColors(containerColor = if (hub.opportunityMode) BearRed else SurfacePill, contentColor = TextPrimary), modifier = Modifier.fillMaxWidth()) { Text(if (hub.opportunityMode) "Opportunity mode ON • looser gates / higher risk" else "Opportunity mode OFF • standard gates") }
+                ColorButton(if (hub.opportunityMode) Tone.DANGER else Tone.PLAIN, onClick = { hub.opportunityMode = !hub.opportunityMode }, modifier = Modifier.fillMaxWidth()) { Text(if (hub.opportunityMode) "Opportunity mode ON • looser gates / higher risk" else "Opportunity mode OFF • standard gates") }
                 Text(if (hub.opportunityMode) "More permissive research filters; execution safeguards remain enforced." else "Standard evidence thresholds are active.", color = TextSecondary, fontSize = 10.sp)
             }
         }

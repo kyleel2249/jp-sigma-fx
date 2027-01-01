@@ -9,7 +9,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,8 +55,8 @@ internal const val ZIP_MIME = "application/zip"
 internal fun PeriodChips(selected: ExportRange, onSelect: (ExportRange) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         ExportRange.values().forEach { r ->
-            TextButton(onClick = { onSelect(r) }) {
-                Text(r.label, color = if (r == selected) BullCyan else TextSecondary, fontSize = 11.sp, fontWeight = if (r == selected) FontWeight.Bold else FontWeight.Normal)
+            ColorTextButton(Tone.PLAIN, onClick = { onSelect(r) }) {
+                Text(r.label, color = if (r == selected) BullCyan else LabelIdle, fontSize = 11.sp, fontWeight = if (r == selected) FontWeight.Bold else FontWeight.Normal)
             }
         }
     }

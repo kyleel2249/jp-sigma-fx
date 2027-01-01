@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,7 +109,7 @@ fun StrategyIdeaAuditCard() {
             Text("STRATEGY IDEA AUDIT", color = TextPrimary, fontSize = 12.sp)
             Text("Persisted Live scheduler discard reasons and observed validation filters.", color = TextSecondary, fontSize = 10.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { scope.launch { refresh() } }, enabled = !loading) { Text("Refresh", fontSize = 11.sp) }
+                ColorButton(Tone.INFO, onClick = { scope.launch { refresh() } }, enabled = !loading) { Text("Refresh", fontSize = 11.sp) }
                 if (loading) CircularProgressIndicator()
             }
             if (summary != "Not loaded") Text(summary, color = TextSecondary, fontSize = 10.sp)

@@ -73,8 +73,8 @@ fun LiveAccountCard() {
                 color = TextSecondary, fontSize = 10.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { scope.launch { LiveAccounting.syncNow() } }, enabled = !s.syncing) { Text("Sync now", color = BullCyan, fontSize = 11.sp) }
-                TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide reconciliation" else "Show reconciliation", color = BullCyan, fontSize = 11.sp) }
+                ColorTextButton(Tone.INFO, onClick = { scope.launch { LiveAccounting.syncNow() } }, enabled = !s.syncing) { Text("Sync now", fontSize = 11.sp) }
+                ColorTextButton(Tone.PLAIN, onClick = { expanded = !expanded }) { Text(if (expanded) "Hide reconciliation" else "Show reconciliation", fontSize = 11.sp) }
             }
             if (expanded) {
                 if (recon == null) Text("No reconciliation yet.", color = TextSecondary, fontSize = 11.sp)
@@ -89,7 +89,7 @@ fun LiveAccountCard() {
                     "If the wallet balance differs because of a deposit, withdrawal or transfer the ledger cannot see, measure it again from Bitget's current figure.",
                     color = TextSecondary, fontSize = 10.sp
                 )
-                TextButton(onClick = { scope.launch { LiveAccounting.reanchor() } }, enabled = !s.syncing) { Text("Measure wallet from Bitget again", color = LiveWarnAmber, fontSize = 11.sp) }
+                ColorTextButton(Tone.EDIT, onClick = { scope.launch { LiveAccounting.reanchor() } }, enabled = !s.syncing) { Text("Measure wallet from Bitget again", fontSize = 11.sp) }
             }
         }
     }

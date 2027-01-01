@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +46,7 @@ fun MtfSetupCard(autoRunning: Boolean) {
             }
             Text("${track.evaluations} evaluation(s), ${track.unchangedScans} unchanged scan(s) skipped, ${track.setupsSeen} distinct setup(s)",
                 color = TextSecondary, fontSize = 10.sp)
-            TextButton(onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide stage changes" else "Show stage changes") }
+            ColorTextButton(Tone.PLAIN, onClick = { showHistory = !showHistory }) { Text(if (showHistory) "Hide stage changes" else "Show stage changes") }
             if (showHistory) {
                 if (track.history.isEmpty()) Text("No stage changes yet.", color = TextSecondary, fontSize = 10.sp)
                 track.history.asReversed().forEach {

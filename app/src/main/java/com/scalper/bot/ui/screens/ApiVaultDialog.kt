@@ -226,15 +226,9 @@ fun ApiVaultDialog(drafts: VaultDrafts, onClose: () -> Unit) {
                     }
                 }
 
-                Button(
-                    onClick = onSave,
-                    enabled = !saving,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(46.dp)
-                ) {
+                ColorButton(Tone.GO, onClick = onSave, enabled = !saving, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(46.dp)) {
                     if (saving) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BgBlack)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(if (saving) "Saving…" else "Save Credentials", fontWeight = FontWeight.Bold)
@@ -256,8 +250,7 @@ fun ApiVaultDialog(drafts: VaultDrafts, onClose: () -> Unit) {
                 )
             },
             confirmButton = {
-                Button(
-                    onClick = {
+                ColorButton(Tone.DANGER, onClick = {
                         confirmRemove = null
                         saving = true
                         scope.launch {
@@ -270,12 +263,10 @@ fun ApiVaultDialog(drafts: VaultDrafts, onClose: () -> Unit) {
                             saving = false
                             refresh()
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = BearRed, contentColor = Color.White)
-                ) { Text("Remove", fontWeight = FontWeight.Bold) }
+                    }) { Text("Remove", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmRemove = null }) { Text("Cancel", color = TextSecondary) }
+                ColorTextButton(Tone.PLAIN, onClick = { confirmRemove = null }) { Text("Cancel") }
             }
         )
     }
@@ -299,7 +290,7 @@ private fun VaultStatusCard(venueName: String, status: VaultStatus, enabled: Boo
                         }.orEmpty()
                         Text("Key ${status.maskedKey}$whenSaved", color = TextSecondary, fontSize = 11.sp)
                     }
-                    TextButton(onClick = onRemove, enabled = enabled) { Text("Remove", color = BearRed, fontSize = 12.sp) }
+                    ColorTextButton(Tone.DANGER, onClick = onRemove, enabled = enabled) { Text("Remove", fontSize = 12.sp) }
                 }
                 is VaultStatus.Unreadable -> {
                     Icon(Icons.Default.Warning, contentDescription = null, tint = BearRed, modifier = Modifier.size(20.dp))
@@ -311,7 +302,7 @@ private fun VaultStatusCard(venueName: String, status: VaultStatus, enabled: Boo
                             fontSize = 11.sp
                         )
                     }
-                    TextButton(onClick = onRemove, enabled = enabled) { Text("Remove", color = BearRed, fontSize = 12.sp) }
+                    ColorTextButton(Tone.DANGER, onClick = onRemove, enabled = enabled) { Text("Remove", fontSize = 12.sp) }
                 }
                 is VaultStatus.Empty -> {
                     Icon(Icons.Default.Key, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))

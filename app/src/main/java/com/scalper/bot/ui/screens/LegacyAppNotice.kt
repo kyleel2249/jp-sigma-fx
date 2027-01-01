@@ -46,13 +46,9 @@ fun LegacyAppNotice(modifier: Modifier = Modifier) {
                 color = TextSecondary,
                 fontSize = 12.sp
             )
-            Button(
-                onClick = {
+            ColorButton(Tone.SHARE, onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$LEGACY_APP_ID"))) }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
-                shape = RoundedCornerShape(10.dp)
-            ) { Text("Uninstall the other copy", fontWeight = FontWeight.Bold) }
+                }, shape = RoundedCornerShape(10.dp)) { Text("Uninstall the other copy", fontWeight = FontWeight.Bold) }
         }
     }
 }

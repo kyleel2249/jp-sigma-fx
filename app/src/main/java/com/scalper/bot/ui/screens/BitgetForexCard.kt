@@ -12,7 +12,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,7 +99,7 @@ fun BitgetForexCard() {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("FOREX • BITGET",color=Color(0xFFF0B90B),fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
-                TextButton(onClick={expanded=!expanded}) { Text(if(expanded) "Hide" else "Show") }
+                ColorTextButton(Tone.PLAIN, onClick={expanded=!expanded}) { Text(if(expanded) "Hide" else "Show") }
             }
             Text(status,color=if(snapshot?.quotes?.isNotEmpty()==true) BullCyan else TextSecondary,fontSize=10.sp)
             val perpScalp=perpSelection.scalping.count { ForexMarketUniverse.isBitgetForexPerpetual(it) }

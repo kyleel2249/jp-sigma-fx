@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,39 +51,33 @@ fun TestLabCard() {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TestCenter.PERIODS.forEach { d ->
-                    TextButton(onClick = { TestCenter.days = d }, enabled = running == null) {
-                        Text("$d days", fontSize = 11.sp, color = if (TestCenter.days == d) BullCyan else TextSecondary)
+                    ColorTextButton(Tone.PLAIN, onClick = { TestCenter.days = d }, enabled = running == null) {
+                        Text("$d days", fontSize = 11.sp, color = if (TestCenter.days == d) BullCyan else LabelIdle)
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { show = TestKind.BACKTEST; hidden = false; openAt = null; TestCenter.runBacktest() },
-                    enabled = running == null, modifier = Modifier.weight(1f)
-                ) { Text("Backtest", fontSize = 12.sp) }
-                Button(
-                    onClick = { show = TestKind.FORWARD; hidden = false; openAt = null; TestCenter.runForward() },
-                    enabled = running == null, modifier = Modifier.weight(1f)
-                ) { Text("Forward test", fontSize = 12.sp) }
+                ColorButton(Tone.GO, onClick = { show = TestKind.BACKTEST; hidden = false; openAt = null; TestCenter.runBacktest() }, enabled = running == null, modifier = Modifier.weight(1f)) { Text("Backtest", fontSize = 12.sp) }
+                ColorButton(Tone.GO, onClick = { show = TestKind.FORWARD; hidden = false; openAt = null; TestCenter.runForward() }, enabled = running == null, modifier = Modifier.weight(1f)) { Text("Forward test", fontSize = 12.sp) }
             }
             if (running != null) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                TextButton(onClick = { TestCenter.cancel() }) { Text("Cancel", fontSize = 11.sp) }
+                ColorTextButton(Tone.PLAIN, onClick = { TestCenter.cancel() }) { Text("Cancel", fontSize = 11.sp) }
             }
             if (TestCenter.status.isNotEmpty()) Text(TestCenter.status, color = TextSecondary, fontSize = 11.sp)
             if (TestCenter.forwardStartMs > 0L) {
                 Text("Forward test running since ${TestCenter.time(TestCenter.forwardStartMs)}", color = BullCyan, fontSize = 11.sp)
-                TextButton(onClick = { TestCenter.stopForward() }, enabled = running == null) { Text("Stop forward test", fontSize = 11.sp) }
+                ColorTextButton(Tone.DANGER, onClick = { TestCenter.stopForward() }, enabled = running == null) { Text("Stop forward test", fontSize = 11.sp) }
             }
 
             if (TestCenter.runs.isEmpty()) return@Column
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TestKind.values().forEach { k ->
-                    TextButton(onClick = { show = k; openAt = null; hidden = false }) {
-                        Text("${k.label} results", fontSize = 11.sp, color = if (show == k) BullCyan else TextSecondary)
+                    ColorTextButton(Tone.PLAIN, onClick = { show = k; openAt = null; hidden = false }) {
+                        Text("${k.label} results", fontSize = 11.sp, color = if (show == k) BullCyan else LabelIdle)
                     }
                 }
-                TextButton(onClick = { hidden = !hidden }) { Text(if (hidden) "Show" else "Hide", fontSize = 11.sp) }
+                ColorTextButton(Tone.PLAIN, onClick = { hidden = !hidden }) { Text(if (hidden) "Show" else "Hide", fontSize = 11.sp) }
             }
             if (hidden) return@Column
             val latest = mine.firstOrNull()
@@ -94,7 +86,7 @@ fun TestLabCard() {
                 return@Column
             }
             RunDetail(latest)
-            TextButton(onClick = { clipboard.setText(AnnotatedString(TestCenter.reportLines().joinToString("\n"))) }) {
+            ColorTextButton(Tone.SHARE, onClick = { clipboard.setText(AnnotatedString(TestCenter.reportLines().joinToString("\n"))) }) {
                 Text("Copy results", fontSize = 11.sp)
             }
             if (mine.size > 1) {

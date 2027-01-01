@@ -114,11 +114,7 @@ fun HomeScreen(onConnectClick: () -> Unit = {}) {
                         Text("USDT", color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                     }
                 }
-                Button(
-                    onClick = onConnectClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
+                ColorButton(Tone.GO, onClick = onConnectClick, shape = RoundedCornerShape(20.dp)) {
                     Text("Connect API", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
             }

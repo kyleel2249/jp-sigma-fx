@@ -14,7 +14,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,18 +80,18 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
             Spacer(Modifier.width(8.dp))
             Text(label, color = text, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
             if (health.state != BackendState.ONLINE) {
-                TextButton(onClick = { BackendHealthMonitor.kick() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                ColorTextButton(Tone.INFO, onClick = { BackendHealthMonitor.kick() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                     Text("Retry", fontSize = 11.sp)
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("ASSESSMENT", color = text, fontSize = 10.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { TradingModeStore.setAssessmentMode(TradingModeStore.LIVE) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text("LIVE", color = if (assessmentMode == TradingModeStore.LIVE) green else text, fontSize = 11.sp)
+            ColorTextButton(Tone.INFO, onClick = { TradingModeStore.setAssessmentMode(TradingModeStore.LIVE) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Text("LIVE", color = if (assessmentMode == TradingModeStore.LIVE) green else LabelIdle, fontSize = 11.sp)
             }
-            TextButton(onClick = { TradingModeStore.setAssessmentMode(TradingModeStore.DEMO); assessmentScope.launch { DemoAssessmentStore.refreshNow() } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text("DEMO", color = if (assessmentMode == TradingModeStore.DEMO) green else text, fontSize = 11.sp)
+            ColorTextButton(Tone.INFO, onClick = { TradingModeStore.setAssessmentMode(TradingModeStore.DEMO); assessmentScope.launch { DemoAssessmentStore.refreshNow() } }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                Text("DEMO", color = if (assessmentMode == TradingModeStore.DEMO) green else LabelIdle, fontSize = 11.sp)
             }
         }
         if (assessmentMode == TradingModeStore.DEMO) {
@@ -116,7 +115,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                     else -> "Device execution on · used only when Bitget blocks the server"
                 }
                 Text(state, color = if (deviceOn) green else text, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
-                TextButton(onClick = {
+                ColorTextButton(Tone.DANGER, onClick = {
                     if (deviceOn) { TradingSettings.deviceExecution = false; deviceOn = false } else confirm = true
                 }) { Text(if (deviceOn) "Turn off" else "Turn on", fontSize = 11.sp) }
             }
@@ -130,15 +129,15 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
                         "with your saved keys. The phone applies the entry checks; the server does not. ${EntryStopPolicy.entryProtection} " +
                         "Partial exits and new entries need this app to keep running."
                 ) },
-                confirmButton = { TextButton(onClick = { TradingSettings.deviceExecution = true; deviceOn = true; confirm = false }) { Text("Turn on") } },
-                dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+                confirmButton = { ColorTextButton(Tone.GO, onClick = { TradingSettings.deviceExecution = true; deviceOn = true; confirm = false }) { Text("Turn on") } },
+                dismissButton = { ColorTextButton(Tone.PLAIN, onClick = { confirm = false }) { Text("Cancel") } }
             )
         }
         if (suspension.active) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Trading suspended: ${suspension.reason}", color = amber, fontSize = 11.sp, maxLines = 3, modifier = Modifier.weight(1f))
                 if (suspension.kind == SuspendKind.LATCHED) {
-                    TextButton(onClick = { SafetyGate.resumeManually() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    ColorTextButton(Tone.GO, onClick = { SafetyGate.resumeManually() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                         Text("Resume", fontSize = 11.sp)
                     }
                 }
@@ -148,7 +147,7 @@ fun ExecutionStatusBar(modifier: Modifier = Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${route.unresolved} order(s) awaiting reconciliation with the exchange", color = amber, fontSize = 11.sp, maxLines = 2, modifier = Modifier.weight(1f))
                 if (health.state == BackendState.OFFLINE && !route.directReady) {
-                    TextButton(onClick = { OrderLedger.acknowledgeUnresolved() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    ColorTextButton(Tone.EDIT, onClick = { OrderLedger.acknowledgeUnresolved() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                         Text("Checked at broker", fontSize = 11.sp)
                     }
                 }

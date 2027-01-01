@@ -290,13 +290,7 @@ fun MarketScreen(onDeployToBot: (String, String, String) -> Unit = { _, _, _ -> 
                     }
                 }
 
-                Button(
-                    onClick = { onDeployToBot(selectedAsset, selectedBroker, "GainzAlpha + SMC/FVG") },
-                    colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.height(38.dp)
-                ) {
+                ColorButton(Tone.GO, onClick = { onDeployToBot(selectedAsset, selectedBroker, "GainzAlpha + SMC/FVG") }, contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(18.dp), modifier = Modifier.height(38.dp)) {
                     Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
                     Text("Scalp", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }

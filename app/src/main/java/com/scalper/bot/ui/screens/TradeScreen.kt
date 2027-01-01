@@ -166,7 +166,7 @@ fun TradeScreen(
             title = { Text("Close all Live positions?") },
             text = { Text("This sends a real market order on Bitget for every open position listed here (${openLiveOrders.size}). " +
                 "If Auto is on, agents may open new positions when new setups qualify.") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { ColorTextButton(Tone.DANGER, onClick = {
                 confirmCloseAll = false
                 val targets = openLiveOrders.filterNot { it.clientOrderId in closingIds }
                 val ids = targets.map { it.clientOrderId }.toSet()
@@ -179,8 +179,8 @@ fun TradeScreen(
                         closingIds = closingIds - ids
                     }
                 }
-            }) { Text("Close all", color = BearRed) } },
-            dismissButton = { TextButton(onClick = { confirmCloseAll = false }) { Text("Keep open") } }
+            }) { Text("Close all") } },
+            dismissButton = { ColorTextButton(Tone.PLAIN, onClick = { confirmCloseAll = false }) { Text("Keep open") } }
         )
     }
     var editLive by remember { mutableStateOf<LedgerEntry?>(null) }
@@ -201,11 +201,11 @@ fun TradeScreen(
             title = { Text("Close ${entry.symbol} ${entry.side} on Live?") },
             text = { Text("This sends a real market order that closes the whole ${entry.symbol} ${entry.side} position on Bitget at the current price. " +
                 "The position is managed on Bitget. If Auto is on, agents may open another position when a new setup qualifies.") },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { ColorTextButton(Tone.DANGER, onClick = {
                 confirmClose = null
                 runClose(entry.clientOrderId) { ExecutionRouter.closeLiveManually(entry.clientOrderId).message }
-            }) { Text("Close trade", color = BearRed) } },
-            dismissButton = { TextButton(onClick = { confirmClose = null }) { Text("Keep open") } }
+            }) { Text("Close trade") } },
+            dismissButton = { ColorTextButton(Tone.PLAIN, onClick = { confirmClose = null }) { Text("Keep open") } }
         )
     }
     val workingOrderCount = ledgerOrders.count { it.unresolved }
@@ -316,15 +316,15 @@ fun TradeScreen(
                     "The phone checks the strategy, contract, session and weekend rules; the server does not. ${EntryStopPolicy.entryProtection} " +
                     "Without phone orders, orders fail while the server is blocked."
             ) },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { ColorTextButton(Tone.GO, onClick = {
                 confirmLiveStart = false
                 TradingSettings.deviceExecution = true
                 AutoTradeController.start()
             }) { Text("Start with phone orders") } },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmLiveStart = false }) { Text("Cancel") }
-                    TextButton(onClick = { confirmLiveStart = false; AutoTradeController.start() }) { Text("Server only") }
+                    ColorTextButton(Tone.PLAIN, onClick = { confirmLiveStart = false }) { Text("Cancel") }
+                    ColorTextButton(Tone.PLAIN, onClick = { confirmLiveStart = false; AutoTradeController.start() }) { Text("Server only") }
                 }
             }
         )
@@ -688,7 +688,7 @@ fun TradeScreen(
                                 color = TextSecondary, fontSize = 10.sp
                             )
                         }
-                        TextButton(onClick = { orderScope.launch { InstrumentRepository.sync(force = true) } }, enabled = !instrumentStatus.syncing) {
+                        ColorTextButton(Tone.INFO, onClick = { orderScope.launch { InstrumentRepository.sync(force = true) } }, enabled = !instrumentStatus.syncing) {
                             Text(if (instrumentStatus.syncing) "Syncing…" else "Refresh")
                         }
                     }
@@ -992,7 +992,7 @@ fun TradeScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { pairPickerOpen = false }) { Text("Close") } }
+            confirmButton = { ColorTextButton(Tone.PLAIN, onClick = { pairPickerOpen = false }) { Text("Close") } }
         )
     }
 }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,9 +41,9 @@ fun DemoHistoryControls(snapshot: DemoAssessmentSnapshot) {
 
     Column {
         Row {
-            TextButton(enabled = !saving, onClick = { confirm = true }) { Text("Reset history", color = Color(0xFFF6465D), fontSize = 12.sp) }
+            ColorTextButton(Tone.DANGER, enabled = !saving, onClick = { confirm = true }) { Text("Reset history", fontSize = 12.sp) }
             if (snapshot.historyCleared) {
-                TextButton(enabled = !saving, onClick = { send(restore = true) }) { Text("Restore history", color = Color(0xFFF0B90B), fontSize = 12.sp) }
+                ColorTextButton(Tone.GO, enabled = !saving, onClick = { send(restore = true) }) { Text("Restore history", fontSize = 12.sp) }
             }
         }
         problem?.let { Text(it, color = Color(0xFFF6465D), fontSize = 11.sp) }
@@ -56,8 +55,8 @@ fun DemoHistoryControls(snapshot: DemoAssessmentSnapshot) {
             containerColor = CardDark,
             title = { Text("Reset Demo history?", color = TextPrimary) },
             text = { Text("Past Demo trades, orders and fills are cleared from view and reports. Open positions and the wallet stay. You can restore the history later. Live is not affected.", color = TextSecondary, fontSize = 12.sp) },
-            confirmButton = { TextButton(onClick = { confirm = false; send(restore = false) }) { Text("Reset history", color = Color(0xFFF6465D)) } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel", color = TextSecondary) } }
+            confirmButton = { ColorTextButton(Tone.DANGER, onClick = { confirm = false; send(restore = false) }) { Text("Reset history") } },
+            dismissButton = { ColorTextButton(Tone.PLAIN, onClick = { confirm = false }) { Text("Cancel") } }
         )
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,8 +90,8 @@ fun ForexDeskCard() {
             Text("Position size", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 deskPairs.forEach { p ->
-                    TextButton(onClick = { chosen = p }) {
-                        Text(ForexMarketUniverse.displayPair(p), color = if (p == pair) BullCyan else TextSecondary, fontSize = 11.sp)
+                    ColorTextButton(Tone.PLAIN, onClick = { chosen = p }) {
+                        Text(ForexMarketUniverse.displayPair(p), color = if (p == pair) BullCyan else LabelIdle, fontSize = 11.sp)
                     }
                 }
             }

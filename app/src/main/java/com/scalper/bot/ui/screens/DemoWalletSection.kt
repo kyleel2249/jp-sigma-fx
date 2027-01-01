@@ -10,7 +10,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,9 +49,9 @@ fun DemoWalletSection(snapshot: DemoAssessmentSnapshot) {
             color = TextSecondary, fontSize = 11.sp
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            TextButton(onClick = { editing = DemoWalletEdit.EQUITY }) { Text("Edit equity", color = Amber, fontSize = 12.sp) }
-            TextButton(onClick = { editing = DemoWalletEdit.BALANCE }) { Text("Edit wallet", color = Amber, fontSize = 12.sp) }
-            TextButton(onClick = { editing = DemoWalletEdit.RESET }) { Text("Reset", color = WalletProblem, fontSize = 12.sp) }
+            ColorTextButton(Tone.EDIT, onClick = { editing = DemoWalletEdit.EQUITY }) { Text("Edit equity", fontSize = 12.sp) }
+            ColorTextButton(Tone.EDIT, onClick = { editing = DemoWalletEdit.BALANCE }) { Text("Edit wallet", fontSize = 12.sp) }
+            ColorTextButton(Tone.DANGER, onClick = { editing = DemoWalletEdit.RESET }) { Text("Reset", fontSize = 12.sp) }
         }
     }
 
@@ -93,8 +92,8 @@ private fun DemoWalletDialog(edit: DemoWalletEdit, initialText: String, onClose:
                 )
                 Row(Modifier.horizontalScroll(rememberScrollState())) {
                     DemoWalletInput.PRESETS.forEach { preset ->
-                        TextButton(enabled = !saving, onClick = { text = DemoWalletInput.text(preset); problem = null }) {
-                            Text("%,d".format(preset.toLong()), color = Amber, fontSize = 12.sp)
+                        ColorTextButton(Tone.PLAIN, enabled = !saving, onClick = { text = DemoWalletInput.text(preset); problem = null }) {
+                            Text("%,d".format(preset.toLong()), fontSize = 12.sp)
                         }
                     }
                 }
@@ -103,18 +102,15 @@ private fun DemoWalletDialog(edit: DemoWalletEdit, initialText: String, onClose:
             }
         },
         confirmButton = {
-            TextButton(
-                enabled = amount != null && !saving,
-                onClick = {
+            ColorTextButton(Tone.DANGER, enabled = amount != null && !saving, onClick = {
                     saving = true
                     scope.launch {
                         val failure = DemoAssessmentStore.changeWallet(edit, amount)
                         saving = false
                         if (failure == null) onClose() else problem = failure
                     }
-                }
-            ) { Text(if (saving) "Saving…" else if (edit == DemoWalletEdit.RESET) "Reset" else "Save", color = if (edit == DemoWalletEdit.RESET) WalletProblem else Amber) }
+                }) { Text(if (saving) "Saving…" else if (edit == DemoWalletEdit.RESET) "Reset" else "Save", color = if (edit == DemoWalletEdit.RESET) WalletProblem else Amber) }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onClose) { Text("Cancel", color = TextSecondary) } }
+        dismissButton = { ColorTextButton(Tone.PLAIN, enabled = !saving, onClick = onClose) { Text("Cancel") } }
     )
 }

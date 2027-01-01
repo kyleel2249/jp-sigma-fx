@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -69,7 +68,7 @@ fun PairPickerCard() {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("TRADING INSTRUMENTS", color = Color(0xFFF0B90B), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { open = !open }) { Text(if (open) "Done" else "Choose pairs") }
+                ColorTextButton(Tone.PLAIN, onClick = { open = !open }) { Text(if (open) "Done" else "Choose pairs") }
             }
             Text("Trading: ${selection.all.joinToString(" · ") { it.removeSuffix("USDT") }.ifEmpty { "nothing (no pair selected)" }}", color = BullCyan, fontSize = 11.sp)
             if (PairStore.serverStatus.isNotEmpty()) Text(PairStore.serverStatus, color = TextSecondary, fontSize = 10.sp)
@@ -91,8 +90,8 @@ fun PairPickerCard() {
             }
             if (rows.size > SHOWN) Text("${rows.size - SHOWN} more. Search to narrow the list.", color = TextSecondary, fontSize = 10.sp)
             Row {
-                TextButton(onClick = { PairStore.update(TradingUniverse.defaultSelection) }) { Text("Restore supported defaults") }
-                TextButton(onClick = { PairStore.update(PairSelection(emptyList(), emptyList())) }) { Text("Clear all") }
+                ColorTextButton(Tone.GO, onClick = { PairStore.update(TradingUniverse.defaultSelection) }) { Text("Restore supported defaults") }
+                ColorTextButton(Tone.DANGER, onClick = { PairStore.update(PairSelection(emptyList(), emptyList())) }) { Text("Clear all") }
             }
         }
     }

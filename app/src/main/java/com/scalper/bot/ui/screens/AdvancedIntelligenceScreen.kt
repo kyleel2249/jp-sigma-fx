@@ -3,7 +3,6 @@ package com.scalper.bot.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -34,7 +33,7 @@ fun AdvancedIntelligenceScreen() {
             Text("Refresh interval: 30 seconds • Candles: ${feed.candles} • Peer feeds: ${feed.peers}", color = Color.LightGray, fontSize = 11.sp)
             Text("Last attempt: ${IntelligenceRefreshWorker.formatTimestamp(feed.lastAttemptAt)}", color = Color.LightGray, fontSize = 11.sp)
             Text("Last successful feed: ${IntelligenceRefreshWorker.formatTimestamp(feed.lastSuccessAt)}", color = Color.LightGray, fontSize = 11.sp)
-            Button(onClick = { IntelligenceRefreshWorker.refreshNow() }, enabled = feed.state != "FETCHING") {
+            ColorButton(Tone.INFO, onClick = { IntelligenceRefreshWorker.refreshNow() }, enabled = feed.state != "FETCHING") {
                 Text(if (feed.state == "FETCHING") "REFRESHING…" else "REFRESH INTELLIGENCE")
             }
             if (s.updatedAt > 0L) Text(

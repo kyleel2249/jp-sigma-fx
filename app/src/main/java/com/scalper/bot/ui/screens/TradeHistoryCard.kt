@@ -10,7 +10,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -134,7 +133,7 @@ fun TradeHistoryCard() {
 
 @Composable
 private fun LinkButton(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick) { Text(label, color = BullCyan, fontSize = 11.sp) }
+    ColorTextButton(Tone.PLAIN, onClick = onClick) { Text(label, fontSize = 11.sp) }
 }
 
 /** The individual records of one kind in the chosen period, with single and batch downloads. */
@@ -178,7 +177,7 @@ private fun RecordBrowser(
         onDismissRequest = { if (!deleting) confirmDelete = false },
         title = { Text("Delete selected old logs?") },
         text = { Text("This permanently deletes ${deletableLogIds.size} dated log file(s) from this phone. Today's log file is protected. Export anything you want to keep first.") },
-        confirmButton = { TextButton(enabled = !deleting, onClick = {
+        confirmButton = { ColorTextButton(Tone.DANGER, enabled = !deleting, onClick = {
             deleting = true
             val days = deletableLogIds.mapNotNull { runCatching { LocalDate.parse(it.removePrefix("log:")) }.getOrNull() }.toSet()
             scope.launch {
@@ -190,13 +189,13 @@ private fun RecordBrowser(
                 confirmDelete = false
             }
         }) { Text(if (deleting) "Deleting..." else "Delete permanently") } },
-        dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false }) { Text("Cancel") } }
+        dismissButton = { ColorTextButton(Tone.PLAIN, enabled = !deleting, onClick = { confirmDelete = false }) { Text("Cancel") } }
     )
     val batch = if (selected.isEmpty()) "all ${list.size}" else "${selected.size} selected"
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("${list.size} records", color = TextSecondary, fontSize = 10.sp)
         ExportFormat.values().forEach { f ->
-            TextButton(onClick = { format = f }) { Text(f.extension.uppercase(Locale.US), color = if (f == format) BullCyan else TextSecondary, fontSize = 11.sp) }
+            ColorTextButton(Tone.PLAIN, onClick = { format = f }) { Text(f.extension.uppercase(Locale.US), color = if (f == format) BullCyan else LabelIdle, fontSize = 11.sp) }
         }
         LinkButton("Refresh") { reload++ }
     }

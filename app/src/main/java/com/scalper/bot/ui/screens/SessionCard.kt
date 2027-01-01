@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,8 +77,8 @@ fun SessionCard() {
             var limit by remember { mutableIntStateOf(TradingSettings.maxPerCurrency) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Max positions leaning one way per currency: ${if (limit == 0) "off" else limit.toString()}", color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { TradingSettings.maxPerCurrency = limit - 1; limit = TradingSettings.maxPerCurrency }) { Text("−") }
-                TextButton(onClick = { TradingSettings.maxPerCurrency = limit + 1; limit = TradingSettings.maxPerCurrency }) { Text("+") }
+                ColorTextButton(Tone.PLAIN, onClick = { TradingSettings.maxPerCurrency = limit - 1; limit = TradingSettings.maxPerCurrency }) { Text("−") }
+                ColorTextButton(Tone.PLAIN, onClick = { TradingSettings.maxPerCurrency = limit + 1; limit = TradingSettings.maxPerCurrency }) { Text("+") }
             }
             SessionStore.opportunities.take(5).forEach { Text("${it.symbol}: ${it.note}", color = TextPrimary, fontSize = 10.sp) }
         }

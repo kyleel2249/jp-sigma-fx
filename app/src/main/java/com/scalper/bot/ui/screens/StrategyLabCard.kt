@@ -10,13 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,16 +73,16 @@ fun StrategyLabCard() {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 LabDepth.values().forEach { d ->
                     val on = StrategyLab.depth == d
-                    OutlinedButton(onClick = { if (!StrategyLab.running) StrategyLab.depth = d }) {
-                        Text((if (on) "● " else "") + d.label, fontSize = 10.sp, color = if (on) BullCyan else TextSecondary)
+                    ColorOutlinedButton(Tone.PLAIN, onClick = { if (!StrategyLab.running) StrategyLab.depth = d }) {
+                        Text((if (on) "● " else "") + d.label, fontSize = 10.sp, color = if (on) BullCyan else LabelIdle)
                     }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (StrategyLab.running) Button(onClick = { StrategyLab.cancel() }) { Text("Cancel backtest") }
-                else Button(onClick = { StrategyLab.runBacktest() }) { Text("Run backtest") }
-                OutlinedButton(onClick = { StrategyLab.startForward(false) }, enabled = results.isNotEmpty()) { Text("Forward-test winners", fontSize = 11.sp) }
-                OutlinedButton(onClick = { StrategyLab.startForward(true) }, enabled = results.isNotEmpty()) { Text("+ promising & insufficient", fontSize = 11.sp) }
+                if (StrategyLab.running) ColorButton(Tone.DANGER, onClick = { StrategyLab.cancel() }) { Text("Cancel backtest") }
+                else ColorButton(Tone.GO, onClick = { StrategyLab.runBacktest() }) { Text("Run backtest") }
+                ColorOutlinedButton(Tone.GO, onClick = { StrategyLab.startForward(false) }, enabled = results.isNotEmpty()) { Text("Forward-test winners", fontSize = 11.sp) }
+                ColorOutlinedButton(Tone.GO, onClick = { StrategyLab.startForward(true) }, enabled = results.isNotEmpty()) { Text("+ promising & insufficient", fontSize = 11.sp) }
             }
             Text("Automatic backtesting and forward testing are disabled. Use the manual actions above when you explicitly want to run research.", color = TextSecondary, fontSize = 10.sp)
             if (StrategyLab.running) LinearProgressIndicator(progress = { StrategyLab.progress }, modifier = Modifier.fillMaxWidth())
@@ -98,9 +95,9 @@ fun StrategyLabCard() {
 
             if (results.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { filter = null }) { Text((if (filter == null) "● " else "") + "All ${results.size}", fontSize = 10.sp) }
+                    ColorTextButton(Tone.PLAIN, onClick = { filter = null }) { Text((if (filter == null) "● " else "") + "All ${results.size}", fontSize = 10.sp) }
                     LabVerdict.values().forEach { v ->
-                        TextButton(onClick = { filter = v }) {
+                        ColorTextButton(Tone.PLAIN, onClick = { filter = v }) {
                             Text((if (filter == v) "● " else "") + "${v.label.take(6)} ${results.count { it.assessment.verdict == v }}", fontSize = 10.sp)
                         }
                     }
@@ -117,7 +114,7 @@ fun StrategyLabCard() {
                         if (openKey == r.target.key) {
                             LabEquityCurve(r.trades.map { it.netPct })
                             LabReport.detail(r).forEach { Text(it, color = TextSecondary, fontSize = 9.sp) }
-                            TextButton(onClick = { clipboard.setText(AnnotatedString(LabReport.tradesCsv(r))) }) { Text("Copy this strategy's trades (CSV)", fontSize = 10.sp) }
+                            ColorTextButton(Tone.SHARE, onClick = { clipboard.setText(AnnotatedString(LabReport.tradesCsv(r))) }) { Text("Copy this strategy's trades (CSV)", fontSize = 10.sp) }
                         }
                     }
                 }
@@ -129,17 +126,17 @@ fun StrategyLabCard() {
             if (StrategyLab.forwardStatus.isNotEmpty()) Text(StrategyLab.forwardStatus, color = TextSecondary, fontSize = 10.sp)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Automatic forward refresh is disabled.", color = TextSecondary, fontSize = 10.sp)
-                TextButton(onClick = { StrategyLab.refreshForward() }) { Text("Refresh manually", fontSize = 10.sp) }
+                ColorTextButton(Tone.INFO, onClick = { StrategyLab.refreshForward() }) { Text("Refresh manually", fontSize = 10.sp) }
             }
             StrategyLab.forward.forEach { v ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(LabReport.forwardLine(v), color = if (v.established) BullCyan else TextSecondary, fontSize = 9.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { StrategyLab.stopForward(v.entry.target.key) }) { Text("Stop", fontSize = 10.sp) }
+                    ColorTextButton(Tone.DANGER, onClick = { StrategyLab.stopForward(v.entry.target.key) }) { Text("Stop", fontSize = 10.sp) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { clipboard.setText(AnnotatedString(StrategyLab.reportLines().joinToString("\n"))) }) { Text("Copy full report", fontSize = 11.sp) }
-                if (StrategyLab.forward.isNotEmpty()) OutlinedButton(onClick = { StrategyLab.clearForward() }) { Text("Stop all forward tests", fontSize = 11.sp) }
+                ColorOutlinedButton(Tone.SHARE, onClick = { clipboard.setText(AnnotatedString(StrategyLab.reportLines().joinToString("\n"))) }) { Text("Copy full report", fontSize = 11.sp) }
+                if (StrategyLab.forward.isNotEmpty()) ColorOutlinedButton(Tone.DANGER, onClick = { StrategyLab.clearForward() }) { Text("Stop all forward tests", fontSize = 11.sp) }
             }
         }
     }

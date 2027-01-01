@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +47,7 @@ fun WhyNoTradeCard(mode: String) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Why no trade? (${mode.uppercase(Locale.US)}, last 24 hours)", color = TextPrimary, fontSize = 14.sp)
             Text(PhoneWatchdog.status, color = TextSecondary, fontSize = 10.sp)
-            TextButton(onClick = { refresh++ }) { Text("Refresh") }
+            ColorTextButton(Tone.INFO, onClick = { refresh++ }) { Text("Refresh") }
             val shown = groups
             when {
                 shown == null -> Text("Reading the decision log...", color = TextSecondary, fontSize = 11.sp)

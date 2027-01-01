@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,11 +86,11 @@ fun SessionReportPopup() {
                 if (status.isNotEmpty()) Text(status, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton(onClick = { save(name) }) { Text("Download PDF") } },
+        confirmButton = { ColorTextButton(Tone.SHARE, onClick = { save(name) }) { Text("Download PDF") } },
         dismissButton = {
             Row {
-                TextButton(onClick = { status = shareReport(context, name) }) { Text("Share") }
-                TextButton(onClick = { SessionReportCenter.dismiss(name) }) { Text("Later") }
+                ColorTextButton(Tone.SHARE, onClick = { status = shareReport(context, name) }) { Text("Share") }
+                ColorTextButton(Tone.PLAIN, onClick = { SessionReportCenter.dismiss(name) }) { Text("Later") }
             }
         }
     )
@@ -127,25 +126,25 @@ fun SessionReportList(period: ExportRange? = null) {
             )
         } else {
             Row {
-                TextButton(onClick = { selected = if (selected.size == names.size) emptySet() else names.toSet() }) {
-                    Text(if (selected.size == names.size) "Clear" else "Select all", color = BullCyan, fontSize = 11.sp)
+                ColorTextButton(Tone.PLAIN, onClick = { selected = if (selected.size == names.size) emptySet() else names.toSet() }) {
+                    Text(if (selected.size == names.size) "Clear" else "Select all", fontSize = 11.sp)
                 }
-                TextButton(onClick = { saveZip(zipName, ZIP_MIME, batch) }) {
-                    Text("ZIP (${if (selected.isEmpty()) "all ${names.size}" else "${batch.size} selected"})", color = BullCyan, fontSize = 11.sp)
+                ColorTextButton(Tone.SHARE, onClick = { saveZip(zipName, ZIP_MIME, batch) }) {
+                    Text("ZIP (${if (selected.isEmpty()) "all ${names.size}" else "${batch.size} selected"})", fontSize = 11.sp)
                 }
-                TextButton(onClick = {
+                ColorTextButton(Tone.SHARE, onClick = {
                     val chosen = batch
                     scope.launch { status = shareBuilt(context, zipName, ZIP_MIME, "Session reports") { writeZip(it, sessionReportParts(chosen)) } }
-                }) { Text("Share ZIP", color = BullCyan, fontSize = 11.sp) }
+                }) { Text("Share ZIP", fontSize = 11.sp) }
             }
         }
         names.take(shown).forEach { name ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = name in selected, onCheckedChange = { on -> selected = if (on) selected + name else selected - name })
                 Text(SessionReportCenter.title(name), color = TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { save(name) }) { Text("Save", color = BullCyan, fontSize = 11.sp) }
-                TextButton(onClick = { status = shareReport(context, name) }) { Text("Share", color = BullCyan, fontSize = 11.sp) }
-                TextButton(onClick = {
+                ColorTextButton(Tone.GO, onClick = { save(name) }) { Text("Save", fontSize = 11.sp) }
+                ColorTextButton(Tone.SHARE, onClick = { status = shareReport(context, name) }) { Text("Share", fontSize = 11.sp) }
+                ColorTextButton(Tone.DANGER, onClick = {
                     android.app.AlertDialog.Builder(context)
                         .setTitle("Delete session report?")
                         .setMessage("Permanently delete this PDF from this phone? Export or share it first if you need a copy.")
@@ -154,10 +153,10 @@ fun SessionReportList(period: ExportRange? = null) {
                             val count = SessionReportCenter.deleteReports(setOf(name))
                             status = if (count == 1) "Report deleted from this phone." else "Report could not be deleted."
                         }.show()
-                }) { Text("Delete", color = TextSecondary, fontSize = 11.sp) }
+                }) { Text("Delete", fontSize = 11.sp) }
             }
         }
-        if (names.size > shown) TextButton(onClick = { shown += 10 }) { Text("Show more (${names.size - shown})", color = BullCyan, fontSize = 11.sp) }
+        if (names.size > shown) ColorTextButton(Tone.PLAIN, onClick = { shown += 10 }) { Text("Show more (${names.size - shown})", fontSize = 11.sp) }
         if (status.isNotBlank()) Text(status, color = TextSecondary, fontSize = 10.sp)
     }
 }

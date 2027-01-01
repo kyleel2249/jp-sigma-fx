@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,7 +75,7 @@ fun ExecutionVerificationCard() {
             }
             if (!expanded) return@Column
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !busy, onClick = {
+                ColorOutlinedButton(Tone.PLAIN, enabled = !busy, onClick = {
                     scope.launch {
                         busy = true
                         ExecutionVerification.advance(); PhoneVerification.advance()
@@ -85,7 +84,7 @@ fun ExecutionVerificationCard() {
                         busy = false
                     }
                 }) { Text("Check Bitget now", fontSize = 11.sp) }
-                OutlinedButton(enabled = !busy, onClick = {
+                ColorOutlinedButton(Tone.INFO, enabled = !busy, onClick = {
                     scope.launch { busy = true; checks = PhoneVerification.probe() + ExecutionVerification.probe(); busy = false }
                 }) { Text("Test reads (no order)", fontSize = 11.sp) }
             }

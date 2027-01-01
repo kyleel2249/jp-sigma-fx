@@ -277,30 +277,15 @@ fun AssetsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
-                        onClick = { activeModalAction = "Add funds" },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = BgBlack),
-                        shape = RoundedCornerShape(22.dp),
-                        modifier = Modifier.weight(1f).height(42.dp)
-                    ) {
+                    ColorButton(Tone.GO, onClick = { activeModalAction = "Add funds" }, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f).height(42.dp)) {
                         Text("Add funds", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
 
-                    Button(
-                        onClick = { activeModalAction = "Withdraw" },
-                        colors = ButtonDefaults.buttonColors(containerColor = SurfacePill, contentColor = TextPrimary),
-                        shape = RoundedCornerShape(22.dp),
-                        modifier = Modifier.weight(1f).height(42.dp)
-                    ) {
+                    ColorButton(Tone.DANGER, onClick = { activeModalAction = "Withdraw" }, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f).height(42.dp)) {
                         Text("Withdraw", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
 
-                    Button(
-                        onClick = { activeModalAction = "Transfer" },
-                        colors = ButtonDefaults.buttonColors(containerColor = SurfacePill, contentColor = TextPrimary),
-                        shape = RoundedCornerShape(22.dp),
-                        modifier = Modifier.weight(1f).height(42.dp)
-                    ) {
+                    ColorButton(Tone.EDIT, onClick = { activeModalAction = "Transfer" }, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f).height(42.dp)) {
                         Text("Transfer", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
@@ -457,9 +442,7 @@ fun AssetsScreen(
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
-                    Button(
-                        enabled = !updateInProgress,
-                        onClick = {
+                    ColorButton(Tone.GO, enabled = !updateInProgress, onClick = {
                             if (!AppUpdateManager.requestInstallPermission(appContext)) {
                                 updateStatus = "Allow Scalper Bot to install unknown apps in Android settings, return here, then tap Update App again."
                             } else {
@@ -477,13 +460,9 @@ fun AssetsScreen(
                                     }
                                 }
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                        }, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
                         if (updateInProgress) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = BgBlack)
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
                         }
                         Text(if (updateInProgress) "Checking…" else "Update App", fontWeight = FontWeight.Bold)
@@ -506,12 +485,9 @@ fun AssetsScreen(
                 Text("This app never moves funds, and its API key should not allow withdrawals. Do this in the official Bitget app or website, then refresh.", color = TextSecondary, fontSize = 12.sp)
             },
             confirmButton = {
-                Button(
-                    onClick = { activeModalAction = null; refreshTick++ },
-                    colors = ButtonDefaults.buttonColors(containerColor = BullCyan, contentColor = BgBlack)
-                ) { Text("Refresh balance", fontWeight = FontWeight.Bold) }
+                ColorButton(Tone.INFO, onClick = { activeModalAction = null; refreshTick++ }) { Text("Refresh balance", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { activeModalAction = null }) { Text("Close", color = TextSecondary) } }
+            dismissButton = { ColorTextButton(Tone.PLAIN, onClick = { activeModalAction = null }) { Text("Close") } }
         )
     }
 

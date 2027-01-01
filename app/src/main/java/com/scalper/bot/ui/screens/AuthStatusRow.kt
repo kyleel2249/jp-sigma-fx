@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,7 +37,7 @@ fun AuthStatusRow(modifier: Modifier = Modifier) {
         Spacer(Modifier.width(8.dp))
         Text(status.summary(), color = Color(0xFFB0B3B8), fontSize = 11.sp, maxLines = 4, modifier = Modifier.weight(1f))
         if (status.phase == AuthPhase.FAILED) {
-            TextButton(onClick = { AuthRepository.retryNow() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+            ColorTextButton(Tone.INFO, onClick = { AuthRepository.retryNow() }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                 Text("Retry", fontSize = 11.sp)
             }
         }
