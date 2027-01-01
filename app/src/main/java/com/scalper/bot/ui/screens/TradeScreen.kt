@@ -4,6 +4,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.time.ZoneId
 import java.time.LocalDate
+import androidx.compose.ui.semantics.semantics
+import com.scalper.bot.trading.TradeCounts
+import com.scalper.bot.data.DemoTradeSummary
+import com.scalper.bot.data.DemoOrderSummary
+import com.scalper.bot.data.DemoAssessmentStore
 import com.scalper.bot.trading.OpenPositionPnl
 import com.scalper.bot.accounting.LiveAccounting
 import com.scalper.bot.accounting.LedgerTrade
@@ -210,6 +215,10 @@ fun TradeScreen(
     }
     val workingOrderCount = ledgerOrders.count { it.unresolved }
     val botCount = 4
+    // Every number on this page belongs to the environment being viewed.
+    val demo by DemoAssessmentStore.snapshot.collectAsState()
+    val counts = if (demoView) TradeCounts.demo(demo.synced, demo.openPositions, demo.recentOrders, demo.closedTrades)
+        else TradeCounts.live(openLiveOrders.size, workingOrderCount, closedTrades.size)
 
     val instruments by InstrumentRepository.all.collectAsState()
     val instrumentStatus by InstrumentRepository.status.collectAsState()
@@ -344,33 +353,33 @@ fun TradeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    val posCount = openLiveOrders.size
+                // Equal columns with the number under the name, so no count is pushed off a narrow screen.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(
-                        "Positions" to "Positions($posCount)",
-                        "Orders" to "Orders($workingOrderCount)",
-                        "Results" to "Results(${closedTrades.size})",
-                        "Bots" to "Bots($botCount)",
-                        "Logs" to "Logs(${AutoTradeController.logs.size})"
-                    ).forEach { (key, label) ->
+                        "Positions" to counts.positions,
+                        "Orders" to counts.orders,
+                        "Results" to counts.results,
+                        "Bots" to botCount.toString(),
+                        "Logs" to AutoTradeController.logs.size.toString()
+                    ).forEach { (key, count) ->
                         val sel = bottomPanelTab == key
                         val tabColor by animateColorAsState(if (sel) SurfacePill else Color.Transparent, label = key)
+                        val ink = if (sel) BullCyan else tabTone(key)
                         Surface(
                             color = tabColor,
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable { bottomPanelTab = key }
+                            modifier = Modifier.weight(1f).clickable { bottomPanelTab = key }
                         ) {
-                            Text(
-                                text = label,
-                                color = if (sel) BullCyan else tabTone(key),
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
-                            )
+                            Column(
+                                Modifier.padding(vertical = 6.dp).semantics(mergeDescendants = true) {},
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(key, color = ink, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, fontSize = 11.sp, maxLines = 1)
+                                Text(count, color = ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
+                            }
                         }
                     }
                 }
-
             }
         }
 
@@ -385,7 +394,15 @@ fun TradeScreen(
             }
             val zone = ZoneId.systemDefault()
             val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-            NetProfitBanner(
+            if (demoView) {
+                val openNets = demo.positions.map { it.netUsd }
+                NetProfitBanner(
+                    openNet = if (!demo.synced || openNets.any { it == null }) null else openNets.filterNotNull().sum(),
+                    today = demo.trades.filter { it.closedAt >= startOfDay }.sumOf { it.realisedPnlUsdt },
+                    allTime = demo.trades.sumOf { it.realisedPnlUsdt },
+                    wins = demo.trades.count { it.realisedPnlUsdt >= 0.0 }, total = demo.trades.size
+                )
+            } else NetProfitBanner(
                 openNet = if (nets.any { it == null }) null else nets.filterNotNull().sum(),
                 today = closedTrades.filter { it.closedAtMs >= startOfDay }.sumOf { it.net },
                 allTime = closedTrades.sumOf { it.net },
@@ -399,8 +416,8 @@ fun TradeScreen(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 listOf(
-                    "OPEN" to openLiveOrders.size.toString(),
-                    "PENDING" to workingOrderCount.toString(),
+                    "OPEN" to counts.positions,
+                    "PENDING" to counts.pending,
                     "AGENTS" to botCount.toString(),
                     "AUTO" to if (autoOn) "ON" else "OFF"
                 ).forEach { (label, value) ->
@@ -428,8 +445,15 @@ fun TradeScreen(
 
         item { TestLabCard() }
 
-        if (assessmentMode == TradingModeStore.DEMO) {
+        // Bots and Logs are shared; Positions, Orders and Results each read their own environment.
+        if (demoView && bottomPanelTab == "Positions") {
             item { DemoAssessmentPanel() }
+        } else if (demoView && bottomPanelTab == "Orders") {
+            if (demo.orders.isEmpty()) item { Text(if (demo.synced) "No Demo orders yet." else demo.problem, color = TextSecondary, fontSize = 12.sp) }
+            items(demo.orders, key = { "demo-order-" + it.clientOrderId }) { DemoOrderRow(it) }
+        } else if (demoView && bottomPanelTab == "Results") {
+            if (demo.trades.isEmpty()) item { Text(if (demo.synced) "No closed Demo trades yet." else demo.problem, color = TextSecondary, fontSize = 12.sp) }
+            items(demo.trades) { DemoResultRow(it) }
         } else when (bottomPanelTab) {
             "Results" -> {
                 item { ResultFilter(resultFilter, closedTrades) { resultFilter = it } }
@@ -1069,6 +1093,33 @@ private fun BackgroundRunCard(running: Boolean) {
                 )
                 Text("Without it, some phones pause the network while the screen is locked.", color = TextSecondary, fontSize = 9.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun DemoOrderRow(order: DemoOrderSummary) {
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${order.symbol} ${order.side} · DEMO", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(order.status.replace('_', ' '), color = BullCyan, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+            Text("Fill ${figurePrice(order.fillPrice)} · Qty ${figureQty(order.quantity)} · Notional ${figureUsd(order.notionalUsd)}",
+                color = TextSecondary, fontSize = 10.sp)
+        }
+    }
+}
+
+@Composable
+private fun DemoResultRow(trade: DemoTradeSummary) {
+    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${trade.symbol} ${trade.side} · DEMO", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("Net ${figureSigned(trade.realisedPnlUsdt)}", color = FigureColors.signedValue(trade.realisedPnlUsdt), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            }
+            Text("Entry ${figurePrice(trade.entryPrice)} → Exit ${figurePrice(trade.exitPrice)}", color = TextSecondary, fontSize = 10.sp)
         }
     }
 }

@@ -21,6 +21,8 @@ data class DemoPositionSummary(val positionId: String, val symbol: String, val s
     val liquidationPrice: Double? = null, val breakEvenPrice: Double? = null)
 data class DemoTradeSummary(val symbol: String, val side: String, val entryPrice: Double, val exitPrice: Double, val realisedPnlUsdt: Double, val closedAt: Long)
 
+data class DemoOrderSummary(val clientOrderId: String, val symbol: String, val side: String, val status: String, val fillPrice: Double, val quantity: Double, val notionalUsd: Double, val createdAt: Long)
+
 data class DemoAssessmentSnapshot(
     val available: Boolean = false,
     val balanceUsdt: Double? = null,
@@ -39,7 +41,10 @@ data class DemoAssessmentSnapshot(
     val historyCleared: Boolean = false,
     val problem: String = "Demo ledger has not synced yet.",
     /** When simulated orders filled and positions closed, for session reporting. */
-    val fillTimes: List<Long> = emptyList()
+    val fillTimes: List<Long> = emptyList(),
+    val orders: List<DemoOrderSummary> = emptyList(),
+    /** True once the ledger has answered, so an unknown count is not shown as zero. */
+    val synced: Boolean = false
 )
 
 /**
@@ -172,6 +177,15 @@ object DemoAssessmentStore {
             fun amount(key: String): Double? = account?.optDouble(key)?.takeIf { it.isFinite() }
             _snapshot.value = DemoAssessmentSnapshot(
                 available = true,
+                synced = true,
+                orders = buildList {
+                    val rows = root.optJSONArray("orders") ?: return@buildList
+                    for (i in 0 until rows.length()) {
+                        val o = rows.optJSONObject(i) ?: continue
+                        add(DemoOrderSummary(o.optString("client_order_id"), o.optString("symbol"), o.optString("side"), o.optString("status"),
+                            o.optDouble("fill_price"), o.optDouble("quantity"), o.optDouble("notional_usd"), o.optLong("created_at")))
+                    }
+                },
                 balanceUsdt = amount("balanceUsdt") ?: wallet?.optDouble("balance_usdt")?.takeIf { it.isFinite() },
                 equityUsdt = amount("equityUsdt"),
                 availableUsdt = amount("availableUsdt"),
