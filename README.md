@@ -78,4 +78,6 @@ See [Instrument and strategy status](docs/INSTRUMENT_AND_STRATEGY_STATUS.md), [D
 
 In the app: Trade tab, switch the view to **Demo**, then use **Edit equity**, **Edit wallet** or **Reset** on the Demo account card. Amounts run from 1 to 1,000,000,000 USDT. Reset discards open Demo positions (closed trades and orders are kept). Live balances come from Bitget and cannot be edited.
 
-API: `POST /api/demo/wallet` with `{"action":"set_balance"|"set_equity"|"reset","amountUsdt":10000}`. `amountUsdt` is optional for `reset` (restores the starting amount). Every change is recorded in `demo_wallet_events` (migration `0029`).
+**Reset history** hides past Demo trades, orders and fills (open positions and the wallet stay); **Restore history** brings them back. Both Demo and Live positions have a coloured **Close** button and a **Close all** button (Live asks first).
+
+API: `POST /api/demo/history` with `{"action":"clear"|"restore"}`, `POST /api/demo/positions/close-all`, and `POST /api/demo/wallet` with `{"action":"set_balance"|"set_equity"|"reset","amountUsdt":10000}`. `amountUsdt` is optional for `reset` (restores the starting amount). Every change is recorded in `demo_wallet_events` (migration `0029`).

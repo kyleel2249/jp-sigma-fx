@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot, adjustDemoWallet } from '../functions/_lib/demo-execution.js';
+import { simulateMarketFill, placeDemoOrder, closeDemoPosition, demoSnapshot, adjustDemoWallet, closeAllDemoPositions, setDemoHistory } from '../functions/_lib/demo-execution.js';
 
 function fakeD1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0028_demo_execution_ledger.sql', '0029_demo_wallet_events.sql']) db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
+  for (const file of ['0028_demo_execution_ledger.sql', '0029_demo_wallet_events.sql', '0030_demo_history_marks.sql']) db.exec(readFileSync(new URL(`../migrations/${file}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({
     sql, args,
     bind: (...values) => statement(sql, values),
@@ -146,4 +146,33 @@ test('Demo close that loses a race with a reset is not credited', async () => {
   assert.equal(late.ok, false);
   assert.equal(db.raw.prepare('SELECT balance_usdt FROM demo_wallets').get().balance_usdt, 1000);
   assert.equal(db.raw.prepare("SELECT COUNT(*) AS n FROM demo_fills WHERE liquidity_type = 'SIMULATED_MARKET_CLOSE'").get().n, 0);
+});
+
+test('Demo close all closes every priced position and reports the ones without a quote', async () => {
+  const db = fakeD1();
+  await openOne(db);
+  await placeDemoOrder({ db, uid: 'operator', order: { ...ORDER, clientOrderId: 'demo-wallet-2' }, quote: { bid: 1.25, ask: 1.251, observedAtMs: 10_000 }, now: 10_100 });
+  await placeDemoOrder({ db, uid: 'operator', order: { ...ORDER, clientOrderId: 'demo-wallet-3', symbol: 'EURUSDUSDT' }, quote: { bid: 1.1, ask: 1.101, observedAtMs: 10_000 }, now: 10_100 });
+  const positions = db.raw.prepare("SELECT position_id, symbol FROM demo_positions WHERE status = 'OPEN'").all();
+  const result = await closeAllDemoPositions({ db, uid: 'operator', positions, quotes: marks(1.26, 1.261), now: 20_000 });
+  assert.equal(result.closed.length, 2);
+  assert.deepEqual(result.failed.map((f) => f.symbol), ['EURUSDUSDT']);
+  assert.equal((await demoSnapshot({ db, uid: 'operator', now: 20_000 })).positions.length, 1);
+});
+
+test('Demo history reset hides past records, keeps open positions and the wallet, and can be restored', async () => {
+  const db = fakeD1();
+  const opened = await openOne(db);
+  await closeDemoPosition({ db, uid: 'operator', positionId: opened.positionId, quote: { bid: 1.26, ask: 1.261, observedAtMs: 11_000 }, now: 11_100 });
+  await placeDemoOrder({ db, uid: 'operator', order: { ...ORDER, clientOrderId: 'demo-still-open' }, quote: { bid: 1.25, ask: 1.251, observedAtMs: 12_000 }, now: 12_100 });
+  const before = await demoSnapshot({ db, uid: 'operator', now: 13_000 });
+  assert.equal((await setDemoHistory({ db, uid: 'operator', action: 'clear', now: 13_000 })).ok, true);
+  const cleared = await demoSnapshot({ db, uid: 'operator', now: 13_001 });
+  assert.deepEqual([cleared.trades.length, cleared.orders.length, cleared.fills.length], [0, 0, 0]);
+  assert.equal(cleared.positions.length, 1);
+  assert.equal(cleared.account.balanceUsdt, before.account.balanceUsdt);
+  await setDemoHistory({ db, uid: 'operator', action: 'restore', now: 14_000 });
+  const restored = await demoSnapshot({ db, uid: 'operator', now: 14_001 });
+  assert.deepEqual([restored.trades.length, restored.orders.length, restored.fills.length], [1, 2, 3]);
+  assert.equal((await setDemoHistory({ db, uid: 'operator', action: 'delete' })).error, 'demo_history_action_invalid');
 });
