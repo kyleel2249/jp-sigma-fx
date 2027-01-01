@@ -84,21 +84,109 @@ export async function closeDemoPosition({ db, uid, positionId, quote, env = {}, 
   // Margin is reserved in the open-position sum, not debited from wallet balance; release is implicit on close.
   const walletCredit = grossPnl - closeFee;
   const fillId = `close-${position.client_order_id}`;
+  // The wallet credit and the fill run only while the position is still OPEN, and the status flips last in the same
+  // transaction. A reset or a second close that got there first therefore cannot be paid out twice.
+  const stillOpen = "EXISTS (SELECT 1 FROM demo_positions WHERE uid = ? AND position_id = ? AND status = 'OPEN')";
+  let results;
   try {
-    await db.batch([
-      db.prepare("UPDATE demo_positions SET status = 'CLOSED', closed_at = ?, exit_price = ?, realised_pnl_usdt = ?, fee_close_usdt = ? WHERE uid = ? AND position_id = ? AND status = 'OPEN'").bind(now, round(exitPrice), round(netPnl), round(closeFee), uid, positionId),
-      db.prepare('UPDATE demo_wallets SET balance_usdt = balance_usdt + ?, updated_at = ? WHERE uid = ?').bind(walletCredit, now, uid),
-      db.prepare('INSERT INTO demo_fills(uid,fill_id,client_order_id,position_id,symbol,side,quantity,price,fee_usdt,liquidity_type,simulated,simulated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?)').bind(uid, fillId, position.client_order_id, positionId, position.symbol, position.side === 'LONG' ? 'SELL_CLOSE' : 'BUY_CLOSE', position.quantity, round(exitPrice), round(closeFee), 'SIMULATED_MARKET_CLOSE', now)
+    results = await db.batch([
+      db.prepare(`UPDATE demo_wallets SET balance_usdt = balance_usdt + ?, updated_at = ? WHERE uid = ? AND ${stillOpen}`).bind(walletCredit, now, uid, uid, positionId),
+      db.prepare(`INSERT INTO demo_fills(uid,fill_id,client_order_id,position_id,symbol,side,quantity,price,fee_usdt,liquidity_type,simulated,simulated_at) SELECT ?,?,?,?,?,?,?,?,?,?,1,? WHERE ${stillOpen}`).bind(uid, fillId, position.client_order_id, positionId, position.symbol, position.side === 'LONG' ? 'SELL_CLOSE' : 'BUY_CLOSE', position.quantity, round(exitPrice), round(closeFee), 'SIMULATED_MARKET_CLOSE', now, uid, positionId),
+      db.prepare("UPDATE demo_positions SET status = 'CLOSED', closed_at = ?, exit_price = ?, realised_pnl_usdt = ?, fee_close_usdt = ? WHERE uid = ? AND position_id = ? AND status = 'OPEN'").bind(now, round(exitPrice), round(netPnl), round(closeFee), uid, positionId)
     ]);
   } catch { return { ok: false, status: 503, error: 'demo_close_write_failed' }; }
+  if (results?.[2]?.meta && Number(results[2].meta.changes) === 0) return { ok: false, status: 404, error: 'demo_position_not_found_or_closed' };
   return { ok: true, mode: 'demo', simulated: true, positionId, exitPrice: round(exitPrice), grossPnlUsdt: round(grossPnl), netPnlUsdt: round(netPnl), closeFeeUsdt: round(closeFee), message: 'Demo position closed in the isolated virtual ledger. No exchange order was sent.' };
 }
-export async function demoSnapshot({ db, uid, now = Date.now() }) {
+
+export const DEMO_MIN_AMOUNT_USDT = 1;
+export const DEMO_MAX_AMOUNT_USDT = 1_000_000_000;
+const QUOTE_MAX_AGE_MS = 15_000;
+
+export function defaultDemoBalance(env = {}) {
+  const configured = Number(env.DEMO_INITIAL_BALANCE_USDT || DEFAULT_INITIAL_BALANCE);
+  return finitePositive(configured) ? configured : DEFAULT_INITIAL_BALANCE;
+}
+
+/** Mark-to-market of open positions at the closing side of each quote. Null when any position lacks a fresh quote. */
+export function unrealisedPnl(positions, quotes, now = Date.now()) {
+  let total = 0;
+  for (const p of positions) {
+    const q = quotes?.get(p.symbol);
+    const mark = p.side === 'LONG' ? Number(q?.bid) : Number(q?.ask);
+    if (!finitePositive(mark) || !(Math.abs(now - Number(q?.observedAtMs)) <= QUOTE_MAX_AGE_MS)) return null;
+    total += (mark - Number(p.entry_price)) * Number(p.quantity) * (p.side === 'LONG' ? 1 : -1);
+  }
+  return round(total, 8);
+}
+
+function parseAmount(value) {
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  if (typeof value === 'string' && !/^\d+(\.\d+)?$/.test(value.trim())) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= DEMO_MIN_AMOUNT_USDT && n <= DEMO_MAX_AMOUNT_USDT ? round(n, 8) : null;
+}
+
+/**
+ * Manual edits of the virtual wallet. Demo only: there is no exchange client here and Live balances are never touched.
+ *  - set_balance: wallet cash becomes the amount; open positions stay.
+ *  - set_equity:  cash is chosen so that cash + unrealised P&L equals the amount; needs fresh quotes.
+ *  - reset:       open positions are discarded (kept in history as RESET) and cash and starting amount become the amount.
+ */
+export async function adjustDemoWallet({ db, uid, action, amountUsdt, quotes, env = {}, now = Date.now(), eventId = crypto.randomUUID() }) {
+  if (!db || !uid) return { ok: false, status: 503, error: 'demo_ledger_unavailable' };
+  if (!['set_balance', 'set_equity', 'reset'].includes(action)) return { ok: false, status: 400, error: 'demo_wallet_action_invalid' };
+  const omitted = amountUsdt === undefined || amountUsdt === null;
+  const initial = defaultDemoBalance(env);
+  try {
+    await db.prepare('INSERT OR IGNORE INTO demo_wallets(uid,balance_usdt,initial_balance_usdt,updated_at) VALUES(?,?,?,?)').bind(uid, initial, initial, now).run();
+    const wallet = await db.prepare('SELECT balance_usdt, initial_balance_usdt FROM demo_wallets WHERE uid = ?').bind(uid).first();
+    // A reset with no amount restores the saved starting amount.
+    const amount = action === 'reset' && omitted ? Number(wallet.initial_balance_usdt) : parseAmount(amountUsdt);
+    if (amount === null || !finitePositive(amount)) return { ok: false, status: 422, error: 'demo_amount_invalid', minUsdt: DEMO_MIN_AMOUNT_USDT, maxUsdt: DEMO_MAX_AMOUNT_USDT };
+    const open = (await db.prepare("SELECT symbol, side, quantity, entry_price, margin_usdt FROM demo_positions WHERE uid = ? AND status = 'OPEN'").bind(uid).all())?.results || [];
+    const reserved = open.reduce((sum, p) => sum + Number(p.margin_usdt), 0);
+
+    let balance = amount;
+    if (action === 'set_equity') {
+      const pnl = unrealisedPnl(open, quotes, now);
+      if (pnl === null) return { ok: false, status: 409, error: 'demo_market_data_stale' };
+      balance = round(amount - pnl, 8);
+    }
+    if (action !== 'reset' && balance < reserved) {
+      return { ok: false, status: 422, error: 'demo_amount_below_reserved_margin', reservedMarginUsdt: round(reserved, 8), minimumUsdt: round(amount + (reserved - balance), 8) };
+    }
+
+    const discarded = action === 'reset' ? open.length : 0;
+    const statements = [];
+    if (action === 'reset') {
+      statements.push(db.prepare("UPDATE demo_positions SET status = 'RESET', closed_at = ? WHERE uid = ? AND status = 'OPEN'").bind(now, uid));
+      statements.push(db.prepare('UPDATE demo_wallets SET balance_usdt = ?, initial_balance_usdt = ?, updated_at = ? WHERE uid = ?').bind(balance, balance, now, uid));
+    } else {
+      statements.push(db.prepare('UPDATE demo_wallets SET balance_usdt = ?, updated_at = ? WHERE uid = ?').bind(balance, now, uid));
+    }
+    statements.push(db.prepare('INSERT INTO demo_wallet_events(uid,event_id,action,amount_usdt,balance_before_usdt,balance_after_usdt,positions_discarded,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(uid, eventId, action, amount, Number(wallet.balance_usdt), balance, discarded, now));
+    await db.batch(statements);
+    return { ok: true, mode: 'demo', simulated: true, action, amountUsdt: amount, balanceUsdt: balance, positionsDiscarded: discarded };
+  } catch { return { ok: false, status: 503, error: 'demo_wallet_write_failed' }; }
+}
+
+export async function demoSnapshot({ db, uid, quotes, env = {}, now = Date.now() }) {
   if (!db || !uid) return { ok: false, error: 'demo_ledger_unavailable' };
   const wallet = await db.prepare('SELECT balance_usdt, initial_balance_usdt, updated_at FROM demo_wallets WHERE uid = ?').bind(uid).first();
   const positions = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'OPEN' ORDER BY opened_at DESC").bind(uid).all();
   const orders = await db.prepare('SELECT * FROM demo_orders WHERE uid = ? ORDER BY created_at DESC LIMIT 100').bind(uid).all();
   const fills = await db.prepare('SELECT * FROM demo_fills WHERE uid = ? ORDER BY simulated_at DESC LIMIT 200').bind(uid).all();
   const trades = await db.prepare("SELECT * FROM demo_positions WHERE uid = ? AND status = 'CLOSED' ORDER BY closed_at DESC LIMIT 100").bind(uid).all();
-  return { ok: true, mode: 'demo', simulated: true, now, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
+  const open = positions?.results || [];
+  const cash = wallet ? Number(wallet.balance_usdt) : defaultDemoBalance(env);
+  const reserved = round(open.reduce((sum, p) => sum + Number(p.margin_usdt), 0), 8);
+  const unrealised = unrealisedPnl(open, quotes, now);
+  const account = { balanceUsdt: cash, reservedMarginUsdt: reserved, availableUsdt: round(Math.max(0, cash - reserved), 8),
+    unrealisedPnlUsdt: unrealised, equityUsdt: unrealised === null ? null : round(cash + unrealised, 8),
+    startingBalanceUsdt: wallet ? Number(wallet.initial_balance_usdt) : defaultDemoBalance(env) };
+  // The audit table arrives with migration 0029; an older database still serves the rest of the snapshot.
+  let walletEvents = [];
+  try { walletEvents = (await db.prepare('SELECT action, amount_usdt, balance_after_usdt, positions_discarded, created_at FROM demo_wallet_events WHERE uid = ? ORDER BY created_at DESC LIMIT 10').bind(uid).all())?.results || []; } catch { walletEvents = []; }
+  return { ok: true, mode: 'demo', simulated: true, now, account, walletEvents, wallet: wallet || null, positions: positions?.results || [], orders: orders?.results || [], fills: fills?.results || [], trades: trades?.results || [] };
 }

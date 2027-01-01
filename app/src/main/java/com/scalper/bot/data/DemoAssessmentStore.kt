@@ -1,5 +1,6 @@
 package com.scalper.bot.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,6 +18,10 @@ data class DemoTradeSummary(val symbol: String, val side: String, val entryPrice
 data class DemoAssessmentSnapshot(
     val available: Boolean = false,
     val balanceUsdt: Double? = null,
+    val equityUsdt: Double? = null,
+    val availableUsdt: Double? = null,
+    val reservedMarginUsdt: Double? = null,
+    val unrealisedPnlUsdt: Double? = null,
     val initialBalanceUsdt: Double? = null,
     val openPositions: Int = 0,
     val closedTrades: Int = 0,
@@ -30,7 +35,10 @@ data class DemoAssessmentSnapshot(
     val fillTimes: List<Long> = emptyList()
 )
 
-/** Read-only Demo assessment polling. It has no exchange credentials and never controls either execution engine. */
+/**
+ * Demo assessment polling, plus manual edits of the virtual wallet. It has no exchange credentials, never controls
+ * either execution engine and cannot change anything on Live.
+ */
 object DemoAssessmentStore {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _snapshot = MutableStateFlow(DemoAssessmentSnapshot())
@@ -49,6 +57,27 @@ object DemoAssessmentStore {
         }
     }
 
+    /** Edits or resets the virtual wallet. Returns null on success, otherwise a message to show the user. */
+    suspend fun changeWallet(edit: DemoWalletEdit, amountUsdt: Double?): String? {
+        if (!BackendConfig.isConfigured) return "Backend is not configured."
+        return try {
+            val body = JSONObject().put("action", edit.action)
+            if (amountUsdt != null) body.put("amountUsdt", amountUsdt)
+            val response = ApiClient.postJson("/api/demo/wallet", body.toString())
+            val root = runCatching { JSONObject(response.body) }.getOrNull()
+            if (response.code == 200 && root?.optBoolean("ok") == true) {
+                refreshNow()
+                null
+            } else {
+                DemoWalletInput.failure(root?.optString("error").orEmpty(), response.code, root?.optDouble("minimumUsdt") ?: Double.NaN)
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            "No answer from the Demo ledger (${e.javaClass.simpleName}). Refresh to see whether the change was saved."
+        }
+    }
+
     suspend fun refreshNow() {
         if (!BackendConfig.isConfigured) {
             _snapshot.value = DemoAssessmentSnapshot(problem = "Backend is not configured.")
@@ -62,10 +91,16 @@ object DemoAssessmentStore {
                 return
             }
             val wallet = root.optJSONObject("wallet")
+            val account = root.optJSONObject("account")
+            fun amount(key: String): Double? = account?.optDouble(key)?.takeIf { it.isFinite() }
             _snapshot.value = DemoAssessmentSnapshot(
                 available = true,
-                balanceUsdt = wallet?.optDouble("balance_usdt")?.takeIf { it.isFinite() },
-                initialBalanceUsdt = wallet?.optDouble("initial_balance_usdt")?.takeIf { it.isFinite() },
+                balanceUsdt = amount("balanceUsdt") ?: wallet?.optDouble("balance_usdt")?.takeIf { it.isFinite() },
+                equityUsdt = amount("equityUsdt"),
+                availableUsdt = amount("availableUsdt"),
+                reservedMarginUsdt = amount("reservedMarginUsdt"),
+                unrealisedPnlUsdt = amount("unrealisedPnlUsdt"),
+                initialBalanceUsdt = amount("startingBalanceUsdt") ?: wallet?.optDouble("initial_balance_usdt")?.takeIf { it.isFinite() },
                 openPositions = root.optJSONArray("positions")?.length() ?: 0,
                 closedTrades = root.optJSONArray("trades")?.length() ?: 0,
                 recentOrders = root.optJSONArray("orders")?.length() ?: 0,
@@ -89,7 +124,7 @@ object DemoAssessmentStore {
                     (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it)?.optLong(column)?.takeIf { at -> at > 0L } }
                 },
                 updatedAt = wallet?.optLong("updated_at")?.takeIf { it > 0L },
-                problem = if (wallet == null) "Demo is ready; its virtual wallet will be created on the first simulated order." else ""
+                problem = ""
             )
         } catch (e: Exception) {
             _snapshot.value = _snapshot.value.copy(available = false, problem = "Demo snapshot unavailable: ${e.javaClass.simpleName}")

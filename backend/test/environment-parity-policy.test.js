@@ -29,7 +29,7 @@ test('Demo execution remains a separate credential-free adapter and deployment v
   assert.match(orders, /requestedMode === 'demo'/);
   assert.match(orders, /placeDemoOrder\(/);
   assert.doesNotMatch(simulator, /BITGET_API_KEY|BITGET_SECRET_KEY|BITGET_API_PASSPHRASE/);
-  for (const table of ['demo_wallets', 'demo_orders', 'demo_positions', 'demo_fills']) {
+  for (const table of ['demo_wallets', 'demo_orders', 'demo_positions', 'demo_fills', 'demo_wallet_events']) {
     assert.ok(workflow.includes(table), `deployment migration verification must include ${table}`);
   }
 });
