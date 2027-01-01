@@ -33,8 +33,7 @@ import com.scalper.bot.ui.theme.TextPrimary
 import com.scalper.bot.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 
-private val Amber = Color(0xFFF0B90B)
-private val Problem = Color(0xFFF6465D)
+private val WalletProblem = Color(0xFFF6465D)
 
 /** Demo equity and wallet figures with edit and reset controls. Nothing here can reach the Live account. */
 @Composable
@@ -53,7 +52,7 @@ fun DemoWalletSection(snapshot: DemoAssessmentSnapshot) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             TextButton(onClick = { editing = DemoWalletEdit.EQUITY }) { Text("Edit equity", color = Amber, fontSize = 12.sp) }
             TextButton(onClick = { editing = DemoWalletEdit.BALANCE }) { Text("Edit wallet", color = Amber, fontSize = 12.sp) }
-            TextButton(onClick = { editing = DemoWalletEdit.RESET }) { Text("Reset", color = Problem, fontSize = 12.sp) }
+            TextButton(onClick = { editing = DemoWalletEdit.RESET }) { Text("Reset", color = WalletProblem, fontSize = 12.sp) }
         }
     }
 
@@ -99,8 +98,8 @@ private fun DemoWalletDialog(edit: DemoWalletEdit, initialText: String, onClose:
                         }
                     }
                 }
-                if (text.isNotBlank() && amount == null) Text(DemoWalletInput.failure("demo_amount_invalid", 422, Double.NaN), color = Problem, fontSize = 11.sp)
-                problem?.let { Text(it, color = Problem, fontSize = 11.sp) }
+                if (text.isNotBlank() && amount == null) Text(DemoWalletInput.failure("demo_amount_invalid", 422, Double.NaN), color = WalletProblem, fontSize = 11.sp)
+                problem?.let { Text(it, color = WalletProblem, fontSize = 11.sp) }
             }
         },
         confirmButton = {
@@ -114,7 +113,7 @@ private fun DemoWalletDialog(edit: DemoWalletEdit, initialText: String, onClose:
                         if (failure == null) onClose() else problem = failure
                     }
                 }
-            ) { Text(if (saving) "Saving…" else if (edit == DemoWalletEdit.RESET) "Reset" else "Save", color = if (edit == DemoWalletEdit.RESET) Problem else Amber) }
+            ) { Text(if (saving) "Saving…" else if (edit == DemoWalletEdit.RESET) "Reset" else "Save", color = if (edit == DemoWalletEdit.RESET) WalletProblem else Amber) }
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onClose) { Text("Cancel", color = TextSecondary) } }
     )
