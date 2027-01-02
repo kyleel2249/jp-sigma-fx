@@ -22,6 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +77,6 @@ fun TradeScreen(
 ) {
     val context = LocalContext.current
 
-    var topMode by remember { mutableStateOf("Forex") }
     val executionMode = TradingModeStore.LIVE
     val assessmentMode by TradingModeStore.assessmentModeState.collectAsState()
     val orderScope = rememberCoroutineScope()
@@ -339,6 +341,30 @@ fun TradeScreen(
         )
     }
 
+    val executionAccount: LazyListScope.() -> Unit = {
+        item {
+            Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
+                        if (liveOrderNotice.isNotBlank()) {
+                            Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
+                            Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
+                            Text("Acknowledge broker check", color = BullCyan, fontSize = 10.sp, modifier = Modifier.clickable {
+                                TradingModeStore.clearPendingLiveOrder(); AutoTradeController.liveOrderNotice = ""
+                                AutoTradeController.log("[LIVE SAFETY] Broker reconciliation acknowledged; new orders may be submitted.")
+                            })
+                        }
+                    }
+                    Surface(color = BullCyan, shape = RoundedCornerShape(8.dp)) {
+                        Text("LIVE", color = BgBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                    }
+                }
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -346,7 +372,7 @@ fun TradeScreen(
             .padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Positions / Orders / Bots / Logs sit at the very top of the Trade page, with the selected panel directly beneath.
+        // All tabs sit at the very top of the Trade page; only the selected tab's content is listed, directly beneath them.
         item {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
@@ -368,7 +394,7 @@ fun TradeScreen(
                         Surface(
                             color = tabColor,
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f).clickable { bottomPanelTab = key }
+                            modifier = Modifier.weight(1f).selectable(selected = sel, role = Role.Tab) { bottomPanelTab = key }
                         ) {
                             Column(
                                 Modifier.padding(vertical = 6.dp).semantics(mergeDescendants = true) {},
@@ -384,68 +410,70 @@ fun TradeScreen(
         }
 
         item {
-            // Bitget merges orders on one pair and side into one position, so each is counted once.
-            val positions = openLiveOrders.distinctBy { it.symbol to it.side }
-            val nets = positions.map { entry ->
-                val held = livePositions[entry.clientOrderId]
-                val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
-                val mark = marks[entry.symbol]
-                if (held != null && entryPrice != null && mark != null) OpenPositionPnl.live(held, entry.side, entryPrice, mark)?.netUsd else null
-            }
-            val zone = ZoneId.systemDefault()
-            val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-            if (demoView) {
-                val openNets = demo.positions.map { it.netUsd }
-                NetProfitBanner(
-                    openNet = if (!demo.synced || openNets.any { it == null }) null else openNets.filterNotNull().sum(),
-                    today = demo.trades.filter { it.closedAt >= startOfDay }.sumOf { it.realisedPnlUsdt },
-                    allTime = demo.trades.sumOf { it.realisedPnlUsdt },
-                    wins = demo.trades.count { it.realisedPnlUsdt >= 0.0 }, total = demo.trades.size
-                )
-            } else NetProfitBanner(
-                openNet = if (nets.any { it == null }) null else nets.filterNotNull().sum(),
-                today = closedTrades.filter { it.closedAtMs >= startOfDay }.sumOf { it.net },
-                allTime = closedTrades.sumOf { it.net },
-                wins = closedTrades.count { it.net >= 0.0 }, total = closedTrades.size
-            )
-        }
-
-        item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(
-                    "OPEN" to counts.positions,
-                    "PENDING" to counts.pending,
-                    "AGENTS" to botCount.toString(),
-                    "AUTO" to if (autoOn) "ON" else "OFF"
-                ).forEach { (label, value) ->
-                    Surface(
-                        color = CardDark,
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Forex", "AutoBot").forEach { mode ->
+                        val active = bottomPanelTab == mode
+                        Surface(
+                            color = if (active) SurfacePill else Color.Transparent,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.selectable(selected = active, role = Role.Tab) { bottomPanelTab = mode }
                         ) {
-                            Text(label, color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                value,
-                                color = if (label == "AUTO" && autoOn) BullCyan else TextPrimary,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold
+                                text = mode,
+                                color = if (active) BullCyan else TextSecondary,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
                     }
                 }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = (if (demoView) "DEMO " else "") + (if (autoOn) "AUTO ON" else "AUTO OFF"),
+                        color = if (autoOn) BullCyan else TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Switch(
+                        checked = autoOn,
+                        enabled = true,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                if (demoView) AutoTradeController.startDemo()
+                                else if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
+                                else AutoTradeController.start()
+                            } else {
+                                if (demoView) AutoTradeController.stopDemo("[DEMO STOPPED] Demo auto-trading paused.")
+                                else AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = BullCyan,
+                            uncheckedThumbColor = TextSecondary,
+                            uncheckedTrackColor = SurfacePill
+                        )
+                    )
+                }
             }
         }
 
-        item { TestLabCard() }
+        if (liveOrderNotice.isNotBlank()) executionAccount()
 
-        // Bots and Logs are shared; Positions, Orders and Results each read their own environment.
+        // Bots, Logs, Forex and AutoBot are shared; Positions, Orders and Results each read their own environment.
         if (demoView && bottomPanelTab == "Positions") {
             item { DemoAssessmentPanel() }
         } else if (demoView && bottomPanelTab == "Orders") {
@@ -550,436 +578,391 @@ fun TradeScreen(
                     }
                 }
             }
-            else -> Unit
-        }
-
-        item {
-            Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column {
-                        Text("Execution account", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Live account • server permission required", color = TextSecondary, fontSize = 10.sp)
-                        if (liveOrderNotice.isNotBlank()) {
-                            Text("LIVE ORDER AWAITING RECONCILIATION: $liveOrderNotice", color = BearRed, fontSize = 10.sp)
-                            Text("Verify its status and attached protection in your broker terminal, then acknowledge below.", color = TextSecondary, fontSize = 9.sp)
-                            Text("Acknowledge broker check", color = BullCyan, fontSize = 10.sp, modifier = Modifier.clickable {
-                                TradingModeStore.clearPendingLiveOrder(); AutoTradeController.liveOrderNotice = ""
-                                AutoTradeController.log("[LIVE SAFETY] Broker reconciliation acknowledged; new orders may be submitted.")
-                            })
-                        }
-                    }
-                    Surface(color = BullCyan, shape = RoundedCornerShape(8.dp)) {
-                        Text("LIVE", color = BgBlack, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-                    }
-                }
-            }
-        }
+            "Forex" -> {
+                item { BitgetForexCard() }
+                item { PairPickerCard() }
+                item { ForexDeskCard() }
+                item { RetestCard() }
                 item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    listOf("Forex", "AutoBot").forEach { mode ->
-                        val active = topMode == mode
-                        Text(
-                            text = mode,
-                            color = if (active) TextPrimary else TextSecondary,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 15.sp,
-                            modifier = Modifier.clickable { topMode = mode }
-                        )
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = (if (demoView) "DEMO " else "") + (if (autoOn) "AUTO ON" else "AUTO OFF"),
-                        color = if (autoOn) BullCyan else TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Switch(
-                        checked = autoOn,
-                        enabled = true,
-                        onCheckedChange = { enabled ->
-                            if (enabled) {
-                                if (Build.VERSION.SDK_INT >= 33 &&
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                if (demoView) AutoTradeController.startDemo()
-                                else if (TradingModeStore.current() == TradingModeStore.LIVE && !TradingSettings.deviceExecution) confirmLiveStart = true
-                                else AutoTradeController.start()
-                            } else {
-                                if (demoView) AutoTradeController.stopDemo("[DEMO STOPPED] Demo auto-trading paused.")
-                                else AutoTradeController.stop("[AUTO STOPPED] Autonomous execution paused.")
-                            }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = BullCyan,
-                            uncheckedThumbColor = TextSecondary,
-                            uncheckedTrackColor = SurfacePill
-                        )
-                    )
-                }
-            }
-        }
-
-        item { EntryPolicyCard() }
-
-        item { LiveReadinessCard(accountMode = executionMode, autoRunning = isAutoRunning) }
-
-        item { ExecutionVerificationCard() }
-
-        item { MtfSetupCard(autoRunning = isScanning) }
-
-        item {
-            var scalper by remember { mutableStateOf(com.scalper.bot.trading.TradingSettings.scalperEnabled) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text("Scalper agent", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("M5 trend, M1 pullback. Trades long and short beside the day trader.", color = TextSecondary, fontSize = 11.sp)
-                }
-                Switch(checked = scalper, onCheckedChange = { scalper = it; com.scalper.bot.trading.TradingSettings.scalperEnabled = it })
-            }
-        }
-
-        item { WhyNoTradeCard(mode = AutoTradeController.auditMode) }
-
-        item { BackgroundRunCard(running = isScanning) }
-
-        item { SessionCard() }
-
-
-        item { BitgetForexCard() }
-
-        item { PairPickerCard() }
-
-        item { ForexDeskCard() }
-
-        item { RetestCard() }
-
-
-
-
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(activePair, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Spacer(Modifier.width(6.dp))
-                        Surface(color = SurfacePill, shape = RoundedCornerShape(4.dp)) {
-                            Text(activeBroker, color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                        }
-                    }
-                    Text(
-                        text = if (openLiveOrders.isNotEmpty()) "${openLiveOrders.size} open: " + openLiveOrders.joinToString(", ") { it.symbol.removeSuffix("USDT") }
-                        else "Automated execution status and selected market",
-                        color = BullCyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("Last / Funding", color = TextSecondary, fontSize = 10.sp)
-                    Text(
-                        (liveTicker?.last?.let { bookPriceText(it) } ?: "—") + " / " + (liveTicker?.fundingRate?.let { String.format(Locale.US, "%+.4f%%", it * 100.0) } ?: "—"),
-                        color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        item {
-            Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Forex-linked Contract", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(
-                                "${instrumentStatus.bitgetCount} Bitget • ${instrumentStatus.source.uppercase(Locale.US)}",
-                                color = TextSecondary, fontSize = 10.sp
-                            )
-                        }
-                        ColorTextButton(Tone.INFO, onClick = { orderScope.launch { InstrumentRepository.sync(force = true) } }, enabled = !instrumentStatus.syncing) {
-                            Text(if (instrumentStatus.syncing) "Syncing…" else "Refresh")
-                        }
-                    }
-                    Surface(color = SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().clickable { pairSearch = ""; pairPickerOpen = true }) {
-                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column {
-                                Text("$activePair • $activeBroker", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Text("Tap to select from the synced exchange catalogue", color = TextSecondary, fontSize = 10.sp)
-                            }
-                            Text("CHANGE", color = BullCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                        }
-                    }
-                    instrumentStatus.error?.let { Text(it, color = BearRed, fontSize = 10.sp) }
-                }
-            }
-        }
-
-        item {
-            Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Shield, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Trading Capital (Min $1)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(activePair, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                Spacer(Modifier.width(6.dp))
+                                Surface(color = SurfacePill, shape = RoundedCornerShape(4.dp)) {
+                                    Text(activeBroker, color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
+                            Text(
+                                text = if (openLiveOrders.isNotEmpty()) "${openLiveOrders.size} open: " + openLiveOrders.joinToString(", ") { it.symbol.removeSuffix("USDT") }
+                                else "Automated execution status and selected market",
+                                color = BullCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
-                        Text(
-                            text = "Active: $${String.format("%.2f", selectedCapital)}",
-                            color = BullCyan,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("Last / Funding", color = TextSecondary, fontSize = 10.sp)
+                            Text(
+                                (liveTicker?.last?.let { bookPriceText(it) } ?: "—") + " / " + (liveTicker?.fundingRate?.let { String.format(Locale.US, "%+.4f%%", it * 100.0) } ?: "—"),
+                                color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(listOf("1", "5", "10", "25", "50", "100")) { preset ->
-                            val selected = capitalInput == preset
-                            Surface(
-                                color = if (selected) BullCyan else SurfacePill,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.clickable { capitalInput = preset }
+                }
+                item {
+                    Surface(color = CardDark, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Forex-linked Contract", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(
+                                        "${instrumentStatus.bitgetCount} Bitget • ${instrumentStatus.source.uppercase(Locale.US)}",
+                                        color = TextSecondary, fontSize = 10.sp
+                                    )
+                                }
+                                ColorTextButton(Tone.INFO, onClick = { orderScope.launch { InstrumentRepository.sync(force = true) } }, enabled = !instrumentStatus.syncing) {
+                                    Text(if (instrumentStatus.syncing) "Syncing…" else "Refresh")
+                                }
+                            }
+                            Surface(color = SurfacePill, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().clickable { pairSearch = ""; pairPickerOpen = true }) {
+                                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Text("$activePair • $activeBroker", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text("Tap to select from the synced exchange catalogue", color = TextSecondary, fontSize = 10.sp)
+                                    }
+                                    Text("CHANGE", color = BullCyan, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                }
+                            }
+                            instrumentStatus.error?.let { Text(it, color = BearRed, fontSize = 10.sp) }
+                        }
+                    }
+                }
+                item {
+                    Surface(color = CardDark, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Shield, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Trading Capital (Min $1)", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
                                 Text(
-                                    text = "$$preset",
-                                    color = if (selected) BgBlack else TextPrimary,
-                                    fontSize = 12.sp,
+                                    text = "Active: $${String.format("%.2f", selectedCapital)}",
+                                    color = BullCyan,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    fontSize = 13.sp
                                 )
                             }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(listOf("1", "5", "10", "25", "50", "100")) { preset ->
+                                    val selected = capitalInput == preset
+                                    Surface(
+                                        color = if (selected) BullCyan else SurfacePill,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.clickable { capitalInput = preset }
+                                    ) {
+                                        Text(
+                                            text = "$$preset",
+                                            color = if (selected) BgBlack else TextPrimary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = capitalInput,
+                                    onValueChange = { raw ->
+                                        if (raw.isEmpty() || raw.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
+                                            capitalInput = raw
+                                        }
+                                    },
+                                    label = { Text("Custom Capital ($ >= 1)", fontSize = 10.sp, color = TextSecondary) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = BgBlack,
+                                        unfocusedContainerColor = BgBlack,
+                                        focusedBorderColor = BullCyan,
+                                        unfocusedBorderColor = SurfacePill,
+                                        focusedTextColor = TextPrimary,
+                                        unfocusedTextColor = TextPrimary
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Surface(
+                                    color = SurfacePill,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable {
+                                        marginMode = if (marginMode == "Cross") "Isolated" else "Cross"
+                                    }
+                                ) {
+                                    Text(marginMode, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
+                                }
+                                Surface(
+                                    color = SurfacePill,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.clickable {
+                                        leverage = when (leverage) {
+                                            10 -> 20
+                                            20 -> 50
+                                            50 -> 100
+                                            else -> 10
+                                        }
+                                    }
+                                ) {
+                                    Text("${leverage}x", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
+                                }
+                            }
                         }
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = capitalInput,
-                            onValueChange = { raw ->
-                                if (raw.isEmpty() || raw.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
-                                    capitalInput = raw
-                                }
-                            },
-                            label = { Text("Custom Capital ($ >= 1)", fontSize = 10.sp, color = TextSecondary) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = BgBlack,
-                                unfocusedContainerColor = BgBlack,
-                                focusedBorderColor = BullCyan,
-                                unfocusedBorderColor = SurfacePill,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        Surface(
-                            color = SurfacePill,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable {
-                                marginMode = if (marginMode == "Cross") "Isolated" else "Cross"
-                            }
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1.15f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(marginMode, color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                listOf("Open", "Close").forEach { tab ->
+                                    val isSel = sideTab == tab
+                                    Surface(
+                                        color = if (isSel) SurfacePill else CardDark,
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.weight(1f).clickable { sideTab = tab }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
+                                            Text(tab, color = if (isSel) TextPrimary else TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            Surface(
+                                color = CardDark,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    orderType = if (orderType == "Limit") "Market" else "Limit"
+                                }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(orderType, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Switch", color = TextSecondary, fontSize = 11.sp)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = limitPrice,
+                                onValueChange = { limitPrice = it },
+                                label = { Text("Price", fontSize = 10.sp, color = TextSecondary) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(8.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = CardDark,
+                                    unfocusedContainerColor = CardDark,
+                                    focusedBorderColor = BullCyan,
+                                    unfocusedBorderColor = Color.Transparent,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Bolt, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("AUTO EXECUTION", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedTextField(
+                                    value = tpPct,
+                                    onValueChange = { tpPct = it },
+                                    label = { Text("TP %", fontSize = 10.sp, color = TextSecondary) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = CardDark,
+                                        unfocusedContainerColor = CardDark,
+                                        focusedBorderColor = BullCyan,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedTextColor = BullCyan,
+                                        unfocusedTextColor = BullCyan
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = slPct,
+                                    onValueChange = { slPct = it },
+                                    label = { Text("SL %", fontSize = 10.sp, color = TextSecondary) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = CardDark,
+                                        unfocusedContainerColor = CardDark,
+                                        focusedBorderColor = BearRed,
+                                        unfocusedBorderColor = Color.Transparent,
+                                        focusedTextColor = BearRed,
+                                        unfocusedTextColor = BearRed
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Capital", color = TextSecondary, fontSize = 11.sp)
+                                Text("$${String.format("%.2f", selectedCapital)}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Notional (${leverage}x)", color = TextSecondary, fontSize = 11.sp)
+                                Text("$${String.format("%.2f", selectedCapital * leverage)}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            TradeActionButton("Open long", up = true, enabled = !submittingManual) { submitManualOrder("LONG") }
+                            TradeActionButton("Open short", up = false, enabled = !submittingManual) { submitManualOrder("SHORT") }
                         }
-
                         Surface(
-                            color = SurfacePill,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.clickable {
-                                leverage = when (leverage) {
-                                    10 -> 20
-                                    20 -> 50
-                                    50 -> 100
-                                    else -> 10
+                            color = CardDark,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(0.85f)
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Price", color = TextSecondary, fontSize = 10.sp)
+                                    Text("Qty", color = TextSecondary, fontSize = 10.sp)
+                                }
+                                asks.forEach { lvl ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(lvl.price, color = BearRed, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        Text(lvl.qty, color = TextPrimary, fontSize = 11.sp)
+                                    }
+                                }
+                                Text(
+                                    text = liveTicker?.last?.let { bookPriceText(it) } ?: limitPrice.ifBlank { "—" },
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    modifier = Modifier.padding(vertical = 3.dp)
+                                )
+                                bids.forEach { lvl ->
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(lvl.price, color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                        Text(lvl.qty, color = TextPrimary, fontSize = 11.sp)
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(String.format(Locale.US, "B %d%%", (bidShare * 100).toInt()), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                    Text(String.format(Locale.US, "%d%% S", ((1f - bidShare) * 100).toInt()), color = BearRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Row(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                                    Box(Modifier.weight(bidShare).fillMaxHeight().background(BullCyan))
+                                    Box(Modifier.weight(1f - bidShare).fillMaxHeight().background(BearRed))
                                 }
                             }
-                        ) {
-                            Text("${leverage}x", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp))
                         }
                     }
                 }
             }
+            "AutoBot" -> {
+                item { EntryPolicyCard() }
+                item { LiveReadinessCard(accountMode = executionMode, autoRunning = isAutoRunning) }
+                item { ExecutionVerificationCard() }
+                item { MtfSetupCard(autoRunning = isScanning) }
+                item {
+                    var scalper by remember { mutableStateOf(com.scalper.bot.trading.TradingSettings.scalperEnabled) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Scalper agent", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("M5 trend, M1 pullback. Trades long and short beside the day trader.", color = TextSecondary, fontSize = 11.sp)
+                        }
+                        Switch(checked = scalper, onCheckedChange = { scalper = it; com.scalper.bot.trading.TradingSettings.scalperEnabled = it })
+                    }
+                }
+                item { WhyNoTradeCard(mode = AutoTradeController.auditMode) }
+                item { BackgroundRunCard(running = isScanning) }
+                item { SessionCard() }
+            }
+            else -> Unit
+        }
+
+        item {
+            // Bitget merges orders on one pair and side into one position, so each is counted once.
+            val positions = openLiveOrders.distinctBy { it.symbol to it.side }
+            val nets = positions.map { entry ->
+                val held = livePositions[entry.clientOrderId]
+                val entryPrice = held?.entryPrice?.takeIf { it > 0.0 } ?: entry.entryPrice
+                val mark = marks[entry.symbol]
+                if (held != null && entryPrice != null && mark != null) OpenPositionPnl.live(held, entry.side, entryPrice, mark)?.netUsd else null
+            }
+            val zone = ZoneId.systemDefault()
+            val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+            if (demoView) {
+                val openNets = demo.positions.map { it.netUsd }
+                NetProfitBanner(
+                    openNet = if (!demo.synced || openNets.any { it == null }) null else openNets.filterNotNull().sum(),
+                    today = demo.trades.filter { it.closedAt >= startOfDay }.sumOf { it.realisedPnlUsdt },
+                    allTime = demo.trades.sumOf { it.realisedPnlUsdt },
+                    wins = demo.trades.count { it.realisedPnlUsdt >= 0.0 }, total = demo.trades.size
+                )
+            } else NetProfitBanner(
+                openNet = if (nets.any { it == null }) null else nets.filterNotNull().sum(),
+                today = closedTrades.filter { it.closedAtMs >= startOfDay }.sumOf { it.net },
+                allTime = closedTrades.sumOf { it.net },
+                wins = closedTrades.count { it.net >= 0.0 }, total = closedTrades.size
+            )
         }
 
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        listOf("Open", "Close").forEach { tab ->
-                            val isSel = sideTab == tab
-                            Surface(
-                                color = if (isSel) SurfacePill else CardDark,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f).clickable { sideTab = tab }
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
-                                    Text(tab, color = if (isSel) TextPrimary else TextSecondary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                }
-                            }
-                        }
-                    }
-
+                listOf(
+                    "OPEN" to counts.positions,
+                    "PENDING" to counts.pending,
+                    "AGENTS" to botCount.toString(),
+                    "AUTO" to if (autoOn) "ON" else "OFF"
+                ).forEach { (label, value) ->
                     Surface(
                         color = CardDark,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            orderType = if (orderType == "Limit") "Market" else "Limit"
-                        }
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Text(orderType, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Switch", color = TextSecondary, fontSize = 11.sp)
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = limitPrice,
-                        onValueChange = { limitPrice = it },
-                        label = { Text("Price", fontSize = 10.sp, color = TextSecondary) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(8.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = CardDark,
-                            unfocusedContainerColor = CardDark,
-                            focusedBorderColor = BullCyan,
-                            unfocusedBorderColor = Color.Transparent,
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, tint = BullCyan, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("AUTO EXECUTION", color = BullCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
-                            value = tpPct,
-                            onValueChange = { tpPct = it },
-                            label = { Text("TP %", fontSize = 10.sp, color = TextSecondary) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = CardDark,
-                                unfocusedContainerColor = CardDark,
-                                focusedBorderColor = BullCyan,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = BullCyan,
-                                unfocusedTextColor = BullCyan
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = slPct,
-                            onValueChange = { slPct = it },
-                            label = { Text("SL %", fontSize = 10.sp, color = TextSecondary) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = CardDark,
-                                unfocusedContainerColor = CardDark,
-                                focusedBorderColor = BearRed,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = BearRed,
-                                unfocusedTextColor = BearRed
-                            ),
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Capital", color = TextSecondary, fontSize = 11.sp)
-                        Text("$${String.format("%.2f", selectedCapital)}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Notional (${leverage}x)", color = TextSecondary, fontSize = 11.sp)
-                        Text("$${String.format("%.2f", selectedCapital * leverage)}", color = TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-
-                    TradeActionButton("Open long", up = true, enabled = !submittingManual) { submitManualOrder("LONG") }
-
-                    TradeActionButton("Open short", up = false, enabled = !submittingManual) { submitManualOrder("SHORT") }
-                }
-
-                Surface(
-                    color = CardDark,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(0.85f)
-                ) {
-                    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Price", color = TextSecondary, fontSize = 10.sp)
-                            Text("Qty", color = TextSecondary, fontSize = 10.sp)
-                        }
-
-                        asks.forEach { lvl ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(lvl.price, color = BearRed, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                Text(lvl.qty, color = TextPrimary, fontSize = 11.sp)
-                            }
-                        }
-
-                        Text(
-                            text = liveTicker?.last?.let { bookPriceText(it) } ?: limitPrice.ifBlank { "—" },
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            modifier = Modifier.padding(vertical = 3.dp)
-                        )
-
-                        bids.forEach { lvl ->
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(lvl.price, color = BullCyan, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                Text(lvl.qty, color = TextPrimary, fontSize = 11.sp)
-                            }
-                        }
-
-                        Spacer(Modifier.height(4.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(String.format(Locale.US, "B %d%%", (bidShare * 100).toInt()), color = BullCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(String.format(Locale.US, "%d%% S", ((1f - bidShare) * 100).toInt()), color = BearRed, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Row(modifier = Modifier.fillMaxWidth().height(4.dp)) {
-                            Box(Modifier.weight(bidShare).fillMaxHeight().background(BullCyan))
-                            Box(Modifier.weight(1f - bidShare).fillMaxHeight().background(BearRed))
+                            Text(label, color = TextSecondary, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                value,
+                                color = if (label == "AUTO" && autoOn) BullCyan else TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
         }
+
+        item { TestLabCard() }
+
+        // A Live order awaiting reconciliation is shown above the tab content; otherwise the account card is the footer.
+        if (liveOrderNotice.isBlank()) executionAccount()
+
     }
 
     if (pairPickerOpen) {
